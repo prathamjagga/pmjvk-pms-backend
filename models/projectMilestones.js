@@ -1,0 +1,41 @@
+"use strict";
+const { Model } = require("sequelize");
+const utils = require("../utils/generateUniqueId");
+module.exports = (sequelize, DataTypes) => {
+  class projectMilestones extends Model {
+    /**
+     * Helper method for defining associations.
+     * This method is not a part of sequelize lifecycle.
+     * The `models/index` file will call this method automatically.
+     */
+    static associate(models) {
+      // define association here
+    }
+  }
+  projectMilestones.init(
+    {
+      Id: {
+        type: DataTypes.STRING(15),
+        allowNull: false,
+        defaultValue: () => {
+          const randomId = utils.genrateUUI();
+          return randomId;
+        },
+        primaryKey: true,
+      },
+      projectId: DataTypes.STRING(15),
+      milestoneName: DataTypes.STRING(150),
+      milestoneDescription: DataTypes.TEXT,
+      milestoneDate: DataTypes.DATE,
+      status:DataTypes.STRING(20),
+      createdBy:DataTypes.STRING(15),
+      updatedBy:DataTypes.STRING(15),
+    },
+    {
+      sequelize,
+      modelName: "projectMilestones",
+      tableName: "projectMilestones",
+    }
+  );
+  return projectMilestones;
+};

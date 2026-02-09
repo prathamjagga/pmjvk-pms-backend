@@ -85,15 +85,11 @@ const getProjectsByStatus = async (req, res) => {
         lat: { [Op.ne]: null },
         lng: { [Op.ne]: null },
       };
-    }
-  
-    else if (geoTagged === "false") {
+    } else if (geoTagged === "false") {
       projectWhere = {
         [Op.or]: [{ lat: null }, { lng: null }],
       };
-    }
- 
-    else {
+    } else {
       if (!status) return resReqError(res, "Status is required");
       userProjectWhere.status = status;
     }
@@ -105,17 +101,48 @@ const getProjectsByStatus = async (req, res) => {
           model: db.projects,
           required: true,
           where: projectWhere,
-          include:{
-            model:db.projectMilestones,
-            as:"projectMilestones",
-            include:{
-                model:db.milestoneAttachments,
-                as:"attachments"
-              }
-          }
+          include: {
+            model: db.projectMilestones,
+            as: "projectMilestones",
+            include: {
+              model: db.milestoneAttachments,
+              as: "attachments",
+            },
+          },
         },
       ],
       order: [["createdAt", "DESC"]],
+    });
+
+    // ✅ Transform attachments structure
+    projects.forEach((userProject) => {
+      userProject.project.projectMilestones.forEach((milestone) => {
+        const imageAtt = [];
+        let audioAtt = null;
+        let videoAtt = null;
+
+        milestone.attachments.forEach((att) => {
+          if (att.type === "image") {
+            imageAtt.push(att.filePath);
+          }
+
+          if (att.type === "audio" && !audioAtt) {
+            audioAtt = att.filePath;
+          }
+
+          if (att.type === "video" && !videoAtt) {
+            videoAtt = att.filePath;
+          }
+        });
+
+        // Assign new response fields
+        milestone.dataValues.imageAtt = imageAtt;
+        milestone.dataValues.audioAtt = audioAtt;
+        milestone.dataValues.videoAtt = videoAtt;
+
+        // Remove original attachments array
+        delete milestone.dataValues.attachments;
+      });
     });
 
     return resFound(res, {
@@ -128,11 +155,13 @@ const getProjectsByStatus = async (req, res) => {
       status: geoTagged ? "ALL" : status,
       projects,
     });
+
   } catch (error) {
     console.error(error);
     return resServerError(res, error);
   }
 };
+
 const getAllAssignedProjects = async (req, res) => {
   try {
     const userId = req?.user?.userId;

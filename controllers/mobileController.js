@@ -226,14 +226,22 @@ const uploadMilestoneFiles = async (req, res) => {
     }
 
     // Save attachments to DB
-    if (attachments.length > 0) {
-      await db.milestoneAttachments.bulkCreate(attachments);
-    }
+    let savedAttachments = [];
 
-    return res.json({ message: "Files uploaded successfully", attachments });
+if (attachments.length > 0) {
+  savedAttachments = await db.milestoneAttachments.bulkCreate(attachments, {
+    returning: true, 
+  });
+}
+
+return resDocCreated(res, {
+  message: "Files uploaded successfully",
+  totalFiles: savedAttachments.length,
+  data: savedAttachments
+});
   } catch (error) {
     console.error(error);
-    return res.status(500).json({ message: "Server error", error });
+    return resServerError(res,"Server Error")
   }
 };
 

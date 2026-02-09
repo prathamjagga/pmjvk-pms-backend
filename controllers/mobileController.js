@@ -114,7 +114,9 @@ const getProjectsByStatus = async (req, res) => {
       order: [["createdAt", "DESC"]],
     });
 
-    // ✅ Transform attachments structure
+    // ✅ Base URL dynamic (works for IP / domain / https)
+    const BASE_URL = `${req.protocol}://${req.get("host")}`;
+
     projects.forEach((userProject) => {
       userProject.project.projectMilestones.forEach((milestone) => {
         const imageAtt = [];
@@ -122,25 +124,27 @@ const getProjectsByStatus = async (req, res) => {
         let videoAtt = null;
 
         milestone.attachments.forEach((att) => {
+          // Convert file path to public URL
+          const relativePath = att.filePath.split("uploads")[1];
+          const publicUrl = `${BASE_URL}/uploads${relativePath}`;
+
           if (att.type === "image") {
-            imageAtt.push(att.filePath);
+            imageAtt.push(publicUrl);
           }
 
           if (att.type === "audio" && !audioAtt) {
-            audioAtt = att.filePath;
+            audioAtt = publicUrl;
           }
 
           if (att.type === "video" && !videoAtt) {
-            videoAtt = att.filePath;
+            videoAtt = publicUrl;
           }
         });
 
-        // Assign new response fields
         milestone.dataValues.imageAtt = imageAtt;
         milestone.dataValues.audioAtt = audioAtt;
         milestone.dataValues.videoAtt = videoAtt;
 
-        // Remove original attachments array
         delete milestone.dataValues.attachments;
       });
     });
@@ -161,6 +165,7 @@ const getProjectsByStatus = async (req, res) => {
     return resServerError(res, error);
   }
 };
+
 
 const getAllAssignedProjects = async (req, res) => {
   try {

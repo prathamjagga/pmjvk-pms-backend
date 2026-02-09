@@ -7,6 +7,7 @@ app.set("view engine", "ejs");
 // middleware for retriving request body
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
+app.use("/uploads", express.static(path.join(__dirname, "uploads")));
 
 app.use("/api/v1/voucher",routes.vouchers );
 app.use("/api/v1/project",routes.projects );

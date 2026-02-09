@@ -114,7 +114,6 @@ const getProjectsByStatus = async (req, res) => {
       order: [["createdAt", "DESC"]],
     });
 
-    // ✅ Base URL dynamic (works for IP / domain / https)
     const BASE_URL = `${req.protocol}://${req.get("host")}`;
 
     projects.forEach((userProject) => {
@@ -124,7 +123,6 @@ const getProjectsByStatus = async (req, res) => {
         let videoAtt = null;
 
         milestone.attachments.forEach((att) => {
-          // Convert file path to public URL
           const relativePath = att.filePath.split("uploads")[1];
           const publicUrl = `${BASE_URL}/uploads${relativePath}`;
 
@@ -258,8 +256,7 @@ const uploadMilestoneFiles = async (req, res) => {
         updatedAt: new Date(),
       });
     }
-
-    // Save attachments to DB
+    
     let savedAttachments = [];
 
 if (attachments.length > 0) {

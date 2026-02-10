@@ -168,7 +168,6 @@ const getProjectsByStatus = async (req, res) => {
 const getAllAssignedProjects = async (req, res) => {
   try {
     const userId = req?.user?.userId;
-    console.log("user-----", userId);
 
     if (!userId) return resReqError(res, "User not authenticated");
 
@@ -176,7 +175,7 @@ const getAllAssignedProjects = async (req, res) => {
       where: {
         userId,
         status: {
-          [Op.ne]: "Completed", 
+          [Op.ne]: "Completed",
         },
       },
       include: [
@@ -187,15 +186,44 @@ const getAllAssignedProjects = async (req, res) => {
             {
               model: db.projectMilestones,
               as: "projectMilestones",
-              include:{
-                model:db.milestoneAttachments,
-                as:"attachments"
-              }
+              include: {
+                model: db.milestoneAttachments,
+                as: "attachments",
+              },
             },
           ],
         },
       ],
       order: [["createdAt", "DESC"]],
+    });
+
+    const BASE_URL = `${req.protocol}://${req.get("host")}`;
+
+    result.forEach((userProject) => {
+      userProject.project.projectMilestones.forEach((milestone) => {
+        const imageAtt = [];
+        let audioAtt = null;
+        let videoAtt = null;
+
+        if (milestone.attachments && milestone.attachments.length) {
+          milestone.attachments.forEach((att) => {
+            if (!att.filePath) return;
+
+            const relativePath = att.filePath.split("uploads")[1];
+            const publicUrl = `${BASE_URL}/uploads${relativePath}`;
+
+            if (att.type === "image") imageAtt.push(publicUrl);
+            if (att.type === "audio" && !audioAtt) audioAtt = publicUrl;
+            if (att.type === "video" && !videoAtt) videoAtt = publicUrl;
+          });
+        }
+
+        milestone.dataValues.imageAtt = imageAtt;
+        milestone.dataValues.audioAtt = audioAtt;
+        milestone.dataValues.videoAtt = videoAtt;
+
+        delete milestone.dataValues.attachments;
+      });
     });
 
     return resFound(res, result);
@@ -204,6 +232,7 @@ const getAllAssignedProjects = async (req, res) => {
     return resServerError(res, error);
   }
 };
+
 
 const uploadMilestoneFiles = async (req, res) => {
   try {

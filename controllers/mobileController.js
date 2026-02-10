@@ -15,6 +15,11 @@ const getDashboard = async (req, res) => {
     const userId = req?.user?.userId;
     if (!userId) return resReqError(res, "User not authenticated");
 
+    // Total Assigned (All records of user)
+    const totalAssigned = await db.userProjects.count({
+      where: { userId },
+    });
+
     const inProgress = await db.userProjects.count({
       where: { userId, status: "In Progress" },
     });
@@ -28,7 +33,7 @@ const getDashboard = async (req, res) => {
     });
 
     const geoTagged = await db.userProjects.count({
-      where: { userId},
+      where: { userId },
       include: [
         {
           model: db.projects,
@@ -42,33 +47,40 @@ const getDashboard = async (req, res) => {
     });
 
     const nonGeoTagged = await db.userProjects.count({
-      where: { userId},
+      where: { userId },
       include: [
         {
           model: db.projects,
           required: true,
           where: {
-            [Op.or]: [
-              { lat: null },
-              { lng: null },
-            ],
+            [Op.or]: [{ lat: null }, { lng: null }],
           },
         },
       ],
     });
 
+    // Fetch user object
+    const user = await db.users.findOne({
+      where: { Id: userId },
+      attributes: { exclude: ["password"] }, // optional security
+    });
+
     return resFound(res, {
+      user,
+      totalAssigned,
       inProgress,
       notStarted,
       totalCompleted,
       geoTagged,
       nonGeoTagged,
     });
+
   } catch (error) {
     console.error(error);
     return resServerError(res, error);
   }
 };
+
 
 const getProjectsByStatus = async (req, res) => {
   try {

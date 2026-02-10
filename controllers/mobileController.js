@@ -168,10 +168,11 @@ const getProjectsByStatus = async (req, res) => {
 const getAllAssignedProjects = async (req, res) => {
   try {
     const userId = req?.user?.userId;
+    const { geoTagged, status, sectorId } = req.query; // optional (if passed)
 
     if (!userId) return resReqError(res, "User not authenticated");
 
-    const result = await db.userProjects.findAll({
+    const projects = await db.userProjects.findAll({
       where: {
         userId,
         status: {
@@ -199,13 +200,13 @@ const getAllAssignedProjects = async (req, res) => {
 
     const BASE_URL = `${req.protocol}://${req.get("host")}`;
 
-    result.forEach((userProject) => {
+    projects.forEach((userProject) => {
       userProject.project.projectMilestones.forEach((milestone) => {
         const imageAtt = [];
         let audioAtt = null;
         let videoAtt = null;
 
-        if (milestone.attachments && milestone.attachments.length) {
+        if (milestone.attachments?.length) {
           milestone.attachments.forEach((att) => {
             if (!att.filePath) return;
 
@@ -226,12 +227,25 @@ const getAllAssignedProjects = async (req, res) => {
       });
     });
 
-    return resFound(res, result);
+    return resFound(res, {
+      geoTagged:
+        geoTagged === "true"
+          ? true
+          : geoTagged === "false"
+          ? false
+          : null,
+
+      status: status || null,
+      sectorId: sectorId || null,
+      projects: projects || [],
+    });
+
   } catch (error) {
     console.error(error);
     return resServerError(res, error);
   }
 };
+
 
 
 const uploadMilestoneFiles = async (req, res) => {

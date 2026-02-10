@@ -54,7 +54,7 @@ db.users = require("./users")(sequelize, DataTypes);
 db.userProjects = require("./userProjects")(sequelize, DataTypes);
 db.otps = require("./otps")(sequelize, DataTypes);
 db.milestoneAttachments = require("./milestoneAttachments")(sequelize, DataTypes);
-
+db.sectors = require("./sectors")(sequelize, DataTypes);
 
 
 db.projects.hasMany(db.projectMilestones, {

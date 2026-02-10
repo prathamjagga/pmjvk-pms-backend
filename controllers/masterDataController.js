@@ -1,5 +1,4 @@
 const db = require("../models");
-const amcMasters = db.agencyMasters;
 
 const {
   resServerError,
@@ -9,9 +8,9 @@ const {
   resNotFound,
 } = require("../utils/response");
 
-const getAllAgencyList = async (req, res) => {
+const getAllSectors = async (req, res) => {
   try {
-    const result = await amcMasters.findAll({
+    const result = await db.sectors.findAll({
       order: [
         ["createdAt", "DESC"],
         ["updatedAt", "DESC"],
@@ -24,4 +23,4 @@ const getAllAgencyList = async (req, res) => {
 };
 
 
-module.exports = {getAllAgencyList};
+module.exports = {getAllSectors};

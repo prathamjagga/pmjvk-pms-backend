@@ -13,6 +13,7 @@ app.use("/api/v1/voucher",routes.vouchers );
 app.use("/api/v1/project",routes.projects );
 app.use("/api/v1/login",routes.login );
 app.use("/api/v1/mobile",routes.mobile );
+app.use("/api/v1/master",routes.master );
 
 
 const PORT = '3000';

@@ -73,25 +73,31 @@ const getDashboard = async (req, res) => {
 const getProjectsByStatus = async (req, res) => {
   try {
     const userId = req?.user?.userId;
-    const { status, geoTagged } = req.query;
+    const { status, geoTagged, sectorId } = req.query;
 
     if (!userId) return resReqError(res, "User not authenticated");
 
     let userProjectWhere = { userId };
     let projectWhere = {};
 
+    // -----------------------------
+    // GeoTagged Filter
+    // -----------------------------
     if (geoTagged === "true") {
-      projectWhere = {
-        lat: { [Op.ne]: null },
-        lng: { [Op.ne]: null },
-      };
+      projectWhere.lat = { [Op.ne]: null };
+      projectWhere.lng = { [Op.ne]: null };
     } else if (geoTagged === "false") {
-      projectWhere = {
-        [Op.or]: [{ lat: null }, { lng: null }],
-      };
+      projectWhere[Op.or] = [{ lat: null }, { lng: null }];
     } else {
       if (!status) return resReqError(res, "Status is required");
       userProjectWhere.status = status;
+    }
+
+    // -----------------------------
+    // Sector Filter (NEW)
+    // -----------------------------
+    if (sectorId) {
+      projectWhere.sectorId = sectorId;
     }
 
     const projects = await db.userProjects.findAll({
@@ -126,17 +132,9 @@ const getProjectsByStatus = async (req, res) => {
           const relativePath = att.filePath.split("uploads")[1];
           const publicUrl = `${BASE_URL}/uploads${relativePath}`;
 
-          if (att.type === "image") {
-            imageAtt.push(publicUrl);
-          }
-
-          if (att.type === "audio" && !audioAtt) {
-            audioAtt = publicUrl;
-          }
-
-          if (att.type === "video" && !videoAtt) {
-            videoAtt = publicUrl;
-          }
+          if (att.type === "image") imageAtt.push(publicUrl);
+          if (att.type === "audio" && !audioAtt) audioAtt = publicUrl;
+          if (att.type === "video" && !videoAtt) videoAtt = publicUrl;
         });
 
         milestone.dataValues.imageAtt = imageAtt;
@@ -155,6 +153,7 @@ const getProjectsByStatus = async (req, res) => {
           ? false
           : null,
       status: geoTagged ? "ALL" : status,
+      sectorId: sectorId || null, // optional to return in response
       projects,
     });
 
@@ -163,6 +162,7 @@ const getProjectsByStatus = async (req, res) => {
     return resServerError(res, error);
   }
 };
+
 
 
 const getAllAssignedProjects = async (req, res) => {

@@ -50,6 +50,11 @@ db.Sequelize = Sequelize;
 
 db.projects = require("./projects")(sequelize, DataTypes);
 db.projectMilestones = require("./projectMilestones")(sequelize, DataTypes);
+db.projectLandDetails = require("./projectLandDetails")(sequelize, DataTypes);
+db.projectContactDetails = require("./projectContactDetails")(sequelize, DataTypes);
+db.projectTenderDetails = require("./projectTenderDetails")(sequelize, DataTypes);
+db.projectFinancialDetails = require("./projectFinancialDetails")(sequelize, DataTypes);
+db.projectFundingPartners = require("./projectFundingPartners")(sequelize, DataTypes);
 db.users = require("./users")(sequelize, DataTypes);
 db.userProjects = require("./userProjects")(sequelize, DataTypes);
 db.otps = require("./otps")(sequelize, DataTypes);
@@ -60,6 +65,49 @@ db.sectors = require("./sectors")(sequelize, DataTypes);
 db.projects.hasMany(db.projectMilestones, {
   foreignKey: "projectId",
   as: "projectMilestones",
+});
+db.projects.hasOne(db.projectLandDetails, {
+  foreignKey: "projectId",
+  as: "landDetails",
+});
+db.projectLandDetails.belongsTo(db.projects, {
+  foreignKey: "projectId",
+});
+db.projects.hasOne(db.projectContactDetails, {
+  foreignKey: "projectId",
+  as: "contactDetails",
+});
+db.projectContactDetails.belongsTo(db.projects, {
+  foreignKey: "projectId",
+});
+db.projects.hasOne(db.projectTenderDetails, {
+  foreignKey: "projectId",
+  as: "tenderDetails",
+});
+db.projectTenderDetails.belongsTo(db.projects, {
+  foreignKey: "projectId",
+});
+db.projects.hasOne(db.projectFinancialDetails, {
+  foreignKey: "projectId",
+  as: "financialDetails",
+});
+db.projectFinancialDetails.belongsTo(db.projects, {
+  foreignKey: "projectId",
+});
+db.projectFinancialDetails.belongsTo(db.financialYears, {
+  foreignKey: "baseFinancialYearId",
+  as: "baseFinancialYear",
+});
+db.projects.hasMany(db.projectFundingPartners, {
+  foreignKey: "projectId",
+  as: "fundingPartners",
+});
+db.projectFundingPartners.belongsTo(db.projects, {
+  foreignKey: "projectId",
+});
+db.projectLandDetails.belongsTo(db.landAreaUnits, {
+  foreignKey: "landAreaUnitId",
+  as: "landAreaUnit",
 });
 db.projects.hasMany(db.userProjects, {
   foreignKey: "projectId",
@@ -78,6 +126,52 @@ db.userProjects.belongsTo(db.users, {
 db.projectMilestones.hasMany(db.milestoneAttachments,{
   foreignKey:"milestoneId",
   as:"attachments",
+});
+
+// Project master-data relationships
+db.projects.belongsTo(db.districts, {
+  foreignKey: "districtId",
+  as: "district",
+});
+
+db.projects.belongsTo(db.sectors, {
+  foreignKey: "sectorId",
+  as: "sector",
+});
+
+db.projects.belongsTo(db.projectTypes, {
+  foreignKey: "projectTypeId",
+  as: "projectType",
+});
+
+db.projects.belongsTo(db.subSectors, {
+  foreignKey: "subSectorId",
+  as: "subSector",
+});
+
+db.projects.belongsTo(db.projectSchemes, {
+  foreignKey: "projectSchemeId",
+  as: "projectScheme",
+});
+
+db.projects.belongsTo(db.areaTypes, {
+  foreignKey: "areaTypeId",
+  as: "areaType",
+});
+
+db.projects.belongsTo(db.blocks, {
+  foreignKey: "blockId",
+  as: "block",
+});
+
+db.projects.belongsTo(db.projectTenures, {
+  foreignKey: "projectTenureFromFYID",
+  as: "projectTenureFrom",
+});
+
+db.projects.belongsTo(db.financialYears, {
+  foreignKey: "projectTenureTillFY",
+  as: "projectTenureTillFinancialYear",
 });
 
 module.exports = db;

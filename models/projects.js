@@ -28,7 +28,6 @@ module.exports = (sequelize, DataTypes) => {
       districtId: DataTypes.STRING(15),
       sectorId: DataTypes.STRING(15),
       projectTypeId: DataTypes.STRING(15),
-      subSectorId: DataTypes.STRING(15),
       projectSchemeId: DataTypes.STRING(15),
       areaTypeId: DataTypes.STRING(15),
       blockId: DataTypes.STRING(15),

@@ -58,7 +58,6 @@ db.projectFundingPartners = require("./projectFundingPartners")(sequelize, DataT
 db.users = require("./users")(sequelize, DataTypes);
 db.userProjects = require("./userProjects")(sequelize, DataTypes);
 db.otps = require("./otps")(sequelize, DataTypes);
-db.milestoneAttachments = require("./milestoneAttachments")(sequelize, DataTypes);
 db.sectors = require("./sectors")(sequelize, DataTypes);
 db.lineMinisteries = require("./lineMinisteries")(sequelize, DataTypes);
 db.organizationTypes = require("./organizationTypes")(sequelize, DataTypes);
@@ -92,12 +91,32 @@ db.projects.hasOne(db.projectContactDetails, {
 db.projectContactDetails.belongsTo(db.projects, {
   foreignKey: "projectId",
 });
+db.projectContactDetails.belongsTo(db.organizationTypes, {
+  foreignKey: "organizationTypeId",
+  as: "organizationType",
+});
+db.projectContactDetails.belongsTo(db.promoterTypes, {
+  foreignKey: "promoterTypeId",
+  as: "promoterType",
+});
+db.projectContactDetails.belongsTo(db.lineMinisteries, {
+  foreignKey: "implementingLineMinistryId",
+  as: "implementingLineMinistry",
+});
 db.projects.hasOne(db.projectTenderDetails, {
   foreignKey: "projectId",
   as: "tenderDetails",
 });
 db.projectTenderDetails.belongsTo(db.projects, {
   foreignKey: "projectId",
+});
+db.projectTenderDetails.belongsTo(db.tenderTypes, {
+  foreignKey: "tenderTypeId",
+  as: "tenderType",
+});
+db.projectTenderDetails.belongsTo(db.tenderStatuses, {
+  foreignKey: "tenderStatusId",
+  as: "tenderStatus",
 });
 db.projects.hasOne(db.projectFinancialDetails, {
   foreignKey: "projectId",
@@ -134,10 +153,22 @@ db.users.hasMany(db.userProjects, {
 db.userProjects.belongsTo(db.users, {
   foreignKey: "userId",
 });
-
-db.projectMilestones.hasMany(db.milestoneAttachments, {
-  foreignKey: "milestoneId",
-  as: "attachments",
+// Master data hierarchy relationships
+db.states.hasMany(db.districts, {
+  foreignKey: "stateId",
+  as: "districts",
+});
+db.districts.belongsTo(db.states, {
+  foreignKey: "stateId",
+  as: "state",
+});
+db.districts.hasMany(db.blocks, {
+  foreignKey: "districtId",
+  as: "blocks",
+});
+db.blocks.belongsTo(db.districts, {
+  foreignKey: "districtId",
+  as: "district",
 });
 
 // Project master-data relationships
@@ -154,11 +185,6 @@ db.projects.belongsTo(db.sectors, {
 db.projects.belongsTo(db.projectTypes, {
   foreignKey: "projectTypeId",
   as: "projectType",
-});
-
-db.projects.belongsTo(db.subSectors, {
-  foreignKey: "subSectorId",
-  as: "subSector",
 });
 
 db.projects.belongsTo(db.projectSchemes, {

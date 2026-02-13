@@ -3,13 +3,13 @@ const { Model } = require("sequelize");
 const utils = require("../utils/generateUniqueId");
 
 module.exports = (sequelize, DataTypes) => {
-    class sectors extends Model {
+    class lineMinisteries extends Model {
         static associate(models) {
 
         }
     }
 
-    sectors.init(
+    lineMinisteries.init(
         {
             Id: {
                 type: DataTypes.STRING(15),

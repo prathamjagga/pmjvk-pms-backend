@@ -27,7 +27,6 @@ module.exports = (sequelize, DataTypes) => {
             sequelize,
             modelName: "districts",
             tableName: "districts",
-            timestamps: true,
         }
     );
     return districts;

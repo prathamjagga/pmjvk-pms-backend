@@ -6,6 +6,10 @@ module.exports = (sequelize, DataTypes) => {
     class districts extends Model {
         static associate(models) {
             // define association here
+            districts.belongsTo(models.states, {
+                foreignKey: "stateId",
+                as: "state",
+            });
         }
     }
 
@@ -21,6 +25,14 @@ module.exports = (sequelize, DataTypes) => {
                 type: DataTypes.STRING(30),
                 allowNull: false,
                 unique: true
+            },
+            stateId: {
+                type: DataTypes.STRING(15),
+                allowNull: false,
+                references: {
+                    model: "states",
+                    key: "Id",
+                },
             },
         },
         {

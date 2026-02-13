@@ -22,13 +22,14 @@ module.exports = (sequelize, DataTypes) => {
                 allowNull: false,
             },
             name: {
-                type: DataTypes.STRING(30),
+                type: DataTypes.STRING(100),
                 allowNull: false,
                 unique: true
             },
             label: {
-                type: DataTypes.STRING(30),
+                type: DataTypes.STRING(100),
                 allowNull: false,
+                unique: true
             },
             districtId: {
                 type: DataTypes.STRING(15),

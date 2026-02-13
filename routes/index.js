@@ -5,5 +5,6 @@ router.projects = require("./projects");
 router.login = require("./login");
 router.mobile = require("./mobile");
 router.master = require("./master");
+router.user = require("./users");
 
 module.exports = router;

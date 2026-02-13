@@ -50,7 +50,7 @@ module.exports = (sequelize, DataTypes) => {
       // Units and costs
       unitCount: DataTypes.INTEGER,
       nUnits: DataTypes.FLOAT,
-      unitCostLacs: DataTypes.FLOAT,
+      unitCost: DataTypes.FLOAT,
 
       // Dates and duration
       projectStartDate: DataTypes.DATE,

@@ -26,12 +26,13 @@ module.exports = (sequelize, DataTypes) => {
       projectId: {
         type: DataTypes.STRING(15),
         allowNull: false,
+        unique: true,
       },
 
       tenderReferenceNumber: DataTypes.STRING,
       tenderTypeId: DataTypes.STRING(15),
-      estimatedCostLacs: DataTypes.FLOAT,
-      emdAmtLacs: DataTypes.FLOAT,
+      estimatedCost: DataTypes.FLOAT,
+      emdAmt: DataTypes.FLOAT,
       bidSubmnDate: DataTypes.DATE,
       bidOpeningData: DataTypes.DATE,
       tenderStatusId: DataTypes.STRING(15),

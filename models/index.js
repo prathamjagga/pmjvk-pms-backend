@@ -64,6 +64,15 @@ db.projects.hasMany(db.projectMilestones, {
 db.projects.hasMany(db.userProjects, {
   foreignKey: "projectId",
 });
+db.projects.belongsTo(db.sectors, {
+  foreignKey: "sectorId",
+  as: "sector"
+});
+
+db.sectors.hasMany(db.projects, {
+  foreignKey: "sectorId",
+  as: "projects"
+});
 db.userProjects.belongsTo(db.projects, {
   foreignKey: "projectId",
 });

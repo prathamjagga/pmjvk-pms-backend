@@ -94,17 +94,24 @@ if (user && user.profilePath) {
   }
 };
 
-
-
 const getProjectsByStatus = async (req, res) => {
   try {
     const userId = req?.user?.userId;
-    const { status, geoTagged, sectorId } = req.query;
+    const { status, geoTagged, sectorId, projectUniqueId, year } = req.query;
 
     if (!userId) return resReqError(res, "User not authenticated");
 
-    let userProjectWhere = { userId };
-    let projectWhere = {};
+    const BASE_URL = `${req.protocol}://${req.get("host")}`;
+
+    const userProjectWhere = { userId };
+    const projectWhere = {};
+
+    // -----------------------------
+    // Status Filter
+    // -----------------------------
+    if (status && status.toLowerCase() !== "all") {
+      userProjectWhere.status = status;
+    }
 
     // -----------------------------
     // GeoTagged Filter
@@ -114,16 +121,27 @@ const getProjectsByStatus = async (req, res) => {
       projectWhere.lng = { [Op.ne]: null };
     } else if (geoTagged === "false") {
       projectWhere[Op.or] = [{ lat: null }, { lng: null }];
-    } else {
-      if (!status) return resReqError(res, "Status is required");
-      userProjectWhere.status = status;
     }
 
     // -----------------------------
-    // Sector Filter (NEW)
+    // Sector Filter (ONLY FILTER, NOT INCLUDE)
     // -----------------------------
     if (sectorId) {
       projectWhere.sectorId = sectorId;
+    }
+
+    // -----------------------------
+    // Project Unique ID Filter
+    // -----------------------------
+    if (projectUniqueId) {
+      projectWhere.projectUniqueId = projectUniqueId;
+    }
+
+    // -----------------------------
+    // Year Filter (Direct Column)
+    // -----------------------------
+    if (year) {
+      projectWhere.year = year;
     }
 
     const projects = await db.userProjects.findAll({
@@ -133,39 +151,53 @@ const getProjectsByStatus = async (req, res) => {
           model: db.projects,
           required: true,
           where: projectWhere,
-          include: {
-            model: db.projectMilestones,
-            as: "projectMilestones",
-            include: {
-              model: db.milestoneAttachments,
-              as: "attachments",
+          include: [
+            {
+              model: db.projectMilestones,
+              as: "projectMilestones",
+              include: [
+                {
+                  model: db.milestoneAttachments,
+                  as: "attachments",
+                },
+              ],
             },
-          },
+          ],
         },
       ],
       order: [["createdAt", "DESC"]],
     });
 
-    const BASE_URL = `${req.protocol}://${req.get("host")}`;
-
+    // -----------------------------
+    // Optimize Attachment Mapping
+    // -----------------------------
     projects.forEach((userProject) => {
-      userProject.project.projectMilestones.forEach((milestone) => {
+      const project = userProject.project;
+      if (!project?.projectMilestones?.length) return;
+
+      project.projectMilestones.forEach((milestone) => {
         const imageAtt = [];
         let audioAtt = null;
         let videoAtt = null;
 
-        milestone.attachments.forEach((att) => {
-          const relativePath = att.filePath.split("uploads")[1];
-          const publicUrl = `${BASE_URL}/uploads${relativePath}`;
+        milestone.attachments?.forEach((att) => {
+          if (!att?.filePath) return;
+
+          const uploadIndex = att.filePath.indexOf("uploads");
+          if (uploadIndex === -1) return;
+
+          const publicUrl = `${BASE_URL}/${att.filePath
+            .substring(uploadIndex)
+            .replace(/\\/g, "/")}`;
 
           if (att.type === "image") imageAtt.push(publicUrl);
           if (att.type === "audio" && !audioAtt) audioAtt = publicUrl;
           if (att.type === "video" && !videoAtt) videoAtt = publicUrl;
         });
 
-        milestone.dataValues.imageAtt = imageAtt;
-        milestone.dataValues.audioAtt = audioAtt;
-        milestone.dataValues.videoAtt = videoAtt;
+        milestone.setDataValue("imageAtt", imageAtt);
+        milestone.setDataValue("audioAtt", audioAtt);
+        milestone.setDataValue("videoAtt", videoAtt);
 
         delete milestone.dataValues.attachments;
       });
@@ -178,16 +210,20 @@ const getProjectsByStatus = async (req, res) => {
           : geoTagged === "false"
           ? false
           : null,
-      status: geoTagged ? "ALL" : status,
-      sectorId: sectorId || null, // optional to return in response
+      status: status || "All",
+      sectorId: sectorId || null,
+      projectUniqueId: projectUniqueId || null,
+      year: year || null,
       projects,
     });
 
   } catch (error) {
-    console.error(error);
+    console.error("Error in getProjectsByStatus:", error);
     return resServerError(res, error);
   }
 };
+
+
 
 
 
@@ -277,21 +313,22 @@ const getAllAssignedProjects = async (req, res) => {
 const uploadMilestoneFiles = async (req, res) => {
   try {
     const files = req.files;
-    console.log("files------------",files)
-    const { projectId, milestoneId, status,lat,lng } = req.body;
+    const { projectId, milestoneId, projectStatus, lat, lng, progress } = req.body;
 
-    if (!projectId || !milestoneId) return res.status(400).json({ message: "projectId and milestoneId are required" });
-    if (!files || Object.keys(files).length === 0) return res.status(400).json({ message: "No files uploaded" });
+    if (!projectId || !milestoneId)
+      return resNotFound(res, { message: "projectId and milestoneId are required" });
+
+    if (!files || Object.keys(files).length === 0)
+      return resNotFound(res, { message: "No files uploaded" });
 
     const attachments = [];
 
-    // Images (multiple)
     if (files.image) {
       files.image.forEach((file) => {
         attachments.push({
           projectId,
           milestoneId,
-          status: status || null,
+          status: projectStatus || null,
           type: "image",
           filePath: file.path,
           createdAt: new Date(),
@@ -300,12 +337,11 @@ const uploadMilestoneFiles = async (req, res) => {
       });
     }
 
-    // Audio (single)
-    if (files.audio && files.audio[0]) {
+    if (files.audio?.[0]) {
       attachments.push({
         projectId,
         milestoneId,
-        status: status || null,
+        status: projectStatus || null,
         type: "audio",
         filePath: files.audio[0].path,
         createdAt: new Date(),
@@ -313,48 +349,57 @@ const uploadMilestoneFiles = async (req, res) => {
       });
     }
 
-    // Video (single)
-    if (files.video && files.video[0]) {
+    if (files.video?.[0]) {
       attachments.push({
         projectId,
         milestoneId,
-        status: status || null,
+        status: projectStatus || null,
         type: "video",
         filePath: files.video[0].path,
         createdAt: new Date(),
         updatedAt: new Date(),
       });
     }
-    
+
     let savedAttachments = [];
 
-if (attachments.length > 0) {
-  savedAttachments = await db.milestoneAttachments.bulkCreate(attachments, {
-    returning: true, 
-  });
-}
-
-if(lat && lng){
-  let project = await db.projects.findOne({
-    where:{
-      Id:projectId
+    if (attachments.length > 0) {
+      savedAttachments = await db.milestoneAttachments.bulkCreate(attachments, {
+        returning: true,
+      });
     }
-  })
-  await project.update({
-lat:lat,
-lng:lng
-  })
-}
-return resDocCreated(res, {
-  message: "Files uploaded successfully",
-  totalFiles: savedAttachments.length,
-  data: savedAttachments
-});
+
+    const updateData = {};
+
+    if (lat) updateData.lat = lat;
+    if (lng) updateData.lng = lng;
+    if (projectStatus) updateData.status = projectStatus;
+    if (progress !== undefined) updateData.progress = progress;
+
+    if (Object.keys(updateData).length > 0) {
+      await db.projects.update(updateData, {
+        where: { Id: projectId },
+      });
+    }
+
+    await db.projects.increment("visitCount", {
+      by: 1,
+      where: { Id: projectId },
+    });
+
+    return resDocCreated(res, {
+      message: "Files uploaded successfully",
+      totalFiles: savedAttachments.length,
+      data: savedAttachments,
+    });
+
   } catch (error) {
     console.error(error);
-    return resServerError(res,"Server Error")
+    return resServerError(res, "Server Error");
   }
 };
+
+
 
 
 

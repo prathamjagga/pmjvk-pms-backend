@@ -30,6 +30,8 @@ module.exports = (sequelize, DataTypes) => {
       status: DataTypes.STRING(25),
       unitCount:DataTypes.INTEGER,
       projectName:DataTypes.STRING(255),
+      year:DataTypes.STRING(4),
+      visitCount:DataTypes.INTEGER,
       lat: DataTypes.DECIMAL(9, 6),
       lng: DataTypes.DECIMAL(9, 6),
       address:DataTypes.TEXT,

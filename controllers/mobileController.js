@@ -15,7 +15,8 @@ const getDashboard = async (req, res) => {
     const userId = req?.user?.userId;
     if (!userId) return resReqError(res, "User not authenticated");
 
-    // Total Assigned (All records of user)
+    const BASE_URL = `${req.protocol}://${req.get("host")}`;
+
     const totalAssigned = await db.userProjects.count({
       where: { userId },
     });
@@ -59,11 +60,14 @@ const getDashboard = async (req, res) => {
       ],
     });
 
-    // Fetch user object
     const user = await db.users.findOne({
       where: { Id: userId },
-      attributes: { exclude: ["password"] }, // optional security
+      attributes: { exclude: ["password"] },
     });
+
+    if (user && user.profilePic) {
+      user.profilePic = `${BASE_URL}/${user.profilePic.replace(/\\/g, "/")}`;
+    }
 
     return resFound(res, {
       user,
@@ -80,6 +84,7 @@ const getDashboard = async (req, res) => {
     return resServerError(res, error);
   }
 };
+
 
 
 const getProjectsByStatus = async (req, res) => {
@@ -264,7 +269,7 @@ const uploadMilestoneFiles = async (req, res) => {
   try {
     const files = req.files;
     console.log("files------------",files)
-    const { projectId, milestoneId, status } = req.body;
+    const { projectId, milestoneId, status,lat,lng } = req.body;
 
     if (!projectId || !milestoneId) return res.status(400).json({ message: "projectId and milestoneId are required" });
     if (!files || Object.keys(files).length === 0) return res.status(400).json({ message: "No files uploaded" });
@@ -320,6 +325,17 @@ if (attachments.length > 0) {
   });
 }
 
+if(lat && lng){
+  let project = await db.projects.findOne({
+    where:{
+      Id:projectId
+    }
+  })
+  await project.update({
+lat:lat,
+lng:lng
+  })
+}
 return resDocCreated(res, {
   message: "Files uploaded successfully",
   totalFiles: savedAttachments.length,

@@ -60,14 +60,23 @@ const getDashboard = async (req, res) => {
       ],
     });
 
-    const user = await db.users.findOne({
+   const user = await db.users.findOne({
       where: { Id: userId },
       attributes: { exclude: ["password"] },
     });
 
-    if (user && user.profilePic) {
-      user.profilePic = `${BASE_URL}/${user.profilePic.replace(/\\/g, "/")}`;
-    }
+if (user && user.profilePath) {
+  const BASE_URL = `${req.protocol}://${req.get("host")}`;
+
+  // Extract only path after "uploads"
+  const uploadIndex = user.profilePath.indexOf("uploads");
+
+  if (uploadIndex !== -1) {
+    const relativePath = user.profilePath.substring(uploadIndex);
+    user.profilePath = `${BASE_URL}/${relativePath.replace(/\\/g, "/")}`;
+  }
+}
+
 
     return resFound(res, {
       user,

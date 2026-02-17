@@ -323,6 +323,9 @@ const uploadMilestoneFiles = async (req, res) => {
 
     const attachments = [];
 
+    // -----------------------------
+    // Prepare Attachments
+    // -----------------------------
     if (files.image) {
       files.image.forEach((file) => {
         attachments.push({
@@ -361,6 +364,9 @@ const uploadMilestoneFiles = async (req, res) => {
       });
     }
 
+    // -----------------------------
+    // Save Attachments
+    // -----------------------------
     let savedAttachments = [];
 
     if (attachments.length > 0) {
@@ -369,19 +375,34 @@ const uploadMilestoneFiles = async (req, res) => {
       });
     }
 
-    const updateData = {};
+    // -----------------------------
+    // Update Project (status, lat, lng)
+    // -----------------------------
+    const projectUpdateData = {};
 
-    if (lat) updateData.lat = lat;
-    if (lng) updateData.lng = lng;
-    if (projectStatus) updateData.status = projectStatus;
-    if (progress !== undefined) updateData.progress = progress;
+    if (lat) projectUpdateData.lat = lat;
+    if (lng) projectUpdateData.lng = lng;
+    if (projectStatus) projectUpdateData.status = projectStatus;
 
-    if (Object.keys(updateData).length > 0) {
-      await db.projects.update(updateData, {
+    if (Object.keys(projectUpdateData).length > 0) {
+      await db.projects.update(projectUpdateData, {
         where: { Id: projectId },
       });
     }
 
+    // -----------------------------
+    // Update Milestone Progress
+    // -----------------------------
+    if (progress !== undefined) {
+      await db.projectMilestones.update(
+        { progress },
+        { where: { Id: milestoneId, projectId } }
+      );
+    }
+
+    // -----------------------------
+    // Increment Project Visit Count
+    // -----------------------------
     await db.projects.increment("visitCount", {
       by: 1,
       where: { Id: projectId },
@@ -398,6 +419,7 @@ const uploadMilestoneFiles = async (req, res) => {
     return resServerError(res, "Server Error");
   }
 };
+
 
 
 

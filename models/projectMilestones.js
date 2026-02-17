@@ -10,6 +10,10 @@ module.exports = (sequelize, DataTypes) => {
      */
     static associate(models) {
       // define association here
+      projectMilestones.hasMany(models.milestoneAttachments, {
+        foreignKey: "milestoneId",
+        as: "attachments",
+      });
     }
   }
   projectMilestones.init(
@@ -27,9 +31,9 @@ module.exports = (sequelize, DataTypes) => {
       milestoneName: DataTypes.STRING(150),
       milestoneDescription: DataTypes.TEXT,
       milestoneDate: DataTypes.DATE,
-      status:DataTypes.STRING(20),
-      createdBy:DataTypes.STRING(15),
-      updatedBy:DataTypes.STRING(15),
+      status: DataTypes.STRING(20),
+      createdBy: DataTypes.STRING(15),
+      updatedBy: DataTypes.STRING(15),
     },
     {
       sequelize,

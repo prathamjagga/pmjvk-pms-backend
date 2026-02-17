@@ -1,7 +1,7 @@
 const mobileController = require("../controllers/mobileController");
 const routes = require("express").Router();
 const authMiddleware = require("../middlewares/authMiddleware");
-const getMulterUpload = require("../middlewares/uploadFiles");
+const {getMulterUpload} = require("../middlewares/uploadFiles");
 const {
   resPaginationDoc,
   resFound,
@@ -12,5 +12,4 @@ routes.get("/dashboard",authMiddleware,mobileController.getDashboard);
 routes.get("/getProjectByStatus",authMiddleware,mobileController.getProjectsByStatus);
 routes.get("/getAllAssignedProjects",authMiddleware,mobileController.getAllAssignedProjects);
 routes.post("/uploadMilestoneFiles", getMulterUpload(), mobileController.uploadMilestoneFiles);
-
 module.exports = routes;

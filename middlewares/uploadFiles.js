@@ -58,5 +58,46 @@ function getMulterUpload() {
     { name: "video", maxCount: 1 },
   ]);
 }
+function getProfileUpload() {
+  const storage = multer.diskStorage({
+    destination: async function (req, file, cb) {
+      try {
+        const userId = req.user?.userId; 
+        if (!userId) {
+          return cb(new Error("User not authenticated"));
+        }
 
-module.exports = getMulterUpload;
+        const user = await db.users.findByPk(userId);
+        if (!user) {
+          return cb(new Error("User not found"));
+        }
+
+        const year = new Date().getFullYear();
+
+        const dir = path.join(
+          __dirname,
+          "..",
+          "uploads",
+          year.toString(),
+          userId.toString(),
+          "Profile"
+        );
+
+        fs.mkdirSync(dir, { recursive: true });
+
+        cb(null, dir);
+      } catch (err) {
+        cb(err);
+      }
+    },
+
+    filename: function (req, file, cb) {
+      const ext = path.extname(file.originalname);
+      const fileName = "profile-" + Date.now() + ext;
+      cb(null, fileName);
+    },
+  });
+
+  return multer({ storage }).single("profilePic");
+}
+module.exports = {getMulterUpload,getProfileUpload};

@@ -32,6 +32,9 @@ module.exports = (sequelize, DataTypes) => {
         type: DataTypes.BOOLEAN,
         defaultValue: true,
       },
+       profilePath: {
+        type: DataTypes.TEXT,
+      },
     },
     {
       sequelize,

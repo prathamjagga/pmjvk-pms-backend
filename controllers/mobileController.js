@@ -20,7 +20,6 @@ const getDashboard = async (req, res) => {
   }
 };
 
-
 const getProjectsByStatus = async (req, res) => {
   try {
     const userId = req?.user?.userId;
@@ -41,6 +40,8 @@ const getProjectsByStatus = async (req, res) => {
     return resServerError(res, error);
   }
 };
+
+
 
 
 

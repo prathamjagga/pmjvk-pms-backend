@@ -10,6 +10,13 @@ module.exports = (sequelize, DataTypes) => {
      */
     static associate(models) {
       // define association here
+      projects.hasMany(models.userProjects, {
+        foreignKey: "projectId",
+      });
+      projects.hasMany(models.projectMilestones, {
+        foreignKey: "projectId",
+        as: "projectMilestones",
+      });
     }
   }
   projects.init(
@@ -28,15 +35,13 @@ module.exports = (sequelize, DataTypes) => {
       sectorId: DataTypes.STRING(15),
       projectTypeId: DataTypes.STRING(15),
       status: DataTypes.STRING(25),
-      unitCount:DataTypes.INTEGER,
-      projectName:DataTypes.STRING(255),
-      year:DataTypes.STRING(4),
-      visitCount:DataTypes.INTEGER,
+      unitCount: DataTypes.INTEGER,
+      projectName: DataTypes.STRING(255),
       lat: DataTypes.DECIMAL(9, 6),
       lng: DataTypes.DECIMAL(9, 6),
-      address:DataTypes.TEXT,
-      createdBy:DataTypes.STRING(15),
-      updatedBy:DataTypes.STRING(15),
+      address: DataTypes.TEXT,
+      createdBy: DataTypes.STRING(15),
+      updatedBy: DataTypes.STRING(15),
     },
     {
       sequelize,

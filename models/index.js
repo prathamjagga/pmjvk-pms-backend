@@ -48,45 +48,4 @@ db.sequelize = sequelize;
 db.Sequelize = Sequelize;
 
 
-db.projects = require("./projects")(sequelize, DataTypes);
-db.projectMilestones = require("./projectMilestones")(sequelize, DataTypes);
-db.users = require("./users")(sequelize, DataTypes);
-db.userProjects = require("./userProjects")(sequelize, DataTypes);
-db.otps = require("./otps")(sequelize, DataTypes);
-db.milestoneAttachments = require("./milestoneAttachments")(sequelize, DataTypes);
-db.sectors = require("./sectors")(sequelize, DataTypes);
-
-
-db.projects.hasMany(db.projectMilestones, {
-  foreignKey: "projectId",
-  as: "projectMilestones",
-});
-db.projects.hasMany(db.userProjects, {
-  foreignKey: "projectId",
-});
-db.projects.belongsTo(db.sectors, {
-  foreignKey: "sectorId",
-  as: "sector"
-});
-
-db.sectors.hasMany(db.projects, {
-  foreignKey: "sectorId",
-  as: "projects"
-});
-db.userProjects.belongsTo(db.projects, {
-  foreignKey: "projectId",
-});
-db.users.hasMany(db.userProjects, {
-        foreignKey: "userId",
-      });
-
-db.userProjects.belongsTo(db.users, {
-        foreignKey: "userId",
-      }); 
-      
-db.projectMilestones.hasMany(db.milestoneAttachments,{
-  foreignKey:"milestoneId",
-  as:"attachments",
-});
-
 module.exports = db;

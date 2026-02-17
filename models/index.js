@@ -48,48 +48,4 @@ db.sequelize = sequelize;
 db.Sequelize = Sequelize;
 
 
-db.projects = require("./projects")(sequelize, DataTypes);
-db.projectMilestones = require("./projectMilestones")(sequelize, DataTypes);
-db.users = require("./users")(sequelize, DataTypes);
-db.userProjects = require("./userProjects")(sequelize, DataTypes);
-db.otps = require("./otps")(sequelize, DataTypes);
-db.milestoneAttachments = require("./milestoneAttachments")(sequelize, DataTypes);
-db.sectors = require("./sectors")(sequelize, DataTypes);
-db.lineMinisteries = require("./lineMinisteries")(sequelize, DataTypes);
-db.organizationTypes = require("./organizationTypes")(sequelize, DataTypes);
-db.promoterTypes = require("./promoterTypes")(sequelize, DataTypes);
-db.projectTypes = require("./projectTypes")(sequelize, DataTypes);
-db.projectSchemes = require("./projectSchemes")(sequelize, DataTypes);
-db.financialYears = require("./financialYears")(sequelize, DataTypes);
-db.states = require("./states")(sequelize, DataTypes);
-db.districts = require("./districts.js")(sequelize, DataTypes);
-db.blocks = require("./blocks")(sequelize, DataTypes);
-db.areaTypes = require("./areaTypes")(sequelize, DataTypes);
-db.tenderStatuses = require("./tenderStatuses")(sequelize, DataTypes);
-db.tenderTypes = require("./tenderTypes")(sequelize, DataTypes);
-
-
-db.projects.hasMany(db.projectMilestones, {
-  foreignKey: "projectId",
-  as: "projectMilestones",
-});
-db.projects.hasMany(db.userProjects, {
-  foreignKey: "projectId",
-});
-db.userProjects.belongsTo(db.projects, {
-  foreignKey: "projectId",
-});
-db.users.hasMany(db.userProjects, {
-  foreignKey: "userId",
-});
-
-db.userProjects.belongsTo(db.users, {
-  foreignKey: "userId",
-});
-
-db.projectMilestones.hasMany(db.milestoneAttachments, {
-  foreignKey: "milestoneId",
-  as: "attachments",
-});
-
 module.exports = db;

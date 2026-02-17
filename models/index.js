@@ -71,6 +71,8 @@ db.blocks = require("./blocks")(sequelize, DataTypes);
 db.areaTypes = require("./areaTypes")(sequelize, DataTypes);
 db.tenderStatuses = require("./tenderStatuses")(sequelize, DataTypes);
 db.tenderTypes = require("./tenderTypes")(sequelize, DataTypes);
+db.landAreaUnits = require("./landAreaUnits")(sequelize, DataTypes);
+db.vouchers = require("./vouchers")(sequelize, DataTypes);
 
 
 db.projects.hasMany(db.projectMilestones, {
@@ -202,7 +204,7 @@ db.projects.belongsTo(db.blocks, {
   as: "block",
 });
 
-db.projects.belongsTo(db.projectTenures, {
+db.projects.belongsTo(db.financialYears, {
   foreignKey: "projectTenureFromFYID",
   as: "projectTenureFrom",
 });

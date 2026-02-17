@@ -30,11 +30,11 @@ module.exports = (sequelize, DataTypes) => {
       },
 
       // Foreign keys (UUID strings, length 15)
-      organisationTypeId: DataTypes.STRING(15),
+      organizationTypeId: DataTypes.STRING(15),
       promoterTypeId: DataTypes.STRING(15),
       implementingLineMinistryId: DataTypes.STRING(15),
 
-      // Contact / organisation details
+      // Contact / organization details
       promoterName: DataTypes.STRING,
       websiteURL: DataTypes.STRING,
       divisionName: DataTypes.STRING,

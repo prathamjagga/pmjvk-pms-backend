@@ -9,14 +9,7 @@ module.exports = (sequelize, DataTypes) => {
      * The `models/index` file will call this method automatically.
      */
     static associate(models) {
-      // define association here
-      projects.hasMany(models.userProjects, {
-        foreignKey: "projectId",
-      });
-      projects.hasMany(models.projectMilestones, {
-        foreignKey: "projectId",
-        as: "projectMilestones",
-      });
+      // Associations are defined centrally in models/index.js
     }
   }
   projects.init(
@@ -31,15 +24,58 @@ module.exports = (sequelize, DataTypes) => {
         primaryKey: true,
       },
       projectUniqueId: DataTypes.STRING(12),
+      // Foreign keys (UUID strings, length 15)
       districtId: DataTypes.STRING(15),
       sectorId: DataTypes.STRING(15),
       projectTypeId: DataTypes.STRING(15),
+      projectSchemeId: DataTypes.STRING(15),
+      areaTypeId: DataTypes.STRING(15),
+      blockId: DataTypes.STRING(15),
+      projectTenureFromFYID: DataTypes.STRING(15),
+      projectTenureTillFY: DataTypes.STRING(15),
+
+      // Core project details
       status: DataTypes.STRING(25),
-      unitCount: DataTypes.INTEGER,
+      projectClassification: DataTypes.STRING,
+      howManyLocations: DataTypes.STRING,
       projectName: DataTypes.STRING(255),
+
+      // Location
       lat: DataTypes.DECIMAL(9, 6),
       lng: DataTypes.DECIMAL(9, 6),
       address: DataTypes.TEXT,
+      pincode: DataTypes.INTEGER,
+
+      // Units and costs
+      unitCount: DataTypes.INTEGER,
+      nUnits: DataTypes.FLOAT,
+      unitCost: DataTypes.FLOAT,
+
+      // Dates and duration
+      projectStartDate: DataTypes.DATE,
+      expectedCompletionDate: DataTypes.DATE,
+      projectDurationMonths: DataTypes.INTEGER,
+
+      // Financial / economic indicators
+
+      // Booleans / flags
+      hasActiveTenders: DataTypes.BOOLEAN,
+      isProposal: {
+        type: DataTypes.BOOLEAN,
+        defaultValue: true,
+      },
+
+      // Misc details
+      proposingDeptName: DataTypes.STRING,
+      projectDescription: DataTypes.TEXT,
+      beneficiaryDetail: DataTypes.TEXT,
+      likelyNumberOfBeneficaries: DataTypes.FLOAT,
+      likelyNumberOfEmployeementGenerated: DataTypes.FLOAT,
+
+      // JSON data
+      monthlyProgressJson: DataTypes.JSON,
+
+      // Audit
       createdBy: DataTypes.STRING(15),
       updatedBy: DataTypes.STRING(15),
     },

@@ -5,7 +5,9 @@ const utils = require("../utils/generateUniqueId");
 module.exports = (sequelize, DataTypes) => {
   class users extends Model {
     static associate(models) {
-      
+      users.hasMany(models.userProjects, {
+        foreignKey: "userId",
+      });
     }
   }
 

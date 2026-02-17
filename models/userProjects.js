@@ -5,7 +5,12 @@ const utils = require("../utils/generateUniqueId");
 module.exports = (sequelize, DataTypes) => {
   class userProjects extends Model {
     static associate(models) {
-      
+      userProjects.belongsTo(models.projects, {
+        foreignKey: "projectId",
+      });
+      userProjects.belongsTo(models.users, {
+        foreignKey: "userId",
+      });
     }
   }
 

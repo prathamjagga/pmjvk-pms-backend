@@ -48,7 +48,6 @@ db.sequelize = sequelize;
 db.Sequelize = Sequelize;
 
 
-<<<<<<< HEAD
 db.projects = require("./projects")(sequelize, DataTypes);
 db.projectMilestones = require("./projectMilestones")(sequelize, DataTypes);
 db.projectLandDetails = require("./projectLandDetails")(sequelize, DataTypes);
@@ -215,6 +214,4 @@ db.projects.belongsTo(db.financialYears, {
   as: "projectTenureTillFinancialYear",
 });
 
-=======
->>>>>>> 40e9ae6cec18d73742c4cfdc438966bb9f95a1a9
 module.exports = db;

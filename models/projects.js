@@ -9,18 +9,7 @@ module.exports = (sequelize, DataTypes) => {
      * The `models/index` file will call this method automatically.
      */
     static associate(models) {
-<<<<<<< HEAD
       // Associations are defined centrally in models/index.js
-=======
-      // define association here
-      projects.hasMany(models.userProjects, {
-        foreignKey: "projectId",
-      });
-      projects.hasMany(models.projectMilestones, {
-        foreignKey: "projectId",
-        as: "projectMilestones",
-      });
->>>>>>> 40e9ae6cec18d73742c4cfdc438966bb9f95a1a9
     }
   }
   projects.init(

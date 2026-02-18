@@ -9,7 +9,65 @@ module.exports = (sequelize, DataTypes) => {
      * The `models/index` file will call this method automatically.
      */
     static associate(models) {
-      // Associations are defined centrally in models/index.js
+      projects.hasMany(models.projectMilestones, {
+        foreignKey: "projectId",
+        as: "projectMilestones",
+      });
+      projects.hasOne(models.projectLandDetails, {
+        foreignKey: "projectId",
+        as: "landDetails",
+      });
+      projects.hasOne(models.projectContactDetails, {
+        foreignKey: "projectId",
+        as: "contactDetails",
+      });
+      projects.hasOne(models.projectTenderDetails, {
+        foreignKey: "projectId",
+        as: "tenderDetails",
+      });
+      projects.hasOne(models.projectFinancialDetails, {
+        foreignKey: "projectId",
+        as: "financialDetails",
+      });
+      projects.hasMany(models.projectFundingPartners, {
+        foreignKey: "projectId",
+        as: "fundingPartners",
+      });
+      projects.hasMany(models.userProjects, {
+        foreignKey: "projectId",
+      });
+      projects.belongsTo(models.districts, {
+        foreignKey: "districtId",
+        as: "district",
+      });
+      projects.belongsTo(models.sectors, {
+        foreignKey: "sectorId",
+        as: "sector",
+      });
+      projects.belongsTo(models.projectTypes, {
+        foreignKey: "projectTypeId",
+        as: "projectType",
+      });
+      projects.belongsTo(models.projectSchemes, {
+        foreignKey: "projectSchemeId",
+        as: "projectScheme",
+      });
+      projects.belongsTo(models.areaTypes, {
+        foreignKey: "areaTypeId",
+        as: "areaType",
+      });
+      projects.belongsTo(models.blocks, {
+        foreignKey: "blockId",
+        as: "block",
+      });
+      projects.belongsTo(models.financialYears, {
+        foreignKey: "projectTenureFromFYID",
+        as: "projectTenureFrom",
+      });
+      projects.belongsTo(models.financialYears, {
+        foreignKey: "projectTenureTillFY",
+        as: "projectTenureTillFinancialYear",
+      });
     }
   }
   projects.init(
@@ -63,6 +121,12 @@ module.exports = (sequelize, DataTypes) => {
       isProposal: {
         type: DataTypes.BOOLEAN,
         defaultValue: true,
+      },
+
+      year: DataTypes.STRING(4),
+      visitCount: {
+        type: DataTypes.INTEGER,
+        defaultValue: 0,
       },
 
       // Misc details

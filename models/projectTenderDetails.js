@@ -10,7 +10,17 @@ module.exports = (sequelize, DataTypes) => {
      * The `models/index` file will call this method automatically.
      */
     static associate(models) {
-      // Associations are defined centrally in models/index.js
+      projectTenderDetails.belongsTo(models.projects, {
+        foreignKey: "projectId",
+      });
+      projectTenderDetails.belongsTo(models.tenderTypes, {
+        foreignKey: "tenderTypeId",
+        as: "tenderType",
+      });
+      projectTenderDetails.belongsTo(models.tenderStatuses, {
+        foreignKey: "tenderStatusId",
+        as: "tenderStatus",
+      });
     }
   }
 

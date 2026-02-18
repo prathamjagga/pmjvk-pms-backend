@@ -5,7 +5,9 @@ const utils = require("../utils/generateUniqueId");
 module.exports = (sequelize, DataTypes) => {
   class milestoneAttachments extends Model {
     static associate(models) {
-      // associations
+      milestoneAttachments.belongsTo(models.projectMilestones, {
+        foreignKey: "milestoneId",
+      });
     }
   }
 

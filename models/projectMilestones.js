@@ -9,7 +9,9 @@ module.exports = (sequelize, DataTypes) => {
      * The `models/index` file will call this method automatically.
      */
     static associate(models) {
-      // define association here
+      projectMilestones.belongsTo(models.projects, {
+        foreignKey: "projectId",
+      });
       projectMilestones.hasMany(models.milestoneAttachments, {
         foreignKey: "milestoneId",
         as: "attachments",
@@ -32,6 +34,10 @@ module.exports = (sequelize, DataTypes) => {
       milestoneDescription: DataTypes.TEXT,
       milestoneDate: DataTypes.DATE,
       status: DataTypes.STRING(20),
+      progress: {
+        type: DataTypes.INTEGER,
+        defaultValue: 0,
+      },
       createdBy: DataTypes.STRING(15),
       updatedBy: DataTypes.STRING(15),
     },

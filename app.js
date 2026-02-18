@@ -1,0 +1,26 @@
+let path = require("path");
+let db = require("./models");
+let routes = require("./routes");
+const express = require("express");
+const app = express();
+app.set("view engine", "ejs");
+// middleware for retriving request body
+app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
+app.use("/uploads", express.static(path.join(__dirname, "uploads")));
+
+app.use("/api/v1/voucher",routes.vouchers );
+app.use("/api/v1/project",routes.projects );
+app.use("/api/v1/login",routes.login );
+app.use("/api/v1/mobile",routes.mobile );
+app.use("/api/v1/master",routes.master );
+app.use("/api/v1/user",routes.user );
+
+
+const PORT = '3000';
+const HOST = '0.0.0.0';
+app.listen(PORT, HOST, () => {
+  console.log(
+    `Pmjvk backend server is running on port http://${HOST}:${PORT}`
+  );
+});

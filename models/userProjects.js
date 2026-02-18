@@ -1,0 +1,49 @@
+"use strict";
+const { Model } = require("sequelize");
+const utils = require("../utils/generateUniqueId");
+
+module.exports = (sequelize, DataTypes) => {
+  class userProjects extends Model {
+    static associate(models) {
+      userProjects.belongsTo(models.projects, {
+        foreignKey: "projectId",
+      });
+      userProjects.belongsTo(models.users, {
+        foreignKey: "userId",
+      });
+    }
+  }
+
+  userProjects.init(
+    {
+      Id: {
+        type: DataTypes.STRING(15),
+        allowNull: false,
+        defaultValue: () => utils.genrateUUI(),
+        primaryKey: true,
+      },
+
+      userId: {
+        type: DataTypes.STRING(15),
+        allowNull: false,
+      },
+
+      projectId: {
+        type: DataTypes.STRING(15),
+        allowNull: false,
+      },
+
+      status: {
+        type: DataTypes.STRING(25),
+        defaultValue: "ASSIGNED",
+      },
+    },
+    {
+      sequelize,
+      modelName: "userProjects",
+      tableName: "userProjects",
+    }
+  );
+
+  return userProjects;
+};

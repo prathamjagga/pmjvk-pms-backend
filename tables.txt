@@ -1,0 +1,504 @@
+"use strict";
+module.exports = {
+  async up(queryInterface, Sequelize) {
+    
+    await queryInterface.createTable("states", {
+      Id: { type: Sequelize.STRING(15), allowNull: false, primaryKey: true},
+      lgdStateCode: Sequelize.STRING(10),
+      stateName: Sequelize.STRING(100),
+      capital: Sequelize.STRING(100),
+      isActive: Sequelize.BOOLEAN,
+      createdAt: { allowNull: false, type: Sequelize.DATE },
+      updatedAt: { allowNull: false, type: Sequelize.DATE },
+    });
+
+    await queryInterface.createTable("districts", {
+      Id: { type: Sequelize.STRING(15), allowNull: false, primaryKey: true},
+      lgdDistrictCode: Sequelize.STRING(10),
+      districtName: Sequelize.STRING(100),
+      stateId: Sequelize.STRING(15),
+      isMcaDistrict: Sequelize.BOOLEAN,
+      isActive: Sequelize.BOOLEAN,
+      createdAt: { allowNull: false, type: Sequelize.DATE },
+      updatedAt: { allowNull: false, type: Sequelize.DATE },
+    });
+
+    await queryInterface.createTable("blocks", {
+      Id: { type: Sequelize.STRING(15), allowNull: false, primaryKey: true},
+      lgdBlockCode: Sequelize.STRING(10),
+      blockName: Sequelize.STRING(100),
+      districtId: Sequelize.STRING(15),
+      blockType: Sequelize.STRING(50),
+      isMcaBlock: Sequelize.BOOLEAN,
+      isActive: Sequelize.BOOLEAN,
+      createdAt: { allowNull: false, type: Sequelize.DATE },
+      updatedAt: { allowNull: false, type: Sequelize.DATE },
+    });
+
+    await queryInterface.createTable("villages", {
+      Id: { type: Sequelize.STRING(15), allowNull: false, primaryKey: true},
+      lgdVillageCode: Sequelize.STRING(15),
+      villageName: Sequelize.STRING(100),
+      blockId: Sequelize.STRING(15),
+      villageType: Sequelize.STRING(50),
+      population: Sequelize.INTEGER,
+      minorityPopulation: Sequelize.INTEGER,
+      isMcaVillage: Sequelize.BOOLEAN,
+      isActive: Sequelize.BOOLEAN,
+      createdAt: { allowNull: false, type: Sequelize.DATE },
+      updatedAt: { allowNull: false, type: Sequelize.DATE },
+    });
+
+    await queryInterface.createTable("roles", {
+      Id: { type: Sequelize.STRING(15), allowNull: false, primaryKey: true },
+      name: Sequelize.STRING(30),
+      isActive: Sequelize.BOOLEAN,
+      description: Sequelize.STRING(255),
+      createdAt: { allowNull: false, type: Sequelize.DATE },
+      updatedAt: { allowNull: false, type: Sequelize.DATE },
+    });
+
+    await queryInterface.createTable("implementingAgency", {
+      Id: { type: Sequelize.STRING(15), allowNull: false, primaryKey: true},
+      agencyCode: Sequelize.STRING(50),
+      agencyName: Sequelize.STRING(200),
+      agencyType: Sequelize.STRING(50),
+      registrationNumber: Sequelize.STRING(100),
+      panNumber: Sequelize.STRING(20),
+      tanNumber: Sequelize.STRING(20),
+      contactPerson: Sequelize.STRING(200),
+      mobile: Sequelize.STRING(15),
+      email: Sequelize.STRING(255),
+      address: Sequelize.TEXT,
+      stateId: Sequelize.STRING(15),
+      districtId: Sequelize.STRING(15),
+      bankName: Sequelize.STRING(200),
+      bankAccountNumber: Sequelize.STRING(50),
+      bankIfscCode: Sequelize.STRING(20),
+      bankBranch: Sequelize.STRING(200),
+      isActive: Sequelize.BOOLEAN,
+      blacklisted: Sequelize.BOOLEAN,
+      blacklistReason: Sequelize.TEXT,
+      createdBy: Sequelize.STRING(15),
+      updatedBy: Sequelize.STRING(15),
+      createdAt: { allowNull: false, type: Sequelize.DATE },
+      updatedAt: { allowNull: false, type: Sequelize.DATE },
+    });
+
+    await queryInterface.createTable("schemes", {
+      Id: { type: Sequelize.STRING(15), allowNull: false, primaryKey: true},
+      schemeCode: Sequelize.STRING(50),
+      schemeName: Sequelize.STRING(200),
+      startDate: Sequelize.DATEONLY,
+      endDate: Sequelize.DATEONLY,
+      financialYear: Sequelize.STRING(10),
+      centralSharePercentage: Sequelize.DECIMAL(5,2),
+      stateSharePercentage: Sequelize.DECIMAL(5,2),
+      totalAllocation: Sequelize.DECIMAL(15,2),
+      isActive: Sequelize.BOOLEAN,
+      createdBy: Sequelize.STRING(15),
+      updatedBy: Sequelize.STRING(15),
+      createdAt: { allowNull: false, type: Sequelize.DATE },
+      updatedAt: { allowNull: false, type: Sequelize.DATE },
+    });
+
+    await queryInterface.createTable("sectors", {
+      Id: { type: Sequelize.STRING(15), allowNull: false, primaryKey: true},
+      sectorCode: Sequelize.STRING(20),
+      sectorName: Sequelize.STRING(200),
+      description: Sequelize.TEXT,
+      isActive: Sequelize.BOOLEAN,
+      createdBy: Sequelize.STRING(15),
+      updatedBy: Sequelize.STRING(15),
+      createdAt: { allowNull: false, type: Sequelize.DATE },
+      updatedAt: { allowNull: false, type: Sequelize.DATE },
+    });
+
+    await queryInterface.createTable("projectType", {
+      Id: { type: Sequelize.STRING(15), allowNull: false, primaryKey: true},
+      sectorId: Sequelize.STRING(15),
+      projectType: Sequelize.STRING(200),
+      description: Sequelize.TEXT,
+      isActive: Sequelize.BOOLEAN,
+      createdBy: Sequelize.STRING(15),
+      updatedBy: Sequelize.STRING(15),
+      createdAt: { allowNull: false, type: Sequelize.DATE },
+      updatedAt: { allowNull: false, type: Sequelize.DATE },
+    });
+
+    await queryInterface.createTable("users", {
+      Id: { type: Sequelize.STRING(15), allowNull: false, primaryKey: true },
+      firstName: Sequelize.STRING(30),
+      lastName: Sequelize.STRING(30),
+      username: Sequelize.STRING(50),
+      emailAddress: Sequelize.STRING(100),
+      contactNumber: Sequelize.STRING(12),
+      altContactNumber: Sequelize.STRING(12),
+      roleId: Sequelize.STRING(15),
+      isActive: Sequelize.BOOLEAN,
+      addLine1: Sequelize.STRING(50),
+      addLine2: Sequelize.STRING(50),
+      city: Sequelize.STRING(50),
+      pincode: Sequelize.INTEGER,
+      stateId: Sequelize.STRING(15),
+      createdAt: { allowNull: false, type: Sequelize.DATE },
+      updatedAt: { allowNull: false, type: Sequelize.DATE },
+    });
+
+    await queryInterface.createTable("userRoles", {
+      Id: { type: Sequelize.STRING(15), allowNull: false, primaryKey: true},
+      userId: Sequelize.STRING(15),
+      roleId: Sequelize.STRING(15),
+      stateId: Sequelize.STRING(15),
+      districtId: Sequelize.STRING(15),
+      agencyId: Sequelize.STRING(15),
+      isPrimary: Sequelize.BOOLEAN,
+      isActive: Sequelize.BOOLEAN,
+      createdAt: { allowNull: false, type: Sequelize.DATE },
+      updatedAt: { allowNull: false, type: Sequelize.DATE },
+    });
+
+    await queryInterface.createTable("userActivityLogs", {
+      Id: { type: Sequelize.STRING(15), allowNull: false, primaryKey: true},
+      userId: Sequelize.STRING(15),
+      userRoleId: Sequelize.STRING(15),
+      activityType: Sequelize.STRING(100),
+      module: Sequelize.STRING(100),
+      action: Sequelize.STRING(100),
+      ipAddress: Sequelize.STRING(45),
+      userAgent: Sequelize.TEXT,
+      createdAt: { allowNull: false, type: Sequelize.DATE },
+      updatedAt: { allowNull: false, type: Sequelize.DATE },
+    });
+
+    await queryInterface.createTable("projects", {
+      Id: { type: Sequelize.STRING(15), allowNull: false, primaryKey: true}, // 
+      projectCode: Sequelize.STRING(50),
+      projectTitle: Sequelize.STRING(500),
+      schemeId: Sequelize.STRING(15),
+      sectorId: Sequelize.STRING(15),
+      projectTypeId: Sequelize.STRING(15),
+      stateId: Sequelize.STRING(15),
+      districtId: Sequelize.STRING(15),
+      blockId: Sequelize.STRING(15),
+      villageId: Sequelize.STRING(15),
+      projectLocation: Sequelize.STRING(1000),
+      latitude: Sequelize.DECIMAL(10,8),
+      longitude: Sequelize.DECIMAL(11,8),
+      estimatedCost: Sequelize.DECIMAL(15,2),
+      sanctionedAmount: Sequelize.DECIMAL(15,2),
+      centralShareAmount: Sequelize.DECIMAL(15,2),
+      stateShareAmount: Sequelize.DECIMAL(15,2),
+      projectDurationMonths: Sequelize.INTEGER,
+      startDate: Sequelize.DATEONLY,
+      targetCompletionDate: Sequelize.DATEONLY,
+      actualCompletionDate: Sequelize.DATEONLY,
+      projectStatus: Sequelize.STRING(50),
+      beneficiaryCount: Sequelize.INTEGER,
+      minorityBeneficiaryCount: Sequelize.INTEGER,
+      isDropoutRehab: Sequelize.BOOLEAN,
+      isProposal: Sequelize.BOOLEAN,
+      isFemaleBeneficiaryFocus: Sequelize.BOOLEAN,
+      createdBy: Sequelize.STRING(15),
+      updatedBy: Sequelize.STRING(15),
+      createdAt: { allowNull: false, type: Sequelize.DATE },
+      updatedAt: { allowNull: false, type: Sequelize.DATE },
+    });
+
+    await queryInterface.createTable("projectSanctions", {
+      Id: { type: Sequelize.STRING(15), allowNull: false, primaryKey: true},
+      projectId: Sequelize.STRING(15),
+      sanctionOrderNumber: Sequelize.STRING(100),
+      sanctionOrderDate: Sequelize.DATEONLY,
+      sanctionAmount: Sequelize.DECIMAL(15,2),
+      centralShare: Sequelize.DECIMAL(15,2),
+      stateShare: Sequelize.DECIMAL(15,2),
+      releasePhase: Sequelize.STRING(50),
+      sanctionedBy: Sequelize.STRING(15),
+      sanctionRemarks: Sequelize.TEXT,
+      isReleased: Sequelize.BOOLEAN,
+      releaseDate: Sequelize.DATEONLY,
+      createdAt: { allowNull: false, type: Sequelize.DATE },
+      updatedAt: { allowNull: false, type: Sequelize.DATE },
+    });
+
+    await queryInterface.createTable("projectImplementingAgency", {
+      Id: { type: Sequelize.STRING(15), allowNull: false, primaryKey: true},
+      projectId: Sequelize.STRING(15),
+      agencyId: Sequelize.STRING(15),
+      assignmentType: Sequelize.STRING(50),
+      assignedDate: Sequelize.DATEONLY,
+      contractNumber: Sequelize.STRING(100),
+      contractDate: Sequelize.DATEONLY,
+      contractAmount: Sequelize.DECIMAL(15,2),
+      contractStartDate: Sequelize.DATEONLY,
+      contractEndDate: Sequelize.DATEONLY,
+      responsibilities: Sequelize.TEXT,
+      assignedBy: Sequelize.STRING(15),
+      isActive: Sequelize.BOOLEAN,
+      createdAt: { allowNull: false, type: Sequelize.DATE },
+      updatedAt: { allowNull: false, type: Sequelize.DATE },
+    });
+
+    await queryInterface.createTable("sectorAllocations", {
+      Id: { type: Sequelize.STRING(15), allowNull: false, primaryKey: true},
+      sectorId: Sequelize.STRING(15),
+      stateId: Sequelize.STRING(15),
+      districtId: Sequelize.STRING(15),
+      financialYear: Sequelize.STRING(10),
+      totalAllocation: Sequelize.DECIMAL(15,2),
+      centralShare: Sequelize.DECIMAL(15,2),
+      stateShare: Sequelize.DECIMAL(15,2),
+      allocationDate: Sequelize.DATEONLY,
+      allocatedBy: Sequelize.STRING(15),
+      isApproved: Sequelize.BOOLEAN,
+      approvedBy: Sequelize.STRING(15),
+      approvedDate: Sequelize.DATE,
+      createdAt: { allowNull: false, type: Sequelize.DATE },
+      updatedAt: { allowNull: false, type: Sequelize.DATE },
+    });
+    
+    await queryInterface.createTable("projectMilestones", {
+      Id: { type: Sequelize.STRING(15), allowNull: false, primaryKey: true},
+      projectId: Sequelize.STRING(15),
+      milestoneCode: Sequelize.STRING(50),
+      milestoneName: Sequelize.STRING(200),
+      description: Sequelize.TEXT,
+      plannedStartDate: Sequelize.DATEONLY,
+      plannedEndDate: Sequelize.DATEONLY,
+      actualStartDate: Sequelize.DATEONLY,
+      actualEndDate: Sequelize.DATEONLY,
+      completionPercentage: Sequelize.DECIMAL(5,2),
+      status: Sequelize.STRING(50),
+      estimatedCost: Sequelize.DECIMAL(15,2),
+      actualCost: Sequelize.DECIMAL(15,2),
+      remarks: Sequelize.TEXT,
+      createdBy: Sequelize.STRING(15),
+      updatedBy: Sequelize.STRING(15),
+      createdAt: { allowNull: false, type: Sequelize.DATE },
+      updatedAt: { allowNull: false, type: Sequelize.DATE },
+    });
+
+    await queryInterface.createTable("visits", {
+      Id: { type: Sequelize.STRING(15), allowNull: false, primaryKey: true},
+      projectId: Sequelize.STRING(15),
+      visitDate: Sequelize.DATEONLY,
+      visitType: Sequelize.STRING(50),
+      visitBy: Sequelize.STRING(500),
+      designation: Sequelize.STRING(200),
+      department: Sequelize.STRING(200),
+      physicalProgressObserved: Sequelize.DECIMAL(5,2),
+      qualityRating: Sequelize.STRING(20),
+      observations: Sequelize.TEXT,
+      positiveAspects: Sequelize.TEXT,
+      deficiencies: Sequelize.TEXT,
+      recommendations: Sequelize.TEXT,
+      complianceDate: Sequelize.DATEONLY,
+      inspectionReportPath: Sequelize.STRING(500),
+      isComplied: Sequelize.BOOLEAN,
+      complianceRemarks: Sequelize.TEXT,
+      createdBy: Sequelize.STRING(15),
+      updatedBy: Sequelize.STRING(15),
+      createdAt: { allowNull: false, type: Sequelize.DATE },
+      updatedAt: { allowNull: false, type: Sequelize.DATE },
+    });
+
+    await queryInterface.createTable("vouchers", {
+      Id: { type: Sequelize.STRING(15), allowNull: false, primaryKey: true},
+      //milestoneId: Sequelize.STRING(15), //project wise
+      projectId: Sequelize.STRING(15),
+      voucherNumber: Sequelize.STRING(100),
+      voucherDate: Sequelize.DATEONLY,
+      raisedByAgencyId: Sequelize.STRING(15),
+      raisedByUserId: Sequelize.STRING(15),
+      amount: Sequelize.DECIMAL(15,2),
+      description: Sequelize.TEXT,
+      voucherType: Sequelize.STRING(50),
+      status: Sequelize.STRING(50),
+      supportingDocuments: Sequelize.JSON,
+      approvedBy: Sequelize.STRING(15),
+      approvedDate: Sequelize.DATE,
+      rejectionReason: Sequelize.TEXT,
+      paymentReference: Sequelize.STRING(100),
+      paymentDate: Sequelize.DATEONLY,
+      createdAt: { allowNull: false, type: Sequelize.DATE },
+      updatedAt: { allowNull: false, type: Sequelize.DATE },
+    });
+
+    // Additional missing tables
+    await queryInterface.createTable("milestoneSubmissions", {
+      Id: { type: Sequelize.STRING(15), allowNull: false, primaryKey: true},
+      milestoneId: Sequelize.STRING(15),
+      submissionDate: Sequelize.DATEONLY,
+      submissionType: Sequelize.STRING(50),
+      description: Sequelize.TEXT,
+      fileReferences: Sequelize.JSON,
+      latitude: Sequelize.DECIMAL(10,8),
+      longitude: Sequelize.DECIMAL(11,8),
+      submittedBy: Sequelize.STRING(15),
+      submittedByAgencyId: Sequelize.STRING(15),
+      status: Sequelize.STRING(50),
+      isVerified: Sequelize.BOOLEAN,
+      verifiedBy: Sequelize.STRING(15),
+      verificationDate: Sequelize.DATE,
+      verificationRemarks: Sequelize.TEXT,
+      createdAt: { allowNull: false, type: Sequelize.DATE },
+      updatedAt: { allowNull: false, type: Sequelize.DATE },
+    });
+
+    await queryInterface.createTable("voucherItems", {
+      Id: { type: Sequelize.STRING(15), allowNull: false, primaryKey: true},
+      voucherId: Sequelize.STRING(15),
+      itemCode: Sequelize.STRING(50),
+      itemDescription: Sequelize.STRING(500),
+      quantity: Sequelize.DECIMAL(10,2),
+      unitPrice: Sequelize.DECIMAL(15,2),
+      totalAmount: Sequelize.DECIMAL(15,2),
+      remarks: Sequelize.TEXT,
+      createdAt: { allowNull: false, type: Sequelize.DATE },
+      updatedAt: { allowNull: false, type: Sequelize.DATE },
+    });
+
+    await queryInterface.createTable("beneficiaries", {
+      Id: { type: Sequelize.STRING(15), allowNull: false, primaryKey: true},
+      beneficiaryCode: Sequelize.STRING(50),
+      aadhaarNumber: Sequelize.STRING(20),
+      name: Sequelize.STRING(200),
+      fatherHusbandName: Sequelize.STRING(200),
+      gender: Sequelize.STRING(10),
+      dateOfBirth: Sequelize.DATEONLY,
+      age: Sequelize.INTEGER,
+      mobile: Sequelize.STRING(15),
+      email: Sequelize.STRING(255),
+      community: Sequelize.STRING(100),
+      category: Sequelize.STRING(50),
+      isMinority: Sequelize.BOOLEAN,
+      isDropout: Sequelize.BOOLEAN,
+      isFemale: Sequelize.BOOLEAN,
+      address: Sequelize.TEXT,
+      stateId: Sequelize.STRING(15),
+      districtId: Sequelize.STRING(15),
+      blockId: Sequelize.STRING(15),
+      villageId: Sequelize.STRING(15),
+      pincode: Sequelize.STRING(10),
+      bankName: Sequelize.STRING(200),
+      bankAccountNumber: Sequelize.STRING(50),
+      bankIfscCode: Sequelize.STRING(20),
+      isActive: Sequelize.BOOLEAN,
+      createdBy: Sequelize.STRING(15),
+      updatedBy: Sequelize.STRING(15),
+      createdAt: { allowNull: false, type: Sequelize.DATE },
+      updatedAt: { allowNull: false, type: Sequelize.DATE },
+    });
+
+    await queryInterface.createTable("projectBeneficiary", {
+      Id: { type: Sequelize.STRING(15), allowNull: false, primaryKey: true},
+      projectId: Sequelize.STRING(15),
+      beneficiaryId: Sequelize.STRING(15),
+      benefitType: Sequelize.STRING(100),
+      benefitDetails: Sequelize.TEXT,
+      enrollmentDate: Sequelize.DATEONLY,
+      completionDate: Sequelize.DATEONLY,
+      status: Sequelize.STRING(50),
+      outcome: Sequelize.TEXT,
+      feedback: Sequelize.TEXT,
+      rating: Sequelize.INTEGER,
+      enrolledBy: Sequelize.STRING(15),
+      createdAt: { allowNull: false, type: Sequelize.DATE },
+      updatedAt: { allowNull: false, type: Sequelize.DATE },
+    });
+
+    await queryInterface.createTable("fundReleases", {
+      Id: { type: Sequelize.STRING(15), allowNull: false, primaryKey: true},
+      sanctionId: Sequelize.STRING(15),
+      releaseNumber: Sequelize.STRING(100),
+      releaseDate: Sequelize.DATEONLY,
+      releaseAmount: Sequelize.DECIMAL(15,2),
+      centralShare: Sequelize.DECIMAL(15,2),
+      stateShare: Sequelize.DECIMAL(15,2),
+      releasePurpose: Sequelize.STRING(500),
+      releasedBy: Sequelize.STRING(15),
+      bankTransactionId: Sequelize.STRING(100),
+      utrNumber: Sequelize.STRING(50),
+      releaseStatus: Sequelize.STRING(50),
+      remarks: Sequelize.TEXT,
+      createdAt: { allowNull: false, type: Sequelize.DATE },
+      updatedAt: { allowNull: false, type: Sequelize.DATE },
+    });
+
+    await queryInterface.createTable("expenditures", {
+      Id: { type: Sequelize.STRING(15), allowNull: false, primaryKey: true},
+      projectId: Sequelize.STRING(15),
+      agencyId: Sequelize.STRING(15),
+      expenditureDate: Sequelize.DATEONLY,
+      expenditureType: Sequelize.STRING(50),
+      expenditureHead: Sequelize.STRING(200),
+      amount: Sequelize.DECIMAL(15,2),
+      billNumber: Sequelize.STRING(100),
+      billDate: Sequelize.DATEONLY,
+      payeeName: Sequelize.STRING(200),
+      payeePan: Sequelize.STRING(20),
+      paymentMode: Sequelize.STRING(50),
+      bankTransactionId: Sequelize.STRING(100),
+      utrNumber: Sequelize.STRING(50),
+      supportingDocuments: Sequelize.TEXT,
+      enteredBy: Sequelize.STRING(15),
+      verifiedBy: Sequelize.STRING(15),
+      verificationDate: Sequelize.DATE,
+      isVerified: Sequelize.BOOLEAN,
+      createdAt: { allowNull: false, type: Sequelize.DATE },
+      updatedAt: { allowNull: false, type: Sequelize.DATE },
+    });
+
+    await queryInterface.createTable("physicalProgress", {
+      Id: { type: Sequelize.STRING(15), allowNull: false, primaryKey: true},
+      projectId: Sequelize.STRING(15),
+      reportingDate: Sequelize.DATEONLY,
+      physicalProgressPercent: Sequelize.DECIMAL(5,2),
+      financialProgressPercent: Sequelize.DECIMAL(5,2),
+      workCompleted: Sequelize.TEXT,
+      workInProgress: Sequelize.TEXT,
+      workPending: Sequelize.TEXT,
+      issuesChallenges: Sequelize.TEXT,
+      nextMilestone: Sequelize.TEXT,
+      targetDate: Sequelize.DATEONLY,
+      reportedBy: Sequelize.STRING(15),
+      verifiedBy: Sequelize.STRING(15),
+      verificationDate: Sequelize.DATE,
+      isVerified: Sequelize.BOOLEAN,
+      createdAt: { allowNull: false, type: Sequelize.DATE },
+      updatedAt: { allowNull: false, type: Sequelize.DATE },
+    });
+
+   },
+
+  async down(queryInterface, Sequelize) {
+    // Drop tables in reverse order
+    await queryInterface.dropTable("physicalProgress");
+    await queryInterface.dropTable("expenditures");
+    await queryInterface.dropTable("fundReleases");
+    await queryInterface.dropTable("projectBeneficiary");
+    await queryInterface.dropTable("beneficiaries");
+    await queryInterface.dropTable("voucherItems");
+    await queryInterface.dropTable("milestoneSubmissions");
+    await queryInterface.dropTable("vouchers");
+    await queryInterface.dropTable("visits");
+    await queryInterface.dropTable("projectMilestones");
+    await queryInterface.dropTable("sectorAllocations");
+    await queryInterface.dropTable("projectImplementingAgency");
+    await queryInterface.dropTable("projectSanctions");
+    await queryInterface.dropTable("projects");
+    await queryInterface.dropTable("userActivityLogs");
+    await queryInterface.dropTable("userRoles");
+    await queryInterface.dropTable("users");
+    await queryInterface.dropTable("projectType");
+    await queryInterface.dropTable("sectors");
+    await queryInterface.dropTable("schemes");
+    await queryInterface.dropTable("implementingAgency");
+    await queryInterface.dropTable("roles");
+    await queryInterface.dropTable("villages");
+    await queryInterface.dropTable("blocks");
+    await queryInterface.dropTable("districts");
+    await queryInterface.dropTable("states");
+  },
+};

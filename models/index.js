@@ -47,16 +47,6 @@ sequelize
 db.sequelize = sequelize;
 db.Sequelize = Sequelize;
 
-
-db.projects = require("./projects")(sequelize, DataTypes);
-db.projectMilestones = require("./projectMilestones")(sequelize, DataTypes);
-db.users = require("./users")(sequelize, DataTypes);
-db.userProjects = require("./userProjects")(sequelize, DataTypes);
-db.otps = require("./otps")(sequelize, DataTypes);
-db.milestoneAttachments = require("./milestoneAttachments")(sequelize, DataTypes);
-db.sectors = require("./sectors")(sequelize, DataTypes);
-
-
 db.projects.hasMany(db.projectMilestones, {
   foreignKey: "projectId",
   as: "projectMilestones",

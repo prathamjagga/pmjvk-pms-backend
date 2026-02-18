@@ -5,7 +5,9 @@ const utils = require("../utils/generateUniqueId");
 module.exports = (sequelize, DataTypes) => {
   class users extends Model {
     static associate(models) {
-      
+      users.hasMany(models.userProjects, {
+        foreignKey: "userId",
+      });
     }
   }
 
@@ -29,6 +31,9 @@ module.exports = (sequelize, DataTypes) => {
       isActive: {
         type: DataTypes.BOOLEAN,
         defaultValue: true,
+      },
+       profilePath: {
+        type: DataTypes.TEXT,
       },
     },
     {

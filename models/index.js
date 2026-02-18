@@ -51,6 +51,69 @@ db.projects.hasMany(db.projectMilestones, {
   foreignKey: "projectId",
   as: "projectMilestones",
 });
+db.projects.hasOne(db.projectLandDetails, {
+  foreignKey: "projectId",
+  as: "landDetails",
+});
+db.projectLandDetails.belongsTo(db.projects, {
+  foreignKey: "projectId",
+});
+db.projects.hasOne(db.projectContactDetails, {
+  foreignKey: "projectId",
+  as: "contactDetails",
+});
+db.projectContactDetails.belongsTo(db.projects, {
+  foreignKey: "projectId",
+});
+db.projectContactDetails.belongsTo(db.organizationTypes, {
+  foreignKey: "organizationTypeId",
+  as: "organizationType",
+});
+db.projectContactDetails.belongsTo(db.promoterTypes, {
+  foreignKey: "promoterTypeId",
+  as: "promoterType",
+});
+db.projectContactDetails.belongsTo(db.lineMinisteries, {
+  foreignKey: "implementingLineMinistryId",
+  as: "implementingLineMinistry",
+});
+db.projects.hasOne(db.projectTenderDetails, {
+  foreignKey: "projectId",
+  as: "tenderDetails",
+});
+db.projectTenderDetails.belongsTo(db.projects, {
+  foreignKey: "projectId",
+});
+db.projectTenderDetails.belongsTo(db.tenderTypes, {
+  foreignKey: "tenderTypeId",
+  as: "tenderType",
+});
+db.projectTenderDetails.belongsTo(db.tenderStatuses, {
+  foreignKey: "tenderStatusId",
+  as: "tenderStatus",
+});
+db.projects.hasOne(db.projectFinancialDetails, {
+  foreignKey: "projectId",
+  as: "financialDetails",
+});
+db.projectFinancialDetails.belongsTo(db.projects, {
+  foreignKey: "projectId",
+});
+db.projectFinancialDetails.belongsTo(db.financialYears, {
+  foreignKey: "baseFinancialYearId",
+  as: "baseFinancialYear",
+});
+db.projects.hasMany(db.projectFundingPartners, {
+  foreignKey: "projectId",
+  as: "fundingPartners",
+});
+db.projectFundingPartners.belongsTo(db.projects, {
+  foreignKey: "projectId",
+});
+db.projectLandDetails.belongsTo(db.landAreaUnits, {
+  foreignKey: "landAreaUnitId",
+  as: "landAreaUnit",
+});
 db.projects.hasMany(db.userProjects, {
   foreignKey: "projectId",
 });
@@ -58,16 +121,69 @@ db.userProjects.belongsTo(db.projects, {
   foreignKey: "projectId",
 });
 db.users.hasMany(db.userProjects, {
-        foreignKey: "userId",
-      });
+  foreignKey: "userId",
+});
 
 db.userProjects.belongsTo(db.users, {
-        foreignKey: "userId",
-      }); 
-      
-db.projectMilestones.hasMany(db.milestoneAttachments,{
-  foreignKey:"milestoneId",
-  as:"attachments",
+  foreignKey: "userId",
+});
+// Master data hierarchy relationships
+db.states.hasMany(db.districts, {
+  foreignKey: "stateId",
+  as: "districts",
+});
+db.districts.belongsTo(db.states, {
+  foreignKey: "stateId",
+  as: "state",
+});
+db.districts.hasMany(db.blocks, {
+  foreignKey: "districtId",
+  as: "blocks",
+});
+db.blocks.belongsTo(db.districts, {
+  foreignKey: "districtId",
+  as: "district",
+});
+
+// Project master-data relationships
+db.projects.belongsTo(db.districts, {
+  foreignKey: "districtId",
+  as: "district",
+});
+
+db.projects.belongsTo(db.sectors, {
+  foreignKey: "sectorId",
+  as: "sector",
+});
+
+db.projects.belongsTo(db.projectTypes, {
+  foreignKey: "projectTypeId",
+  as: "projectType",
+});
+
+db.projects.belongsTo(db.projectSchemes, {
+  foreignKey: "projectSchemeId",
+  as: "projectScheme",
+});
+
+db.projects.belongsTo(db.areaTypes, {
+  foreignKey: "areaTypeId",
+  as: "areaType",
+});
+
+db.projects.belongsTo(db.blocks, {
+  foreignKey: "blockId",
+  as: "block",
+});
+
+db.projects.belongsTo(db.financialYears, {
+  foreignKey: "projectTenureFromFYID",
+  as: "projectTenureFrom",
+});
+
+db.projects.belongsTo(db.financialYears, {
+  foreignKey: "projectTenureTillFY",
+  as: "projectTenureTillFinancialYear",
 });
 
 module.exports = db;

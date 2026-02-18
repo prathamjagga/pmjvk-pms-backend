@@ -28,9 +28,8 @@ const getAllProjects = async (req, res) => {
     });
      return resFound(res, result);  
   } catch (error) {
-    return { res, error };
+    return resServerError(res, error);
   }
 };
 
-
-module.exports = {getAllProjects};
+module.exports = { getAllProjects };

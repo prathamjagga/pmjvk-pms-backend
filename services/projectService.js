@@ -43,14 +43,36 @@ const syncOneToManyRelation = async (Model, projectId, newItems, createdBy, upda
   }
 };
 
-const getAllProjects = async () => {
+// Allowed include options for getAllProjects (?include=projectMilestones,projectFinancialDetails,...)
+const ALLOWED_INCLUDES = {
+  projectMilestones: { model: db.projectMilestones, as: "projectMilestones" },
+  financialDetails: { model: db.projectFinancialDetails, as: "financialDetails" },
+  projectFinancialDetails: { model: db.projectFinancialDetails, as: "financialDetails" },
+  landDetails: { model: db.projectLandDetails, as: "landDetails" },
+  contactDetails: { model: db.projectContactDetails, as: "contactDetails" },
+  tenderDetails: { model: db.projectTenderDetails, as: "tenderDetails" },
+  fundingPartners: { model: db.projectFundingPartners, as: "fundingPartners" },
+};
+
+const getAllProjects = async (includeParam) => {
+  const include = [];
+  const addedAs = new Set();
+  if (includeParam && typeof includeParam === "string") {
+    const keys = includeParam.split(",").map((k) => k.trim()).filter(Boolean);
+    for (const key of keys) {
+      const config = ALLOWED_INCLUDES[key];
+      if (config && !addedAs.has(config.as)) {
+        addedAs.add(config.as);
+        include.push(config);
+      }
+    }
+  } else {
+    // backward compatibility: default to projectMilestones when no param
+    include.push(ALLOWED_INCLUDES.projectMilestones);
+  }
+
   const result = await projects.findAll({
-    include: [
-      {
-        model: db.projectMilestones,
-        as: "projectMilestones",
-      },
-    ],
+    include,
     order: [
       ["createdAt", "DESC"],
       ["updatedAt", "DESC"],

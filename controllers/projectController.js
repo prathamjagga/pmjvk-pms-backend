@@ -11,7 +11,8 @@ const {
 
 const getAllProjects = async (req, res) => {
   try {
-    const result = await projectService.getAllProjects();
+    const include = req.query.include;
+    const result = await projectService.getAllProjects(include);
     return resFound(res, result);
   } catch (error) {
     return resServerError(res, error);
@@ -20,7 +21,10 @@ const getAllProjects = async (req, res) => {
 
 const createProject = async (req, res) => {
   try {
-    const createdProject = await projectService.createProject(req.body);
+    const userId = req?.user?.id ?? 1;
+    const { createdAt, updatedAt, createdBy, updatedBy, ...rest } = req.body || {};
+    const body = { ...rest, createdBy: userId, updatedBy: userId };
+    const createdProject = await projectService.createProject(body);
     return resDocCreated(res, createdProject);
   } catch (error) {
     return resServerError(res, error);
@@ -35,7 +39,10 @@ const updateProject = async (req, res) => {
       return resReqError(res, "Project ID is required");
     }
 
-    const updatedProject = await projectService.updateProject(id, req.body);
+    const userId = req?.user?.id ?? 1;
+    const { createdAt, updatedAt, createdBy, updatedBy, ...rest } = req.body || {};
+    const body = { ...rest, updatedBy: userId };
+    const updatedProject = await projectService.updateProject(id, body);
     
     if (!updatedProject) {
       return resNotFound(res, "Project not found");

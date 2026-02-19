@@ -1,5 +1,4 @@
-const db = require("../models");
-const projects = db.projects;
+const projectService = require("../services/projectService");
 
 const {
   resServerError,
@@ -7,29 +6,55 @@ const {
   resDocUpdated,
   resFound,
   resNotFound,
-  resErrorOccured,
   resReqError,
 } = require("../utils/response");
 
-
 const getAllProjects = async (req, res) => {
   try {
-    const result = await projects.findAll({
-      include: [
-        {
-          model: db.projectMilestones,
-          as: "projectMilestones",
-        },
-      ],
-      order: [
-        ["createdAt", "DESC"],
-        ["updatedAt", "DESC"],
-      ],
-    });
-     return resFound(res, result);  
+    const include = req.query.include;
+    const result = await projectService.getAllProjects(include);
+    return resFound(res, result);
   } catch (error) {
     return resServerError(res, error);
   }
 };
 
-module.exports = { getAllProjects };
+const createProject = async (req, res) => {
+  try {
+    const userId = req?.user?.id ?? 1;
+    const { createdAt, updatedAt, createdBy, updatedBy, ...rest } = req.body || {};
+    const body = { ...rest, createdBy: userId, updatedBy: userId };
+    const createdProject = await projectService.createProject(body);
+    return resDocCreated(res, createdProject);
+  } catch (error) {
+    return resServerError(res, error);
+  }
+};
+
+const updateProject = async (req, res) => {
+  try {
+    const { id } = req.params;
+    
+    if (!id) {
+      return resReqError(res, "Project ID is required");
+    }
+
+    const userId = req?.user?.id ?? 1;
+    const { createdAt, updatedAt, createdBy, updatedBy, ...rest } = req.body || {};
+    const body = { ...rest, updatedBy: userId };
+    const updatedProject = await projectService.updateProject(id, body);
+    
+    if (!updatedProject) {
+      return resNotFound(res, "Project not found");
+    }
+
+    return resDocUpdated(res, updatedProject);
+  } catch (error) {
+    if (error.message === "Project not found") {
+      return resNotFound(res, "Project not found");
+    }
+    return resServerError(res, error);
+  }
+};
+
+module.exports = { getAllProjects, createProject, updateProject };

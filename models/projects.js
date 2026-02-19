@@ -81,7 +81,11 @@ module.exports = (sequelize, DataTypes) => {
         },
         primaryKey: true,
       },
-      projectUniqueId: DataTypes.STRING(12),
+      projectUniqueId: {
+        type: DataTypes.STRING(12),
+        allowNull: true,
+        unique: true,
+      },
       // Foreign keys (UUID strings, length 15)
       districtId: DataTypes.STRING(15),
       sectorId: DataTypes.STRING(15),

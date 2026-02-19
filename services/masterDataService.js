@@ -42,6 +42,54 @@ const getAllTenderStatuses = async () => {
   return result;
 };
 
+const getAllAreaTypes = async () => {
+  return await db.areaTypes.findAll({
+    order: [["name", "ASC"]],
+  });
+};
+
+const getAllStates = async () => {
+  return await db.states.findAll({
+    order: [["name", "ASC"]],
+  });
+};
+
+const getAllDistricts = async () => {
+  return await db.districts.findAll({
+    order: [["name", "ASC"]],
+  });
+};
+
+const getAllBlocks = async () => {
+  return await db.blocks.findAll({
+    order: [["name", "ASC"]],
+  });
+};
+
+const getAllFinancialYears = async () => {
+  return await db.financialYears.findAll({
+    order: [["sortOrder", "ASC"]],
+  });
+};
+
+const getAllOrganizationTypes = async () => {
+  return await db.organizationTypes.findAll({
+    order: [["name", "ASC"]],
+  });
+};
+
+const getAllLineMinisteries = async () => {
+  return await db.lineMinisteries.findAll({
+    order: [["name", "ASC"]],
+  });
+};
+
+const getAllLandAreaUnits = async () => {
+  return await db.landAreaUnits.findAll({
+    order: [["name", "ASC"]],
+  });
+};
+
 module.exports = {
   getAllSectors,
   getAllProjectSchemes,
@@ -49,4 +97,12 @@ module.exports = {
   getAllPromoterTypes,
   getAllTenderTypes,
   getAllTenderStatuses,
+  getAllAreaTypes,
+  getAllStates,
+  getAllDistricts,
+  getAllBlocks,
+  getAllFinancialYears,
+  getAllOrganizationTypes,
+  getAllLineMinisteries,
+  getAllLandAreaUnits,
 };

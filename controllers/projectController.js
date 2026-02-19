@@ -19,6 +19,26 @@ const getAllProjects = async (req, res) => {
   }
 };
 
+const getProject = async (req, res) => {
+  try {
+    const { id } = req.params;
+    
+    if (!id) {
+      return resReqError(res, "Project ID is required");
+    }
+
+    const result = await projectService.getProjectById(id);
+    
+    if (!result) {
+      return resNotFound(res, "Project not found");
+    }
+
+    return resFound(res, result);
+  } catch (error) {
+    return resServerError(res, error);
+  }
+};
+
 const createProject = async (req, res) => {
   try {
     const userId = req?.user?.id ?? 1;
@@ -57,4 +77,4 @@ const updateProject = async (req, res) => {
   }
 };
 
-module.exports = { getAllProjects, createProject, updateProject };
+module.exports = { getAllProjects, getProject, createProject, updateProject };

@@ -123,6 +123,18 @@ curl --location 'http://localhost:3000/api/v1/project/create' \
         "status": "Pending",
         "progress": 0
       }
+    ],
+    "attachments": [
+      {
+        "name": "DPR Document",
+        "path": "http://localhost:3000/uploads/files/2026/02/1771484115190-dpr.pdf",
+        "attachmentType": "document"
+      },
+      {
+        "name": "Site Image",
+        "path": "http://localhost:3000/uploads/files/2026/02/1771484115191-site.jpg",
+        "attachmentType": "image"
+      }
     ]
   }'
 ```
@@ -181,6 +193,32 @@ Project Creation API Response:
         "updatedBy": "1",
         "createdAt": "2026-02-19T05:56:49.560Z",
         "updatedAt": "2026-02-19T05:56:49.560Z",
+        "attachments": [
+            {
+                "Id": "att1abcdefghijk",
+                "entityId": "wfy1bo8ch29hllo",
+                "entityType": "Project",
+                "attachmentType": "document",
+                "name": "DPR Document",
+                "path": "http://localhost:3000/uploads/files/2026/02/1771484115190-dpr.pdf",
+                "createdBy": "1",
+                "updatedBy": "1",
+                "createdAt": "2026-02-19T05:56:49.700Z",
+                "updatedAt": "2026-02-19T05:56:49.700Z"
+            },
+            {
+                "Id": "att2lmnopqrstuv",
+                "entityId": "wfy1bo8ch29hllo",
+                "entityType": "Project",
+                "attachmentType": "image",
+                "name": "Site Image",
+                "path": "http://localhost:3000/uploads/files/2026/02/1771484115191-site.jpg",
+                "createdBy": "1",
+                "updatedBy": "1",
+                "createdAt": "2026-02-19T05:56:49.710Z",
+                "updatedAt": "2026-02-19T05:56:49.710Z"
+            }
+        ],
         "landDetails": {
             "Id": "ywby9nxjoppyp2k",
             "projectId": "wfy1bo8ch29hllo",
@@ -381,6 +419,19 @@ curl --location --request PUT 'http://localhost:3000/api/v1/project/update/wdbxl
     "updatedBy": "1",
     "createdAt": "2026-02-18T13:13:17.610Z",
     "updatedAt": "2026-02-18T13:13:17.610Z",
+    "attachments": [
+        {
+            "Id": "att1abcdefghijk",
+            "name": "Updated DPR Document",
+            "path": "http://localhost:3000/uploads/files/2026/02/1771484115190-dpr-v2.pdf",
+            "attachmentType": "document"
+        },
+        {
+            "name": "New Site Image",
+            "path": "http://localhost:3000/uploads/files/2026/02/1771484115192-site-new.jpg",
+            "attachmentType": "image"
+        }
+    ],
     "landDetails": {
         "projectId": "wdbxljrcephzc67",
         "isLandAvailable": true,
@@ -521,6 +572,32 @@ curl --location --request PUT 'http://localhost:3000/api/v1/project/update/wdbxl
             "updatedBy": "1",
             "createdAt": "2026-02-18T13:13:17.726Z",
             "updatedAt": "2026-02-18T13:13:17.726Z"
+        }
+    ],
+    "attachments": [
+        {
+            "Id": "att1abcdefghijk",
+            "entityId": "wdbxljrcephzc67",
+            "entityType": "Project",
+            "attachmentType": "document",
+            "name": "Updated DPR Document",
+            "path": "http://localhost:3000/uploads/files/2026/02/1771484115190-dpr-v2.pdf",
+            "createdBy": "1",
+            "updatedBy": "1",
+            "createdAt": "2026-02-18T13:20:00.000Z",
+            "updatedAt": "2026-02-18T13:25:00.000Z"
+        },
+        {
+            "Id": "att3xyz12345678",
+            "entityId": "wdbxljrcephzc67",
+            "entityType": "Project",
+            "attachmentType": "image",
+            "name": "New Site Image",
+            "path": "http://localhost:3000/uploads/files/2026/02/1771484115192-site-new.jpg",
+            "createdBy": "1",
+            "updatedBy": "1",
+            "createdAt": "2026-02-18T13:20:00.000Z",
+            "updatedAt": "2026-02-18T13:20:00.000Z"
         }
     ]
 }'

@@ -11,6 +11,7 @@ app.use("/uploads", express.static(path.join(__dirname, "uploads")));
 
 app.use("/api/v1/voucher",routes.vouchers );
 app.use("/api/v1/project",routes.projects );
+app.use("/api/v1/files",routes.files );
 app.use("/api/v1/login",routes.login );
 app.use("/api/v1/mobile",routes.mobile );
 app.use("/api/v1/master",routes.master );

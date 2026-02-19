@@ -100,4 +100,37 @@ function getProfileUpload() {
 
   return multer({ storage }).single("profilePic");
 }
-module.exports = {getMulterUpload,getProfileUpload};
+
+function getGenericFileUpload() {
+  const storage = multer.diskStorage({
+    destination: function (req, file, cb) {
+      const year = new Date().getFullYear();
+      const month = String(new Date().getMonth() + 1).padStart(2, "0");
+      const dir = path.join(
+        __dirname,
+        "..",
+        "uploads",
+        "files",
+        year.toString(),
+        month
+      );
+
+      fs.mkdirSync(dir, { recursive: true });
+      cb(null, dir);
+    },
+
+    filename: function (req, file, cb) {
+      const uniqueName =
+        Date.now() +
+        "-" +
+        Math.round(Math.random() * 1e9) +
+        path.extname(file.originalname);
+
+      cb(null, uniqueName);
+    },
+  });
+
+  return multer({ storage }).single("file");
+}
+
+module.exports = {getMulterUpload,getProfileUpload,getGenericFileUpload};

@@ -43,6 +43,47 @@ const syncOneToManyRelation = async (Model, projectId, newItems, createdBy, upda
   }
 };
 
+// Helper function to sync attachments (polymorphic)
+const syncAttachments = async (entityId, entityType, newAttachments, createdBy, updatedBy, transaction) => {
+  if (!Array.isArray(newAttachments) || newAttachments.length === 0) return;
+
+  const existingAttachments = await db.attachments.findAll({
+    where: { entityId, entityType },
+    transaction,
+  });
+
+  const existingIds = new Set(existingAttachments.map((att) => att.Id));
+  const newIds = new Set(newAttachments.filter((att) => att.Id).map((att) => att.Id));
+
+  // Items to delete (exist in DB but not in new data)
+  const toDelete = existingAttachments.filter((att) => !newIds.has(att.Id));
+  if (toDelete.length > 0) {
+    await db.attachments.destroy({
+      where: { Id: toDelete.map((att) => att.Id) },
+      transaction,
+    });
+  }
+
+  // Items to create or update
+  for (const attachment of newAttachments) {
+    if (attachment.Id && existingIds.has(attachment.Id)) {
+      // Update existing
+      const { Id, createdBy: _dropCreatedBy, updatedBy: _dropUpdatedBy, ...updateData } = attachment;
+      await db.attachments.update(
+        { ...updateData, updatedBy },
+        { where: { Id }, transaction }
+      );
+    } else {
+      // Create new
+      const { Id, createdBy: _dropCreatedBy, updatedBy: _dropUpdatedBy, ...createData } = attachment;
+      await db.attachments.create(
+        { ...createData, entityId, entityType, createdBy, updatedBy },
+        { transaction }
+      );
+    }
+  }
+};
+
 // Allowed include options for getAllProjects (?include=projectMilestones,projectFinancialDetails,...)
 const ALLOWED_INCLUDES = {
   projectMilestones: { model: db.projectMilestones, as: "projectMilestones" },
@@ -81,6 +122,32 @@ const getAllProjects = async (includeParam) => {
   return result;
 };
 
+const getProjectById = async (projectId) => {
+  // Always include all relations when fetching single project
+  const include = [
+    ALLOWED_INCLUDES.projectMilestones,
+    ALLOWED_INCLUDES.financialDetails,
+    ALLOWED_INCLUDES.landDetails,
+    ALLOWED_INCLUDES.contactDetails,
+    ALLOWED_INCLUDES.tenderDetails,
+    ALLOWED_INCLUDES.fundingPartners,
+  ];
+
+  const result = await projects.findByPk(projectId, {
+    include,
+  });
+
+  // Fetch attachments separately (polymorphic)
+  if (result) {
+    const projectAttachments = await db.attachments.findAll({
+      where: { entityId: projectId, entityType: "Project" },
+    });
+    result.dataValues.attachments = projectAttachments;
+  }
+
+  return result;
+};
+
 const createProject = async (projectData) => {
   const transaction = await db.sequelize.transaction();
   
@@ -92,6 +159,7 @@ const createProject = async (projectData) => {
       financialDetails,
       fundingPartners,
       projectMilestones,
+      attachments,
       createdBy,
       updatedBy,
       projectUniqueId: _droppedCreate,
@@ -179,6 +247,11 @@ const createProject = async (projectData) => {
       await db.projectMilestones.bulkCreate(milestonesData, { transaction });
     }
 
+    // Sync attachments
+    if (Array.isArray(attachments) && attachments.length > 0) {
+      await syncAttachments(projectId, "Project", attachments, createdBy, updatedBy, transaction);
+    }
+
     await transaction.commit();
 
     // Fetch complete project with all relations
@@ -192,6 +265,14 @@ const createProject = async (projectData) => {
         { model: db.projectMilestones, as: "projectMilestones" },
       ],
     });
+
+    // Fetch attachments separately (polymorphic)
+    if (createdProject) {
+      const projectAttachments = await db.attachments.findAll({
+        where: { entityId: projectId, entityType: "Project" },
+      });
+      createdProject.dataValues.attachments = projectAttachments;
+    }
 
     return createdProject;
   } catch (error) {
@@ -222,6 +303,7 @@ const updateProject = async (projectId, projectData) => {
       financialDetails,
       fundingPartners,
       projectMilestones,
+      attachments,
       updatedBy,
       projectUniqueId: _droppedUpdate,
       ...projectFields
@@ -306,6 +388,11 @@ const updateProject = async (projectId, projectData) => {
       transaction
     );
 
+    // Sync attachments
+    if (Array.isArray(attachments)) {
+      await syncAttachments(projectId, "Project", attachments, existingProject.createdBy, updatedBy || existingProject.createdBy, transaction);
+    }
+
     await transaction.commit();
 
     // Fetch complete updated project with all relations
@@ -320,6 +407,14 @@ const updateProject = async (projectId, projectData) => {
       ],
     });
 
+    // Fetch attachments separately (polymorphic)
+    if (updatedProject) {
+      const projectAttachments = await db.attachments.findAll({
+        where: { entityId: projectId, entityType: "Project" },
+      });
+      updatedProject.dataValues.attachments = projectAttachments;
+    }
+
     return updatedProject;
   } catch (error) {
     await transaction.rollback();
@@ -329,6 +424,7 @@ const updateProject = async (projectId, projectData) => {
 
 module.exports = {
   getAllProjects,
+  getProjectById,
   createProject,
   updateProject,
   syncOneToManyRelation,

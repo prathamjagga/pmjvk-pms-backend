@@ -1,0 +1,63 @@
+"use strict";
+const { Model } = require("sequelize");
+const utils = require("../utils/generateUniqueId");
+
+module.exports = (sequelize, DataTypes) => {
+  class attachments extends Model {
+    /**
+     * Helper method for defining associations.
+     * This method is not a part of sequelize lifecycle.
+     * The `models/index` file will call this method automatically.
+     */
+    static associate(models) {
+      // Polymorphic associations can be handled via entityId and entityType
+      // No explicit belongsTo needed as it's polymorphic
+    }
+  }
+
+  attachments.init(
+    {
+      Id: {
+        type: DataTypes.STRING(15),
+        allowNull: false,
+        defaultValue: () => utils.genrateUUI(),
+        primaryKey: true,
+      },
+      entityId: {
+        type: DataTypes.STRING(15),
+        allowNull: false,
+      },
+      entityType: {
+        type: DataTypes.STRING(50),
+        allowNull: false,
+      },
+      attachmentType: {
+        type: DataTypes.STRING(50),
+        allowNull: true,
+      },
+      name: {
+        type: DataTypes.STRING(255),
+        allowNull: true,
+      },
+      path: {
+        type: DataTypes.TEXT,
+        allowNull: false,
+      },
+      createdBy: {
+        type: DataTypes.STRING(15),
+        allowNull: true,
+      },
+      updatedBy: {
+        type: DataTypes.STRING(15),
+        allowNull: true,
+      },
+    },
+    {
+      sequelize,
+      modelName: "attachments",
+      tableName: "attachments",
+    }
+  );
+
+  return attachments;
+};

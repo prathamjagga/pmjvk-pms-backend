@@ -1,0 +1,728 @@
+Project Creation API Request:
+```sh
+curl --location 'http://localhost:3000/api/v1/project/create' \
+--header 'Content-Type: application/json' \
+--data-raw '{
+    "projectName": "Smart City Infrastructure Development",
+    "districtId": "340ez5doe4l1v5o",
+    "sectorId": "j21lirazc0kml3q",
+    "projectTypeId": "x5gw73tyy8dokio",
+    "projectSchemeId": "fxb9q4dga9vhn55",
+    "areaTypeId": "plsozgn0yfmzlxk",
+    "blockId": "abrr1a9sn77q85t",
+    "projectTenureFromFYID": "cqf53qtgs5xcxvc",
+    "projectTenureTillFY": "cqf53qtgs5xcxvc",
+    "status": "In Progress",
+    "projectClassification": "Infrastructure",
+    "howManyLocations": "5",
+    "lat": 28.6139,
+    "lng": 77.2090,
+    "address": "123 Main Street, New Delhi",
+    "pincode": 110001,
+    "nUnits": 100.5,
+    "unitCost": 5000000,
+    "projectStartDate": "2024-01-15",
+    "expectedCompletionDate": "2026-12-31",
+    "projectDurationMonths": 36,
+    "hasActiveTenders": true,
+    "isProposal": false,
+    "year": "2024",
+    "proposingDeptName": "Urban Development Department",
+    "projectDescription": "Comprehensive infrastructure development project for smart city initiatives",
+    "beneficiaryDetail": "Residents of urban areas",
+    "likelyNumberOfBeneficaries": 50000,
+    "likelyNumberOfEmployeementGenerated": 5000,
+    "monthlyProgressJson": [{"month": "Jan", "progress": 10}, {"month": "Feb", "progress": 25}],
+    "createdBy": 1,
+    "updatedBy": 1,
+    "landDetails": {
+      "isLandAvailable": true,
+      "isLandInPossession": true,
+      "requiredLandFullyAcquired": "Yes",
+      "landArea": 50.5,
+      "landAreaUnitId": "erk8ozsu4r6trqq",
+      "landRemAcqPercent": 95.5,
+      "likelyDatePendingLandAcq": "2024-06-30",
+      "isRightOfWayApplicable": true,
+      "rightOfWayAvl": 10.2,
+      "scheduledStartDate": "2024-02-01",
+      "actualStartDate": "2024-02-05"
+    },
+    "contactDetails": {
+      "organizationTypeId": "6gxcd100j6f3vc5",
+      "promoterTypeId": "yk4tmbpjjs77sei",
+      "promoterName": "Government of India",
+      "implementingLineMinistryId": "qz4wgu3nqnf0s53",
+      "websiteURL": "https://example.com",
+      "divisionName": "Urban Development Division",
+      "userAccountEmail": "admin@example.com",
+      "userAccountName": "Admin User",
+      "contactPersonName": "John Doe",
+      "contactPersonEmail": "john.doe@example.com",
+      "contactPhone": "+91-9876543210",
+      "contactPersonDesignation": "Project Manager"
+    },
+    "tenderDetails": {
+      "tenderReferenceNumber": "TEN-2024-001",
+      "tenderTypeId": "58vldgbtcn20v4j",
+      "estimatedCost": 500000000,
+      "emdAmt": 5000000,
+      "bidSubmnDate": "2024-03-15",
+      "bidOpeningData": "2024-03-20",
+      "tenderStatusId": "4nxm17xdrzhgjwe",
+      "remarks": "Tender process completed successfully"
+    },
+    "financialDetails": {
+      "totalProjectCost": 1000000000,
+      "baseFinancialYearId": "cqf53qtgs5xcxvc",
+      "isProjCostInclLandCost": true,
+      "landCostValue": 100000000,
+      "isOtherProjPartOfProjCost": false,
+      "asOnDate": "2024-01-31",
+      "totalCapOutlay": 800000000,
+      "projCostIncrd": 20000000,
+      "totalActExpAsOnDate": 150000000,
+      "projCostBeyond": 50000000,
+      "centralSupport": 600000000,
+      "stateSupport": 300000000,
+      "isExtAidedProj": false,
+      "debtSupport": 50000000,
+      "internalAccurals": 20000000,
+      "externalAid": 0,
+      "hasOtherSourcesFunding": false
+    },
+    "fundingPartners": [
+      {
+        "name": "World Bank",
+        "fundingValue": 200000000
+      },
+      {
+        "name": "Asian Development Bank",
+        "fundingValue": 150000000
+      }
+    ],
+    "projectMilestones": [
+      {
+        "milestoneName": "Land Acquisition",
+        "milestoneDescription": "Complete acquisition of all required land",
+        "milestoneDate": "2024-06-30",
+        "status": "Completed",
+        "progress": 100
+      },
+      {
+        "milestoneName": "Foundation Work",
+        "milestoneDescription": "Complete foundation work for all structures",
+        "milestoneDate": "2024-12-31",
+        "status": "In Progress",
+        "progress": 45
+      },
+      {
+        "milestoneName": "Infrastructure Setup",
+        "milestoneDescription": "Set up basic infrastructure facilities",
+        "milestoneDate": "2025-06-30",
+        "status": "Pending",
+        "progress": 0
+      }
+    ]
+  }'
+```
+
+Project Creation API Response:
+
+```js
+{
+    "statusCode": "200",
+    "statusMessage": "Document created successfully",
+    "data": {
+        "Id": "wfy1bo8ch29hllo",
+        "projectUniqueId": null,
+        "districtId": "340ez5doe4l1v5o",
+        "sectorId": "j21lirazc0kml3q",
+        "projectTypeId": "x5gw73tyy8dokio",
+        "projectSchemeId": "fxb9q4dga9vhn55",
+        "areaTypeId": "plsozgn0yfmzlxk",
+        "blockId": "abrr1a9sn77q85t",
+        "projectTenureFromFYID": "cqf53qtgs5xcxvc",
+        "projectTenureTillFY": "cqf53qtgs5xcxvc",
+        "status": "In Progress",
+        "projectClassification": "Infrastructure",
+        "howManyLocations": "5",
+        "projectName": "Smart City Infrastructure Development",
+        "lat": "28.613900",
+        "lng": "77.209000",
+        "address": "123 Main Street, New Delhi",
+        "pincode": 110001,
+        "unitCount": null,
+        "nUnits": 100.5,
+        "unitCost": 5000000,
+        "projectStartDate": "2024-01-15T00:00:00.000Z",
+        "expectedCompletionDate": "2026-12-31T00:00:00.000Z",
+        "projectDurationMonths": 36,
+        "hasActiveTenders": true,
+        "isProposal": false,
+        "year": "2024",
+        "visitCount": 0,
+        "proposingDeptName": "Urban Development Department",
+        "projectDescription": "Comprehensive infrastructure development project for smart city initiatives",
+        "beneficiaryDetail": "Residents of urban areas",
+        "likelyNumberOfBeneficaries": 50000,
+        "likelyNumberOfEmployeementGenerated": 5000,
+        "monthlyProgressJson": [
+            {
+                "month": "Jan",
+                "progress": 10
+            },
+            {
+                "month": "Feb",
+                "progress": 25
+            }
+        ],
+        "createdBy": "1",
+        "updatedBy": "1",
+        "createdAt": "2026-02-19T05:56:49.560Z",
+        "updatedAt": "2026-02-19T05:56:49.560Z",
+        "landDetails": {
+            "Id": "ywby9nxjoppyp2k",
+            "projectId": "wfy1bo8ch29hllo",
+            "isLandAvailable": true,
+            "isLandInPossession": true,
+            "requiredLandFullyAcquired": "Yes",
+            "landArea": 50.5,
+            "landAreaUnitId": "erk8ozsu4r6trqq",
+            "landRemAcqPercent": 95.5,
+            "likelyDatePendingLandAcq": "2024-06-30T00:00:00.000Z",
+            "isRightOfWayApplicable": true,
+            "rightOfWayAvl": 10.2,
+            "scheduledStartDate": "2024-02-01T00:00:00.000Z",
+            "actualStartDate": "2024-02-05T00:00:00.000Z",
+            "createdBy": "1",
+            "updatedBy": "1",
+            "createdAt": "2026-02-19T05:56:49.644Z",
+            "updatedAt": "2026-02-19T05:56:49.644Z"
+        },
+        "contactDetails": {
+            "Id": "taacjnhq3qgxptb",
+            "projectId": "wfy1bo8ch29hllo",
+            "organizationTypeId": "6gxcd100j6f3vc5",
+            "promoterTypeId": "yk4tmbpjjs77sei",
+            "implementingLineMinistryId": "qz4wgu3nqnf0s53",
+            "promoterName": "Government of India",
+            "websiteURL": "https://example.com",
+            "divisionName": "Urban Development Division",
+            "userAccountEmail": "admin@example.com",
+            "userAccountName": "Admin User",
+            "contactPersonName": "John Doe",
+            "contactPersonEmail": "john.doe@example.com",
+            "contactPhone": "+91-9876543210",
+            "contactPersonDesignation": "Project Manager",
+            "createdBy": "1",
+            "updatedBy": "1",
+            "createdAt": "2026-02-19T05:56:49.652Z",
+            "updatedAt": "2026-02-19T05:56:49.652Z"
+        },
+        "tenderDetails": {
+            "Id": "0o04xmd3suue10y",
+            "projectId": "wfy1bo8ch29hllo",
+            "tenderReferenceNumber": "TEN-2024-001",
+            "tenderTypeId": "58vldgbtcn20v4j",
+            "estimatedCost": 500000000,
+            "emdAmt": 5000000,
+            "bidSubmnDate": "2024-03-15T00:00:00.000Z",
+            "bidOpeningData": "2024-03-20T00:00:00.000Z",
+            "tenderStatusId": "4nxm17xdrzhgjwe",
+            "remarks": "Tender process completed successfully",
+            "createdBy": "1",
+            "updatedBy": "1",
+            "createdAt": "2026-02-19T05:56:49.670Z",
+            "updatedAt": "2026-02-19T05:56:49.670Z"
+        },
+        "financialDetails": {
+            "Id": "c6v8wru3ip55fqh",
+            "projectId": "wfy1bo8ch29hllo",
+            "totalProjectCost": 1000000000,
+            "baseFinancialYearId": "cqf53qtgs5xcxvc",
+            "isProjCostInclLandCost": true,
+            "landCostValue": 100000000,
+            "isOtherProjPartOfProjCost": false,
+            "asOnDate": "2024-01-31T00:00:00.000Z",
+            "totalCapOutlay": 800000000,
+            "projCostIncrd": 20000000,
+            "totalActExpAsOnDate": 150000000,
+            "projCostBeyond": 50000000,
+            "centralSupport": 600000000,
+            "stateSupport": 300000000,
+            "isExtAidedProj": false,
+            "debtSupport": 50000000,
+            "internalAccurals": 20000000,
+            "externalAid": 0,
+            "hasOtherSourcesFunding": false,
+            "createdBy": "1",
+            "updatedBy": "1",
+            "createdAt": "2026-02-19T05:56:49.684Z",
+            "updatedAt": "2026-02-19T05:56:49.684Z"
+        },
+        "fundingPartners": [
+            {
+                "Id": "hx4ef9v94jrsh49",
+                "projectId": "wfy1bo8ch29hllo",
+                "name": "World Bank",
+                "fundingValue": 200000000,
+                "createdBy": "1",
+                "updatedBy": "1",
+                "createdAt": "2026-02-19T05:56:49.692Z",
+                "updatedAt": "2026-02-19T05:56:49.692Z"
+            },
+            {
+                "Id": "x20g2xtfxpv3bmk",
+                "projectId": "wfy1bo8ch29hllo",
+                "name": "Asian Development Bank",
+                "fundingValue": 150000000,
+                "createdBy": "1",
+                "updatedBy": "1",
+                "createdAt": "2026-02-19T05:56:49.692Z",
+                "updatedAt": "2026-02-19T05:56:49.692Z"
+            }
+        ],
+        "projectMilestones": [
+            {
+                "Id": "r45ildalvv51tr3",
+                "projectId": "wfy1bo8ch29hllo",
+                "milestoneName": "Land Acquisition",
+                "milestoneDescription": "Complete acquisition of all required land",
+                "milestoneDate": "2024-06-30T00:00:00.000Z",
+                "status": "Completed",
+                "progress": 100,
+                "createdBy": "1",
+                "updatedBy": "1",
+                "createdAt": "2026-02-19T05:56:49.700Z",
+                "updatedAt": "2026-02-19T05:56:49.700Z"
+            },
+            {
+                "Id": "qfp8xk7740jigvt",
+                "projectId": "wfy1bo8ch29hllo",
+                "milestoneName": "Foundation Work",
+                "milestoneDescription": "Complete foundation work for all structures",
+                "milestoneDate": "2024-12-31T00:00:00.000Z",
+                "status": "In Progress",
+                "progress": 45,
+                "createdBy": "1",
+                "updatedBy": "1",
+                "createdAt": "2026-02-19T05:56:49.700Z",
+                "updatedAt": "2026-02-19T05:56:49.700Z"
+            },
+            {
+                "Id": "7xsinbeb0aotdb1",
+                "projectId": "wfy1bo8ch29hllo",
+                "milestoneName": "Infrastructure Setup",
+                "milestoneDescription": "Set up basic infrastructure facilities",
+                "milestoneDate": "2025-06-30T00:00:00.000Z",
+                "status": "Pending",
+                "progress": 0,
+                "createdBy": "1",
+                "updatedBy": "1",
+                "createdAt": "2026-02-19T05:56:49.700Z",
+                "updatedAt": "2026-02-19T05:56:49.700Z"
+            }
+        ]
+    }
+}
+```
+
+
+Project updation API Request:
+```sh
+curl --location --request PUT 'http://localhost:3000/api/v1/project/update/wdbxljrcephzc67' \
+--header 'Content-Type: application/json' \
+--data-raw '{
+    "Id": "wdbxljrcephzc67",
+    "projectUniqueId": null,
+    "districtId": "ccedzmde6scsmw9",
+    "sectorId": "j21lirazc0kml3q",
+    "projectTypeId": "x5gw73tyy8dokio",
+    "projectSchemeId": "fxb9q4dga9vhn55",
+    "areaTypeId": "plsozgn0yfmzlxk",
+    "blockId": "abrr1a9sn77q85t",
+    "projectTenureFromFYID": "cqf53qtgs5xcxvc",
+    "projectTenureTillFY": "cqf53qtgs5xcxvc",
+    "status": "In Progress updated",
+    "projectClassification": "Infrastructure",
+    "howManyLocations": "5",
+    "projectName": "Smart City Infrastructure Development updated",
+    "lat": "28.613900",
+    "lng": "77.209000",
+    "address": "123 Main Street, New Delhi",
+    "pincode": 110001,
+    "unitCount": null,
+    "nUnits": 100.5,
+    "unitCost": 5000000,
+    "projectStartDate": "2024-01-15T00:00:00.000Z",
+    "expectedCompletionDate": "2026-12-31T00:00:00.000Z",
+    "projectDurationMonths": 36,
+    "hasActiveTenders": true,
+    "isProposal": false,
+    "year": "2024",
+    "visitCount": 0,
+    "proposingDeptName": "Urban Development Department",
+    "projectDescription": "Comprehensive infrastructure development project for smart city initiatives",
+    "beneficiaryDetail": "Residents of urban areas",
+    "likelyNumberOfBeneficaries": 50000,
+    "likelyNumberOfEmployeementGenerated": 5000,
+    "monthlyProgressJson": [
+        {
+            "month": "Jan",
+            "progress": 10
+        },
+        {
+            "month": "Feb",
+            "progress": 25
+        }
+    ],
+    "createdBy": "1",
+    "updatedBy": "1",
+    "createdAt": "2026-02-18T13:13:17.610Z",
+    "updatedAt": "2026-02-18T13:13:17.610Z",
+    "landDetails": {
+        "projectId": "wdbxljrcephzc67",
+        "isLandAvailable": true,
+        "isLandInPossession": true,
+        "requiredLandFullyAcquired": "Yes",
+        "landArea": 50.7,
+        "landAreaUnitId": "erk8ozsu4r6trqq",
+        "landRemAcqPercent": 95.5,
+        "likelyDatePendingLandAcq": "2024-06-30T00:00:00.000Z",
+        "isRightOfWayApplicable": true,
+        "rightOfWayAvl": 10.2,
+        "scheduledStartDate": "2024-02-01T00:00:00.000Z",
+        "actualStartDate": "2024-02-05T00:00:00.000Z",
+        "createdBy": "1",
+        "updatedBy": "1",
+        "createdAt": "2026-02-18T13:13:17.660Z",
+        "updatedAt": "2026-02-18T13:13:17.660Z"
+    },
+    "contactDetails": {
+        "Id": "4vzwmpzp9n925r0",
+        "projectId": "wdbxljrcephzc67",
+        "organizationTypeId": "6gxcd100j6f3vc5",
+        "promoterTypeId": "yk4tmbpjjs77sei",
+        "implementingLineMinistryId": "qz4wgu3nqnf0s53",
+        "promoterName": "Government of India",
+        "websiteURL": "https://example.com",
+        "divisionName": "Urban Development Division",
+        "userAccountEmail": "admin@example.com",
+        "userAccountName": "Admin User",
+        "contactPersonName": "John Doe",
+        "contactPersonEmail": "john.doe@example.com",
+        "contactPhone": "+91-9876543210",
+        "contactPersonDesignation": "Project Manager",
+        "createdBy": "1",
+        "updatedBy": "1",
+        "createdAt": "2026-02-18T13:13:17.674Z",
+        "updatedAt": "2026-02-18T13:13:17.674Z"
+    },
+    "tenderDetails": {
+        "Id": "719jsp6i6y849wx",
+        "projectId": "wdbxljrcephzc67",
+        "tenderReferenceNumber": "TEN-2024-001",
+        "tenderTypeId": "58vldgbtcn20v4j",
+        "estimatedCost": 500000000,
+        "emdAmt": 5000000,
+        "bidSubmnDate": "2024-03-15T00:00:00.000Z",
+        "bidOpeningData": "2024-03-20T00:00:00.000Z",
+        "tenderStatusId": "4nxm17xdrzhgjwe",
+        "remarks": "Tender process completed successfully",
+        "createdBy": "1",
+        "updatedBy": "1",
+        "createdAt": "2026-02-18T13:13:17.693Z",
+        "updatedAt": "2026-02-18T13:13:17.693Z"
+    },
+    "financialDetails": {
+        "Id": "a5arey3er3bv9zl",
+        "projectId": "wdbxljrcephzc67",
+        "totalProjectCost": 1000000000,
+        "baseFinancialYearId": "cqf53qtgs5xcxvc",
+        "isProjCostInclLandCost": true,
+        "landCostValue": 100000000,
+        "isOtherProjPartOfProjCost": false,
+        "asOnDate": "2024-01-31T00:00:00.000Z",
+        "totalCapOutlay": 800000000,
+        "projCostIncrd": 20000000,
+        "totalActExpAsOnDate": 150000000,
+        "projCostBeyond": 50000000,
+        "centralSupport": 600000000,
+        "stateSupport": 300000000,
+        "isExtAidedProj": false,
+        "debtSupport": 50000000,
+        "internalAccurals": 20000000,
+        "externalAid": 0,
+        "hasOtherSourcesFunding": false,
+        "createdBy": "1",
+        "updatedBy": "1",
+        "createdAt": "2026-02-18T13:13:17.707Z",
+        "updatedAt": "2026-02-18T13:13:17.707Z"
+    },
+    "fundingPartners": [
+        {
+            "Id": "ju0uxa4vanik8jr",
+            "projectId": "wdbxljrcephzc67",
+            "name": "World Bank",
+            "fundingValue": 200000000,
+            "createdBy": "1",
+            "updatedBy": "1",
+            "createdAt": "2026-02-18T13:13:17.715Z",
+            "updatedAt": "2026-02-18T13:13:17.715Z"
+        },
+        {
+            "Id": "hivbyt2z5m5i1jf",
+            "projectId": "wdbxljrcephzc67",
+            "name": "Asian Development Bank",
+            "fundingValue": 150000000,
+            "createdBy": "1",
+            "updatedBy": "1",
+            "createdAt": "2026-02-18T13:13:17.715Z",
+            "updatedAt": "2026-02-18T13:13:17.715Z"
+        }
+    ],
+    "projectMilestones": [
+        {
+            "Id": "skhx9o90slnx0mi",
+            "projectId": "wdbxljrcephzc67",
+            "milestoneName": "Land Acquisition",
+            "milestoneDescription": "Complete acquisition of all required land",
+            "milestoneDate": "2024-06-30T00:00:00.000Z",
+            "status": "Completed",
+            "progress": 100,
+            "createdBy": "1",
+            "updatedBy": "1",
+            "createdAt": "2026-02-18T13:13:17.726Z",
+            "updatedAt": "2026-02-18T13:13:17.726Z"
+        },
+        {
+            "Id": "418i3c2rkypbunu",
+            "projectId": "wdbxljrcephzc67",
+            "milestoneName": "Foundation Work",
+            "milestoneDescription": "Complete foundation work for all structures",
+            "milestoneDate": "2024-12-31T00:00:00.000Z",
+            "status": "In Progress",
+            "progress": 45,
+            "createdBy": "1",
+            "updatedBy": "1",
+            "createdAt": "2026-02-18T13:13:17.726Z",
+            "updatedAt": "2026-02-18T13:13:17.726Z"
+        },
+        {
+            "Id": "5c5kl5epyq3gd08",
+            "projectId": "wdbxljrcephzc67",
+            "milestoneName": "Infrastructure Setup",
+            "milestoneDescription": "Set up basic infrastructure facilities",
+            "milestoneDate": "2025-06-30T00:00:00.000Z",
+            "status": "Pending",
+            "progress": 0,
+            "createdBy": "1",
+            "updatedBy": "1",
+            "createdAt": "2026-02-18T13:13:17.726Z",
+            "updatedAt": "2026-02-18T13:13:17.726Z"
+        }
+    ]
+}'
+```
+
+
+Project updation API response:
+```js
+{
+    "statusCode": "200",
+    "statusMessage": "Document updated successfully",
+    "data": {
+        "Id": "wdbxljrcephzc67",
+        "projectUniqueId": null,
+        "districtId": "ccedzmde6scsmw9",
+        "sectorId": "j21lirazc0kml3q",
+        "projectTypeId": "x5gw73tyy8dokio",
+        "projectSchemeId": "fxb9q4dga9vhn55",
+        "areaTypeId": "plsozgn0yfmzlxk",
+        "blockId": "abrr1a9sn77q85t",
+        "projectTenureFromFYID": "cqf53qtgs5xcxvc",
+        "projectTenureTillFY": "cqf53qtgs5xcxvc",
+        "status": "In Progress updated",
+        "projectClassification": "Infrastructure",
+        "howManyLocations": "5",
+        "projectName": "Smart City Infrastructure Development updated",
+        "lat": "28.613900",
+        "lng": "77.209000",
+        "address": "123 Main Street, New Delhi",
+        "pincode": 110001,
+        "unitCount": null,
+        "nUnits": 100.5,
+        "unitCost": 5000000,
+        "projectStartDate": "2024-01-15T00:00:00.000Z",
+        "expectedCompletionDate": "2026-12-31T00:00:00.000Z",
+        "projectDurationMonths": 36,
+        "hasActiveTenders": true,
+        "isProposal": false,
+        "year": "2024",
+        "visitCount": 0,
+        "proposingDeptName": "Urban Development Department",
+        "projectDescription": "Comprehensive infrastructure development project for smart city initiatives",
+        "beneficiaryDetail": "Residents of urban areas",
+        "likelyNumberOfBeneficaries": 50000,
+        "likelyNumberOfEmployeementGenerated": 5000,
+        "monthlyProgressJson": [
+            {
+                "month": "Jan",
+                "progress": 10
+            },
+            {
+                "month": "Feb",
+                "progress": 25
+            }
+        ],
+        "createdBy": "1",
+        "updatedBy": "1",
+        "createdAt": "2026-02-18T13:13:17.610Z",
+        "updatedAt": "2026-02-19T05:59:40.094Z",
+        "landDetails": {
+            "Id": "8bgt6vo66wvxcd7",
+            "projectId": "wdbxljrcephzc67",
+            "isLandAvailable": true,
+            "isLandInPossession": true,
+            "requiredLandFullyAcquired": "Yes",
+            "landArea": 50.7,
+            "landAreaUnitId": "erk8ozsu4r6trqq",
+            "landRemAcqPercent": 95.5,
+            "likelyDatePendingLandAcq": "2024-06-30T00:00:00.000Z",
+            "isRightOfWayApplicable": true,
+            "rightOfWayAvl": 10.2,
+            "scheduledStartDate": "2024-02-01T00:00:00.000Z",
+            "actualStartDate": "2024-02-05T00:00:00.000Z",
+            "createdBy": "1",
+            "updatedBy": "1",
+            "createdAt": "2026-02-18T13:13:17.660Z",
+            "updatedAt": "2026-02-18T13:13:17.660Z"
+        },
+        "contactDetails": {
+            "Id": "4vzwmpzp9n925r0",
+            "projectId": "wdbxljrcephzc67",
+            "organizationTypeId": "6gxcd100j6f3vc5",
+            "promoterTypeId": "yk4tmbpjjs77sei",
+            "implementingLineMinistryId": "qz4wgu3nqnf0s53",
+            "promoterName": "Government of India",
+            "websiteURL": "https://example.com",
+            "divisionName": "Urban Development Division",
+            "userAccountEmail": "admin@example.com",
+            "userAccountName": "Admin User",
+            "contactPersonName": "John Doe",
+            "contactPersonEmail": "john.doe@example.com",
+            "contactPhone": "+91-9876543210",
+            "contactPersonDesignation": "Project Manager",
+            "createdBy": "1",
+            "updatedBy": "1",
+            "createdAt": "2026-02-18T13:13:17.674Z",
+            "updatedAt": "2026-02-18T13:13:17.674Z"
+        },
+        "tenderDetails": {
+            "Id": "719jsp6i6y849wx",
+            "projectId": "wdbxljrcephzc67",
+            "tenderReferenceNumber": "TEN-2024-001",
+            "tenderTypeId": "58vldgbtcn20v4j",
+            "estimatedCost": 500000000,
+            "emdAmt": 5000000,
+            "bidSubmnDate": "2024-03-15T00:00:00.000Z",
+            "bidOpeningData": "2024-03-20T00:00:00.000Z",
+            "tenderStatusId": "4nxm17xdrzhgjwe",
+            "remarks": "Tender process completed successfully",
+            "createdBy": "1",
+            "updatedBy": "1",
+            "createdAt": "2026-02-18T13:13:17.693Z",
+            "updatedAt": "2026-02-18T13:13:17.693Z"
+        },
+        "financialDetails": {
+            "Id": "a5arey3er3bv9zl",
+            "projectId": "wdbxljrcephzc67",
+            "totalProjectCost": 1000000000,
+            "baseFinancialYearId": "cqf53qtgs5xcxvc",
+            "isProjCostInclLandCost": true,
+            "landCostValue": 100000000,
+            "isOtherProjPartOfProjCost": false,
+            "asOnDate": "2024-01-31T00:00:00.000Z",
+            "totalCapOutlay": 800000000,
+            "projCostIncrd": 20000000,
+            "totalActExpAsOnDate": 150000000,
+            "projCostBeyond": 50000000,
+            "centralSupport": 600000000,
+            "stateSupport": 300000000,
+            "isExtAidedProj": false,
+            "debtSupport": 50000000,
+            "internalAccurals": 20000000,
+            "externalAid": 0,
+            "hasOtherSourcesFunding": false,
+            "createdBy": "1",
+            "updatedBy": "1",
+            "createdAt": "2026-02-18T13:13:17.707Z",
+            "updatedAt": "2026-02-18T13:13:17.707Z"
+        },
+        "fundingPartners": [
+            {
+                "Id": "ju0uxa4vanik8jr",
+                "projectId": "wdbxljrcephzc67",
+                "name": "World Bank",
+                "fundingValue": 200000000,
+                "createdBy": "1",
+                "updatedBy": "1",
+                "createdAt": "2026-02-18T13:13:17.715Z",
+                "updatedAt": "2026-02-19T05:59:40.121Z"
+            },
+            {
+                "Id": "hivbyt2z5m5i1jf",
+                "projectId": "wdbxljrcephzc67",
+                "name": "Asian Development Bank",
+                "fundingValue": 150000000,
+                "createdBy": "1",
+                "updatedBy": "1",
+                "createdAt": "2026-02-18T13:13:17.715Z",
+                "updatedAt": "2026-02-19T05:59:40.124Z"
+            }
+        ],
+        "projectMilestones": [
+            {
+                "Id": "skhx9o90slnx0mi",
+                "projectId": "wdbxljrcephzc67",
+                "milestoneName": "Land Acquisition",
+                "milestoneDescription": "Complete acquisition of all required land",
+                "milestoneDate": "2024-06-30T00:00:00.000Z",
+                "status": "Completed",
+                "progress": 100,
+                "createdBy": "1",
+                "updatedBy": "1",
+                "createdAt": "2026-02-18T13:13:17.726Z",
+                "updatedAt": "2026-02-19T05:59:40.130Z"
+            },
+            {
+                "Id": "418i3c2rkypbunu",
+                "projectId": "wdbxljrcephzc67",
+                "milestoneName": "Foundation Work",
+                "milestoneDescription": "Complete foundation work for all structures",
+                "milestoneDate": "2024-12-31T00:00:00.000Z",
+                "status": "In Progress",
+                "progress": 45,
+                "createdBy": "1",
+                "updatedBy": "1",
+                "createdAt": "2026-02-18T13:13:17.726Z",
+                "updatedAt": "2026-02-19T05:59:40.134Z"
+            },
+            {
+                "Id": "5c5kl5epyq3gd08",
+                "projectId": "wdbxljrcephzc67",
+                "milestoneName": "Infrastructure Setup",
+                "milestoneDescription": "Set up basic infrastructure facilities",
+                "milestoneDate": "2025-06-30T00:00:00.000Z",
+                "status": "Pending",
+                "progress": 0,
+                "createdBy": "1",
+                "updatedBy": "1",
+                "createdAt": "2026-02-18T13:13:17.726Z",
+                "updatedAt": "2026-02-19T05:59:40.136Z"
+            }
+        ]
+    }
+}
+```

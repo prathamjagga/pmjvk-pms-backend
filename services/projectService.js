@@ -1,5 +1,6 @@
 const db = require("../models");
 const projects = db.projects;
+const { generateProjectUniqueId } = require("../utils/projectUniqueId");
 
 // Helper function to sync one-to-many relations
 const syncOneToManyRelation = async (Model, projectId, newItems, createdBy, updatedBy, transaction) => {
@@ -71,8 +72,23 @@ const createProject = async (projectData) => {
       projectMilestones,
       createdBy,
       updatedBy,
+      projectUniqueId: _droppedCreate,
       ...projectFields
     } = projectData;
+
+    // Generate projectUniqueId using district, sector and financialDetails.baseFinancialYearId
+    const baseFinancialYearId = financialDetails?.baseFinancialYearId;
+    if (projectFields.districtId && projectFields.sectorId && baseFinancialYearId) {
+      const projectUniqueId = await generateProjectUniqueId(
+        projectFields.districtId,
+        projectFields.sectorId,
+        baseFinancialYearId,
+        transaction
+      );
+      if (projectUniqueId) {
+        projectFields.projectUniqueId = projectUniqueId;
+      }
+    }
 
     // Create main project record
     const project = await projects.create(
@@ -172,6 +188,11 @@ const updateProject = async (projectId, projectData) => {
       throw new Error("Project not found");
     }
 
+    const existingFinancialDetails = await db.projectFinancialDetails.findOne({
+      where: { projectId },
+      transaction,
+    });
+
     const {
       landDetails,
       contactDetails,
@@ -180,8 +201,32 @@ const updateProject = async (projectId, projectData) => {
       fundingPartners,
       projectMilestones,
       updatedBy,
+      projectUniqueId: _droppedUpdate,
       ...projectFields
     } = projectData;
+
+    // Regenerate projectUniqueId only if district, sector or financialDetails.baseFinancialYearId changed
+    const districtChanged = projectFields.districtId !== undefined && projectFields.districtId !== existingProject.districtId;
+    const sectorChanged = projectFields.sectorId !== undefined && projectFields.sectorId !== existingProject.sectorId;
+    const baseFyChanged = financialDetails?.baseFinancialYearId !== undefined && financialDetails.baseFinancialYearId !== existingFinancialDetails?.baseFinancialYearId;
+    const shouldRegenerateUniqueId = districtChanged || sectorChanged || baseFyChanged;
+
+    if (shouldRegenerateUniqueId) {
+      const districtId = projectFields.districtId !== undefined ? projectFields.districtId : existingProject.districtId;
+      const sectorId = projectFields.sectorId !== undefined ? projectFields.sectorId : existingProject.sectorId;
+      const baseFinancialYearId = financialDetails?.baseFinancialYearId !== undefined ? financialDetails.baseFinancialYearId : existingFinancialDetails?.baseFinancialYearId;
+      if (districtId && sectorId && baseFinancialYearId) {
+        const projectUniqueId = await generateProjectUniqueId(
+          districtId,
+          sectorId,
+          baseFinancialYearId,
+          transaction
+        );
+        if (projectUniqueId) {
+          projectFields.projectUniqueId = projectUniqueId;
+        }
+      }
+    }
 
     // Update main project record
     if (Object.keys(projectFields).length > 0) {

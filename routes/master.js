@@ -7,6 +7,13 @@ routes.get("/getAllProjectTypes", masterController.getAllProjectTypes);
 routes.get("/getAllPromoterTypes", masterController.getAllPromoterTypes);
 routes.get("/getAllTenderTypes", masterController.getAllTenderTypes);
 routes.get("/getAllTenderStatuses", masterController.getAllTenderStatuses);
-
+routes.get("/getAllAreaTypes", masterController.getAllAreaTypes);
+routes.get("/getAllStates", masterController.getAllStates);
+routes.get("/getAllDistricts", masterController.getAllDistricts);
+routes.get("/getAllBlocks", masterController.getAllBlocks);
+routes.get("/getAllFinancialYears", masterController.getAllFinancialYears);
+routes.get("/getAllOrganizationTypes", masterController.getAllOrganizationTypes);
+routes.get("/getAllLineMinisteries", masterController.getAllLineMinisteries);
+routes.get("/getAllLandAreaUnits", masterController.getAllLandAreaUnits);
 
 module.exports = routes;

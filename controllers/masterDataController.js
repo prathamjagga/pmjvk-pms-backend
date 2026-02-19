@@ -59,6 +59,78 @@ const getAllTenderStatuses = async (req, res) => {
   }
 };
 
+const getAllAreaTypes = async (req, res) => {
+  try {
+    const result = await masterDataService.getAllAreaTypes();
+    return resFound(res, result);
+  } catch (error) {
+    return resServerError(res, error);
+  }
+};
+
+const getAllStates = async (req, res) => {
+  try {
+    const result = await masterDataService.getAllStates();
+    return resFound(res, result);
+  } catch (error) {
+    return resServerError(res, error);
+  }
+};
+
+const getAllDistricts = async (req, res) => {
+  try {
+    const result = await masterDataService.getAllDistricts();
+    return resFound(res, result);
+  } catch (error) {
+    return resServerError(res, error);
+  }
+};
+
+const getAllBlocks = async (req, res) => {
+  try {
+    const result = await masterDataService.getAllBlocks();
+    return resFound(res, result);
+  } catch (error) {
+    return resServerError(res, error);
+  }
+};
+
+const getAllFinancialYears = async (req, res) => {
+  try {
+    const result = await masterDataService.getAllFinancialYears();
+    return resFound(res, result);
+  } catch (error) {
+    return resServerError(res, error);
+  }
+};
+
+const getAllOrganizationTypes = async (req, res) => {
+  try {
+    const result = await masterDataService.getAllOrganizationTypes();
+    return resFound(res, result);
+  } catch (error) {
+    return resServerError(res, error);
+  }
+};
+
+const getAllLineMinisteries = async (req, res) => {
+  try {
+    const result = await masterDataService.getAllLineMinisteries();
+    return resFound(res, result);
+  } catch (error) {
+    return resServerError(res, error);
+  }
+};
+
+const getAllLandAreaUnits = async (req, res) => {
+  try {
+    const result = await masterDataService.getAllLandAreaUnits();
+    return resFound(res, result);
+  } catch (error) {
+    return resServerError(res, error);
+  }
+};
+
 module.exports = {
   getAllSectors,
   getAllProjectSchemes,
@@ -66,4 +138,12 @@ module.exports = {
   getAllPromoterTypes,
   getAllTenderTypes,
   getAllTenderStatuses,
+  getAllAreaTypes,
+  getAllStates,
+  getAllDistricts,
+  getAllBlocks,
+  getAllFinancialYears,
+  getAllOrganizationTypes,
+  getAllLineMinisteries,
+  getAllLandAreaUnits,
 };

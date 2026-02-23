@@ -7,5 +7,6 @@ router.mobile = require("./mobile");
 router.master = require("./master");
 router.user = require("./users");
 router.files = require("./files");
+router.administrativeSanction = require("./administrativeSanction");
 
 module.exports = router;

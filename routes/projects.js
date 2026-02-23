@@ -6,4 +6,7 @@ routes.get("/get/:id", projectController.getProject);
 routes.post("/create", projectController.createProject);
 routes.put("/update/:id", projectController.updateProject);
 
+// New route for project list dropdown
+routes.get("/list", projectController.getProjectList);
+
 module.exports = routes;

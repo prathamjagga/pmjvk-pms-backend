@@ -12,8 +12,8 @@ module.exports = (sequelize, DataTypes) => {
       projectMilestones.belongsTo(models.projects, {
         foreignKey: "projectId",
       });
-      projectMilestones.hasMany(models.milestoneAttachments, {
-        foreignKey: "milestoneId",
+      projectMilestones.hasMany(models.attachments, {
+        foreignKey: "entityId",
         as: "attachments",
       });
     }

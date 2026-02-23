@@ -10,8 +10,10 @@ module.exports = (sequelize, DataTypes) => {
      * The `models/index` file will call this method automatically.
      */
     static associate(models) {
-      // Polymorphic associations can be handled via entityId and entityType
-      // No explicit belongsTo needed as it's polymorphic
+       attachments.belongsTo(models.projectMilestones, {
+        foreignKey: "entityId",
+                as: "attachments",
+      });
     }
   }
 

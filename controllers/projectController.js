@@ -77,4 +77,13 @@ const updateProject = async (req, res) => {
   }
 };
 
-module.exports = { getAllProjects, getProject, createProject, updateProject };
+const getProjectList = async (req, res) => {
+  try {
+    const projects = await projectService.getProjectList();
+    return resFound(res, projects);
+  } catch (error) {
+    return resServerError(res, error);
+  }
+};
+
+module.exports = { getAllProjects, getProject, createProject, updateProject, getProjectList };

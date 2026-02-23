@@ -422,10 +422,19 @@ const updateProject = async (projectId, projectData) => {
   }
 };
 
+const getProjectList = async () => {
+  const projectList = await projects.findAll({
+    attributes: ["Id", "projectName"],
+    order: [["projectName", "ASC"]],
+  });
+  return projectList;
+};
+
 module.exports = {
   getAllProjects,
   getProjectById,
   createProject,
   updateProject,
   syncOneToManyRelation,
+  getProjectList,
 };

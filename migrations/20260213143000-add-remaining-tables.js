@@ -424,32 +424,11 @@ module.exports = {
             createdAt: { type: Sequelize.DATE, allowNull: false },
             updatedAt: { type: Sequelize.DATE, allowNull: false },
         });
-
-        // 13. vouchers (depends on: projects)
-        await queryInterface.createTable("vouchers", {
-            Id: { type: Sequelize.STRING(15), allowNull: false, primaryKey: true },
-            voucherNumber: { type: Sequelize.STRING(15), allowNull: true },
-            projectId: {
-                type: Sequelize.STRING(15),
-                allowNull: true,
-                references: {
-                    model: "projects",
-                    key: "Id",
-                },
-                onUpdate: "CASCADE",
-                onDelete: "SET NULL",
-            },
-            status: { type: Sequelize.STRING(25), allowNull: true },
-            createdBy: { type: Sequelize.STRING(15), allowNull: true },
-            updatedBy: { type: Sequelize.STRING(15), allowNull: true },
-            createdAt: { type: Sequelize.DATE, allowNull: false },
-            updatedAt: { type: Sequelize.DATE, allowNull: false },
-        });
     },
 
     async down(queryInterface, Sequelize) {
         // Drop tables in reverse order (respecting foreign key dependencies)
-        await queryInterface.dropTable("vouchers");
+//        await queryInterface.dropTable("vouchers");
         await queryInterface.dropTable("userProjects");
         await queryInterface.dropTable("projectFundingPartners");
         await queryInterface.dropTable("projectFinancialDetails");

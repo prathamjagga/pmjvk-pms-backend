@@ -1,41 +1,28 @@
-const db = require("../models");
-const administrativeSanctions = db.administrativeSanctions;
-
 const {
   resServerError,
   resDocCreated,
   resReqError,
 } = require("../utils/response");
+const { submitSanction } = require("../services/administrativeSanctionService");
 
 const submit = async (req, res) => {
   try {
     const userId = req?.user?.id ?? 1;
-    const { sanctionDocumentPdfPath, sanctionDate, sanctionAmount, projectId, createdBy, updatedBy } = req.body;
+    const { sanctionDocumentPdfPath, sanctionDate, sanctionAmount, projectId } = req.body;
 
-    if (!projectId) {
-      return resReqError(res, "projectId is required");
-    }
-
-    const project = await db.projects.findByPk(projectId);
-    if (!project) {
-      return resReqError(res, "Project not found");
-    }
-
-    if (project.isProposal === true) {
-      return resReqError(res, "Administrative sanction cannot be created for a proposal project");
-    }
-
-    const record = await administrativeSanctions.create({
-      sanctionDocumentPdfPath: sanctionDocumentPdfPath || null,
-      sanctionDate: sanctionDate || null,
-      sanctionAmount: sanctionAmount != null ? Number(sanctionAmount) : null,
+    const record = await submitSanction({
+      sanctionDocumentPdfPath,
+      sanctionDate,
+      sanctionAmount,
       projectId,
-      createdBy: userId,
-      updatedBy: userId,
+      userId,
     });
 
     return resDocCreated(res, record);
   } catch (error) {
+    if (error?.isValidation) {
+      return resReqError(res, error.message);
+    }
     console.error(error);
     return resServerError(res, error);
   }

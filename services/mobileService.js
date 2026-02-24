@@ -226,14 +226,14 @@ const getAllAssignedProjects = async (userId, query, protocol, host) => {
 
             if (milestone.attachments?.length) {
                 milestone.attachments.forEach((att) => {
-                    if (!att.filePath) return;
+                    if (!att.path) return;
 
-                    const relativePath = att.filePath.split("uploads")[1];
+                    const relativePath = att.path.split("uploads")[1];
                     const publicUrl = `${BASE_URL}/uploads${relativePath}`;
 
-                    if (att.type === "image") imageAtt.push(publicUrl);
-                    if (att.type === "audio" && !audioAtt) audioAtt = publicUrl;
-                    if (att.type === "video" && !videoAtt) videoAtt = publicUrl;
+                    if (att.attachmentType === "image") imageAtt.push(publicUrl);
+                    if (att.attachmentType === "audio" && !audioAtt) audioAtt = publicUrl;
+                    if (att.attachmentType === "video" && !videoAtt) videoAtt = publicUrl;
                 });
             }
 

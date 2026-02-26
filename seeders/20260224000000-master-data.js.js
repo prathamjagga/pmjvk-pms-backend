@@ -8,6 +8,18 @@ module.exports = {
 
     const now = new Date();
 
+    /* ---------------- ROLES ---------------- */
+
+    const roles = [
+      { Id: randomId(), name: "field-officer", label: "Field Officer", createdAt: now, updatedAt: now },
+      { Id: randomId(), name: "district-officer", label: "District Officer", createdAt: now, updatedAt: now },
+      { Id: randomId(), name: "state-officer", label: "State Officer", createdAt: now, updatedAt: now },
+      { Id: randomId(), name: "admin", label: "Admin", createdAt: now, updatedAt: now },
+      { Id: randomId(), name: "central-officer", label: "Central Officer", createdAt: now, updatedAt: now },
+    ];
+
+    await queryInterface.bulkInsert("roles", roles);
+
     /* ---------------- STATES ---------------- */
 
     const states = [
@@ -231,6 +243,7 @@ module.exports = {
     await queryInterface.bulkDelete("blocks", null, {});
     await queryInterface.bulkDelete("districts", null, {});
     await queryInterface.bulkDelete("states", null, {});
+    await queryInterface.bulkDelete("roles", null, {});
 
   }
 };

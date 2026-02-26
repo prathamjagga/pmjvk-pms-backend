@@ -5,8 +5,15 @@ const utils = require("../utils/generateUniqueId");
 module.exports = (sequelize, DataTypes) => {
   class users extends Model {
     static associate(models) {
+      // Define associations here
+      users.belongsTo(models.roles, { foreignKey: "roleId", as: "role" });
+      users.belongsTo(models.states, { foreignKey: "stateId", as: "state" });
+      users.belongsTo(models.districts, { foreignKey: "districtId", as: "district" });
+      users.belongsTo(models.blocks, { foreignKey: "blockId", as: "block" });
+
       users.hasMany(models.userProjects, {
         foreignKey: "userId",
+        as: "userProjects"
       });
     }
   }
@@ -16,30 +23,84 @@ module.exports = (sequelize, DataTypes) => {
       Id: {
         type: DataTypes.STRING(15),
         allowNull: false,
-        defaultValue: () => utils.genrateUUI(),
         primaryKey: true,
+        defaultValue: () => utils.genrateUUI(),
       },
-
+      firstName: {
+        type: DataTypes.STRING(100),
+        allowNull: true,
+      },
+      lastName: {
+        type: DataTypes.STRING(100),
+        allowNull: true,
+      },
+      email: {
+        type: DataTypes.STRING(150),
+        allowNull: true,
+        unique: true,
+        validate: {
+          isEmail: true,
+        },
+      },
       phoneNumber: {
         type: DataTypes.STRING(15),
         allowNull: false,
         unique: true,
       },
-
-      name: DataTypes.STRING(150),
-
+      mobile: {
+        type: DataTypes.STRING(15),
+        allowNull: true,
+      },
+      passwordHash: {
+        type: DataTypes.STRING(255),
+        allowNull: true,
+      },
+      roleId: {
+        type: DataTypes.STRING(15),
+        allowNull: true,
+        references: {
+          model: "roles",
+          key: "Id",
+        },
+      },
+      stateId: {
+        type: DataTypes.STRING(15),
+        allowNull: true,
+        references: {
+          model: "states",
+          key: "Id",
+        },
+      },
+      districtId: {
+        type: DataTypes.STRING(15),
+        allowNull: true,
+        references: {
+          model: "districts",
+          key: "Id",
+        },
+      },
+      blockId: {
+        type: DataTypes.STRING(15),
+        allowNull: true,
+        references: {
+          model: "blocks",
+          key: "Id",
+        },
+      },
+      profilePath: {
+        type: DataTypes.TEXT,
+        allowNull: true,
+      },
       isActive: {
         type: DataTypes.BOOLEAN,
         defaultValue: true,
-      },
-       profilePath: {
-        type: DataTypes.TEXT,
       },
     },
     {
       sequelize,
       modelName: "users",
       tableName: "users",
+      timestamps: true,
     }
   );
 

@@ -1,6 +1,7 @@
 const db = require("../models");
 const vouchers = db.vouchers;
 const voucherApprovals = db.voucherApprovals;
+const attachments = db.attachments;
 
 class VoucherService {
 
@@ -10,7 +11,7 @@ class VoucherService {
    * @returns {Promise<vouchers>} The created voucher
    */
   async createVoucher(data) {
-    const { voucherNumber, projectId, expenseType, amount, description, createdBy, attachmentUrl, voucherDate } = data;
+    const { voucherNumber, projectId, expenseType, amount, description, createdBy, voucherDate, attachment } = data;
 
     // Use a transaction to ensure atomicity
     return await db.sequelize.transaction(async (t) => {
@@ -24,7 +25,6 @@ class VoucherService {
         voucherDate: voucherDate || new Date(),
         status: 'Pending',
         currentStage: 'L1',
-        attachmentUrl
       }, { transaction: t });
 
       // Define the initial approval workflow
@@ -36,6 +36,18 @@ class VoucherService {
 
       // Insert approval steps linked to the voucher
       await voucherApprovals.bulkCreate(approvalSteps, { transaction: t });
+
+      // If an attachment was provided, store it in the attachments table
+      if (attachment && attachment.path) {
+        await attachments.create({
+          entityId: newVoucher.Id,
+          entityType: 'VOUCHER',
+          attachmentType: attachment.attachmentType || null,
+          name: attachment.name || null,
+          path: attachment.path,
+          createdBy,
+        }, { transaction: t });
+      }
 
       return newVoucher;
     });

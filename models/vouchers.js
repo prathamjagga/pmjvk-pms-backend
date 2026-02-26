@@ -36,7 +36,6 @@ module.exports = (sequelize, DataTypes) => {
       currentStage: { type: DataTypes.STRING(25), defaultValue: "L1" }, // L1, L2, L3, Completed
       description: { type: DataTypes.TEXT, allowNull: true },
       voucherDate: { type: DataTypes.DATEONLY, allowNull: true },
-      attachmentUrl: { type: DataTypes.STRING, allowNull: true },
       createdBy: { type: DataTypes.STRING(15), allowNull: true },
       updatedBy: { type: DataTypes.STRING(15), allowNull: true },
     },

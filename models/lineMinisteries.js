@@ -28,6 +28,26 @@ module.exports = (sequelize, DataTypes) => {
                 allowNull: false,
                 unique: true,
             },
+            remarks: {
+                type: DataTypes.TEXT,
+                allowNull: true,
+            },
+            forwardedTo: {
+                type: DataTypes.BIGINT,
+                allowNull: true,
+            },
+            status: {
+                type: DataTypes.INTEGER,
+                allowNull: true,
+            },
+            commentId: {
+                type: DataTypes.BIGINT,
+                allowNull: true,
+            },
+            omDate: {
+                type: DataTypes.STRING(50),
+                allowNull: true,
+            },
         },
         {
             sequelize,

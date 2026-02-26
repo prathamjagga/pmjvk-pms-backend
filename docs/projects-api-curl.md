@@ -8,8 +8,6 @@ curl --location 'http://localhost:3000/api/v1/project/create' \
     "sectorId": "j21lirazc0kml3q",
     "projectTypeId": "x5gw73tyy8dokio",
     "projectSchemeId": "fxb9q4dga9vhn55",
-    "areaTypeId": "plsozgn0yfmzlxk",
-    "blockId": "abrr1a9sn77q85t",
     "projectTenureFromFYID": "cqf53qtgs5xcxvc",
     "projectTenureTillFY": "cqf53qtgs5xcxvc",
     "status": "In Progress",
@@ -20,10 +18,8 @@ curl --location 'http://localhost:3000/api/v1/project/create' \
     "address": "123 Main Street, New Delhi",
     "pincode": 110001,
     "nUnits": 100.5,
-    "unitCost": 5000000,
     "projectStartDate": "2024-01-15",
     "expectedCompletionDate": "2026-12-31",
-    "projectDurationMonths": 36,
     "hasActiveTenders": true,
     "isProposal": false,
     "year": "2024",
@@ -33,6 +29,18 @@ curl --location 'http://localhost:3000/api/v1/project/create' \
     "likelyNumberOfBeneficaries": 50000,
     "likelyNumberOfEmployeementGenerated": 5000,
     "monthlyProgressJson": [{"month": "Jan", "progress": 10}, {"month": "Feb", "progress": 25}],
+    "unitDetails": [
+      {
+        "areaTypeId": "plsozgn0yfmzlxk",
+        "blockId": "abrr1a9sn77q85t",
+        "pincode": 110001,
+        "titleOrProjectName": "Smart City Infrastructure Development - Unit 1",
+        "departmentName": "Urban Development Department",
+        "address": "123 Main Street, New Delhi",
+        "unitCost": 5000000,
+        "projectDurationMonths": 36
+      }
+    ],
     "createdBy": 1,
     "updatedBy": 1,
     "landDetails": {
@@ -378,8 +386,6 @@ curl --location --request PUT 'http://localhost:3000/api/v1/project/update/wdbxl
     "sectorId": "j21lirazc0kml3q",
     "projectTypeId": "x5gw73tyy8dokio",
     "projectSchemeId": "fxb9q4dga9vhn55",
-    "areaTypeId": "plsozgn0yfmzlxk",
-    "blockId": "abrr1a9sn77q85t",
     "projectTenureFromFYID": "cqf53qtgs5xcxvc",
     "projectTenureTillFY": "cqf53qtgs5xcxvc",
     "status": "In Progress updated",
@@ -392,10 +398,8 @@ curl --location --request PUT 'http://localhost:3000/api/v1/project/update/wdbxl
     "pincode": 110001,
     "unitCount": null,
     "nUnits": 100.5,
-    "unitCost": 5000000,
     "projectStartDate": "2024-01-15T00:00:00.000Z",
     "expectedCompletionDate": "2026-12-31T00:00:00.000Z",
-    "projectDurationMonths": 36,
     "hasActiveTenders": true,
     "isProposal": false,
     "year": "2024",
@@ -413,6 +417,20 @@ curl --location --request PUT 'http://localhost:3000/api/v1/project/update/wdbxl
         {
             "month": "Feb",
             "progress": 25
+        }
+    ],
+    "unitDetails": [
+        {
+            "Id": "unit1abcdefghijk",
+            "projectId": "wdbxljrcephzc67",
+            "areaTypeId": "plsozgn0yfmzlxk",
+            "blockId": "abrr1a9sn77q85t",
+            "pincode": 110001,
+            "titleOrProjectName": "Smart City Infrastructure Development - Unit 1",
+            "departmentName": "Urban Development Department",
+            "address": "123 Main Street, New Delhi",
+            "unitCost": 5000000,
+            "projectDurationMonths": 36
         }
     ],
     "createdBy": "1",

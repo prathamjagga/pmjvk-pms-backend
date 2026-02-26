@@ -36,6 +36,10 @@ module.exports = (sequelize, DataTypes) => {
       projects.hasMany(models.userProjects, {
         foreignKey: "projectId",
       });
+      projects.hasMany(models.projectUnitDetails, {
+        foreignKey: "projectId",
+        as: "unitDetails",
+      });
       projects.belongsTo(models.districts, {
         foreignKey: "districtId",
         as: "district",
@@ -51,14 +55,6 @@ module.exports = (sequelize, DataTypes) => {
       projects.belongsTo(models.projectSchemes, {
         foreignKey: "projectSchemeId",
         as: "projectScheme",
-      });
-      projects.belongsTo(models.areaTypes, {
-        foreignKey: "areaTypeId",
-        as: "areaType",
-      });
-      projects.belongsTo(models.blocks, {
-        foreignKey: "blockId",
-        as: "block",
       });
       projects.belongsTo(models.financialYears, {
         foreignKey: "projectTenureFromFYID",
@@ -91,8 +87,6 @@ module.exports = (sequelize, DataTypes) => {
       sectorId: DataTypes.STRING(15),
       projectTypeId: DataTypes.STRING(15),
       projectSchemeId: DataTypes.STRING(15),
-      areaTypeId: DataTypes.STRING(15),
-      blockId: DataTypes.STRING(15),
       projectTenureFromFYID: DataTypes.STRING(15),
       projectTenureTillFY: DataTypes.STRING(15),
 
@@ -111,12 +105,10 @@ module.exports = (sequelize, DataTypes) => {
       // Units and costs
       unitCount: DataTypes.INTEGER,
       nUnits: DataTypes.FLOAT,
-      unitCost: DataTypes.FLOAT,
 
       // Dates and duration
       projectStartDate: DataTypes.DATE,
       expectedCompletionDate: DataTypes.DATE,
-      projectDurationMonths: DataTypes.INTEGER,
 
       // Financial / economic indicators
 
@@ -139,6 +131,16 @@ module.exports = (sequelize, DataTypes) => {
       beneficiaryDetail: DataTypes.TEXT,
       likelyNumberOfBeneficaries: DataTypes.FLOAT,
       likelyNumberOfEmployeementGenerated: DataTypes.FLOAT,
+
+      // Legacy mapping / extra metadata
+      msdpItemsId: DataTypes.INTEGER,
+      refSubItemsId: DataTypes.INTEGER,
+      whetherNewProject: DataTypes.INTEGER,
+      blockUrban: DataTypes.INTEGER,
+      whetherLandAvailable: DataTypes.INTEGER,
+      refStatusId: DataTypes.INTEGER,
+      refStatusIdState: DataTypes.INTEGER,
+      refStatusIdAdmin: DataTypes.INTEGER,
 
       // JSON data
       monthlyProgressJson: DataTypes.JSON,

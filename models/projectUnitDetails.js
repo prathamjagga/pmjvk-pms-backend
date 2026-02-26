@@ -1,0 +1,98 @@
+"use strict";
+const { Model } = require("sequelize");
+const utils = require("../utils/generateUniqueId");
+
+module.exports = (sequelize, DataTypes) => {
+  class projectUnitDetails extends Model {
+    static associate(models) {
+      projectUnitDetails.belongsTo(models.projects, {
+        foreignKey: "projectId",
+        as: "project",
+      });
+      projectUnitDetails.belongsTo(models.areaTypes, {
+        foreignKey: "areaTypeId",
+        as: "areaType",
+      });
+      projectUnitDetails.belongsTo(models.blocks, {
+        foreignKey: "blockId",
+        as: "block",
+      });
+    }
+  }
+
+  projectUnitDetails.init(
+    {
+      Id: {
+        type: DataTypes.STRING(15),
+        allowNull: false,
+        defaultValue: () => utils.genrateUUI(),
+        primaryKey: true,
+      },
+
+      projectId: {
+        type: DataTypes.STRING(15),
+        allowNull: false,
+      },
+
+      // Unit-level location / classification
+      areaTypeId: DataTypes.STRING(15),
+      blockId: DataTypes.STRING(15),
+
+      // Basic unit info (mirrors some project fields at unit level)
+      pincode: DataTypes.INTEGER,
+      titleOrProjectName: DataTypes.STRING(255),
+      departmentName: DataTypes.STRING,
+      address: DataTypes.TEXT,
+
+      // Cost and duration for the unit
+      unitCost: DataTypes.FLOAT,
+      projectDurationMonths: DataTypes.INTEGER,
+
+      // Legacy / extended per-unit details
+      autonomousDistrictCouncilsId: DataTypes.STRING(15),
+      municipalCorporationsId: DataTypes.STRING(15),
+      townId: DataTypes.STRING(15),
+      hqId: DataTypes.STRING(15),
+      noOfUnitsCompleted: DataTypes.INTEGER,
+      noOfUnitsWorkInProgress: DataTypes.INTEGER,
+      noOfUnitsNotStarted: DataTypes.INTEGER,
+      noOfUnitsFunctional: DataTypes.INTEGER,
+      noOfUnitsCompletedNotFunctional: DataTypes.INTEGER,
+      noOfUnitsWorkCompletedPercentage: DataTypes.INTEGER,
+      noOfUnitsTobedropped: DataTypes.INTEGER,
+      stateOfWork: DataTypes.INTEGER,
+      expectedDateOfCompletion: DataTypes.DATE,
+      proposedUnitCostByState: DataTypes.DECIMAL(12, 2),
+      proposedUnitCostByPmu: DataTypes.DECIMAL(12, 2),
+      proposedUnitCostBySc: DataTypes.DECIMAL(12, 2),
+      proposedUnitCostByMoma: DataTypes.DECIMAL(12, 2),
+      whetherLandAvailable: DataTypes.INTEGER,
+      isLandInPossession: DataTypes.INTEGER,
+      annualPlan: DataTypes.STRING(25),
+      projectDuration: DataTypes.STRING(50),
+      proposingDeptName: DataTypes.STRING,
+      femaleCentricProjects: DataTypes.STRING(15),
+      sharingRatio: DataTypes.STRING(15),
+      stateRemarks: DataTypes.TEXT,
+      stateDeptRemarks: DataTypes.TEXT,
+      momaRemarks: DataTypes.TEXT,
+      pmuRemarks: DataTypes.TEXT,
+      apprisalRemarks: DataTypes.TEXT,
+      scRemarks: DataTypes.TEXT,
+      refStatusId: DataTypes.INTEGER,
+      submittedBy: DataTypes.INTEGER,
+
+      // Audit
+      createdBy: DataTypes.STRING(15),
+      updatedBy: DataTypes.STRING(15),
+    },
+    {
+      sequelize,
+      modelName: "projectUnitDetails",
+      tableName: "projectUnitDetails",
+    }
+  );
+
+  return projectUnitDetails;
+};
+

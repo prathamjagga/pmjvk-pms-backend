@@ -93,6 +93,7 @@ const ALLOWED_INCLUDES = {
   contactDetails: { model: db.projectContactDetails, as: "contactDetails" },
   tenderDetails: { model: db.projectTenderDetails, as: "tenderDetails" },
   fundingPartners: { model: db.projectFundingPartners, as: "fundingPartners" },
+  unitDetails: { model: db.projectUnitDetails, as: "unitDetails" },
 };
 
 const getAllProjects = async (includeParam) => {
@@ -131,6 +132,7 @@ const getProjectById = async (projectId) => {
     ALLOWED_INCLUDES.contactDetails,
     ALLOWED_INCLUDES.tenderDetails,
     ALLOWED_INCLUDES.fundingPartners,
+    ALLOWED_INCLUDES.unitDetails,
   ];
 
   const result = await projects.findByPk(projectId, {
@@ -159,6 +161,7 @@ const createProject = async (projectData) => {
       financialDetails,
       fundingPartners,
       projectMilestones,
+      unitDetails,
       attachments,
       createdBy,
       updatedBy,
@@ -247,6 +250,23 @@ const createProject = async (projectData) => {
       await db.projectMilestones.bulkCreate(milestonesData, { transaction });
     }
 
+    if (Array.isArray(unitDetails) && unitDetails.length > 0) {
+      const unitsData = unitDetails.map((unit) => ({
+        projectId,
+        areaTypeId: unit.areaTypeId,
+        blockId: unit.blockId,
+        pincode: unit.pincode,
+        titleOrProjectName: unit.titleOrProjectName,
+        departmentName: unit.departmentName,
+        address: unit.address,
+        unitCost: unit.unitCost,
+        projectDurationMonths: unit.projectDurationMonths,
+        createdBy,
+        updatedBy,
+      }));
+      await db.projectUnitDetails.bulkCreate(unitsData, { transaction });
+    }
+
     // Sync attachments
     if (Array.isArray(attachments) && attachments.length > 0) {
       await syncAttachments(projectId, "Project", attachments, createdBy, updatedBy, transaction);
@@ -263,6 +283,7 @@ const createProject = async (projectData) => {
         { model: db.projectFinancialDetails, as: "financialDetails" },
         { model: db.projectFundingPartners, as: "fundingPartners" },
         { model: db.projectMilestones, as: "projectMilestones" },
+        { model: db.projectUnitDetails, as: "unitDetails" },
       ],
     });
 
@@ -303,6 +324,7 @@ const updateProject = async (projectId, projectData) => {
       financialDetails,
       fundingPartners,
       projectMilestones,
+      unitDetails,
       attachments,
       updatedBy,
       projectUniqueId: _droppedUpdate,
@@ -388,6 +410,15 @@ const updateProject = async (projectId, projectData) => {
       transaction
     );
 
+    await syncOneToManyRelation(
+      db.projectUnitDetails,
+      projectId,
+      unitDetails,
+      existingProject.createdBy,
+      updatedBy || existingProject.createdBy,
+      transaction
+    );
+
     // Sync attachments
     if (Array.isArray(attachments)) {
       await syncAttachments(projectId, "Project", attachments, existingProject.createdBy, updatedBy || existingProject.createdBy, transaction);
@@ -404,6 +435,7 @@ const updateProject = async (projectId, projectData) => {
         { model: db.projectFinancialDetails, as: "financialDetails" },
         { model: db.projectFundingPartners, as: "fundingPartners" },
         { model: db.projectMilestones, as: "projectMilestones" },
+        { model: db.projectUnitDetails, as: "unitDetails" },
       ],
     });
 

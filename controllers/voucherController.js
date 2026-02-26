@@ -44,7 +44,13 @@ const raiseVoucher = async (req, res) => {
       ...req.body,
       voucherNumber: nextVoucherNumber,
       createdBy: userId,
-      attachmentUrl: req.file ? req.file.path : null, // Get file path from multer
+      attachment: req.file
+        ? {
+            path: req.file.path,
+            name: req.file.originalname,
+            attachmentType: req.file.mimetype,
+          }
+        : null, // pass attachment meta to service
     };
 
     // Use service to create voucher with approval workflow
@@ -99,6 +105,14 @@ const getVoucherById = async (req, res) => {
     const { id } = req.params;
     const voucher = await voucherService.getVoucherById(id);
 
+    // Fetch attachments stored against this voucher from attachments table
+    const voucherAttachments = await db.attachments.findAll({
+      where: {
+        entityId: voucher.Id,
+        entityType: "VOUCHER",
+      },
+    });
+
     if (!voucher) {
       return resNotFound(res, "Voucher not found");
     }
@@ -111,7 +125,11 @@ const getVoucherById = async (req, res) => {
       amount: voucher.amount,
       expenseType: voucher.expenseType, // Added expenseType
       description: voucher.description,
-      attachment_url: voucher.attachmentUrl,
+      // Keep same key but now source it from attachments table (first attachment path)
+      attachment_url:
+        voucherAttachments && voucherAttachments.length > 0
+          ? voucherAttachments[0].path
+          : null,
       timeline: voucher.approvals.map(approval => ({
         level: approval.level,
         status: approval.status,

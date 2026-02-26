@@ -15,6 +15,7 @@ app.use("/api/v1/files",routes.files );
 app.use("/api/v1/login",routes.login );
 app.use("/api/v1/mobile",routes.mobile );
 app.use("/api/v1/master",routes.master );
+app.use("/api/v1/dashboard", routes.dashboard);
 app.use("/api/v1/user",routes.user );
 app.use("/api/v1/administrative_sanction", routes.administrativeSanction);
 

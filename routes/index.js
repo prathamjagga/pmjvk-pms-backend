@@ -5,6 +5,7 @@ router.projects = require("./projects");
 router.login = require("./login");
 router.mobile = require("./mobile");
 router.master = require("./master");
+router.dashboard = require("./dashboard");
 router.user = require("./users");
 router.files = require("./files");
 router.administrativeSanction = require("./administrativeSanction");

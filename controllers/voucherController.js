@@ -21,12 +21,19 @@ const raiseVoucher = async (req, res) => {
       return resReqError(res, "Project not selected");
     }
 
+    // Fetch project to get its unique ID
+    const project = await db.projects.findOne({ where: { Id: projectId } });
+    if (!project || !project.projectUniqueId) {
+      return resReqError(res, "Project not found or has no unique ID");
+    }
+    const projectUniqueId = project.projectUniqueId;
+
     const lastVoucher = await vouchers.findOne({
       where: { projectId },
       order: [["createdAt", "DESC"]],
     });
 
-    let nextVoucherNumber = `${projectId}-01`;
+    let nextVoucherNumber = `${projectUniqueId}-VN-01`;
 
     if (lastVoucher && lastVoucher.voucherNumber) {
       const parts = lastVoucher.voucherNumber.split("-");
@@ -36,7 +43,9 @@ const raiseVoucher = async (req, res) => {
         if (lastNo >= 9999) {
           return resReqError(res, "Voucher limit exceeded for this project");
         }
-        nextVoucherNumber = `${projectId}-${String(lastNo + 1).padStart(2, "0")}`;
+        nextVoucherNumber = `${projectUniqueId}-VN-${String(
+          lastNo + 1
+        ).padStart(2, "0")}`;
       }
     }
 
@@ -56,7 +65,6 @@ const raiseVoucher = async (req, res) => {
     // Use service to create voucher with approval workflow
     const result = await voucherService.createVoucher(payload);
     return resFound(res, result);
-
   } catch (error) {
     console.error(error);
     return resServerError(res, error);
@@ -66,13 +74,19 @@ const raiseVoucher = async (req, res) => {
 const getAllVouchers = async (req, res) => {
   try {
     const { page, limit, search, status, projectId } = req.query;
-    const result = await voucherService.getAllVouchers({ page, limit, search, status, projectId });
+    const result = await voucherService.getAllVouchers({
+      page,
+      limit,
+      search,
+      status,
+      projectId,
+    });
 
     // Transform the data to match frontend requirements
-    const transformedData = result.data.map(voucher => {
+    const transformedData = result.data.map((voucher) => {
       const approvalsMap = {};
       if (voucher.approvals) {
-        voucher.approvals.forEach(app => {
+        voucher.approvals.forEach((app) => {
           approvalsMap[app.level] = app.status;
         });
       }
@@ -82,18 +96,18 @@ const getAllVouchers = async (req, res) => {
         voucherNumber: voucher.voucherNumber,
         project: voucher.project ? { name: voucher.project.projectName } : null,
         amount: voucher.amount,
-        expenseType: voucher.expenseType, // Added expenseType
+        expenseType: voucher.expenseType,
         createdBy: voucher.creator ? voucher.creator.name : null,
+        createdDate: voucher.createdAt,
         status: voucher.status,
         approvals: approvalsMap,
-        createdDate: voucher.createdAt
       };
     });
 
     return resFound(res, {
       data: transformedData,
       total: result.total,
-      page: result.page
+      page: result.page,
     });
   } catch (error) {
     console.error(error);
@@ -131,7 +145,7 @@ const getVoucherById = async (req, res) => {
         voucherAttachments && voucherAttachments.length > 0
           ? voucherAttachments[0].path
           : null,
-      timeline: voucher.approvals.map(approval => ({
+      timeline: voucher.approvals.map((approval) => ({
         level: approval.level,
         status: approval.status,
         approver: approval.approver ? approval.approver.name : null,
@@ -143,8 +157,8 @@ const getVoucherById = async (req, res) => {
     return resFound(res, response);
   } catch (error) {
     console.error(error);
-    if (error.message === 'Voucher not found') {
-        return resNotFound(res, error.message);
+    if (error.message === "Voucher not found") {
+      return resNotFound(res, error.message);
     }
     return resServerError(res, error);
   }
@@ -157,37 +171,47 @@ const updateApprovalStatus = async (req, res) => {
     const approverId = req?.user?.userId; // Updated to use userId from token
 
     if (!approverId) {
-        // Fallback for testing if auth middleware isn't fully set up yet, though ideally this should be enforced
-        // return resReqError(res, "User not authenticated");
+      // Fallback for testing if auth middleware isn't fully set up yet, though ideally this should be enforced
+      // return resReqError(res, "User not authenticated");
     }
 
     // Map action to status
     let status;
-    if (action === 'APPROVE') status = 'Approved';
-    else if (action === 'REJECT') status = 'Rejected';
+    if (action === "APPROVE") status = "Approved";
+    else if (action === "REJECT") status = "Rejected";
     else return resReqError(res, "Invalid action");
 
-    const result = await voucherService.processApproval(id, level, status, remarks, approverId);
+    const result = await voucherService.processApproval(
+      id,
+      level,
+      status,
+      remarks,
+      approverId
+    );
     return resDocUpdated(res, result);
-
   } catch (error) {
     console.error(error);
-    if (error.message === 'Approval step not found') {
-        return resNotFound(res, error.message);
+    if (error.message === "Approval step not found") {
+      return resNotFound(res, error.message);
     }
     return resServerError(res, error);
   }
 };
 
 const sendToIfmis = async (req, res) => {
-    try {
-        const { voucherIds } = req.body;
-        // Logic to send to IFMIS would go here
-        return resFound(res, { message: "Sent to IFMIS", voucherIds });
-    } catch (error) {
-        return resServerError(res, error);
-    }
-}
+  try {
+    const { voucherIds } = req.body;
+    // Logic to send to IFMIS would go here
+    return resFound(res, { message: "Sent to IFMIS", voucherIds });
+  } catch (error) {
+    return resServerError(res, error);
+  }
+};
 
-
-module.exports = {getAllVouchers, raiseVoucher, getVoucherById, updateApprovalStatus, sendToIfmis};
+module.exports = {
+  getAllVouchers,
+  raiseVoucher,
+  getVoucherById,
+  updateApprovalStatus,
+  sendToIfmis,
+};

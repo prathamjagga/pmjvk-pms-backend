@@ -31,4 +31,7 @@ routes.put("/:id/action", authMiddleware, voucherController.updateApprovalStatus
 // Send to IFMIS
 routes.post("/send-to-ifmis", authMiddleware, voucherController.sendToIfmis);
 
+// Edit a voucher
+routes.put("/:id", authMiddleware, upload.single("attachment"), voucherController.editVoucher);
+
 module.exports = routes;

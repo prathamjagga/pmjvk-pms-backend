@@ -4,7 +4,19 @@ module.exports = {
   async up(queryInterface, Sequelize) {
     const transaction = await queryInterface.sequelize.transaction();
 
+    const tableExists = async (table) => {
+      try {
+        await queryInterface.describeTable(table, { transaction });
+        return true;
+      } catch (error) {
+        return false;
+      }
+    };
+
     const columnExists = async (table, column) => {
+      if (!(await tableExists(table))) {
+        return false;
+      }
       const tableDef = await queryInterface.describeTable(table, { transaction });
       return !!tableDef[column];
     };
@@ -15,13 +27,11 @@ module.exports = {
       }
     };
 
-    const tableExists = async (table) => {
-      try {
-        await queryInterface.describeTable(table, { transaction });
-        return true;
-      } catch (error) {
-        return false;
+    const recreateTable = async (table, attributes) => {
+      if (await tableExists(table)) {
+        await queryInterface.dropTable(table, { transaction });
       }
+      await queryInterface.createTable(table, attributes, { transaction });
     };
 
     try {
@@ -184,141 +194,125 @@ module.exports = {
       });
 
       // Master tables – create if not present
-      await queryInterface.createTable(
-        "autonomousDistrictCouncils",
-        {
-          Id: { type: Sequelize.STRING(15), allowNull: false, primaryKey: true },
-          stateId: {
-            type: Sequelize.STRING(15),
-            allowNull: true,
-            references: { model: "states", key: "Id" },
-            onUpdate: "CASCADE",
-            onDelete: "SET NULL",
-          },
-          districtId: {
-            type: Sequelize.STRING(15),
-            allowNull: true,
-            references: { model: "districts", key: "Id" },
-            onUpdate: "CASCADE",
-            onDelete: "SET NULL",
-          },
-          msdpLocalBodyTypeId: { type: Sequelize.INTEGER, allowNull: true },
-          localBodyCode: { type: Sequelize.INTEGER, allowNull: true },
-          localBodyName: { type: Sequelize.STRING(255), allowNull: true },
-          createdBy: { type: Sequelize.INTEGER, allowNull: true },
-          updatedBy: { type: Sequelize.INTEGER, allowNull: true },
-          createdAt: { type: Sequelize.DATE, allowNull: true },
-          updatedAt: { type: Sequelize.DATE, allowNull: true },
-          isActive: { type: Sequelize.BOOLEAN, allowNull: true },
+      await recreateTable("autonomousDistrictCouncils", {
+        Id: { type: Sequelize.STRING(15), allowNull: false, primaryKey: true },
+        stateId: {
+          type: Sequelize.STRING(15),
+          allowNull: true,
+          references: { model: "states", key: "Id" },
+          onUpdate: "CASCADE",
+          onDelete: "SET NULL",
         },
-        { transaction }
-      );
-
-      await queryInterface.createTable(
-        "municipalCorporations",
-        {
-          Id: { type: Sequelize.STRING(15), allowNull: false, primaryKey: true },
-          stateId: {
-            type: Sequelize.STRING(15),
-            allowNull: true,
-            references: { model: "states", key: "Id" },
-            onUpdate: "CASCADE",
-            onDelete: "SET NULL",
-          },
-          districtId: {
-            type: Sequelize.STRING(15),
-            allowNull: true,
-            references: { model: "districts", key: "Id" },
-            onUpdate: "CASCADE",
-            onDelete: "SET NULL",
-          },
-          msdpLocalBodyTypeId: { type: Sequelize.INTEGER, allowNull: true },
-          localBodyCode: { type: Sequelize.INTEGER, allowNull: true },
-          localBodyName: { type: Sequelize.STRING(255), allowNull: true },
-          createdBy: { type: Sequelize.INTEGER, allowNull: true },
-          updatedBy: { type: Sequelize.INTEGER, allowNull: true },
-          createdAt: { type: Sequelize.DATE, allowNull: true },
-          updatedAt: { type: Sequelize.DATE, allowNull: true },
-          isActive: { type: Sequelize.BOOLEAN, allowNull: true },
+        districtId: {
+          type: Sequelize.STRING(15),
+          allowNull: true,
+          references: { model: "districts", key: "Id" },
+          onUpdate: "CASCADE",
+          onDelete: "SET NULL",
         },
-        { transaction }
-      );
+        msdpLocalBodyTypeId: { type: Sequelize.INTEGER, allowNull: true },
+        localBodyCode: { type: Sequelize.INTEGER, allowNull: true },
+        localBodyName: { type: Sequelize.STRING(255), allowNull: true },
+        createdBy: { type: Sequelize.INTEGER, allowNull: true },
+        updatedBy: { type: Sequelize.INTEGER, allowNull: true },
+        createdAt: { type: Sequelize.DATE, allowNull: true },
+        updatedAt: { type: Sequelize.DATE, allowNull: true },
+        isActive: { type: Sequelize.BOOLEAN, allowNull: true },
+      });
 
-      await queryInterface.createTable(
-        "hq",
-        {
-          Id: { type: Sequelize.STRING(15), allowNull: false, primaryKey: true },
-          name: { type: Sequelize.STRING(255), allowNull: true },
-          stateId: {
-            type: Sequelize.STRING(15),
-            allowNull: true,
-            references: { model: "states", key: "Id" },
-            onUpdate: "CASCADE",
-            onDelete: "SET NULL",
-          },
-          districtId: {
-            type: Sequelize.STRING(15),
-            allowNull: true,
-            references: { model: "districts", key: "Id" },
-            onUpdate: "CASCADE",
-            onDelete: "SET NULL",
-          },
-          createdBy: { type: Sequelize.INTEGER, allowNull: true },
-          updatedBy: { type: Sequelize.INTEGER, allowNull: true },
-          createdAt: { type: Sequelize.DATE, allowNull: true },
-          updatedAt: { type: Sequelize.DATE, allowNull: true },
-          type: { type: Sequelize.INTEGER, allowNull: true },
+      await recreateTable("municipalCorporations", {
+        Id: { type: Sequelize.STRING(15), allowNull: false, primaryKey: true },
+        stateId: {
+          type: Sequelize.STRING(15),
+          allowNull: true,
+          references: { model: "states", key: "Id" },
+          onUpdate: "CASCADE",
+          onDelete: "SET NULL",
         },
-        { transaction }
-      );
+        districtId: {
+          type: Sequelize.STRING(15),
+          allowNull: true,
+          references: { model: "districts", key: "Id" },
+          onUpdate: "CASCADE",
+          onDelete: "SET NULL",
+        },
+        msdpLocalBodyTypeId: { type: Sequelize.INTEGER, allowNull: true },
+        localBodyCode: { type: Sequelize.INTEGER, allowNull: true },
+        localBodyName: { type: Sequelize.STRING(255), allowNull: true },
+        createdBy: { type: Sequelize.INTEGER, allowNull: true },
+        updatedBy: { type: Sequelize.INTEGER, allowNull: true },
+        createdAt: { type: Sequelize.DATE, allowNull: true },
+        updatedAt: { type: Sequelize.DATE, allowNull: true },
+        isActive: { type: Sequelize.BOOLEAN, allowNull: true },
+      });
 
-      // Extend existing towns table with extra metadata (only if table exists)
-      if (await tableExists("towns")) {
-        await addIfNotExists("towns", "name", {
-          type: Sequelize.STRING(255),
+      await recreateTable("hq", {
+        Id: { type: Sequelize.STRING(15), allowNull: false, primaryKey: true },
+        name: { type: Sequelize.STRING(255), allowNull: true },
+        stateId: {
+          type: Sequelize.STRING(15),
           allowNull: true,
-        });
-        await addIfNotExists("towns", "code", {
-          type: Sequelize.INTEGER,
+          references: { model: "states", key: "Id" },
+          onUpdate: "CASCADE",
+          onDelete: "SET NULL",
+        },
+        districtId: {
+          type: Sequelize.STRING(15),
           allowNull: true,
-        });
-        await addIfNotExists("towns", "msdpLocalBodyTypeId", {
-          type: Sequelize.INTEGER,
+          references: { model: "districts", key: "Id" },
+          onUpdate: "CASCADE",
+          onDelete: "SET NULL",
+        },
+        createdBy: { type: Sequelize.INTEGER, allowNull: true },
+        updatedBy: { type: Sequelize.INTEGER, allowNull: true },
+        createdAt: { type: Sequelize.DATE, allowNull: true },
+        updatedAt: { type: Sequelize.DATE, allowNull: true },
+        type: { type: Sequelize.INTEGER, allowNull: true },
+      });
+
+      // Recreate towns table with desired structure
+      await recreateTable("towns", {
+        Id: { type: Sequelize.STRING(15), allowNull: false, primaryKey: true },
+        stateId: {
+          type: Sequelize.STRING(15),
           allowNull: true,
-        });
-        await addIfNotExists("towns", "localBodyCode", {
-          type: Sequelize.INTEGER,
+          references: { model: "states", key: "Id" },
+          onUpdate: "CASCADE",
+          onDelete: "SET NULL",
+        },
+        districtId: {
+          type: Sequelize.STRING(15),
           allowNull: true,
-        });
-        await addIfNotExists("towns", "localBodyName", {
-          type: Sequelize.STRING(255),
+          references: { model: "districts", key: "Id" },
+          onUpdate: "CASCADE",
+          onDelete: "SET NULL",
+        },
+        blockId: {
+          type: Sequelize.STRING(15),
           allowNull: true,
-        });
-        await addIfNotExists("towns", "totalMinorityPercentage", {
-          type: Sequelize.FLOAT,
-          allowNull: true,
-        });
-        await addIfNotExists("towns", "createdBy", {
-          type: Sequelize.INTEGER,
-          allowNull: true,
-        });
-        await addIfNotExists("towns", "updatedBy", {
-          type: Sequelize.INTEGER,
-          allowNull: true,
-        });
-        await addIfNotExists("towns", "createdAt", {
-          type: Sequelize.DATE,
-          allowNull: true,
-        });
-        await addIfNotExists("towns", "updatedAt", {
-          type: Sequelize.DATE,
-          allowNull: true,
-        });
-        await addIfNotExists("towns", "isActive", {
-          type: Sequelize.BOOLEAN,
-          allowNull: true,
-        });
-      }
+          references: { model: "blocks", key: "Id" },
+          onUpdate: "CASCADE",
+          onDelete: "SET NULL",
+        },
+        name: { type: Sequelize.STRING(255), allowNull: true },
+        code: { type: Sequelize.INTEGER, allowNull: true },
+        msdpLocalBodyTypeId: { type: Sequelize.INTEGER, allowNull: true },
+        localBodyCode: { type: Sequelize.INTEGER, allowNull: true },
+        localBodyName: { type: Sequelize.STRING(255), allowNull: true },
+        totalMinorityPopulation: { type: Sequelize.FLOAT, allowNull: true },
+        totalMinorityPercentage: { type: Sequelize.FLOAT, allowNull: true },
+        muslimsPopulation: { type: Sequelize.FLOAT, allowNull: true },
+        christiansPopulation: { type: Sequelize.FLOAT, allowNull: true },
+        sikhsPopulation: { type: Sequelize.FLOAT, allowNull: true },
+        buddhistsPopulation: { type: Sequelize.FLOAT, allowNull: true },
+        jainsPopulation: { type: Sequelize.FLOAT, allowNull: true },
+        type: { type: Sequelize.INTEGER, allowNull: true },
+        createdBy: { type: Sequelize.INTEGER, allowNull: true },
+        updatedBy: { type: Sequelize.INTEGER, allowNull: true },
+        createdAt: { type: Sequelize.DATE, allowNull: true },
+        updatedAt: { type: Sequelize.DATE, allowNull: true },
+        isActive: { type: Sequelize.BOOLEAN, allowNull: true },
+      });
 
       await transaction.commit();
     } catch (error) {
@@ -331,13 +325,32 @@ module.exports = {
     const transaction = await queryInterface.sequelize.transaction();
 
     const columnExists = async (table, column) => {
-      const tableDef = await queryInterface.describeTable(table, { transaction });
-      return !!tableDef[column];
+      try {
+        const tableDef = await queryInterface.describeTable(table, { transaction });
+        return !!tableDef[column];
+      } catch (error) {
+        return false;
+      }
     };
 
     const removeIfExists = async (table, column) => {
       if (await columnExists(table, column)) {
         await queryInterface.removeColumn(table, column, { transaction });
+      }
+    };
+
+    const tableExists = async (table) => {
+      try {
+        await queryInterface.describeTable(table, { transaction });
+        return true;
+      } catch (error) {
+        return false;
+      }
+    };
+
+    const dropTableIfExists = async (table) => {
+      if (await tableExists(table)) {
+        await queryInterface.dropTable(table, { transaction });
       }
     };
 
@@ -386,22 +399,11 @@ module.exports = {
       await removeIfExists("administrativeSanctions", "releaseDate");
       await removeIfExists("administrativeSanctions", "stateId");
 
-      // Drop master tables and extra towns fields
-      await removeIfExists("towns", "isActive");
-      await removeIfExists("towns", "updatedAt");
-      await removeIfExists("towns", "createdAt");
-      await removeIfExists("towns", "updatedBy");
-      await removeIfExists("towns", "createdBy");
-      await removeIfExists("towns", "totalMinorityPercentage");
-      await removeIfExists("towns", "localBodyName");
-      await removeIfExists("towns", "localBodyCode");
-      await removeIfExists("towns", "msdpLocalBodyTypeId");
-      await removeIfExists("towns", "code");
-      await removeIfExists("towns", "name");
-
-      await queryInterface.dropTable("hq", { transaction });
-      await queryInterface.dropTable("municipalCorporations", { transaction });
-      await queryInterface.dropTable("autonomousDistrictCouncils", { transaction });
+      // Drop master tables (and towns)
+      await dropTableIfExists("towns");
+      await dropTableIfExists("hq");
+      await dropTableIfExists("municipalCorporations");
+      await dropTableIfExists("autonomousDistrictCouncils");
 
       await transaction.commit();
     } catch (error) {

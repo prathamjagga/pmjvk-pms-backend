@@ -85,7 +85,8 @@ const getAllVouchers = async (req, res) => {
         expenseType: voucher.expenseType, // Added expenseType
         createdBy: voucher.creator ? voucher.creator.name : null,
         status: voucher.status,
-        approvals: approvalsMap
+        approvals: approvalsMap,
+        createdDate: voucher.createdAt
       };
     });
 

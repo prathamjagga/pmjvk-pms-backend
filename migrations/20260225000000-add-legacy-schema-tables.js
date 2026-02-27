@@ -284,19 +284,19 @@ module.exports = {
       isDeleted: { type: Sequelize.BOOLEAN, allowNull: true },
     });
 
-    await queryInterface.createTable("autonomousDistrictCouncils", {
-      Id: { type: Sequelize.STRING(15), allowNull: false, primaryKey: true },
-      stateId: { type: Sequelize.INTEGER, allowNull: true },
-      districtId: { type: Sequelize.INTEGER, allowNull: true },
-      stateCode: { type: Sequelize.INTEGER, allowNull: true },
-      districtCode: { type: Sequelize.INTEGER, allowNull: true },
-      localBodyTypeId: { type: Sequelize.INTEGER, allowNull: true },
-      localBodyCode: { type: Sequelize.INTEGER, allowNull: true },
-      localBodyName: { type: Sequelize.STRING(255), allowNull: true },
-      createdBy: { type: Sequelize.INTEGER, allowNull: true },
-      createdAt: { type: Sequelize.DATE, allowNull: true },
-      isDeleted: { type: Sequelize.BOOLEAN, allowNull: true },
-    });
+    // await queryInterface.createTable("autonomousDistrictCouncils", {
+    //   Id: { type: Sequelize.STRING(15), allowNull: false, primaryKey: true },
+    //   stateId: { type: Sequelize.INTEGER, allowNull: true },
+    //   districtId: { type: Sequelize.INTEGER, allowNull: true },
+    //   stateCode: { type: Sequelize.INTEGER, allowNull: true },
+    //   districtCode: { type: Sequelize.INTEGER, allowNull: true },
+    //   localBodyTypeId: { type: Sequelize.INTEGER, allowNull: true },
+    //   localBodyCode: { type: Sequelize.INTEGER, allowNull: true },
+    //   localBodyName: { type: Sequelize.STRING(255), allowNull: true },
+    //   createdBy: { type: Sequelize.INTEGER, allowNull: true },
+    //   createdAt: { type: Sequelize.DATE, allowNull: true },
+    //   isDeleted: { type: Sequelize.BOOLEAN, allowNull: true },
+    // });
 
     await queryInterface.createTable("blockDetails", {
       Id: { type: Sequelize.STRING(15), allowNull: false, primaryKey: true },
@@ -481,13 +481,13 @@ module.exports = {
       isDeleted: { type: Sequelize.BOOLEAN, allowNull: true },
     });
 
-    await queryInterface.createTable("hq", {
-      Id: { type: Sequelize.STRING(15), allowNull: false, primaryKey: true },
-      hqName: { type: Sequelize.STRING(255), allowNull: false },
-      stateCode: { type: Sequelize.INTEGER, allowNull: false },
-      disctCode: { type: Sequelize.STRING(10), allowNull: false },
-      type: { type: Sequelize.INTEGER, allowNull: false },
-    });
+    // await queryInterface.createTable("hq", {
+    //   Id: { type: Sequelize.STRING(15), allowNull: false, primaryKey: true },
+    //   hqName: { type: Sequelize.STRING(255), allowNull: false },
+    //   stateCode: { type: Sequelize.INTEGER, allowNull: false },
+    //   disctCode: { type: Sequelize.STRING(10), allowNull: false },
+    //   type: { type: Sequelize.INTEGER, allowNull: false },
+    // });
 
     await queryInterface.createTable("inauguration", {
       Id: { type: Sequelize.STRING(15), allowNull: false, primaryKey: true },
@@ -582,19 +582,19 @@ module.exports = {
       isDeleted: { type: Sequelize.BOOLEAN, allowNull: true },
     });
 
-    await queryInterface.createTable("municipalCorporations", {
-      Id: { type: Sequelize.STRING(15), allowNull: false, primaryKey: true },
-      msdpStateId: { type: Sequelize.INTEGER, allowNull: true },
-      msdpDistrictId: { type: Sequelize.INTEGER, allowNull: true },
-      stateCode: { type: Sequelize.INTEGER, allowNull: true },
-      districtCode: { type: Sequelize.INTEGER, allowNull: true },
-      msdpLocalBodyTypeId: { type: Sequelize.INTEGER, allowNull: true },
-      localBodyCode: { type: Sequelize.INTEGER, allowNull: true },
-      localBodyName: { type: Sequelize.STRING(255), allowNull: true },
-      createdBy: { type: Sequelize.INTEGER, allowNull: true },
-      createdAt: { type: Sequelize.DATE, allowNull: true },
-      isDeleted: { type: Sequelize.BOOLEAN, allowNull: true },
-    });
+    // await queryInterface.createTable("municipalCorporations", {
+    //   Id: { type: Sequelize.STRING(15), allowNull: false, primaryKey: true },
+    //   msdpStateId: { type: Sequelize.INTEGER, allowNull: true },
+    //   msdpDistrictId: { type: Sequelize.INTEGER, allowNull: true },
+    //   stateCode: { type: Sequelize.INTEGER, allowNull: true },
+    //   districtCode: { type: Sequelize.INTEGER, allowNull: true },
+    //   msdpLocalBodyTypeId: { type: Sequelize.INTEGER, allowNull: true },
+    //   localBodyCode: { type: Sequelize.INTEGER, allowNull: true },
+    //   localBodyName: { type: Sequelize.STRING(255), allowNull: true },
+    //   createdBy: { type: Sequelize.INTEGER, allowNull: true },
+    //   createdAt: { type: Sequelize.DATE, allowNull: true },
+    //   isDeleted: { type: Sequelize.BOOLEAN, allowNull: true },
+    // });
 
     await queryInterface.createTable("organizations", {
       Id: { type: Sequelize.STRING(15), allowNull: false, primaryKey: true },
@@ -1032,22 +1032,22 @@ module.exports = {
       status: { type: Sequelize.BOOLEAN, allowNull: true },
     });
 
-    await queryInterface.createTable("towns", {
-      Id: { type: Sequelize.STRING(15), allowNull: false, primaryKey: true },
-      stateId: { type: Sequelize.INTEGER, allowNull: false },
-      districtId: { type: Sequelize.INTEGER, allowNull: false },
-      blockId: { type: Sequelize.INTEGER, allowNull: true },
-      townName: { type: Sequelize.STRING(255), allowNull: true },
-      townCode: { type: Sequelize.INTEGER, allowNull: true },
-      totalMinorityPopulation: { type: Sequelize.INTEGER, allowNull: true },
-      totalMiniorityPercantage: { type: Sequelize.STRING(255), allowNull: true },
-      muslimsPopulation: { type: Sequelize.INTEGER, allowNull: true },
-      christiansPopulation: { type: Sequelize.INTEGER, allowNull: true },
-      sikhsPopulation: { type: Sequelize.INTEGER, allowNull: true },
-      buddhistsPopulation: { type: Sequelize.INTEGER, allowNull: true },
-      jainsPopulation: { type: Sequelize.INTEGER, allowNull: true },
-      type: { type: Sequelize.INTEGER, allowNull: true },
-    });
+    // await queryInterface.createTable("towns", {
+    //   Id: { type: Sequelize.STRING(15), allowNull: false, primaryKey: true },
+    //   stateId: { type: Sequelize.INTEGER, allowNull: false },
+    //   districtId: { type: Sequelize.INTEGER, allowNull: false },
+    //   blockId: { type: Sequelize.INTEGER, allowNull: true },
+    //   townName: { type: Sequelize.STRING(255), allowNull: true },
+    //   townCode: { type: Sequelize.INTEGER, allowNull: true },
+    //   totalMinorityPopulation: { type: Sequelize.INTEGER, allowNull: true },
+    //   totalMiniorityPercantage: { type: Sequelize.STRING(255), allowNull: true },
+    //   muslimsPopulation: { type: Sequelize.INTEGER, allowNull: true },
+    //   christiansPopulation: { type: Sequelize.INTEGER, allowNull: true },
+    //   sikhsPopulation: { type: Sequelize.INTEGER, allowNull: true },
+    //   buddhistsPopulation: { type: Sequelize.INTEGER, allowNull: true },
+    //   jainsPopulation: { type: Sequelize.INTEGER, allowNull: true },
+    //   type: { type: Sequelize.INTEGER, allowNull: true },
+    // });
 
     await queryInterface.createTable("msdpUclist", {
       Id: { type: Sequelize.STRING(15), allowNull: false, primaryKey: true },
@@ -2588,7 +2588,7 @@ module.exports = {
     await queryInterface.dropTable("msdpUploadPdffiles");
     await queryInterface.dropTable("msdpUploadImages");
     await queryInterface.dropTable("msdpUclist");
-    await queryInterface.dropTable("towns");
+    // await queryInterface.dropTable("towns");
     await queryInterface.dropTable("msdpTopTicketProject");
     await queryInterface.dropTable("msdpTokens");
     await queryInterface.dropTable("msdpSubmitedUcCertificate");
@@ -2612,7 +2612,7 @@ module.exports = {
     await queryInterface.dropTable("msdpPhysicalProgress");
     await queryInterface.dropTable("msdpPhotos");
     await queryInterface.dropTable("organizations");
-    await queryInterface.dropTable("municipalCorporations");
+    // await queryInterface.dropTable("municipalCorporations");
     await queryInterface.dropTable("localBodyType");
     await queryInterface.dropTable("msdpLineMinistryComment");
     await queryInterface.dropTable("msdpLineMinistry");
@@ -2621,7 +2621,7 @@ module.exports = {
     await queryInterface.dropTable("interestDueCfi");
     await queryInterface.dropTable("interestCfi");
     await queryInterface.dropTable("inauguration");
-    await queryInterface.dropTable("hq");
+    // await queryInterface.dropTable("hq");
     await queryInterface.dropTable("msdpFundManagement2");
     await queryInterface.dropTable("msdpFundAllocationOld");
     await queryInterface.dropTable("fundAllocations");
@@ -2635,7 +2635,7 @@ module.exports = {
     await queryInterface.dropTable("budgetTable");
     await queryInterface.dropTable("budgetHeads");
     await queryInterface.dropTable("blockDetails");
-    await queryInterface.dropTable("autonomousDistrictCouncils");
+    // await queryInterface.dropTable("autonomousDistrictCouncils");
     await queryInterface.dropTable("activityLog");
     await queryInterface.dropTable("migrations");
     await queryInterface.dropTable("localbodyTemp");

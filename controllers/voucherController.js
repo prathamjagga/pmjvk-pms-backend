@@ -208,10 +208,36 @@ const sendToIfmis = async (req, res) => {
   }
 };
 
+const editVoucher = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const userId = req?.user?.userId;
+    const voucherData = {
+      ...req.body,
+      attachment: req.file
+        ? {
+            path: req.file.path,
+            name: req.file.originalname,
+            attachmentType: req.file.mimetype,
+          }
+        : undefined, // Use undefined to avoid overwriting if no file is uploaded
+    };
+    const result = await voucherService.editVoucher(id, voucherData, userId);
+    return resDocUpdated(res, result);
+  } catch (error) {
+    console.error(error);
+    if (error.message === "Voucher not found") {
+      return resNotFound(res, error.message);
+    }
+    return resServerError(res, error);
+  }
+};
+
 module.exports = {
   getAllVouchers,
   raiseVoucher,
   getVoucherById,
   updateApprovalStatus,
   sendToIfmis,
+  editVoucher,
 };

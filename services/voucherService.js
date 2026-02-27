@@ -202,6 +202,41 @@ class VoucherService {
       await vouchers.update({ status: 'Approved', currentStage: 'Completed' }, { where: { Id: voucherId } });
     }
   }
+
+  async editVoucher(id, voucherData, userId) {
+    const { attachment, ...otherData } = voucherData;
+
+    return await db.sequelize.transaction(async (t) => {
+      const voucher = await vouchers.findByPk(id, { transaction: t });
+      if (!voucher) {
+        throw new Error("Voucher not found");
+      }
+
+      // Update voucher fields, including updatedBy
+      await voucher.update({ ...otherData, updatedBy: userId }, { transaction: t });
+
+      // If a new attachment is provided, replace the old one
+      if (attachment) {
+        // Remove existing attachments for this voucher
+        await attachments.destroy({
+          where: { entityId: id, entityType: 'VOUCHER' },
+          transaction: t,
+        });
+
+        // Create a new attachment record
+        await attachments.create({
+          entityId: id,
+          entityType: 'VOUCHER',
+          attachmentType: attachment.attachmentType,
+          name: attachment.name,
+          path: attachment.path,
+          createdBy: userId, // Set createdBy for the new attachment
+        }, { transaction: t });
+      }
+
+      return voucher;
+    });
+  }
 }
 
 module.exports = new VoucherService();

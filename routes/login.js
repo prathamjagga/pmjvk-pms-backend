@@ -7,6 +7,7 @@ const {
 } = require("../utils/response");
 
 routes.post("/login", loginController.login);
+routes.post("/webLogin", loginController.webLogin);
 routes.post("/verifyOtp", loginController.verifyOtp);
 
 

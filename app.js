@@ -3,6 +3,8 @@ let db = require("./models");
 let routes = require("./routes");
 const express = require("express");
 const app = express();
+const cors = require("cors");
+app.use(cors());
 app.set("view engine", "ejs");
 // middleware for retriving request body
 app.use(express.json());

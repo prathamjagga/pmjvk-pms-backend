@@ -79,4 +79,41 @@ const verifyOtp = async (req, res) => {
   }
 };
 
-module.exports = {login,verifyOtp};
+const webLogin = async (req, res) => {
+  try {
+    const { username, password } = req.body;
+
+    if (!username || !password) return resReqError(res, "username and password are required");
+
+    const user = await db.users.findOne({
+      where:{
+        username
+      },
+      include:{
+         model: db.roles,
+         as: "role",
+      }
+    })
+    let phoneNumber =user.phoneNumber;
+    console.log("user.password----",user.passwordHash)
+    console.log("password----",password)
+    if(user.passwordHash != password)return resReqError(res, "wrong credentials");
+
+    const token = jwt.sign(
+      { userId: user.Id, phoneNumber },
+      process.env.JWT_SECRET,
+      { expiresIn: process.env.JWT_EXPIRES_IN || "7d" }
+    );
+
+    return resFound(res, {
+      message: "Login successful",
+      token,
+      user,
+    });
+  } catch (error) {
+    console.error(error);
+    return resServerError(res, error);
+  }
+};
+
+module.exports = {login,verifyOtp,webLogin};

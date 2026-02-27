@@ -34,6 +34,10 @@ module.exports = (sequelize, DataTypes) => {
         type: DataTypes.STRING(100),
         allowNull: true,
       },
+      username: {
+        type: DataTypes.STRING(20),
+        allowNull: true,
+      },
       email: {
         type: DataTypes.STRING(150),
         allowNull: true,
@@ -46,10 +50,6 @@ module.exports = (sequelize, DataTypes) => {
         type: DataTypes.STRING(15),
         allowNull: false,
         unique: true,
-      },
-      mobile: {
-        type: DataTypes.STRING(15),
-        allowNull: true,
       },
       passwordHash: {
         type: DataTypes.STRING(255),

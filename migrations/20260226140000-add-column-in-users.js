@@ -6,9 +6,9 @@ module.exports = {
     const tableDescription = await queryInterface.describeTable("users");
 
     // 0. Ensure 'name' column exists (Missing in current DB state)
-    if (!tableDescription.name) {
-      await queryInterface.addColumn("users", "name", {
-        type: Sequelize.STRING(150),
+    if (!tableDescription.username) {
+      await queryInterface.addColumn("users", "username", {
+        type: Sequelize.STRING(30),
         allowNull: true,
       });
     }
@@ -45,23 +45,15 @@ module.exports = {
     // 2. Add Profile Fields
     if (!tableDescription.firstName) {
       await queryInterface.addColumn("users", "firstName", {
-        type: Sequelize.STRING(100),
+        type: Sequelize.STRING(30),
         allowNull: true,
       });
     }
 
     if (!tableDescription.lastName) {
       await queryInterface.addColumn("users", "lastName", {
-        type: Sequelize.STRING(100),
+        type: Sequelize.STRING(30),
         allowNull: true,
-      });
-    }
-
-    if (!tableDescription.mobile) {
-      await queryInterface.addColumn("users", "mobile", {
-        type: Sequelize.STRING(15),
-        allowNull: true,
-        unique: false,
       });
     }
 

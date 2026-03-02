@@ -25,7 +25,7 @@ module.exports = (sequelize, DataTypes) => {
         primaryKey: true,
       },
       voucherId: { type: DataTypes.STRING(15), allowNull: false },
-      level: { type: DataTypes.STRING(50), allowNull: false }, // e.g., "L1", "L2", "L3"
+      level: { type: DataTypes.STRING(50), allowNull: false }, // e.g., "L1", "L2"
       status: { type: DataTypes.STRING(25), defaultValue: "Waiting" },
       approvedBy: { type: DataTypes.STRING(15), allowNull: true },
       remarks: { type: DataTypes.TEXT, allowNull: true },

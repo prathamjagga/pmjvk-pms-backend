@@ -30,8 +30,7 @@ class VoucherService {
       // Define the initial approval workflow
       const approvalSteps = [
         { level: 'L1', status: 'Pending', remarks: 'Awaiting action', voucherId: newVoucher.Id },
-        { level: 'L2', status: 'Waiting', remarks: 'Awaiting previous approval', voucherId: newVoucher.Id },
-        { level: 'L3', status: 'Waiting', remarks: 'Awaiting previous approval', voucherId: newVoucher.Id }
+        { level: 'L2', status: 'Waiting', remarks: 'Awaiting previous approval', voucherId: newVoucher.Id }
       ];
 
       // Insert approval steps linked to the voucher
@@ -183,8 +182,7 @@ class VoucherService {
    */
   async _handleApprovalTransition(voucherId, currentLevel) {
     const nextLevels = {
-      'L1': 'L2',
-      'L2': 'L3'
+      'L1': 'L2'
     };
 
     const nextLevel = nextLevels[currentLevel];
@@ -197,8 +195,8 @@ class VoucherService {
       );
       // Update voucher current stage
       await vouchers.update({ currentStage: nextLevel }, { where: { Id: voucherId } });
-    } else if (currentLevel === 'L3') {
-      // If L3 is approved, the whole voucher is approved
+    } else if (currentLevel === 'L2') {
+      // If L2 is approved, the whole voucher is approved
       await vouchers.update({ status: 'Approved', currentStage: 'Completed' }, { where: { Id: voucherId } });
     }
   }
@@ -212,8 +210,18 @@ class VoucherService {
         throw new Error("Voucher not found");
       }
 
-      // Update voucher fields, including updatedBy
-      await voucher.update({ ...otherData, updatedBy: userId }, { transaction: t });
+      // Update voucher fields, including updatedBy and reset status
+      await voucher.update({ ...otherData, updatedBy: userId, status: 'Pending', currentStage: 'L1' }, { transaction: t });
+
+      // Reset approvals
+      await voucherApprovals.update(
+        { status: 'Pending', remarks: 'Awaiting action', approvedBy: null, actionDate: null },
+        { where: { voucherId: id, level: 'L1' }, transaction: t }
+      );
+      await voucherApprovals.update(
+        { status: 'Waiting', remarks: 'Awaiting previous approval', approvedBy: null, actionDate: null },
+        { where: { voucherId: id, level: 'L2' }, transaction: t }
+      );
 
       // If a new attachment is provided, replace the old one
       if (attachment) {

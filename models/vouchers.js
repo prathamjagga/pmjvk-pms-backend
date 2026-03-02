@@ -33,7 +33,7 @@ module.exports = (sequelize, DataTypes) => {
       expenseType: { type: DataTypes.STRING(100), allowNull: false },
       amount: { type: DataTypes.DECIMAL(15, 2), allowNull: false },
       status: { type: DataTypes.STRING(25), defaultValue: "Pending" },
-      currentStage: { type: DataTypes.STRING(25), defaultValue: "L1" }, // L1, L2, L3, Completed
+      currentStage: { type: DataTypes.STRING(25), defaultValue: "L1" }, // L1, L2, Completed
       description: { type: DataTypes.TEXT, allowNull: true },
       voucherDate: { type: DataTypes.DATEONLY, allowNull: true },
       createdBy: { type: DataTypes.STRING(15), allowNull: true },

@@ -55,10 +55,10 @@ const raiseVoucher = async (req, res) => {
       createdBy: userId,
       attachment: req.file
         ? {
-            path: req.file.path,
-            name: req.file.originalname,
-            attachmentType: req.file.mimetype,
-          }
+          path: req.file.path,
+          name: req.file.originalname,
+          attachmentType: req.file.mimetype,
+        }
         : null, // pass attachment meta to service
     };
 
@@ -99,6 +99,7 @@ const getAllVouchers = async (req, res) => {
         expenseType: voucher.expenseType,
         createdBy: voucher.creator ? voucher.creator.name : null,
         createdDate: voucher.createdAt,
+        updatedDate: voucher.updatedAt,
         status: voucher.status,
         approvals: approvalsMap,
       };
@@ -140,6 +141,7 @@ const getVoucherById = async (req, res) => {
       amount: voucher.amount,
       expenseType: voucher.expenseType, // Added expenseType
       description: voucher.description,
+      updatedDate: voucher.updatedAt,
       // Keep same key but now source it from attachments table (first attachment path)
       attachment_url:
         voucherAttachments && voucherAttachments.length > 0
@@ -216,10 +218,10 @@ const editVoucher = async (req, res) => {
       ...req.body,
       attachment: req.file
         ? {
-            path: req.file.path,
-            name: req.file.originalname,
-            attachmentType: req.file.mimetype,
-          }
+          path: req.file.path,
+          name: req.file.originalname,
+          attachmentType: req.file.mimetype,
+        }
         : undefined, // Use undefined to avoid overwriting if no file is uploaded
     };
     const result = await voucherService.editVoucher(id, voucherData, userId);

@@ -21,7 +21,7 @@ module.exports = {
         expenseType: { type: Sequelize.STRING(100), allowNull: false },
         amount: { type: Sequelize.DECIMAL(15, 2), allowNull: false },
         status: { type: Sequelize.STRING(25), defaultValue: "Pending" },
-        currentStage: { type: Sequelize.STRING(25), defaultValue: "L1" }, // L1, L2, L3, Completed
+        currentStage: { type: Sequelize.STRING(25), defaultValue: "L1" }, // L1, L2, Completed
         description: { type: Sequelize.TEXT, allowNull: true },
         voucherDate: { type: Sequelize.DATEONLY, allowNull: true },
         attachmentUrl: { type: Sequelize.STRING, allowNull: true },
@@ -47,7 +47,7 @@ module.exports = {
           onUpdate: "CASCADE",
           onDelete: "CASCADE",
         },
-        level: { type: Sequelize.STRING(50), allowNull: false }, // e.g., "L1", "L2", "L3"
+        level: { type: Sequelize.STRING(50), allowNull: false }, // e.g., "L1", "L2"
         status: { type: Sequelize.STRING(25), defaultValue: "Waiting" },
         approvedBy: { type: Sequelize.STRING(15), allowNull: true },
         remarks: { type: Sequelize.TEXT, allowNull: true },

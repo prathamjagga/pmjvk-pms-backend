@@ -26,10 +26,6 @@ module.exports = (sequelize, DataTypes) => {
         primaryKey: true,
         defaultValue: () => utils.genrateUUI(),
       },
-      name: {
-        type: DataTypes.STRING(150),
-        allowNull: true,
-      },
       firstName: {
         type: DataTypes.STRING(100),
         allowNull: true,

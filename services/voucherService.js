@@ -213,7 +213,7 @@ class VoucherService {
       // Update voucher fields, including updatedBy and reset status
       await voucher.update({ ...otherData, updatedBy: userId, status: 'Pending', currentStage: 'L1' }, { transaction: t });
 
-      // Reset approvals
+      // Reset approval levels
       await voucherApprovals.update(
         { status: 'Pending', remarks: 'Awaiting action', approvedBy: null, actionDate: null },
         { where: { voucherId: id, level: 'L1' }, transaction: t }

@@ -97,7 +97,7 @@ const getAllVouchers = async (req, res) => {
         project: voucher.project ? { name: voucher.project.projectName } : null,
         amount: voucher.amount,
         expenseType: voucher.expenseType,
-        createdBy: voucher.creator ? voucher.creator.name : null,
+        createdBy: voucher?.creator?.dataValues?.name || null,
         createdDate: voucher.createdAt,
         updatedDate: voucher.updatedAt,
         status: voucher.status,

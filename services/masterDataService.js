@@ -90,6 +90,12 @@ const getAllLandAreaUnits = async () => {
   });
 };
 
+const getAllRoles = async () => {
+  return await db.roles.findAll({
+    order: [["name", "ASC"]],
+  });
+};
+
 module.exports = {
   getAllSectors,
   getAllProjectSchemes,
@@ -105,4 +111,5 @@ module.exports = {
   getAllOrganizationTypes,
   getAllLineMinisteries,
   getAllLandAreaUnits,
+  getAllRoles
 };

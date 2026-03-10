@@ -1,9 +1,14 @@
-const db = require("../models");
+"use strict";
+
 const {
   resServerError,
+  resDocCreated,
+  resDocUpdated,
   resFound,
   resReqError,
 } = require("../utils/response");
+const userService = require("../services/userService");
+const db = require("../models");
 
 
 const updateProfile = async (req, res) => {
@@ -32,6 +37,97 @@ console.log("file----",req.file)
   }
 };
 
+const createUser = async (req, res) => {
+  try {
+    const payload = req.validatedBody || req.body;
+    const user = await userService.createUser(payload);
+    return resDocCreated(res, user);
+  } catch (error) {
+    console.error(error);
+    if (error.isValidation) {
+      return resReqError(res, error.message);
+    }
+    return resServerError(res, error);
+  }
+};
+
+const updateUser = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const payload = req.validatedBody || req.body;
+    const user = await userService.updateUser(id, payload);
+    return resDocUpdated(res, user);
+  } catch (error) {
+    console.error(error);
+    if (error.isValidation) {
+      return resReqError(res, error.message);
+    }
+    return resServerError(res, error);
+  }
+};
+
+const changeUserActiveStatus = async (req, res) => {
+  try {
+    const { userId, isActive } = req.validatedBody || req.body;
+    const result = await userService.changeUserActiveStatus(userId, isActive);
+    return resFound(res, result);
+  } catch (error) {
+    console.error(error);
+    if (error.isValidation) {
+      return resReqError(res, error.message);
+    }
+    return resServerError(res, error);
+  }
+};
+
+const getUserById = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const user = await userService.getUserById(id);
+    return resFound(res, user);
+  } catch (error) {
+    console.error(error);
+    if (error.isValidation) {
+      return resReqError(res, error.message);
+    }
+    return resServerError(res, error);
+  }
+};
+
+const getCountsByRole = async (req, res) => {
+  try {
+    const data = await userService.getCountsByRole();
+    return resFound(res, data);
+  } catch (error) {
+    console.error(error);
+    return resServerError(res, error);
+  }
+};
+
+const getAllUsers = async (req, res) => {
+  try {
+    const { page = 1, size = 10, search, roleId } = req.query;
+
+    const result = await userService.getAllUsers({
+      page,
+      size,
+      search,
+      roleId,
+    });
+
+    return resFound(res, result);
+  } catch (error) {
+    console.error(error);
+    return resServerError(res, error);
+  }
+};
+
 module.exports = {
   updateProfile,
+  createUser,
+  updateUser,
+  changeUserActiveStatus,
+  getUserById,
+  getCountsByRole,
+  getAllUsers,
 };

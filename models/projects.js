@@ -56,6 +56,18 @@ module.exports = (sequelize, DataTypes) => {
         foreignKey: "projectSchemeId",
         as: "projectScheme",
       });
+      projects.belongsTo(models.sharingRatios, {
+        foreignKey: "sharingRatioId",
+        as: "sharingRatio",
+      });
+      projects.belongsTo(models.pqProjectTypes, {
+        foreignKey: "pqProjectTypeId",
+        as: "pqProjectType",
+      });
+      projects.belongsTo(models.projectSubTypes, {
+        foreignKey: "projectSubTypeId",
+        as: "projectSubType",
+      });
       projects.belongsTo(models.financialYears, {
         foreignKey: "projectTenureFromFYID",
         as: "projectTenureFrom",
@@ -87,8 +99,11 @@ module.exports = (sequelize, DataTypes) => {
       sectorId: DataTypes.STRING(15),
       projectTypeId: DataTypes.STRING(15),
       projectSchemeId: DataTypes.STRING(15),
+      sharingRatioId: DataTypes.STRING(15),
       projectTenureFromFYID: DataTypes.STRING(15),
       projectTenureTillFY: DataTypes.STRING(15),
+      pqProjectTypeId: DataTypes.STRING(15),
+      projectSubTypeId: DataTypes.STRING(15),
 
       // Core project details
       status: DataTypes.STRING(25),
@@ -105,6 +120,7 @@ module.exports = (sequelize, DataTypes) => {
       // Units and costs
       unitCount: DataTypes.INTEGER,
       nUnits: DataTypes.FLOAT,
+      unit_cost: DataTypes.FLOAT,
 
       // Dates and duration
       projectStartDate: DataTypes.DATE,
@@ -120,6 +136,7 @@ module.exports = (sequelize, DataTypes) => {
       },
 
       year: DataTypes.STRING(4),
+      yearApproval: DataTypes.STRING(4),
       visitCount: {
         type: DataTypes.INTEGER,
         defaultValue: 0,
@@ -144,6 +161,10 @@ module.exports = (sequelize, DataTypes) => {
 
       // JSON data
       monthlyProgressJson: DataTypes.JSON,
+
+      // New columns from Dashboard requirements
+      ec_number: DataTypes.STRING,
+      ec_meeting_date: DataTypes.DATE,
 
       // Audit
       createdBy: DataTypes.STRING(15),

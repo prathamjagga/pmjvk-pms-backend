@@ -2,173 +2,180 @@
 
 module.exports = {
   async up(queryInterface, Sequelize) {
+    const checkAndAddColumn = async (tableName, columnName, columnDefinition) => {
+      const tableInfo = await queryInterface.describeTable(tableName);
+      if (!tableInfo[columnName]) {
+        await queryInterface.addColumn(tableName, columnName, columnDefinition);
+      }
+    };
+
     // Add legacy-mapped extra fields to projects table
-    await queryInterface.addColumn("projects", "msdpItemsId", {
+    await checkAndAddColumn("projects", "msdpItemsId", {
       type: Sequelize.INTEGER,
       allowNull: true,
     });
 
-    await queryInterface.addColumn("projects", "refSubItemsId", {
+    await checkAndAddColumn("projects", "refSubItemsId", {
       type: Sequelize.INTEGER,
       allowNull: true,
     });
 
-    await queryInterface.addColumn("projects", "whetherNewProject", {
+    await checkAndAddColumn("projects", "whetherNewProject", {
       type: Sequelize.INTEGER, // 1 = Yes, 2 = No (from legacy)
       allowNull: true,
     });
 
-    await queryInterface.addColumn("projects", "blockUrban", {
+    await checkAndAddColumn("projects", "blockUrban", {
       type: Sequelize.INTEGER, // 1 = block, 2 = urban (from legacy)
       allowNull: true,
     });
 
-    await queryInterface.addColumn("projects", "whetherLandAvailable", {
+    await checkAndAddColumn("projects", "whetherLandAvailable", {
       type: Sequelize.INTEGER, // 1 = Yes, 2 = No (from legacy)
       allowNull: true,
     });
 
-    await queryInterface.addColumn("projects", "refStatusId", {
+    await checkAndAddColumn("projects", "refStatusId", {
       type: Sequelize.INTEGER,
       allowNull: true,
     });
 
-    await queryInterface.addColumn("projects", "refStatusIdState", {
+    await checkAndAddColumn("projects", "refStatusIdState", {
       type: Sequelize.INTEGER,
       allowNull: true,
     });
 
-    await queryInterface.addColumn("projects", "refStatusIdAdmin", {
+    await checkAndAddColumn("projects", "refStatusIdAdmin", {
       type: Sequelize.INTEGER,
       allowNull: true,
     });
 
     // Add extended per-unit fields to projectUnitDetails table
-    await queryInterface.addColumn("projectUnitDetails", "autonomousDistrictCouncilsId", {
+    await checkAndAddColumn("projectUnitDetails", "autonomousDistrictCouncilsId", {
       type: Sequelize.STRING(15),
       allowNull: true,
     });
-    await queryInterface.addColumn("projectUnitDetails", "municipalCorporationsId", {
+    await checkAndAddColumn("projectUnitDetails", "municipalCorporationsId", {
       type: Sequelize.STRING(15),
       allowNull: true,
     });
-    await queryInterface.addColumn("projectUnitDetails", "townId", {
+    await checkAndAddColumn("projectUnitDetails", "townId", {
       type: Sequelize.STRING(15),
       allowNull: true,
     });
-    await queryInterface.addColumn("projectUnitDetails", "hqId", {
+    await checkAndAddColumn("projectUnitDetails", "hqId", {
       type: Sequelize.STRING(15),
       allowNull: true,
     });
-    await queryInterface.addColumn("projectUnitDetails", "noOfUnitsCompleted", {
+    await checkAndAddColumn("projectUnitDetails", "noOfUnitsCompleted", {
       type: Sequelize.INTEGER,
       allowNull: true,
     });
-    await queryInterface.addColumn("projectUnitDetails", "noOfUnitsWorkInProgress", {
+    await checkAndAddColumn("projectUnitDetails", "noOfUnitsWorkInProgress", {
       type: Sequelize.INTEGER,
       allowNull: true,
     });
-    await queryInterface.addColumn("projectUnitDetails", "noOfUnitsNotStarted", {
+    await checkAndAddColumn("projectUnitDetails", "noOfUnitsNotStarted", {
       type: Sequelize.INTEGER,
       allowNull: true,
     });
-    await queryInterface.addColumn("projectUnitDetails", "noOfUnitsFunctional", {
+    await checkAndAddColumn("projectUnitDetails", "noOfUnitsFunctional", {
       type: Sequelize.INTEGER,
       allowNull: true,
     });
-    await queryInterface.addColumn("projectUnitDetails", "noOfUnitsCompletedNotFunctional", {
+    await checkAndAddColumn("projectUnitDetails", "noOfUnitsCompletedNotFunctional", {
       type: Sequelize.INTEGER,
       allowNull: true,
     });
-    await queryInterface.addColumn("projectUnitDetails", "noOfUnitsWorkCompletedPercentage", {
+    await checkAndAddColumn("projectUnitDetails", "noOfUnitsWorkCompletedPercentage", {
       type: Sequelize.INTEGER,
       allowNull: true,
     });
-    await queryInterface.addColumn("projectUnitDetails", "noOfUnitsTobedropped", {
+    await checkAndAddColumn("projectUnitDetails", "noOfUnitsTobedropped", {
       type: Sequelize.INTEGER,
       allowNull: true,
     });
-    await queryInterface.addColumn("projectUnitDetails", "stateOfWork", {
+    await checkAndAddColumn("projectUnitDetails", "stateOfWork", {
       type: Sequelize.INTEGER,
       allowNull: true,
     });
-    await queryInterface.addColumn("projectUnitDetails", "expectedDateOfCompletion", {
+    await checkAndAddColumn("projectUnitDetails", "expectedDateOfCompletion", {
       type: Sequelize.DATE,
       allowNull: true,
     });
-    await queryInterface.addColumn("projectUnitDetails", "proposedUnitCostByState", {
+    await checkAndAddColumn("projectUnitDetails", "proposedUnitCostByState", {
       type: Sequelize.DECIMAL(12, 2),
       allowNull: true,
     });
-    await queryInterface.addColumn("projectUnitDetails", "proposedUnitCostByPmu", {
+    await checkAndAddColumn("projectUnitDetails", "proposedUnitCostByPmu", {
       type: Sequelize.DECIMAL(12, 2),
       allowNull: true,
     });
-    await queryInterface.addColumn("projectUnitDetails", "proposedUnitCostBySc", {
+    await checkAndAddColumn("projectUnitDetails", "proposedUnitCostBySc", {
       type: Sequelize.DECIMAL(12, 2),
       allowNull: true,
     });
-    await queryInterface.addColumn("projectUnitDetails", "proposedUnitCostByMoma", {
+    await checkAndAddColumn("projectUnitDetails", "proposedUnitCostByMoma", {
       type: Sequelize.DECIMAL(12, 2),
       allowNull: true,
     });
-    await queryInterface.addColumn("projectUnitDetails", "whetherLandAvailable", {
+    await checkAndAddColumn("projectUnitDetails", "whetherLandAvailable", {
       type: Sequelize.INTEGER,
       allowNull: true,
     });
-    await queryInterface.addColumn("projectUnitDetails", "isLandInPossession", {
+    await checkAndAddColumn("projectUnitDetails", "isLandInPossession", {
       type: Sequelize.INTEGER,
       allowNull: true,
     });
-    await queryInterface.addColumn("projectUnitDetails", "annualPlan", {
+    await checkAndAddColumn("projectUnitDetails", "annualPlan", {
       type: Sequelize.STRING(25),
       allowNull: true,
     });
-    await queryInterface.addColumn("projectUnitDetails", "projectDuration", {
+    await checkAndAddColumn("projectUnitDetails", "projectDuration", {
       type: Sequelize.STRING(50),
       allowNull: true,
     });
-    await queryInterface.addColumn("projectUnitDetails", "proposingDeptName", {
+    await checkAndAddColumn("projectUnitDetails", "proposingDeptName", {
       type: Sequelize.STRING,
       allowNull: true,
     });
-    await queryInterface.addColumn("projectUnitDetails", "femaleCentricProjects", {
+    await checkAndAddColumn("projectUnitDetails", "femaleCentricProjects", {
       type: Sequelize.STRING(15),
       allowNull: true,
     });
-    await queryInterface.addColumn("projectUnitDetails", "sharingRatio", {
+    await checkAndAddColumn("projectUnitDetails", "sharingRatio", {
       type: Sequelize.STRING(15),
       allowNull: true,
     });
-    await queryInterface.addColumn("projectUnitDetails", "stateRemarks", {
+    await checkAndAddColumn("projectUnitDetails", "stateRemarks", {
       type: Sequelize.TEXT,
       allowNull: true,
     });
-    await queryInterface.addColumn("projectUnitDetails", "stateDeptRemarks", {
+    await checkAndAddColumn("projectUnitDetails", "stateDeptRemarks", {
       type: Sequelize.TEXT,
       allowNull: true,
     });
-    await queryInterface.addColumn("projectUnitDetails", "momaRemarks", {
+    await checkAndAddColumn("projectUnitDetails", "momaRemarks", {
       type: Sequelize.TEXT,
       allowNull: true,
     });
-    await queryInterface.addColumn("projectUnitDetails", "pmuRemarks", {
+    await checkAndAddColumn("projectUnitDetails", "pmuRemarks", {
       type: Sequelize.TEXT,
       allowNull: true,
     });
-    await queryInterface.addColumn("projectUnitDetails", "apprisalRemarks", {
+    await checkAndAddColumn("projectUnitDetails", "apprisalRemarks", {
       type: Sequelize.TEXT,
       allowNull: true,
     });
-    await queryInterface.addColumn("projectUnitDetails", "scRemarks", {
+    await checkAndAddColumn("projectUnitDetails", "scRemarks", {
       type: Sequelize.TEXT,
       allowNull: true,
     });
-    await queryInterface.addColumn("projectUnitDetails", "refStatusId", {
+    await checkAndAddColumn("projectUnitDetails", "refStatusId", {
       type: Sequelize.INTEGER,
       allowNull: true,
     });
-    await queryInterface.addColumn("projectUnitDetails", "submittedBy", {
+    await checkAndAddColumn("projectUnitDetails", "submittedBy", {
       type: Sequelize.INTEGER,
       allowNull: true,
     });

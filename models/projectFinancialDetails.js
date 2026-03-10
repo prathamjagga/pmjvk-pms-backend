@@ -53,6 +53,14 @@ module.exports = (sequelize, DataTypes) => {
       externalAid: DataTypes.FLOAT,
       hasOtherSourcesFunding: DataTypes.BOOLEAN,
 
+      // New columns from Dashboard requirements
+      total_central_release: DataTypes.FLOAT,
+      total_state_release: DataTypes.FLOAT,
+      total_uc_received: DataTypes.FLOAT,
+      total_central_expenditure: DataTypes.FLOAT,
+      total_billed_amount_rupees: DataTypes.FLOAT,
+      total_billed_amount: DataTypes.FLOAT,
+
       // Audit
       createdBy: DataTypes.STRING(15),
       updatedBy: DataTypes.STRING(15),

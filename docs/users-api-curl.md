@@ -2,7 +2,7 @@
 
 ## Users API – cURL Request & Response
 
-Base URL: `http://localhost:3000/api/v1/users`
+Base URL: `http://localhost:3000/api/v1/user`
 
 All endpoints (except login) require authentication via your existing auth middleware (bearer token header).
 
@@ -15,7 +15,7 @@ Creates a new user with a hashed password.
 ### Request
 
 ```sh
-curl --location 'http://localhost:3000/api/v1/users' \
+curl --location 'http://localhost:3000/api/v1/user' \
 --header 'Content-Type: application/json' \
 --header 'Authorization: Bearer <JWT_TOKEN>' \
 --data-raw '{
@@ -80,7 +80,7 @@ Updates an existing user. All fields are required in the payload except `passwor
 ### Request
 
 ```sh
-curl --location 'http://localhost:3000/api/v1/users/USER_ID_HERE' \
+curl --location 'http://localhost:3000/api/v1/user/USER_ID_HERE' \
 --header 'Content-Type: application/json' \
 --header 'Authorization: Bearer <JWT_TOKEN>' \
 --data-raw '{
@@ -130,7 +130,7 @@ Toggles the `isActive` flag for a user.
 ### Request
 
 ```sh
-curl --location 'http://localhost:3000/api/v1/users/changeActiveStatus' \
+curl --location 'http://localhost:3000/api/v1/user/changeActiveStatus' \
 --header 'Content-Type: application/json' \
 --header 'Authorization: Bearer <JWT_TOKEN>' \
 --data-raw '{
@@ -160,7 +160,7 @@ Fetches a single user by ID, joining role, state, district, and block. The passw
 ### Request
 
 ```sh
-curl --location 'http://localhost:3000/api/v1/users/USER_ID_HERE' \
+curl --location 'http://localhost:3000/api/v1/user/USER_ID_HERE' \
 --header 'Authorization: Bearer <JWT_TOKEN>'
 ```
 
@@ -202,7 +202,7 @@ Returns the number of users for each role.
 ### Request
 
 ```sh
-curl --location 'http://localhost:3000/api/v1/users/countsByRole' \
+curl --location 'http://localhost:3000/api/v1/user/countsByRole' \
 --header 'Authorization: Bearer <JWT_TOKEN>'
 ```
 
@@ -238,7 +238,7 @@ Returns a paginated list of users with optional filters.
 ### Request
 
 ```sh
-curl --location 'http://localhost:3000/api/v1/users/getAllUsers?page=1&size=10&search=ali&roleId=roleIdForAdmin' \
+curl --location 'http://localhost:3000/api/v1/user/getAllUsers?page=1&size=10&search=ali&roleId=roleIdForAdmin' \
 --header 'Authorization: Bearer <JWT_TOKEN>'
 ```
 
@@ -276,12 +276,12 @@ curl --location 'http://localhost:3000/api/v1/users/getAllUsers?page=1&size=10&s
 
 | Endpoint                         | Method | Description                                      |
 |----------------------------------|--------|--------------------------------------------------|
-| `/users`                         | POST   | Create a new user                                |
-| `/users/:id`                     | PUT    | Update an existing user by ID                    |
-| `/users/changeActiveStatus`      | POST   | Change a user`s `isActive` status                |
-| `/users/:id`                     | GET    | Get a user by ID (with role/state/district/block) |
-| `/users/countsByRole`            | GET    | Get user counts grouped by role                  |
-| `/users/getAllUsers`             | GET    | Get paginated list of users with filters         |
+| `/user`                         | POST   | Create a new user                                |
+| `/user/:id`                     | PUT    | Update an existing user by ID                    |
+| `/user/changeActiveStatus`      | POST   | Change a user`s `isActive` status                |
+| `/user/:id`                     | GET    | Get a user by ID (with role/state/district/block) |
+| `/user/countsByRole`            | GET    | Get user counts grouped by role                  |
+| `/user/getAllUsers`             | GET    | Get paginated list of users with filters         |
 
 **Note:** On Windows PowerShell, `curl` may be aliased to `Invoke-WebRequest`. Use `curl.exe` or run the commands in Git Bash / WSL for the above syntax to work as-is.
 

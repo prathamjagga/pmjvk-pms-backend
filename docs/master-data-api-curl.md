@@ -352,5 +352,6 @@ curl -X GET "http://localhost:3000/api/v1/master/getAllTenderStatuses"
 | `/getAllPromoterTypes` | GET | List all promoter types |
 | `/getAllTenderTypes` | GET | List all tender types |
 | `/getAllTenderStatuses` | GET | List all tender statuses |
+| `/getAllRoles` | GET | List all roles |
 
 **Note:** On Windows PowerShell, `curl` may be aliased to `Invoke-WebRequest`. Use `curl.exe` or run the commands in Git Bash / WSL for the above syntax to work as-is.

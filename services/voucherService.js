@@ -11,10 +11,11 @@ class VoucherService {
    * @returns {Promise<vouchers>} The created voucher
    */
   async createVoucher(data) {
-    const { voucherNumber, projectId, expenseType, amount, description, createdBy, voucherDate, attachment } = data;
+    const { voucherNumber, projectId, expenseType, amount, description, createdBy, voucherDate, attachment, creatorRole, pfmsId } = data;
 
     // Use a transaction to ensure atomicity
     return await db.sequelize.transaction(async (t) => {
+
       const newVoucher = await vouchers.create({
         voucherNumber,
         projectId,
@@ -25,6 +26,7 @@ class VoucherService {
         voucherDate: voucherDate || new Date(),
         status: 'Pending',
         currentStage: 'L1',
+        pfmsId
       }, { transaction: t });
 
       // Define the initial approval workflow

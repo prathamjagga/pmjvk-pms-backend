@@ -38,6 +38,7 @@ module.exports = (sequelize, DataTypes) => {
       voucherDate: { type: DataTypes.DATEONLY, allowNull: true },
       createdBy: { type: DataTypes.STRING(15), allowNull: true },
       updatedBy: { type: DataTypes.STRING(15), allowNull: true },
+      pfmsId: { type: DataTypes.STRING, allowNull: true },
     },
     {
       sequelize,

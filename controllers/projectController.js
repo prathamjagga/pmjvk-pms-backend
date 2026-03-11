@@ -1,4 +1,5 @@
 const projectService = require("../services/projectService");
+const db = require("../models");
 
 const {
   resServerError,
@@ -22,13 +23,13 @@ const getAllProjects = async (req, res) => {
 const getProject = async (req, res) => {
   try {
     const { id } = req.params;
-    
+
     if (!id) {
       return resReqError(res, "Project ID is required");
     }
 
     const result = await projectService.getProjectById(id);
-    
+
     if (!result) {
       return resNotFound(res, "Project not found");
     }
@@ -54,7 +55,7 @@ const createProject = async (req, res) => {
 const updateProject = async (req, res) => {
   try {
     const { id } = req.params;
-    
+
     if (!id) {
       return resReqError(res, "Project ID is required");
     }
@@ -63,7 +64,7 @@ const updateProject = async (req, res) => {
     const { createdAt, updatedAt, createdBy, updatedBy, ...rest } = req.body || {};
     const body = { ...rest, updatedBy: userId };
     const updatedProject = await projectService.updateProject(id, body);
-    
+
     if (!updatedProject) {
       return resNotFound(res, "Project not found");
     }
@@ -86,4 +87,54 @@ const getProjectList = async (req, res) => {
   }
 };
 
-module.exports = { getAllProjects, getProject, createProject, updateProject, getProjectList };
+const getProjectFinancialInfo = async (req, res) => {
+  try {
+    const { project_id } = req.query;
+    if (!project_id) {
+      return resReqError(res, "Project ID is required in query params");
+    }
+
+    const project = await db.projects.findByPk(project_id, {
+      include: [
+        { model: db.projectFinancialDetails, as: 'financialDetails' },
+        { model: db.sharingRatios, as: 'sharingRatio' }
+      ]
+    });
+
+    if (!project) {
+      return resNotFound(res, "Project not found");
+    }
+
+    const finDetails = project.financialDetails || {};
+
+    const stateShare = finDetails.stateSupport || 0;
+    const centralShare = finDetails.centralSupport || 0;
+    const totalCost = finDetails.totalProjectCost || 0;
+
+    // Remaining Fund = central share released - (Total uc received + total billed amount)
+    const totalUcReceived = finDetails.total_uc_received || 0;
+    const totalBilledAmount = finDetails.total_billed_amount || 0;
+    const centralShareReleased = finDetails.total_central_release || 0;
+
+    // Naya logic (jaise pehle minus wali cheez hatadi, theek ussi tarah math badli)
+    const remainingFund = centralShareReleased - (totalUcReceived + totalBilledAmount);
+
+    // Utilization Percentage based on central_uc (total_uc_received) vs centralShareReleased
+    const utilizationPercentage = centralShareReleased > 0 ? (totalUcReceived / centralShareReleased) * 100 : 0;
+
+    const data = {
+      stateShare,
+      centralShare,
+      utilizationPercentage,
+      totalCost,
+      remainingFund
+    };
+
+    return resFound(res, data);
+
+  } catch (error) {
+    return resServerError(res, error);
+  }
+};
+
+module.exports = { getAllProjects, getProject, createProject, updateProject, getProjectList, getProjectFinancialInfo };

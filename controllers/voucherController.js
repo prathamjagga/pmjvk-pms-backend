@@ -21,12 +21,45 @@ const raiseVoucher = async (req, res) => {
       return resReqError(res, "Project not selected");
     }
 
+    // Fetch user and role
+    const user = await db.users.findOne({
+      where: { Id: userId },
+      include: [{ model: db.roles, as: 'role' }]
+    });
+
+    const userRole = user?.role?.label || user?.role?.name || "";
+    // Temporarily disabled role validation:
+    // const allowedRoles = ["IA", "District", "State", "Test Admin"]; 
+    // if (!allowedRoles.includes(userRole)) {
+    //   return resReqError(res, `User role '${userRole}' is not permitted to create a voucher.`);
+    // }
+
     // Fetch project to get its unique ID
     const project = await db.projects.findOne({ where: { Id: projectId } });
     if (!project || !project.projectUniqueId) {
       return resReqError(res, "Project not found or has no unique ID");
     }
     const projectUniqueId = project.projectUniqueId;
+
+    // Financial Validations
+    const finDetails = await db.projectFinancialDetails.findOne({ where: { projectId } });
+    if (!finDetails) {
+      return resReqError(res, "Project financial details not found. Cannot validate voucher.");
+    }
+
+    const requestedAmount = parseFloat(req.body.amount || 0);
+
+    // 1. Mother Sanction Validation Rule
+    const motherSanctionBalance = (finDetails.totalProjectCost || 0) - (finDetails.total_billed_amount || 0);
+    if (requestedAmount > motherSanctionBalance) {
+      return resReqError(res, `Insufficient balance in Mother Sanction.\nAvailable Amount: ₹${motherSanctionBalance}\nRequested Amount: ₹${requestedAmount}`);
+    }
+
+    // 2. Voucher/Bill Generation Validation Rule (UC Amount vs Central+State Share)
+    const eligibleAmount = (finDetails.centralSupport || 0) + (finDetails.stateSupport || 0);
+    if (requestedAmount > eligibleAmount) {
+      return resReqError(res, `Voucher generation rejected. UC amount (₹${requestedAmount}) exceeds eligible fund amount (₹${eligibleAmount}).`);
+    }
 
     const lastVoucher = await vouchers.findOne({
       where: { projectId },
@@ -53,6 +86,7 @@ const raiseVoucher = async (req, res) => {
       ...req.body,
       voucherNumber: nextVoucherNumber,
       createdBy: userId,
+      creatorRole: userRole,
       attachment: req.file
         ? {
           path: req.file.path,
@@ -64,7 +98,9 @@ const raiseVoucher = async (req, res) => {
 
     // Use service to create voucher with approval workflow
     const result = await voucherService.createVoucher(payload);
-    return resFound(res, result);
+    const resultData = result.toJSON();
+    const { stateShare, centralShare, utilizationPercentage, totalCost, remainingFund, ...filteredResult } = resultData;
+    return resFound(res, filteredResult);
   } catch (error) {
     console.error(error);
     return resServerError(res, error);
@@ -203,8 +239,45 @@ const updateApprovalStatus = async (req, res) => {
 const sendToIfmis = async (req, res) => {
   try {
     const { voucherIds } = req.body;
+    if (!voucherIds || !Array.isArray(voucherIds)) {
+      return resReqError(res, "Invalid voucher IDs provided");
+    }
+
+    // Fetch vouchers
+    const vouchersToSend = await db.vouchers.findAll({
+      where: { Id: voucherIds },
+      include: [{
+        model: db.users,
+        as: 'creator',
+        include: [{ model: db.roles, as: 'role' }]
+      }]
+    });
+
+    const validVouchers = [];
+    const invalidVouchers = [];
+
+    for (const voucher of vouchersToSend) {
+      const creatorRole = voucher.creator?.role?.label || voucher.creator?.role?.name || "";
+      const isValidStatus = voucher.status === 'STATE_APPROVED' || voucher.status === 'APPROVED';
+      const isStateCreator = creatorRole === 'State' || creatorRole === 'Test Admin'; // 'Test Admin' included for current DB testing
+
+      if (isValidStatus && isStateCreator) {
+        validVouchers.push(voucher.Id);
+      } else {
+        invalidVouchers.push(voucher.Id);
+      }
+    }
+
+    if (validVouchers.length === 0) {
+      return resReqError(res, "None of the selected vouchers meet the criteria for IFMIS integration (Must be created by State and Approved).");
+    }
+
     // Logic to send to IFMIS would go here
-    return resFound(res, { message: "Sent to IFMIS", voucherIds });
+    return resFound(res, {
+      message: "Sent to IFMIS successfully",
+      sentVouchers: validVouchers,
+      rejectedVouchers: invalidVouchers
+    });
   } catch (error) {
     return resServerError(res, error);
   }

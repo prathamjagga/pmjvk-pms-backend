@@ -1,5 +1,3 @@
-"use strict";
-
 ## Users API – cURL Request & Response
 
 Base URL: `http://localhost:3000/api/v1/user`
@@ -8,7 +6,7 @@ All endpoints (except login) require authentication via your existing auth middl
 
 ---
 
-## 1. Create User – `POST /users`
+## 1. Create User – `POST /user`
 
 Creates a new user with a hashed password.
 
@@ -73,7 +71,7 @@ curl --location 'http://localhost:3000/api/v1/user' \
 
 ---
 
-## 2. Update User – `PUT /users/:id`
+## 2. Update User – `PUT /user/:id`
 
 Updates an existing user. All fields are required in the payload except `password`, which is optional. If `password` is provided, it must be at least 8 characters and will be re-hashed.
 
@@ -123,7 +121,7 @@ curl --location 'http://localhost:3000/api/v1/user/USER_ID_HERE' \
 
 ---
 
-## 3. Change User Active Status – `POST /users/changeActiveStatus`
+## 3. Change User Active Status – `POST /user/changeActiveStatus`
 
 Toggles the `isActive` flag for a user.
 
@@ -153,7 +151,7 @@ curl --location 'http://localhost:3000/api/v1/user/changeActiveStatus' \
 
 ---
 
-## 4. Get User by ID – `GET /users/:id`
+## 4. Get User by ID – `GET /user/:id`
 
 Fetches a single user by ID, joining role, state, district, and block. The password is never returned.
 
@@ -182,11 +180,23 @@ curl --location 'http://localhost:3000/api/v1/user/USER_ID_HERE' \
     "stateId": "stateId123",
     "districtId": "districtId123",
     "blockId": "blockId123",
-    "roleName": "Admin",
-    "roleLabel": "Admin",
-    "state": "Some State",
-    "district": "Some District",
-    "block": "Some Block",
+    "role": {
+      "Id": "roleIdForAdmin",
+      "name": "Admin",
+      "label": "Admin"
+    },
+    "state": {
+      "Id": "stateId123",
+      "name": "Some State"
+    },
+    "district": {
+      "Id": "districtId123",
+      "name": "Some District"
+    },
+    "block": {
+      "Id": "blockId123",
+      "name": "Some Block"
+    },
     "createdAt": "2026-03-10T10:00:00.000Z",
     "updatedAt": "2026-03-10T10:00:00.000Z"
   }
@@ -195,7 +205,7 @@ curl --location 'http://localhost:3000/api/v1/user/USER_ID_HERE' \
 
 ---
 
-## 5. Get User Counts by Role – `GET /users/countsByRole`
+## 5. Get User Counts by Role – `GET /user/countsByRole`
 
 Returns the number of users for each role.
 
@@ -224,7 +234,7 @@ curl --location 'http://localhost:3000/api/v1/user/countsByRole' \
 
 ---
 
-## 6. Get All Users (Paginated) – `GET /users/getAllUsers`
+## 6. Get All Users (Paginated) – `GET /user/getAllUsers`
 
 Returns a paginated list of users with optional filters.
 
@@ -272,16 +282,41 @@ curl --location 'http://localhost:3000/api/v1/user/getAllUsers?page=1&size=10&se
 
 ---
 
+## 7. Update Profile Picture – `POST /user/updateProfile`
+
+Uploads a profile picture for the currently authenticated user and updates `users.profilePath`.
+
+### Request (multipart/form-data)
+
+```sh
+curl --location 'http://localhost:3000/api/v1/user/updateProfile' \
+--header 'Authorization: Bearer <JWT_TOKEN>' \
+--form 'file=@"/absolute/path/to/profile.jpg"'
+```
+
+### Successful Response (200)
+
+```js
+{
+  "statusCode": "200",
+  "statusMessage": "Document Found",
+  "data": "Profile updated successfully"
+}
+```
+
+---
+
 ## Summary
 
 | Endpoint                         | Method | Description                                      |
 |----------------------------------|--------|--------------------------------------------------|
-| `/user`                         | POST   | Create a new user                                |
-| `/user/:id`                     | PUT    | Update an existing user by ID                    |
-| `/user/changeActiveStatus`      | POST   | Change a user`s `isActive` status                |
-| `/user/:id`                     | GET    | Get a user by ID (with role/state/district/block) |
-| `/user/countsByRole`            | GET    | Get user counts grouped by role                  |
-| `/user/getAllUsers`             | GET    | Get paginated list of users with filters         |
+| `/user`                          | POST   | Create a new user                                |
+| `/user/:id`                      | PUT    | Update an existing user by ID                    |
+| `/user/changeActiveStatus`       | POST   | Change a user`s `isActive` status                |
+| `/user/:id`                      | GET    | Get a user by ID (with role/state/district/block) |
+| `/user/countsByRole`             | GET    | Get user counts grouped by role                  |
+| `/user/getAllUsers`              | GET    | Get paginated list of users with filters         |
+| `/user/updateProfile`            | POST   | Upload/update current user profile picture       |
 
 **Note:** On Windows PowerShell, `curl` may be aliased to `Invoke-WebRequest`. Use `curl.exe` or run the commands in Git Bash / WSL for the above syntax to work as-is.
 

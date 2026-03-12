@@ -127,6 +127,9 @@ module.exports = (sequelize, DataTypes) => {
       expectedCompletionDate: DataTypes.DATE,
 
       // Financial / economic indicators
+      otherCostDescription: DataTypes.TEXT,
+      otherCostTargetValue: DataTypes.FLOAT,
+      otherCostActualExpenditure: DataTypes.FLOAT,
 
       // Booleans / flags
       hasActiveTenders: DataTypes.BOOLEAN,

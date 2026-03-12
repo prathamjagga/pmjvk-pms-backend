@@ -20,7 +20,7 @@ const upload = multer({ storage: storage });
 routes.post("/", authMiddleware, upload.single("attachment"), voucherController.raiseVoucher);
 
 // Get all vouchers
-routes.get("/", authMiddleware, voucherController.getAllVouchers);
+routes.get("/", voucherController.getAllVouchers);
 
 // Get a single voucher by ID
 routes.get("/:id", authMiddleware, voucherController.getVoucherById);

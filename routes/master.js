@@ -15,5 +15,6 @@ routes.get("/getAllFinancialYears", masterController.getAllFinancialYears);
 routes.get("/getAllOrganizationTypes", masterController.getAllOrganizationTypes);
 routes.get("/getAllLineMinisteries", masterController.getAllLineMinisteries);
 routes.get("/getAllLandAreaUnits", masterController.getAllLandAreaUnits);
+routes.get("/getAllRoles", masterController.getAllRoles);
 
 module.exports = routes;

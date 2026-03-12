@@ -37,6 +37,7 @@ module.exports = (sequelize, DataTypes) => {
       username: {
         type: DataTypes.STRING(20),
         allowNull: true,
+        unique: true,
       },
       email: {
         type: DataTypes.STRING(150),

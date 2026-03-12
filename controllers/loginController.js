@@ -1,6 +1,7 @@
 const db = require("../models");
 const utils = require("../utils/generateUniqueId");
 const jwt = require("jsonwebtoken");
+const bcrypt = require("bcryptjs");
 const {
   resServerError,
   resDocCreated,
@@ -86,18 +87,34 @@ const webLogin = async (req, res) => {
     if (!username || !password) return resReqError(res, "username and password are required");
 
     const user = await db.users.findOne({
-      where:{
-        username
+      where: {
+        username,
       },
-      include:{
-         model: db.roles,
-         as: "role",
+      include: {
+        model: db.roles,
+        as: "role",
+      },
+    });
+
+    if (!user) {
+      return resReqError(res, "wrong credentials");
+    }
+
+    const phoneNumber = user.phoneNumber;
+
+    let valid = false;
+    if (user.passwordHash) {
+      // If it's a bcrypt hash, use bcrypt.compare. Otherwise, fall back to direct compare (for legacy data).
+      if (user.passwordHash.startsWith("$2")) {
+        valid = await bcrypt.compare(password, user.passwordHash);
+      } else {
+        valid = user.passwordHash === password;
       }
-    })
-    let phoneNumber =user.phoneNumber;
-    console.log("user.password----",user.passwordHash)
-    console.log("password----",password)
-    if(user.passwordHash != password)return resReqError(res, "wrong credentials");
+    }
+
+    if (!valid) {
+      return resReqError(res, "wrong credentials");
+    }
 
     const token = jwt.sign(
       { userId: user.Id, phoneNumber },

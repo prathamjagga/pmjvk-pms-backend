@@ -131,6 +131,15 @@ const getAllLandAreaUnits = async (req, res) => {
   }
 };
 
+const getAllRoles = async (req, res) => {
+  try {
+    const result = await masterDataService.getAllRoles();
+    return resFound(res, result);
+  } catch (error) {
+    return resServerError(res, error);
+  }
+};
+
 module.exports = {
   getAllSectors,
   getAllProjectSchemes,
@@ -146,4 +155,5 @@ module.exports = {
   getAllOrganizationTypes,
   getAllLineMinisteries,
   getAllLandAreaUnits,
+  getAllRoles
 };

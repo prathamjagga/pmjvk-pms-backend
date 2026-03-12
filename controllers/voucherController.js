@@ -41,24 +41,23 @@ const raiseVoucher = async (req, res) => {
     }
     const projectUniqueId = project.projectUniqueId;
 
-    // Financial Validations
+    // Financial Validations (optional — skipped if no financial record exists for the project)
     const finDetails = await db.projectFinancialDetails.findOne({ where: { projectId } });
-    if (!finDetails) {
-      return resReqError(res, "Project financial details not found. Cannot validate voucher.");
-    }
 
-    const requestedAmount = parseFloat(req.body.amount || 0);
+    if (finDetails) {
+      const requestedAmount = parseFloat(req.body.amount || 0);
 
-    // 1. Mother Sanction Validation Rule
-    const motherSanctionBalance = (finDetails.totalProjectCost || 0) - (finDetails.total_billed_amount || 0);
-    if (requestedAmount > motherSanctionBalance) {
-      return resReqError(res, `Insufficient balance in Mother Sanction.\nAvailable Amount: ₹${motherSanctionBalance}\nRequested Amount: ₹${requestedAmount}`);
-    }
+      // 1. Mother Sanction Validation Rule
+      const motherSanctionBalance = (finDetails.totalProjectCost || 0) - (finDetails.total_billed_amount || 0);
+      if (requestedAmount > motherSanctionBalance) {
+        return resReqError(res, `Insufficient balance in Mother Sanction.\nAvailable Amount: ₹${motherSanctionBalance}\nRequested Amount: ₹${requestedAmount}`);
+      }
 
-    // 2. Voucher/Bill Generation Validation Rule (UC Amount vs Central+State Share)
-    const eligibleAmount = (finDetails.centralSupport || 0) + (finDetails.stateSupport || 0);
-    if (requestedAmount > eligibleAmount) {
-      return resReqError(res, `Voucher generation rejected. UC amount (₹${requestedAmount}) exceeds eligible fund amount (₹${eligibleAmount}).`);
+      // 2. Voucher/Bill Generation Validation Rule (UC Amount vs Central+State Share)
+      const eligibleAmount = (finDetails.centralSupport || 0) + (finDetails.stateSupport || 0);
+      if (requestedAmount > eligibleAmount) {
+        return resReqError(res, `Voucher generation rejected. UC amount (₹${requestedAmount}) exceeds eligible fund amount (₹${eligibleAmount}).`);
+      }
     }
 
     const lastVoucher = await vouchers.findOne({

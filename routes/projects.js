@@ -1,10 +1,23 @@
 const projectController = require("../controllers/projectController");
 const routes = require("express").Router();
+const { validate } = require("../validations");
+const {
+  createProjectSchema,
+  updateProjectSchema,
+} = require("../validations/projects");
 
 routes.get("/findAllProjects", projectController.getAllProjects);
 routes.get("/get/:id", projectController.getProject);
-routes.post("/create", projectController.createProject);
-routes.put("/update/:id", projectController.updateProject);
+routes.post(
+  "/create",
+  validate(createProjectSchema),
+  projectController.createProject
+);
+routes.put(
+  "/update/:id",
+  validate(updateProjectSchema),
+  projectController.updateProject
+);
 
 // New route for project list dropdown
 routes.get("/list", projectController.getProjectList);

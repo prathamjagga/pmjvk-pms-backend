@@ -29,9 +29,6 @@ curl --location 'http://localhost:3000/api/v1/project/create' \
     "likelyNumberOfBeneficaries": 50000,
     "likelyNumberOfEmployeementGenerated": 5000,
     "monthlyProgressJson": [{"month": "Jan", "progress": 10}, {"month": "Feb", "progress": 25}],
-    "otherCostDescription": "Electricity and O&M costs",
-    "otherCostTargetValue": 5000000,
-    "otherCostActualExpenditure": 2500000,
     "unitDetails": [
       {
         "areaTypeId": "plsozgn0yfmzlxk",
@@ -100,7 +97,10 @@ curl --location 'http://localhost:3000/api/v1/project/create' \
       "debtSupport": 50000000,
       "internalAccurals": 20000000,
       "externalAid": 0,
-      "hasOtherSourcesFunding": false
+      "hasOtherSourcesFunding": false,
+      "otherCostDescription": "Electricity and O&M costs",
+      "otherCostTargetValue": 5000000,
+      "otherCostActualExpenditure": 2500000
     },
     "fundingPartners": [
       {

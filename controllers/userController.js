@@ -60,7 +60,7 @@ const updateUser = async (req, res) => {
   } catch (error) {
     console.error(error);
     if (error.isValidation) {
-      return resReqError(res, error.message);
+      return resReqError(res, error.message, [{message: error.message}]);
     }
     return resServerError(res, error);
   }

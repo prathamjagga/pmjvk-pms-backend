@@ -32,8 +32,8 @@ module.exports = (sequelize, DataTypes) => {
       projectId: DataTypes.STRING(15),
       milestoneName: DataTypes.STRING(150),
       milestoneDescription: DataTypes.TEXT,
-      milestoneStartDate: DataTypes.DATE,
-      milestoneTargetDate: DataTypes.DATE,
+      milestoneStartDate: DataTypes.DATEONLY,
+      milestoneTargetDate: DataTypes.DATEONLY,
       status: DataTypes.STRING(20),
       progress: {
         type: DataTypes.INTEGER,

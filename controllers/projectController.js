@@ -43,7 +43,8 @@ const getProject = async (req, res) => {
 const createProject = async (req, res) => {
   try {
     const userId = req?.user?.id ?? 1;
-    const { createdAt, updatedAt, createdBy, updatedBy, ...rest } = req.body || {};
+    const src = req.validatedBody || req.body || {};
+    const { createdAt, updatedAt, createdBy, updatedBy, ...rest } = src;
     const body = { ...rest, createdBy: userId, updatedBy: userId };
     const createdProject = await projectService.createProject(body);
     return resDocCreated(res, createdProject);
@@ -61,7 +62,8 @@ const updateProject = async (req, res) => {
     }
 
     const userId = req?.user?.id ?? 1;
-    const { createdAt, updatedAt, createdBy, updatedBy, ...rest } = req.body || {};
+    const src = req.validatedBody || req.body || {};
+    const { createdAt, updatedAt, createdBy, updatedBy, ...rest } = src;
     const body = { ...rest, updatedBy: userId };
     const updatedProject = await projectService.updateProject(id, body);
 

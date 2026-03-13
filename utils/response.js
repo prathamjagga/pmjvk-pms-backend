@@ -75,12 +75,12 @@ let resErrorOccured = (res, err) => {
     .status(203)
     .send({ statusCode: "203", statusMessage: er, error: er });
 };
-let resReqError = (res, err) => {
+let resReqError = (res, err, errors) => {
   let er =
     err !== null && err !== undefined && err !== "" ? err : "Error Occured";
   return res
     .status(400)
-    .send({ statusCode: "400", statusMessage: er, error: er });
+    .send({ statusCode: "400", statusMessage: er, error: errors || er });
 };
 let resAlreadyExists = (res, doc) => {
   return res.status(203).send({

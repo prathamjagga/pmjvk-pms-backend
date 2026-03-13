@@ -41,10 +41,10 @@ module.exports = (sequelize, DataTypes) => {
 
       tenderReferenceNumber: DataTypes.STRING,
       tenderTypeId: DataTypes.STRING(15),
-      estimatedCost: DataTypes.FLOAT,
-      emdAmt: DataTypes.FLOAT,
-      bidSubmnDate: DataTypes.DATE,
-      bidOpeningData: DataTypes.DATE,
+      estimatedCost: DataTypes.DECIMAL(20, 4),
+      emdAmt: DataTypes.DECIMAL(20, 4),
+      bidSubmnDate: DataTypes.DATEONLY,
+      bidOpeningData: DataTypes.DATEONLY,
       tenderStatusId: DataTypes.STRING(15),
       remarks: DataTypes.TEXT,
 

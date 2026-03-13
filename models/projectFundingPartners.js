@@ -31,7 +31,7 @@ module.exports = (sequelize, DataTypes) => {
       },
 
       name: DataTypes.STRING,
-      fundingValue: DataTypes.FLOAT,
+      fundingValue: DataTypes.DECIMAL(20, 4),
 
       // Audit
       createdBy: DataTypes.STRING(15),

@@ -118,18 +118,13 @@ module.exports = (sequelize, DataTypes) => {
       pincode: DataTypes.INTEGER,
 
       // Units and costs
-      unitCount: DataTypes.INTEGER,
-      nUnits: DataTypes.FLOAT,
-      unit_cost: DataTypes.FLOAT,
+      unitCount: DataTypes.DECIMAL(11, 3),
+      nUnits: DataTypes.DECIMAL(20, 4),
+      unit_cost: DataTypes.DECIMAL(20, 4),
 
       // Dates and duration
-      projectStartDate: DataTypes.DATE,
-      expectedCompletionDate: DataTypes.DATE,
-
-      // Financial / economic indicators
-      otherCostDescription: DataTypes.TEXT,
-      otherCostTargetValue: DataTypes.FLOAT,
-      otherCostActualExpenditure: DataTypes.FLOAT,
+      projectStartDate: DataTypes.DATEONLY,
+      expectedCompletionDate: DataTypes.DATEONLY,
 
       // Booleans / flags
       hasActiveTenders: DataTypes.BOOLEAN,
@@ -149,8 +144,8 @@ module.exports = (sequelize, DataTypes) => {
       proposingDeptName: DataTypes.STRING,
       projectDescription: DataTypes.TEXT,
       beneficiaryDetail: DataTypes.TEXT,
-      likelyNumberOfBeneficaries: DataTypes.FLOAT,
-      likelyNumberOfEmployeementGenerated: DataTypes.FLOAT,
+      likelyNumberOfBeneficaries: DataTypes.DECIMAL(20, 4),
+      likelyNumberOfEmployeementGenerated: DataTypes.DECIMAL(20, 4),
 
       // Legacy mapping / extra metadata
       msdpItemsId: DataTypes.INTEGER,
@@ -167,7 +162,7 @@ module.exports = (sequelize, DataTypes) => {
 
       // New columns from Dashboard requirements
       ec_number: DataTypes.STRING,
-      ec_meeting_date: DataTypes.DATE,
+      ec_meeting_date: DataTypes.DATEONLY,
 
       // Audit
       createdBy: DataTypes.STRING(15),

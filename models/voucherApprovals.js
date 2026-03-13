@@ -29,7 +29,7 @@ module.exports = (sequelize, DataTypes) => {
       status: { type: DataTypes.STRING(25), defaultValue: "Waiting" },
       approvedBy: { type: DataTypes.STRING(15), allowNull: true },
       remarks: { type: DataTypes.TEXT, allowNull: true },
-      actionDate: { type: DataTypes.DATE, allowNull: true },
+      actionDate: { type: DataTypes.DATEONLY, allowNull: true },
     },
     {
       sequelize,

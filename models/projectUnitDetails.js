@@ -40,12 +40,12 @@ module.exports = (sequelize, DataTypes) => {
 
       // Basic unit info (mirrors some project fields at unit level)
       pincode: DataTypes.INTEGER,
-      titleOrProjectName: DataTypes.STRING(255),
+      titleOrProjectName: DataTypes.STRING(500),
       departmentName: DataTypes.STRING,
       address: DataTypes.TEXT,
 
       // Cost and duration for the unit
-      unitCost: DataTypes.FLOAT,
+      unitCost: DataTypes.DECIMAL(20, 4),
       projectDurationMonths: DataTypes.INTEGER,
 
       // Legacy / extended per-unit details
@@ -61,7 +61,7 @@ module.exports = (sequelize, DataTypes) => {
       noOfUnitsWorkCompletedPercentage: DataTypes.INTEGER,
       noOfUnitsTobedropped: DataTypes.INTEGER,
       stateOfWork: DataTypes.INTEGER,
-      expectedDateOfCompletion: DataTypes.DATE,
+      expectedDateOfCompletion: DataTypes.DATEONLY,
       proposedUnitCostByState: DataTypes.DECIMAL(12, 2),
       proposedUnitCostByPmu: DataTypes.DECIMAL(12, 2),
       proposedUnitCostBySc: DataTypes.DECIMAL(12, 2),

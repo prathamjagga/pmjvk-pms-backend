@@ -16,6 +16,9 @@ class VoucherService {
     // Use a transaction to ensure atomicity
     return await db.sequelize.transaction(async (t) => {
 
+      // If State user creates the voucher, no district/ministry approval needed
+      const isStateCreator = creatorRole === 'State' || creatorRole === 'Test Admin';
+
       const newVoucher = await vouchers.create({
         voucherNumber,
         projectId,
@@ -24,17 +27,24 @@ class VoucherService {
         description,
         createdBy,
         voucherDate: voucherDate || new Date(),
-        status: 'Pending',
-        currentStage: 'L1',
+        status: 'Pending', // Ministry approval pending
+        currentStage: isStateCreator ? 'L3' : 'L1',
         pfmsId
       }, { transaction: t });
 
-      // Define the initial approval workflow
-      const approvalSteps = [
-        { level: 'L1', status: 'Pending', remarks: 'Awaiting action', voucherId: newVoucher.Id },
-        { level: 'L2', status: 'Waiting', remarks: 'Awaiting previous approval', voucherId: newVoucher.Id },
-        { level: 'L3', status: 'Waiting', remarks: 'Awaiting previous approval', voucherId: newVoucher.Id }
-      ];
+      // Define the approval workflow based on creator role
+      const approvalSteps = isStateCreator
+        ? [
+            // State created — District (L1) NA, State (L2) Approved, Ministry (L3) Pending
+            { level: 'L1', status: 'NA', remarks: 'Not applicable: created by State', voucherId: newVoucher.Id },
+            { level: 'L2', status: 'Approved', remarks: 'Auto-approved: created by State', voucherId: newVoucher.Id },
+            { level: 'L3', status: 'Pending', remarks: 'Awaiting action', voucherId: newVoucher.Id }
+          ]
+        : [
+            { level: 'L1', status: 'Pending', remarks: 'Awaiting action', voucherId: newVoucher.Id },
+            { level: 'L2', status: 'Waiting', remarks: 'Awaiting previous approval', voucherId: newVoucher.Id },
+            { level: 'L3', status: 'Waiting', remarks: 'Awaiting previous approval', voucherId: newVoucher.Id }
+          ];
 
       // Insert approval steps linked to the voucher
       await voucherApprovals.bulkCreate(approvalSteps, { transaction: t });
@@ -214,20 +224,49 @@ class VoucherService {
         throw new Error("Voucher not found");
       }
 
-      // Update voucher fields, including updatedBy and reset status
-      await voucher.update({ ...otherData, updatedBy: userId, status: 'Pending', currentStage: 'L1' }, { transaction: t });
+      // Fetch user role to check if it's State
+      const user = await db.users.findOne({
+        where: { Id: userId },
+        include: [{ model: db.roles, as: 'role' }],
+        transaction: t
+      });
+      const userRole = user?.role?.label || user?.role?.name || "";
+      const isStateCreator = userRole === 'State' || userRole === 'Test Admin';
 
-      // Reset approval levels
+      // Update voucher fields
+      await voucher.update({ 
+        ...otherData, 
+        updatedBy: userId, 
+        status: 'Pending', 
+        currentStage: isStateCreator ? 'L3' : 'L1' 
+      }, { transaction: t });
+
+      // Reset or set approval levels
       await voucherApprovals.update(
-        { status: 'Pending', remarks: 'Awaiting action', approvedBy: null, actionDate: null },
+        { 
+          status: isStateCreator ? 'NA' : 'Pending', 
+          remarks: isStateCreator ? 'Not applicable: created by State' : 'Awaiting action', 
+          approvedBy: null, 
+          actionDate: null 
+        },
         { where: { voucherId: id, level: 'L1' }, transaction: t }
       );
       await voucherApprovals.update(
-        { status: 'Waiting', remarks: 'Awaiting previous approval', approvedBy: null, actionDate: null },
+        { 
+          status: isStateCreator ? 'Approved' : 'Waiting', 
+          remarks: isStateCreator ? 'Auto-approved: created by State' : 'Awaiting previous approval', 
+          approvedBy: null, 
+          actionDate: null 
+        },
         { where: { voucherId: id, level: 'L2' }, transaction: t }
       );
       await voucherApprovals.update(
-        { status: 'Waiting', remarks: 'Awaiting previous approval', approvedBy: null, actionDate: null },
+        { 
+          status: isStateCreator ? 'Pending' : 'Waiting', 
+          remarks: isStateCreator ? 'Awaiting action' : 'Awaiting previous approval', 
+          approvedBy: null, 
+          actionDate: null 
+        },
         { where: { voucherId: id, level: 'L3' }, transaction: t }
       );
 

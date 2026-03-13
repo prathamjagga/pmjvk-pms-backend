@@ -8,13 +8,14 @@ const {
   resFound,
   resNotFound,
   resReqError,
+  resPaginationDoc,
 } = require("../utils/response");
 
 const getAllProjects = async (req, res) => {
   try {
-    const include = req.query.include;
-    const result = await projectService.getAllProjects(include);
-    return resFound(res, result);
+    const { include, page = 1, limit = 50 } = req.query;
+    const result = await projectService.getAllProjects(include, page, limit);
+    return resPaginationDoc(res, result.data, result.pagination);
   } catch (error) {
     return resServerError(res, error);
   }
@@ -80,7 +81,8 @@ const updateProject = async (req, res) => {
 
 const getProjectList = async (req, res) => {
   try {
-    const projects = await projectService.getProjectList();
+    const { search = "", limit = 100 } = req.query;
+    const projects = await projectService.getProjectList(search, limit);
     return resFound(res, projects);
   } catch (error) {
     return resServerError(res, error);

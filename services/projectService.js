@@ -96,7 +96,7 @@ const ALLOWED_INCLUDES = {
   unitDetails: { model: db.projectUnitDetails, as: "unitDetails" },
 };
 
-const getAllProjects = async (includeParam) => {
+const getAllProjects = async (includeParam, page = 1, limit = 50) => {
   const include = [];
   const addedAs = new Set();
   if (includeParam && typeof includeParam === "string") {
@@ -113,14 +113,30 @@ const getAllProjects = async (includeParam) => {
     include.push(ALLOWED_INCLUDES.projectMilestones);
   }
 
-  const result = await projects.findAll({
+  const pageNum = Math.max(1, parseInt(page) || 1);
+  const limitNum = Math.min(200, Math.max(1, parseInt(limit) || 50));
+  const offset = (pageNum - 1) * limitNum;
+
+  const { count, rows } = await projects.findAndCountAll({
     include,
     order: [
       ["createdAt", "DESC"],
       ["updatedAt", "DESC"],
     ],
+    limit: limitNum,
+    offset,
+    distinct: true,  // needed for correct count with associations
   });
-  return result;
+
+  return {
+    data: rows,
+    pagination: {
+      total: count,
+      page: pageNum,
+      limit: limitNum,
+      totalPages: Math.ceil(count / limitNum),
+    },
+  };
 };
 
 const getProjectById = async (projectId) => {
@@ -455,13 +471,45 @@ const updateProject = async (projectId, projectData) => {
   }
 };
 
-const getProjectList = async () => {
-  const projectList = await projects.findAll({
-    attributes: ["Id", "projectName"],
-    order: [["projectName", "ASC"]],
+const getProjectList = async (search = "", limit = 100) => {
+  const limitNum = Math.min(500, Math.max(1, parseInt(limit) || 100));
+
+  const whereClause = search
+    ? {
+        projectName: {
+          [require("sequelize").Op.iLike]: `%${search.trim()}%`,
+        },
+      }
+    : {};
+
+  const { QueryTypes } = require("sequelize");
+
+  // Use raw query so we can clean _x000D_ and trim spaces at DB level
+  const db = require("../models");
+  const searchParam = search ? `%${search.trim()}%` : null;
+
+  const sql = searchParam
+    ? `SELECT "Id", TRIM(REPLACE(REPLACE(REPLACE("projectName", '_x000D_', ''), chr(13), ''), chr(10), ' ')) AS "projectName"
+       FROM "projects"
+       WHERE LOWER("projectName") LIKE LOWER($1)
+       ORDER BY "projectName" ASC
+       LIMIT $2`
+    : `SELECT "Id", TRIM(REPLACE(REPLACE(REPLACE("projectName", '_x000D_', ''), chr(13), ''), chr(10), ' ')) AS "projectName"
+       FROM "projects"
+       WHERE "projectName" IS NOT NULL AND TRIM("projectName") != ''
+       ORDER BY "projectName" ASC
+       LIMIT $1`;
+
+  const bind = searchParam ? [searchParam, limitNum] : [limitNum];
+
+  const projectList = await db.sequelize.query(sql, {
+    bind,
+    type: QueryTypes.SELECT,
   });
+
   return projectList;
 };
+
 
 module.exports = {
   getAllProjects,

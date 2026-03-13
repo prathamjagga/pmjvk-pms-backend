@@ -147,17 +147,17 @@ module.exports = {
     // blocks
     await queryInterface.changeColumn("blocks", "name", {
       type: Sequelize.STRING(300),
-      allowNull: false,
+      allowNull: true,
     });
     await queryInterface.changeColumn("blocks", "label", {
       type: Sequelize.STRING(300),
-      allowNull: false,
+      allowNull: true,
     });
 
     // districts
     await queryInterface.changeColumn("districts", "name", {
       type: Sequelize.STRING(300),
-      allowNull: false,
+      allowNull: true,
     });
     // await queryInterface.changeColumn("districts", "label", {
     //   type: Sequelize.STRING(300),
@@ -167,47 +167,47 @@ module.exports = {
     // pqProjectTypes
     await queryInterface.changeColumn("pqProjectTypes", "name", {
       type: Sequelize.STRING(300),
-      allowNull: false,
+      allowNull: true,
     });
     await queryInterface.changeColumn("pqProjectTypes", "label", {
       type: Sequelize.STRING(300),
-      allowNull: false,
+      allowNull: true,
     });
 
     // projectSubTypes
     await queryInterface.changeColumn("projectSubTypes", "name", {
       type: Sequelize.STRING(300),
-      allowNull: false,
+      allowNull: true,
     });
     await queryInterface.changeColumn("projectSubTypes", "label", {
       type: Sequelize.STRING(300),
-      allowNull: false,
+      allowNull: true,
     });
 
     // projectTypes
     await queryInterface.changeColumn("projectTypes", "name", {
       type: Sequelize.STRING(300),
-      allowNull: false,
+      allowNull: true,
     });
     await queryInterface.changeColumn("projectTypes", "label", {
       type: Sequelize.STRING(300),
-      allowNull: false,
+      allowNull: true,
     });
 
     // sectors
     await queryInterface.changeColumn("sectors", "name", {
       type: Sequelize.STRING(300),
-      allowNull: false,
+      allowNull: true,
     });
     await queryInterface.changeColumn("sectors", "label", {
       type: Sequelize.STRING(300),
-      allowNull: false,
+      allowNull: true,
     });
 
     // projectUnitDetails: increase titleOrProjectName to 500
     await queryInterface.changeColumn("projectUnitDetails", "titleOrProjectName", {
       type: Sequelize.STRING(500),
-      allowNull: false,
+      allowNull: true,
     });
   },
 
@@ -352,71 +352,67 @@ module.exports = {
       allowNull: true,
     });
 
-    // ===== Revert master name/label lengths =====
+    // ===== Revert master name/label lengths (keep nullability unchanged) =====
     // blocks
     await queryInterface.changeColumn("blocks", "name", {
       type: Sequelize.STRING(100),
-      allowNull: false,
+      allowNull: true,
     });
     await queryInterface.changeColumn("blocks", "label", {
       type: Sequelize.STRING(100),
-      allowNull: false,
+      allowNull: true,
     });
 
     // districts
     await queryInterface.changeColumn("districts", "name", {
       type: Sequelize.STRING(100),
-      allowNull: false,
-    });
-    await queryInterface.changeColumn("districts", "label", {
-      type: Sequelize.STRING(100),
-      allowNull: false,
+      allowNull: true,
     });
 
     // pqProjectTypes
     await queryInterface.changeColumn("pqProjectTypes", "name", {
       type: Sequelize.STRING(50),
-      allowNull: false,
+      allowNull: true,
     });
     await queryInterface.changeColumn("pqProjectTypes", "label", {
       type: Sequelize.STRING(50),
-      allowNull: false,
+      allowNull: true,
     });
 
     // projectSubTypes
     await queryInterface.changeColumn("projectSubTypes", "name", {
       type: Sequelize.STRING(50),
-      allowNull: false,
+      allowNull: true,
     });
     await queryInterface.changeColumn("projectSubTypes", "label", {
       type: Sequelize.STRING(50),
-      allowNull: false,
+      allowNull: true,
     });
 
     // projectTypes
     await queryInterface.changeColumn("projectTypes", "name", {
       type: Sequelize.STRING(50),
-      allowNull: false,
+      allowNull: true,
     });
     await queryInterface.changeColumn("projectTypes", "label", {
       type: Sequelize.STRING(50),
-      allowNull: false,
+      allowNull: true,
     });
 
     // sectors
     await queryInterface.changeColumn("sectors", "name", {
       type: Sequelize.STRING(30),
-      allowNull: false,
+      allowNull: true,
     });
     await queryInterface.changeColumn("sectors", "label", {
       type: Sequelize.STRING(10),
-      allowNull: false,
+      allowNull: true,
     });
 
-    // projectUnitDetails: revert titleOrProjectName length
+    // projectUnitDetails: revert titleOrProjectName length (keep nullable)
     await queryInterface.changeColumn("projectUnitDetails", "titleOrProjectName", {
       type: Sequelize.STRING(255),
-      allowNull: false,
+      allowNull: true,
     });
   },
 };

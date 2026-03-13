@@ -204,9 +204,9 @@ module.exports = {
       allowNull: true,
     });
 
-    // projectUnitDetails: increase titleOrProjectName to 500
+    // projectUnitDetails: increase titleOrProjectName to 1000 to accommodate existing data
     await queryInterface.changeColumn("projectUnitDetails", "titleOrProjectName", {
-      type: Sequelize.STRING(500),
+      type: Sequelize.STRING(1000),
       allowNull: true,
     });
   },

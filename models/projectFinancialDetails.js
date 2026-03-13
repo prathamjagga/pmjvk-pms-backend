@@ -61,7 +61,8 @@ module.exports = (sequelize, DataTypes) => {
       // New columns from Dashboard requirements
       total_central_release: DataTypes.FLOAT,
       total_state_release: DataTypes.FLOAT,
-      total_uc_received: DataTypes.FLOAT,
+      totalCentralUcReceived: DataTypes.FLOAT,
+      totalStateUcReceived: DataTypes.FLOAT,
       total_central_expenditure: DataTypes.FLOAT,
       total_billed_amount_rupees: DataTypes.FLOAT,
       total_billed_amount: DataTypes.FLOAT,

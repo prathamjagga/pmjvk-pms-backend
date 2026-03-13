@@ -8,13 +8,14 @@ const {
   resFound,
   resNotFound,
   resReqError,
+  resPaginationDoc,
 } = require("../utils/response");
 
 const getAllProjects = async (req, res) => {
   try {
-    const include = req.query.include;
-    const result = await projectService.getAllProjects(include);
-    return resFound(res, result);
+    const { include, page = 1, limit = 50 } = req.query;
+    const result = await projectService.getAllProjects(include, page, limit);
+    return resPaginationDoc(res, result.data, result.pagination);
   } catch (error) {
     return resServerError(res, error);
   }
@@ -82,7 +83,8 @@ const updateProject = async (req, res) => {
 
 const getProjectList = async (req, res) => {
   try {
-    const projects = await projectService.getProjectList();
+    const { search = "", limit = 100 } = req.query;
+    const projects = await projectService.getProjectList(search, limit);
     return resFound(res, projects);
   } catch (error) {
     return resServerError(res, error);
@@ -113,23 +115,40 @@ const getProjectFinancialInfo = async (req, res) => {
     const centralShare = finDetails.centralSupport || 0;
     const totalCost = finDetails.totalProjectCost || 0;
 
-    // Remaining Fund = central share released - (Total uc received + total billed amount)
-    const totalUcReceived = finDetails.total_uc_received || 0;
+    // Central side
+    const totalCentralUcReceived = finDetails.totalCentralUcReceived || 0;
     const totalBilledAmount = finDetails.total_billed_amount || 0;
     const centralShareReleased = finDetails.total_central_release || 0;
 
-    // Naya logic (jaise pehle minus wali cheez hatadi, theek ussi tarah math badli)
-    const remainingFund = centralShareReleased - (totalUcReceived + totalBilledAmount);
+    // State side
+    const totalStateUcReceived = finDetails.totalStateUcReceived || 0;
+    const stateShareReleased = finDetails.total_state_release || 0;
 
-    // Utilization Percentage based on central_uc (total_uc_received) vs centralShareReleased
-    const utilizationPercentage = centralShareReleased > 0 ? (totalUcReceived / centralShareReleased) * 100 : 0;
+    // Central Remaining Fund = centralShareReleased - (totalCentralUcReceived + totalBilledAmount)
+    const centralRemainingFund = centralShareReleased - (totalCentralUcReceived + totalBilledAmount);
+
+    // State Remaining Fund = stateShareReleased - totalStateUcReceived + approvedStateBillAmount
+    // approvedStateBillAmount uses total_billed_amount as the approved bill proxy
+    const stateRemainingFund = stateShareReleased - totalStateUcReceived + totalBilledAmount;
+
+    // Central Utilization Percentage
+    const centralUtilizationPercentage = centralShareReleased > 0
+      ? (totalCentralUcReceived / centralShareReleased) * 100
+      : 0;
+
+    // State Utilization Percentage
+    const stateUtilizationPercentage = stateShareReleased > 0
+      ? (totalStateUcReceived / stateShareReleased) * 100
+      : 0;
 
     const data = {
       stateShare,
       centralShare,
-      utilizationPercentage,
       totalCost,
-      remainingFund
+      centralRemainingFund,
+      centralUtilizationPercentage,
+      stateRemainingFund,
+      stateUtilizationPercentage,
     };
 
     return resFound(res, data);

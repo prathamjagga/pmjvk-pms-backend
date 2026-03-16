@@ -113,7 +113,7 @@ module.exports = (sequelize, DataTypes) => {
       status: DataTypes.STRING(25),
       projectClassification: DataTypes.STRING,
       howManyLocations: DataTypes.STRING,
-      projectName: DataTypes.STRING(255),
+      projectName: DataTypes.TEXT,
 
       // Location
       lat: DataTypes.DECIMAL(9, 6),

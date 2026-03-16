@@ -76,6 +76,10 @@ module.exports = (sequelize, DataTypes) => {
         foreignKey: "projectTenureTillFY",
         as: "projectTenureTillFinancialYear",
       });
+      projects.belongsTo(models.financialYears, {
+        foreignKey: "yearApproval",
+        as: "approvalFinancialYear",
+      });
     }
   }
   projects.init(
@@ -90,7 +94,7 @@ module.exports = (sequelize, DataTypes) => {
         primaryKey: true,
       },
       projectUniqueId: {
-        type: DataTypes.STRING(12),
+        type: DataTypes.STRING(30),
         allowNull: true,
         unique: true,
       },
@@ -139,7 +143,7 @@ module.exports = (sequelize, DataTypes) => {
       },
 
       year: DataTypes.STRING(4),
-      yearApproval: DataTypes.STRING(4),
+      yearApproval: DataTypes.STRING(15),
       visitCount: {
         type: DataTypes.INTEGER,
         defaultValue: 0,

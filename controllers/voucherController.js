@@ -34,64 +34,17 @@ const raiseVoucher = async (req, res) => {
     // Fetch user and role
     const user = await db.users.findOne({
       where: { Id: userId },
-      include: [{ model: db.roles, as: 'role' }]
+      include: [{ model: db.roles, as: "role" }],
     });
 
     const userRole = user?.role?.label || user?.role?.name || "";
     // Temporarily disabled role validation:
-    // const allowedRoles = ["IA", "District", "State", "Test Admin"]; 
+    // const allowedRoles = ["IA", "District", "State", "Test Admin"];
     // if (!allowedRoles.includes(userRole)) {
     //   return resReqError(res, `User role '${userRole}' is not permitted to create a voucher.`);
     // }
 
     const projectUniqueId = project.projectUniqueId;
-
-    // Compute remaining funds using the same logic as projects/financial-info
-    const finDetails = project.financialDetails || {};
-
-    const totalCentralUcReceived = finDetails.totalCentralUcReceived || 0;
-    const totalBilledAmount = finDetails.total_billed_amount || 0;
-    const centralShareReleased = finDetails.total_central_release || 0;
-
-    const totalStateUcReceived = finDetails.totalStateUcReceived || 0;
-    const stateShareReleased = finDetails.total_state_release || 0;
-
-    const centralRemainingFund =
-      centralShareReleased - (totalCentralUcReceived + totalBilledAmount);
-
-    const stateRemainingFund =
-      stateShareReleased - totalStateUcReceived + totalBilledAmount;
-
-    const totalRemainingFund = (centralRemainingFund || 0) + (stateRemainingFund || 0);
-
-    if (numericAmount > totalRemainingFund) {
-      return resReqError(
-        res,
-        "Voucher amount exceeds available central + state remaining funds for this project"
-      );
-    }
-
-    // If sharing ratio exists, enforce central-share-based ceiling
-    const sharingRatio = project.sharingRatio;
-    if (sharingRatio && sharingRatio.central_share != null && sharingRatio.state_share != null) {
-      const stateShareRatio = Number(sharingRatio.state_share) || 0;
-      const centralShareRatio = Number(sharingRatio.central_share) || 0;
-      const totalShareRatio = stateShareRatio + centralShareRatio;
-
-      if (totalShareRatio > 0 && finDetails.totalProjectCost != null) {
-        const totalProjectCost = Number(finDetails.totalProjectCost) || 0;
-        const centralSharePercentage = centralShareRatio / totalShareRatio; // fraction of total share
-        const centralShareAmount = totalProjectCost * centralSharePercentage;
-        if (numericAmount > centralShareAmount) {
-          return resReqError(
-            res,
-            "Voucher amount exceeds allowable central share amount for this project"
-          );
-        }
-      }
-    }
-
-    // Financial Validations — Mother Sanction check removed as per requirement
 
     const lastVoucher = await vouchers.findOne({
       where: { projectId },

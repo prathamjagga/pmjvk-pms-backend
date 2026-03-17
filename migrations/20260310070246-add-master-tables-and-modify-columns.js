@@ -18,63 +18,69 @@ module.exports = {
     if (projectTypesTableInfo['project_sub_type']) {
       await queryInterface.removeColumn('projectTypes', 'project_sub_type');
     }
-    if (projectTypesTableInfo['project_type']) {
+    if (projectTypesTableInfo['project_type'] && !projectTypesTableInfo['projectType']) {
       await queryInterface.renameColumn('projectTypes', 'project_type', 'projectType');
     }
 
     // 2. Create pqProjectTypes
-    await queryInterface.createTable('pqProjectTypes', {
-      Id: {
-        type: Sequelize.STRING(15),
-        allowNull: false,
-        primaryKey: true,
-      },
-      name: {
-        type: Sequelize.STRING(50),
-        allowNull: false,
-        unique: true
-      },
-      label: {
-        type: Sequelize.STRING(50),
-        allowNull: false,
-        unique: true,
-      },
-      createdAt: {
-        allowNull: false,
-        type: Sequelize.DATE,
-      },
-      updatedAt: {
-        allowNull: false,
-        type: Sequelize.DATE,
-      }
-    });
+    const pqProjectTypesTableExists = await queryInterface.tableExists('pqProjectTypes');
+    if (!pqProjectTypesTableExists) {
+      await queryInterface.createTable('pqProjectTypes', {
+        Id: {
+          type: Sequelize.STRING(15),
+          allowNull: false,
+          primaryKey: true,
+        },
+        name: {
+          type: Sequelize.STRING(50),
+          allowNull: false,
+          unique: true
+        },
+        label: {
+          type: Sequelize.STRING(50),
+          allowNull: false,
+          unique: true,
+        },
+        createdAt: {
+          allowNull: false,
+          type: Sequelize.DATE,
+        },
+        updatedAt: {
+          allowNull: false,
+          type: Sequelize.DATE,
+        }
+      });
+    }
 
     // 3. Create projectSubTypes
-    await queryInterface.createTable('projectSubTypes', {
-      Id: {
-        type: Sequelize.STRING(15),
-        allowNull: false,
-        primaryKey: true,
-      },
-      name: {
-        type: Sequelize.STRING(50),
-        allowNull: false,
-        unique: true
-      },
-      label: {
-        type: Sequelize.STRING(50),
-        allowNull: false,
-        unique: true,
-      },
-      createdAt: {
-        allowNull: false,
-        type: Sequelize.DATE,
-      },
-      updatedAt: {
-        allowNull: false,
-        type: Sequelize.DATE,
-      }
-    });
+    const projectSubTypesTableExists = await queryInterface.tableExists('projectSubTypes');
+    if (!projectSubTypesTableExists) {
+      await queryInterface.createTable('projectSubTypes', {
+        Id: {
+          type: Sequelize.STRING(15),
+          allowNull: false,
+          primaryKey: true,
+        },
+        name: {
+          type: Sequelize.STRING(50),
+          allowNull: false,
+          unique: true
+        },
+        label: {
+          type: Sequelize.STRING(50),
+          allowNull: false,
+          unique: true,
+        },
+        createdAt: {
+          allowNull: false,
+          type: Sequelize.DATE,
+        },
+        updatedAt: {
+          allowNull: false,
+          type: Sequelize.DATE,
+        }
+      });
+    }
 
     // 4. Add state_id to sharingRatios
     await checkAndAddColumn('sharingRatios', 'state_id', {

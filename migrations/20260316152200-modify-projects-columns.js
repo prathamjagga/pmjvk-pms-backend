@@ -23,17 +23,25 @@ module.exports = {
     });
 
     // 4. Add FK constraint to financialYears.Id
-    await queryInterface.addConstraint('projects', {
-      fields: ['yearApproval'],
-      type: 'foreign key',
-      name: 'fk_projects_yearApproval_financialYears_Id',
-      references: {
-        table: 'financialYears',
-        field: 'Id',
-      },
-      onUpdate: 'CASCADE',
-      onDelete: 'SET NULL',
-    });
+    // Note: showConstraint is not standardized across dialects, but we can try to catch the error
+    // or better, check if the column is already there and assume constraint is too
+    try {
+      await queryInterface.addConstraint('projects', {
+        fields: ['yearApproval'],
+        type: 'foreign key',
+        name: 'fk_projects_yearApproval_financialYears_Id',
+        references: {
+          table: 'financialYears',
+          field: 'Id',
+        },
+        onUpdate: 'CASCADE',
+        onDelete: 'SET NULL',
+      });
+    } catch (error) {
+      if (!error.message.includes('already exists')) {
+        throw error;
+      }
+    }
   },
 
   async down(queryInterface, Sequelize) {

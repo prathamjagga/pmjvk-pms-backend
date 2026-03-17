@@ -3,34 +3,44 @@
 /** @type {import('sequelize-cli').Migration} */
 module.exports = {
   async up(queryInterface, Sequelize) {
+    const projectsTableInfo = await queryInterface.describeTable('projects');
+    const checkAndAddColumn = async (tableName, columnName, columnDefinition, tableInfo) => {
+      if (!tableInfo[columnName]) {
+        await queryInterface.addColumn(tableName, columnName, columnDefinition);
+      }
+    };
+
     // Projects: add other cost fields
-    await queryInterface.addColumn("projects", "otherCostDescription", {
+    await checkAndAddColumn("projects", "otherCostDescription", {
       type: Sequelize.TEXT,
       allowNull: true,
-    });
+    }, projectsTableInfo);
 
-    await queryInterface.addColumn("projects", "otherCostTargetValue", {
+    await checkAndAddColumn("projects", "otherCostTargetValue", {
       type: Sequelize.FLOAT,
       allowNull: true,
-    });
+    }, projectsTableInfo);
 
-    await queryInterface.addColumn("projects", "otherCostActualExpenditure", {
+    await checkAndAddColumn("projects", "otherCostActualExpenditure", {
       type: Sequelize.FLOAT,
       allowNull: true,
-    });
+    }, projectsTableInfo);
 
     // ProjectMilestones: add start/target dates and remove milestoneDate
-    await queryInterface.addColumn("projectMilestones", "milestoneStartDate", {
+    const milestonesTableInfo = await queryInterface.describeTable('projectMilestones');
+    await checkAndAddColumn("projectMilestones", "milestoneStartDate", {
       type: Sequelize.DATE,
       allowNull: true,
-    });
+    }, milestonesTableInfo);
 
-    await queryInterface.addColumn("projectMilestones", "milestoneTargetDate", {
+    await checkAndAddColumn("projectMilestones", "milestoneTargetDate", {
       type: Sequelize.DATE,
       allowNull: true,
-    });
+    }, milestonesTableInfo);
 
-    await queryInterface.removeColumn("projectMilestones", "milestoneDate");
+    if (milestonesTableInfo["milestoneDate"]) {
+      await queryInterface.removeColumn("projectMilestones", "milestoneDate");
+    }
   },
 
   async down(queryInterface, Sequelize) {

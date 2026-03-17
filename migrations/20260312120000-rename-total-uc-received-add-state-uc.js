@@ -2,23 +2,29 @@
 
 module.exports = {
     async up(queryInterface, Sequelize) {
+        const tableInfo = await queryInterface.describeTable('projectFinancialDetails');
+        
         // 1. Rename total_uc_received -> totalCentralUcReceived
-        await queryInterface.renameColumn(
-            "projectFinancialDetails",
-            "total_uc_received",
-            "totalCentralUcReceived"
-        );
+        if (tableInfo['total_uc_received'] && !tableInfo['totalCentralUcReceived']) {
+            await queryInterface.renameColumn(
+                "projectFinancialDetails",
+                "total_uc_received",
+                "totalCentralUcReceived"
+            );
+        }
 
         // 2. Add new column totalStateUcReceived
-        await queryInterface.addColumn(
-            "projectFinancialDetails",
-            "totalStateUcReceived",
-            {
-                type: Sequelize.FLOAT,
-                allowNull: true,
-                defaultValue: null,
-            }
-        );
+        if (!tableInfo['totalStateUcReceived']) {
+            await queryInterface.addColumn(
+                "projectFinancialDetails",
+                "totalStateUcReceived",
+                {
+                    type: Sequelize.FLOAT,
+                    allowNull: true,
+                    defaultValue: null,
+                }
+            );
+        }
     },
 
     async down(queryInterface, Sequelize) {

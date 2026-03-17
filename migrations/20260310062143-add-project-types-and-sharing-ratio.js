@@ -27,37 +27,40 @@ module.exports = {
     });
 
     // 2. Create sharingRatios table
-    await queryInterface.createTable('sharingRatios', {
-      Id: {
-        type: Sequelize.STRING(15),
-        allowNull: false,
-        primaryKey: true,
-      },
-      state_share: {
-        type: Sequelize.FLOAT,
-        allowNull: true,
-      },
-      central_share: {
-        type: Sequelize.FLOAT,
-        allowNull: true,
-      },
-      createdBy: {
-        type: Sequelize.STRING(15),
-        allowNull: true,
-      },
-      updatedBy: {
-        type: Sequelize.STRING(15),
-        allowNull: true,
-      },
-      createdAt: {
-        allowNull: false,
-        type: Sequelize.DATE,
-      },
-      updatedAt: {
-        allowNull: false,
-        type: Sequelize.DATE,
-      }
-    });
+    const sharingRatiosTableExists = await queryInterface.tableExists('sharingRatios');
+    if (!sharingRatiosTableExists) {
+      await queryInterface.createTable('sharingRatios', {
+        Id: {
+          type: Sequelize.STRING(15),
+          allowNull: false,
+          primaryKey: true,
+        },
+        state_share: {
+          type: Sequelize.FLOAT,
+          allowNull: true,
+        },
+        central_share: {
+          type: Sequelize.FLOAT,
+          allowNull: true,
+        },
+        createdBy: {
+          type: Sequelize.STRING(15),
+          allowNull: true,
+        },
+        updatedBy: {
+          type: Sequelize.STRING(15),
+          allowNull: true,
+        },
+        createdAt: {
+          allowNull: false,
+          type: Sequelize.DATE,
+        },
+        updatedAt: {
+          allowNull: false,
+          type: Sequelize.DATE,
+        }
+      });
+    }
 
     // 3. Add sharingRatioId to projects table
     await checkAndAddColumn('projects', 'sharingRatioId', {

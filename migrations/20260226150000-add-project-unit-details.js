@@ -57,10 +57,19 @@ module.exports = {
     });
 
     // 2. Remove unit-specific columns from projects table
-    await queryInterface.removeColumn("projects", "areaTypeId");
-    await queryInterface.removeColumn("projects", "blockId");
-    await queryInterface.removeColumn("projects", "unitCost");
-    await queryInterface.removeColumn("projects", "projectDurationMonths");
+    const tableInfo = await queryInterface.describeTable('projects');
+    if (tableInfo.areaTypeId) {
+      await queryInterface.removeColumn("projects", "areaTypeId");
+    }
+    if (tableInfo.blockId) {
+      await queryInterface.removeColumn("projects", "blockId");
+    }
+    if (tableInfo.unitCost) {
+      await queryInterface.removeColumn("projects", "unitCost");
+    }
+    if (tableInfo.projectDurationMonths) {
+      await queryInterface.removeColumn("projects", "projectDurationMonths");
+    }
   },
 
   async down(queryInterface, Sequelize) {

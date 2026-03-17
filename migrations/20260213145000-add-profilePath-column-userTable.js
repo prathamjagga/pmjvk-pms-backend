@@ -3,12 +3,18 @@
 /** @type {import('sequelize-cli').Migration} */
 module.exports = {
   async up (queryInterface, Sequelize) {
-    await queryInterface.addColumn("users", "profilePath", {
-        type: Sequelize.TEXT,
-    });
+    const tableInfo = await queryInterface.describeTable('users');
+    if (!tableInfo.profilePath) {
+      await queryInterface.addColumn("users", "profilePath", {
+          type: Sequelize.TEXT,
+      });
+    }
   },
 
   async down (queryInterface, Sequelize) {
-    await queryInterface.removeColumn("users", "profilePath");
+    const tableInfo = await queryInterface.describeTable('users');
+    if (tableInfo.profilePath) {
+      await queryInterface.removeColumn("users", "profilePath");
+    }
   }
 };

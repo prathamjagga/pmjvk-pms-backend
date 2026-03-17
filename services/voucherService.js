@@ -17,7 +17,7 @@ class VoucherService {
     return await db.sequelize.transaction(async (t) => {
 
       // If State user creates the voucher, no district/ministry approval needed
-      const isStateCreator = creatorRole === 'State' || creatorRole === 'Test Admin';
+      const isStateCreator = creatorRole === 'State' || creatorRole === 'Test Admin' || creatorRole === 'SA' || creatorRole === 'State Agency';
 
       const newVoucher = await vouchers.create({
         voucherNumber,
@@ -231,7 +231,7 @@ class VoucherService {
         transaction: t
       });
       const userRole = user?.role?.label || user?.role?.name || "";
-      const isStateCreator = userRole === 'State' || userRole === 'Test Admin';
+      const isStateCreator = userRole === 'State' || userRole === 'Test Admin' || userRole === 'SA' || userRole === 'State Agency';
 
       // Update voucher fields
       await voucher.update({ 

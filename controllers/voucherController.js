@@ -241,7 +241,7 @@ const sendToIfmis = async (req, res) => {
     for (const voucher of vouchersToSend) {
       const creatorRole = voucher.creator?.role?.label || voucher.creator?.role?.name || "";
       const isValidStatus = voucher.status === 'STATE_APPROVED' || voucher.status === 'APPROVED';
-      const isStateCreator = creatorRole === 'State' || creatorRole === 'Test Admin'; // 'Test Admin' included for current DB testing
+      const isStateCreator = creatorRole === 'State' || creatorRole === 'Test Admin' || creatorRole === 'SA' || creatorRole === 'State Agency'; // 'Test Admin' included for current DB testing
 
       if (isValidStatus && isStateCreator) {
         validVouchers.push(voucher.Id);

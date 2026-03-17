@@ -101,7 +101,18 @@ const getProjectFinancialInfo = async (req, res) => {
     const project = await db.projects.findByPk(project_id, {
       include: [
         { model: db.projectFinancialDetails, as: 'financialDetails' },
-        { model: db.sharingRatios, as: 'sharingRatio' }
+        { model: db.sharingRatios, as: 'sharingRatio' },
+        {
+          model: db.districts,
+          as: 'district',
+          include: [{ model: db.states, as: 'state' }]
+        },
+        { model: db.financialYears, as: 'approvalFinancialYear' },
+        {
+          model: db.projectUnitDetails,
+          as: 'unitDetails',
+          include: [{ model: db.blocks, as: 'block' }]
+        }
       ]
     });
 
@@ -141,6 +152,12 @@ const getProjectFinancialInfo = async (req, res) => {
       ? (totalStateUcReceived / stateShareReleased) * 100
       : 0;
 
+    // Extra fields
+    const stateName = project.district?.state?.name || null;
+    const districtName = project.district?.name || null;
+    const yearOfApproval = project.approvalFinancialYear?.value || null;
+    const blockName = project.unitDetails?.[0]?.block?.name || null;
+
     const data = {
       stateShare,
       centralShare,
@@ -149,6 +166,10 @@ const getProjectFinancialInfo = async (req, res) => {
       centralUtilizationPercentage,
       stateRemainingFund,
       stateUtilizationPercentage,
+      stateName,
+      districtName,
+      yearOfApproval,
+      blockName
     };
 
     return resFound(res, data);

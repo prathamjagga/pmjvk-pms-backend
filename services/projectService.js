@@ -489,15 +489,25 @@ const getProjectList = async (search = "", limit = 100) => {
   const searchParam = search ? `%${search.trim()}%` : null;
 
   const sql = searchParam
-    ? `SELECT "Id", TRIM(REPLACE(REPLACE(REPLACE("projectName", '_x000D_', ''), chr(13), ''), chr(10), ' ')) AS "projectName"
-       FROM "projects"
-       WHERE LOWER("projectName") LIKE LOWER($1)
-       ORDER BY "projectName" ASC
+    ? `SELECT p."Id", TRIM(REPLACE(REPLACE(REPLACE(p."projectName", '_x000D_', ''), chr(13), ''), chr(10), ' ')) AS "projectName",
+       s."name" AS "stateName", d."name" AS "districtName", fy."value" AS "yearOfApproval",
+       (SELECT b."name" FROM "projectUnitDetails" pud JOIN "blocks" b ON pud."blockId" = b."Id" WHERE pud."projectId" = p."Id" LIMIT 1) AS "blockName"
+       FROM "projects" p
+       LEFT JOIN "districts" d ON p."districtId" = d."Id"
+       LEFT JOIN "states" s ON d."stateId" = s."Id"
+       LEFT JOIN "financialYears" fy ON p."yearApproval" = fy."Id"
+       WHERE LOWER(p."projectName") LIKE LOWER($1)
+       ORDER BY p."projectName" ASC
        LIMIT $2`
-    : `SELECT "Id", TRIM(REPLACE(REPLACE(REPLACE("projectName", '_x000D_', ''), chr(13), ''), chr(10), ' ')) AS "projectName"
-       FROM "projects"
-       WHERE "projectName" IS NOT NULL AND TRIM("projectName") != ''
-       ORDER BY "projectName" ASC
+    : `SELECT p."Id", TRIM(REPLACE(REPLACE(REPLACE(p."projectName", '_x000D_', ''), chr(13), ''), chr(10), ' ')) AS "projectName",
+       s."name" AS "stateName", d."name" AS "districtName", fy."value" AS "yearOfApproval",
+       (SELECT b."name" FROM "projectUnitDetails" pud JOIN "blocks" b ON pud."blockId" = b."Id" WHERE pud."projectId" = p."Id" LIMIT 1) AS "blockName"
+       FROM "projects" p
+       LEFT JOIN "districts" d ON p."districtId" = d."Id"
+       LEFT JOIN "states" s ON d."stateId" = s."Id"
+       LEFT JOIN "financialYears" fy ON p."yearApproval" = fy."Id"
+       WHERE p."projectName" IS NOT NULL AND TRIM(p."projectName") != ''
+       ORDER BY p."projectName" ASC
        LIMIT $1`;
 
   const bind = searchParam ? [searchParam, limitNum] : [limitNum];

@@ -116,6 +116,11 @@ const getAllVouchers = async (req, res) => {
         amount: voucher.amount,
         expenseType: voucher.expenseType,
         createdBy: voucher?.creator?.dataValues?.name || null,
+        createdById: voucher.createdBy,
+        stateName: voucher.project?.district?.state?.name || null,
+        districtName: voucher.project?.district?.name || null,
+        blockName: voucher.project?.unitDetails?.[0]?.block?.name || null,
+        yearOfApproval: voucher.project?.approvalFinancialYear?.value || null,
         createdDate: voucher.createdAt,
         updatedDate: voucher.updatedAt,
         status: voucher.status,
@@ -159,6 +164,12 @@ const getVoucherById = async (req, res) => {
       amount: voucher.amount,
       expenseType: voucher.expenseType, // Added expenseType
       description: voucher.description,
+      createdBy: voucher.creator ? voucher.creator.name : null,
+      createdById: voucher.createdBy,
+      stateName: voucher.project?.district?.state?.name || null,
+      districtName: voucher.project?.district?.name || null,
+      blockName: voucher.project?.unitDetails?.[0]?.block?.name || null,
+      yearOfApproval: voucher.project?.approvalFinancialYear?.value || null,
       updatedDate: voucher.updatedAt,
       // Keep same key but now source it from attachments table (first attachment path)
       attachment_url:

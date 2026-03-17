@@ -93,7 +93,24 @@ class VoucherService {
         {
           model: db.projects,
           as: 'project',
-          attributes: ['projectName']
+          attributes: ['Id', 'projectName'],
+          include: [
+            {
+              model: db.districts,
+              as: 'district',
+              attributes: ['Id', 'name'],
+              include: [{ model: db.states, as: 'state', attributes: ['Id', 'name'] }]
+            },
+            { model: db.financialYears, as: 'approvalFinancialYear', attributes: ['Id', 'value'] },
+            {
+              model: db.projectUnitDetails,
+              as: 'unitDetails',
+              attributes: ['Id', 'projectId', 'blockId'],
+              include: [{ model: db.blocks, as: 'block', attributes: ['Id', 'name'] }],
+              limit: 1,
+              separate: true
+            }
+          ]
         },
         {
           model: db.users,
@@ -133,7 +150,24 @@ class VoucherService {
         {
           model: db.projects,
           as: 'project',
-          attributes: ['projectName']
+          attributes: ['Id', 'projectName'],
+          include: [
+            {
+              model: db.districts,
+              as: 'district',
+              attributes: ['Id', 'name'],
+              include: [{ model: db.states, as: 'state', attributes: ['Id', 'name'] }]
+            },
+            { model: db.financialYears, as: 'approvalFinancialYear', attributes: ['Id', 'value'] },
+            {
+              model: db.projectUnitDetails,
+              as: 'unitDetails',
+              attributes: ['Id', 'projectId', 'blockId'],
+              include: [{ model: db.blocks, as: 'block', attributes: ['Id', 'name'] }],
+              limit: 1,
+              separate: true
+            }
+          ]
         },
         {
           model: db.users,

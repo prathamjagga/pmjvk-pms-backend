@@ -37,8 +37,8 @@ module.exports = {
     }
 
     // Master data IDs from current database
-    const stateId = "ba7f83c7ac2841e"; // ANDHRA PRADESH
-    const districtId = "e035237de6304b3"; // Y.S.R.
+    const stateId = "db7479101f4f448"; // ANDHRA PRADESH
+    const districtId = "3ed7d123b119404"; // Y.S.R.
 
     const users = [
       {

@@ -6,6 +6,119 @@ const attachments = db.attachments;
 class VoucherService {
 
   /**
+   * Validates a voucher amount against project financials and sharing ratio.
+   * Returns an object with isValid flag, message (when invalid), numericAmount and project.
+   */
+  async validateVoucherAmountForProject(projectId, rawAmount) {
+    const numericAmount =
+      typeof rawAmount === "string" ? parseFloat(rawAmount) : rawAmount;
+
+    if (
+      numericAmount === undefined ||
+      numericAmount === null ||
+      Number.isNaN(numericAmount)
+    ) {
+      return {
+        isValid: false,
+        message: "Amount is required and must be a valid number",
+      };
+    }
+
+    if (numericAmount <= 0) {
+      return {
+        isValid: false,
+        message: "Amount must be greater than 0",
+      };
+    }
+
+    // Fetch project with financials + sharing ratio
+    const project = await db.projects.findOne({
+      where: { Id: projectId },
+      include: [
+        { model: db.projectFinancialDetails, as: "financialDetails" },
+        { model: db.sharingRatios, as: "sharingRatio" },
+      ],
+    });
+
+    if (!project || !project.projectUniqueId) {
+      return {
+        isValid: false,
+        message: "Project not found or has no unique ID",
+      };
+    }
+
+    const finDetails = project.financialDetails || {};
+
+    const totalCentralUcReceived = finDetails.totalCentralUcReceived || 0;
+    const totalBilledAmount = finDetails.total_billed_amount || 0;
+    const centralShareReleased = finDetails.total_central_release || 0;
+
+    const totalStateUcReceived = finDetails.totalStateUcReceived || 0;
+    const stateShareReleased = finDetails.total_state_release || 0;
+
+    const centralRemainingFund =
+      centralShareReleased - (totalCentralUcReceived + totalBilledAmount);
+
+    const stateRemainingFund =
+      stateShareReleased - totalStateUcReceived + totalBilledAmount;
+
+    const totalRemainingFund =
+      (centralRemainingFund || 0) + (stateRemainingFund || 0);
+
+    if (numericAmount > totalRemainingFund) {
+      return {
+        isValid: false,
+        message:
+          "Voucher amount exceeds available central + state remaining funds for this project",
+      };
+    }
+
+    const sharingRatio = project.sharingRatio;
+    if (
+      !sharingRatio ||
+      !sharingRatio.central_share ||
+      !sharingRatio.state_share
+    ) {
+      return {
+        isValid: false,
+        message: "Sharing ratio not found for this project",
+      };
+    }
+
+    if (
+      sharingRatio &&
+      sharingRatio.central_share != null &&
+      sharingRatio.state_share != null
+    ) {
+      const stateShareRatio = Number(sharingRatio.state_share) || 0;
+      const centralShareRatio = Number(sharingRatio.central_share) || 0;
+      const totalShareRatio = stateShareRatio + centralShareRatio;
+
+      if (totalShareRatio > 0 && finDetails.totalProjectCost != null) {
+        const totalProjectCost = Number(finDetails.totalProjectCost) || 0;
+        const centralSharePercentage = centralShareRatio / totalShareRatio;
+        const centralShareAmount = totalProjectCost * centralSharePercentage;
+
+        if (numericAmount > centralShareAmount) {
+          return {
+            isValid: false,
+            message:
+              "Voucher amount exceeds allowable central share amount for this project",
+          };
+        }
+      }
+    }
+
+    // TODO: validation 3: amt can't be greater than mother sanction amount
+
+    return {
+      isValid: true,
+      numericAmount,
+      project,
+    };
+  }
+
+  /**
    * Creates a new voucher and initializes the approval steps.
    * @param {Object} data - Voucher data (number, project, amount, etc.)
    * @returns {Promise<vouchers>} The created voucher

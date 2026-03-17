@@ -14,12 +14,22 @@ const {
 
 const raiseVoucher = async (req, res) => {
   try {
-    const { projectId } = req.body;
+    const { projectId, amount } = req.body;
     const userId = req?.user?.userId; // Updated to use userId from token
 
     if (!projectId) {
       return resReqError(res, "Project not selected");
     }
+
+    // Shared amount + financial validations
+    const validation = await voucherService.validateVoucherAmountForProject(
+      projectId,
+      amount
+    );
+    if (!validation.isValid) {
+      return resReqError(res, validation.message);
+    }
+    const { numericAmount, project } = validation;
 
     // Fetch user and role
     const user = await db.users.findOne({
@@ -34,12 +44,52 @@ const raiseVoucher = async (req, res) => {
     //   return resReqError(res, `User role '${userRole}' is not permitted to create a voucher.`);
     // }
 
-    // Fetch project to get its unique ID
-    const project = await db.projects.findOne({ where: { Id: projectId } });
-    if (!project || !project.projectUniqueId) {
-      return resReqError(res, "Project not found or has no unique ID");
-    }
     const projectUniqueId = project.projectUniqueId;
+
+    // Compute remaining funds using the same logic as projects/financial-info
+    const finDetails = project.financialDetails || {};
+
+    const totalCentralUcReceived = finDetails.totalCentralUcReceived || 0;
+    const totalBilledAmount = finDetails.total_billed_amount || 0;
+    const centralShareReleased = finDetails.total_central_release || 0;
+
+    const totalStateUcReceived = finDetails.totalStateUcReceived || 0;
+    const stateShareReleased = finDetails.total_state_release || 0;
+
+    const centralRemainingFund =
+      centralShareReleased - (totalCentralUcReceived + totalBilledAmount);
+
+    const stateRemainingFund =
+      stateShareReleased - totalStateUcReceived + totalBilledAmount;
+
+    const totalRemainingFund = (centralRemainingFund || 0) + (stateRemainingFund || 0);
+
+    if (numericAmount > totalRemainingFund) {
+      return resReqError(
+        res,
+        "Voucher amount exceeds available central + state remaining funds for this project"
+      );
+    }
+
+    // If sharing ratio exists, enforce central-share-based ceiling
+    const sharingRatio = project.sharingRatio;
+    if (sharingRatio && sharingRatio.central_share != null && sharingRatio.state_share != null) {
+      const stateShareRatio = Number(sharingRatio.state_share) || 0;
+      const centralShareRatio = Number(sharingRatio.central_share) || 0;
+      const totalShareRatio = stateShareRatio + centralShareRatio;
+
+      if (totalShareRatio > 0 && finDetails.totalProjectCost != null) {
+        const totalProjectCost = Number(finDetails.totalProjectCost) || 0;
+        const centralSharePercentage = centralShareRatio / totalShareRatio; // fraction of total share
+        const centralShareAmount = totalProjectCost * centralSharePercentage;
+        if (numericAmount > centralShareAmount) {
+          return resReqError(
+            res,
+            "Voucher amount exceeds allowable central share amount for this project"
+          );
+        }
+      }
+    }
 
     // Financial Validations — Mother Sanction check removed as per requirement
 
@@ -66,6 +116,7 @@ const raiseVoucher = async (req, res) => {
 
     const payload = {
       ...req.body,
+      amount: numericAmount,
       voucherNumber: nextVoucherNumber,
       createdBy: userId,
       creatorRole: userRole,
@@ -269,16 +320,36 @@ const editVoucher = async (req, res) => {
   try {
     const { id } = req.params;
     const userId = req?.user?.userId;
+    const existingVoucher = await db.vouchers.findByPk(id);
+
+    if (!existingVoucher) {
+      return resNotFound(res, "Voucher not found");
+    }
+
     const voucherData = {
       ...req.body,
       attachment: req.file
         ? {
-          path: req.file.path,
-          name: req.file.originalname,
-          attachmentType: req.file.mimetype,
-        }
+            path: req.file.path,
+            name: req.file.originalname,
+            attachmentType: req.file.mimetype,
+          }
         : undefined, // Use undefined to avoid overwriting if no file is uploaded
     };
+
+    // If amount is being changed, re-validate against project financials
+    if (voucherData.amount != null) {
+      const validation =
+        await voucherService.validateVoucherAmountForProject(
+          existingVoucher.projectId,
+          voucherData.amount
+        );
+      if (!validation.isValid) {
+        return resReqError(res, validation.message);
+      }
+      voucherData.amount = validation.numericAmount;
+    }
+
     const result = await voucherService.editVoucher(id, voucherData, userId);
     return resDocUpdated(res, result);
   } catch (error) {

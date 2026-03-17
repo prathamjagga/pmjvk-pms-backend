@@ -24,12 +24,12 @@ class VoucherService {
       };
     }
 
-    if (numericAmount <= 0) {
-      return {
-        isValid: false,
-        message: "Amount must be greater than 0",
-      };
-    }
+    // if (numericAmount <= 0) {
+    //   return {
+    //     isValid: false,
+    //     message: "Amount must be greater than 0",
+    //   };
+    // }
 
     // Fetch project with financials + sharing ratio
     const project = await db.projects.findOne({
@@ -48,13 +48,12 @@ class VoucherService {
     }
 
     const finDetails = project.financialDetails || {};
+    const totalCentralUcReceived = Number(finDetails.totalCentralUcReceived) || 0;
+    const totalBilledAmount = Number(finDetails.total_billed_amount) || 0;
+    const centralShareReleased = Number(finDetails.total_central_release) || 0;
 
-    const totalCentralUcReceived = finDetails.totalCentralUcReceived || 0;
-    const totalBilledAmount = finDetails.total_billed_amount || 0;
-    const centralShareReleased = finDetails.total_central_release || 0;
-
-    const totalStateUcReceived = finDetails.totalStateUcReceived || 0;
-    const stateShareReleased = finDetails.total_state_release || 0;
+    const totalStateUcReceived = Number(finDetails.totalStateUcReceived) || 0;
+    const stateShareReleased = Number(finDetails.total_state_release) || 0;
 
     const centralRemainingFund =
       centralShareReleased - (totalCentralUcReceived + totalBilledAmount);
@@ -65,51 +64,50 @@ class VoucherService {
     const totalRemainingFund =
       (centralRemainingFund || 0) + (stateRemainingFund || 0);
 
+    // Helper for Indian Currency Formatting with decimals
+    const formatCurrency = (amount) => {
+      const parts = Number(amount).toFixed(2).split(".");
+      const whole = parts[0];
+      const decimal = parts[1];
+      
+      let lastThree = whole.substring(whole.length - 3);
+      const otherNumbers = whole.substring(0, whole.length - 3);
+      if (otherNumbers !== "") {
+        lastThree = "," + lastThree;
+      }
+      const formattedWhole = otherNumbers.replace(/\B(?=(\d{2})+(?!\d))/g, ",") + lastThree;
+      return `${formattedWhole}.${decimal}`;
+    };
+
+    // Validation 1: Total Remaining Fund
     if (numericAmount > totalRemainingFund) {
       return {
         isValid: false,
-        message:
-          "Voucher amount exceeds available central + state remaining funds for this project",
+        message: `Amount exceeds Total remaining funds. Maximum allowed is ₹${formatCurrency(
+          totalRemainingFund
+        )}. You cannot proceed.`,
       };
     }
 
-    const sharingRatio = project.sharingRatio;
-    if (
-      !sharingRatio ||
-      !sharingRatio.central_share ||
-      !sharingRatio.state_share
-    ) {
-      return {
-        isValid: false,
-        message: "Sharing ratio not found for this project",
-      };
-    }
+    // Logic for Sharing Ratio from centralSupport and stateSupport
+    const centralSupport = Number(finDetails.centralSupport) || 0;
+    const stateSupport = Number(finDetails.stateSupport) || 0;
+    const totalSupport = centralSupport + stateSupport;
 
-    if (
-      sharingRatio &&
-      sharingRatio.central_share != null &&
-      sharingRatio.state_share != null
-    ) {
-      const stateShareRatio = Number(sharingRatio.state_share) || 0;
-      const centralShareRatio = Number(sharingRatio.central_share) || 0;
-      const totalShareRatio = stateShareRatio + centralShareRatio;
+    if (totalSupport > 0) {
+      const centralRatio = centralSupport / totalSupport;
+      const inputCentralPortion = numericAmount * centralRatio;
 
-      if (totalShareRatio > 0 && finDetails.totalProjectCost != null) {
-        const totalProjectCost = Number(finDetails.totalProjectCost) || 0;
-        const centralSharePercentage = centralShareRatio / totalShareRatio;
-        const centralShareAmount = totalProjectCost * centralSharePercentage;
-
-        if (numericAmount > centralShareAmount) {
-          return {
-            isValid: false,
-            message:
-              "Voucher amount exceeds allowable central share amount for this project",
-          };
-        }
+      // Validation 2: Central Remaining Fund
+      if (inputCentralPortion > centralRemainingFund) {
+        return {
+          isValid: false,
+          message: `Amount exceeds central support. Maximum allowed is ₹${formatCurrency(
+            centralRemainingFund
+          )}. You cannot proceed.`,
+        };
       }
     }
-
-    // TODO: validation 3: amt can't be greater than mother sanction amount
 
     return {
       isValid: true,

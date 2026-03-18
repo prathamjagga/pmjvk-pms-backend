@@ -23,7 +23,6 @@ const getDashboard = async () => {
 ───────────────────────────────────────────── */
 const getStatusCounts = async () => {
   const totalProjects = await db.projects.count();
-
   const statusRows = await db.projects.findAll({
     attributes: [
       "status",
@@ -59,8 +58,7 @@ const getTopStatesByCompleted = async () => {
        INNER JOIN states s    ON d."stateId"    = s."Id"
        GROUP BY s."Id", s.name
        HAVING COUNT(p."Id") > 0
-       ORDER BY "completedProjects" DESC
-       LIMIT 10`
+       ORDER BY "completedProjects" DESC`
     : `SELECT
          s.Id        AS stateId,
          s.name      AS stateName,

@@ -19,6 +19,26 @@ const getDashboard = async () => {
 };
 
 /* ─────────────────────────────────────────────
+   Financial summary (project + financial totals)
+───────────────────────────────────────────── */
+const getFinancialSummary = async () => {
+  const [totalProjects, totalProjectCost, totalCentralShare, totalStateShare] =
+    await Promise.all([
+      db.projects.count(),
+      db.projectFinancialDetails.sum("totalProjectCost"),
+      db.projectFinancialDetails.sum("centralSupport"),
+      db.projectFinancialDetails.sum("stateSupport"),
+    ]);
+
+  return {
+    totalProjects: totalProjects || 0,
+    totalProjectCost: totalProjectCost ?? 0,
+    totalCentralShare: totalCentralShare ?? 0,
+    totalStateShare: totalStateShare ?? 0,
+  };
+};
+
+/* ─────────────────────────────────────────────
    1. Total projects + count per status
 ───────────────────────────────────────────── */
 const getStatusCounts = async () => {
@@ -124,4 +144,4 @@ const getSectorDistribution = async () => {
   });
 };
 
-module.exports = { getDashboard };
+module.exports = { getDashboard, getFinancialSummary };

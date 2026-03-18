@@ -127,8 +127,9 @@ class VoucherService {
     // Use a transaction to ensure atomicity
     return await db.sequelize.transaction(async (t) => {
 
-      // If State user creates the voucher, no district/ministry approval needed
+      // If State user creates the voucher, no district approval needed
       const isStateCreator = creatorRole === 'State' || creatorRole === 'Test Admin' || creatorRole === 'SA' || creatorRole === 'State Agency';
+      const isDistrictCreator = creatorRole === 'District' || creatorRole === 'DA' || creatorRole === 'District Agency';
 
       const newVoucher = await vouchers.create({
         voucherNumber,
@@ -139,23 +140,34 @@ class VoucherService {
         createdBy,
         voucherDate: voucherDate || new Date(),
         status: 'Pending', // Ministry approval pending
-        currentStage: isStateCreator ? 'L3' : 'L1',
+        currentStage: isStateCreator ? 'L3' : (isDistrictCreator ? 'L2' : 'L1'),
         pfmsId
       }, { transaction: t });
 
       // Define the approval workflow based on creator role
-      const approvalSteps = isStateCreator
-        ? [
-            // State created — District (L1) NA, State (L2) Approved, Ministry (L3) Pending
-            { level: 'L1', status: 'NA', remarks: 'Not applicable: created by State', voucherId: newVoucher.Id },
-            { level: 'L2', status: 'Approved', remarks: 'Auto-approved: created by State', voucherId: newVoucher.Id },
-            { level: 'L3', status: 'Pending', remarks: 'Awaiting action', voucherId: newVoucher.Id }
-          ]
-        : [
-            { level: 'L1', status: 'Pending', remarks: 'Awaiting action', voucherId: newVoucher.Id },
-            { level: 'L2', status: 'Waiting', remarks: 'Awaiting previous approval', voucherId: newVoucher.Id },
-            { level: 'L3', status: 'Waiting', remarks: 'Awaiting previous approval', voucherId: newVoucher.Id }
-          ];
+      let approvalSteps = [];
+      if (isStateCreator) {
+        // State created — District (L1) NA, State (L2) NA, Ministry (L3) Pending
+        approvalSteps = [
+          { level: 'L1', status: 'NA', remarks: 'Not applicable: created by State', voucherId: newVoucher.Id },
+          { level: 'L2', status: 'NA', remarks: 'Not applicable: created by State', voucherId: newVoucher.Id },
+          { level: 'L3', status: 'Pending', remarks: 'Awaiting action', voucherId: newVoucher.Id }
+        ];
+      } else if (isDistrictCreator) {
+        // District created — District (L1) NA, State (L2) Pending, Ministry (L3) Pending
+        approvalSteps = [
+          { level: 'L1', status: 'NA', remarks: 'Not applicable: created by District', voucherId: newVoucher.Id },
+          { level: 'L2', status: 'Pending', remarks: 'Awaiting action', voucherId: newVoucher.Id },
+          { level: 'L3', status: 'Pending', remarks: 'Awaiting action', voucherId: newVoucher.Id }
+        ];
+      } else {
+        // Default Logic (e.g. IA)
+        approvalSteps = [
+          { level: 'L1', status: 'Pending', remarks: 'Awaiting action', voucherId: newVoucher.Id },
+          { level: 'L2', status: 'Waiting', remarks: 'Awaiting previous approval', voucherId: newVoucher.Id },
+          { level: 'L3', status: 'Waiting', remarks: 'Awaiting previous approval', voucherId: newVoucher.Id }
+        ];
+      }
 
       // Insert approval steps linked to the voucher
       await voucherApprovals.bulkCreate(approvalSteps, { transaction: t });
@@ -379,20 +391,21 @@ class VoucherService {
       });
       const userRole = user?.role?.label || user?.role?.name || "";
       const isStateCreator = userRole === 'State' || userRole === 'Test Admin' || userRole === 'SA' || userRole === 'State Agency';
+      const isDistrictCreator = userRole === 'District' || userRole === 'DA' || userRole === 'District Agency';
 
       // Update voucher fields
       await voucher.update({ 
         ...otherData, 
         updatedBy: userId, 
         status: 'Pending', 
-        currentStage: isStateCreator ? 'L3' : 'L1' 
+        currentStage: isStateCreator ? 'L3' : (isDistrictCreator ? 'L2' : 'L1') 
       }, { transaction: t });
 
       // Reset or set approval levels
       await voucherApprovals.update(
         { 
-          status: isStateCreator ? 'NA' : 'Pending', 
-          remarks: isStateCreator ? 'Not applicable: created by State' : 'Awaiting action', 
+          status: (isStateCreator || isDistrictCreator) ? 'NA' : 'Pending', 
+          remarks: isStateCreator ? 'Not applicable: created by State' : (isDistrictCreator ? 'Not applicable: created by District' : 'Awaiting action'), 
           approvedBy: null, 
           actionDate: null 
         },
@@ -400,8 +413,8 @@ class VoucherService {
       );
       await voucherApprovals.update(
         { 
-          status: isStateCreator ? 'Approved' : 'Waiting', 
-          remarks: isStateCreator ? 'Auto-approved: created by State' : 'Awaiting previous approval', 
+          status: isStateCreator ? 'NA' : 'Pending', 
+          remarks: isStateCreator ? 'Not applicable: created by State' : 'Awaiting action', 
           approvedBy: null, 
           actionDate: null 
         },
@@ -409,8 +422,8 @@ class VoucherService {
       );
       await voucherApprovals.update(
         { 
-          status: isStateCreator ? 'Pending' : 'Waiting', 
-          remarks: isStateCreator ? 'Awaiting action' : 'Awaiting previous approval', 
+          status: 'Pending', 
+          remarks: 'Awaiting action', 
           approvedBy: null, 
           actionDate: null 
         },

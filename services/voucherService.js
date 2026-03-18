@@ -213,6 +213,7 @@ class VoucherService {
               include: [{ model: db.states, as: 'state', attributes: ['Id', 'name'] }]
             },
             { model: db.financialYears, as: 'approvalFinancialYear', attributes: ['Id', 'value'] },
+            { model: db.projectFinancialDetails, as: 'financialDetails' },
             {
               model: db.projectUnitDetails,
               as: 'unitDetails',
@@ -270,6 +271,7 @@ class VoucherService {
               include: [{ model: db.states, as: 'state', attributes: ['Id', 'name'] }]
             },
             { model: db.financialYears, as: 'approvalFinancialYear', attributes: ['Id', 'value'] },
+            { model: db.projectFinancialDetails, as: 'financialDetails' },
             {
               model: db.projectUnitDetails,
               as: 'unitDetails',

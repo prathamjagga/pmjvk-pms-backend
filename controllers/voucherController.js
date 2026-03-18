@@ -116,6 +116,7 @@ const getAllVouchers = async (req, res) => {
       return {
         id: voucher.Id,
         voucherNumber: voucher.voucherNumber,
+        projectId: voucher.projectId,
         project: voucher.project ? { name: voucher.project.projectName } : null,
         amount: voucher.amount,
         expenseType: voucher.expenseType,
@@ -125,6 +126,9 @@ const getAllVouchers = async (req, res) => {
         districtName: voucher.project?.district?.name || null,
         blockName: voucher.project?.unitDetails?.[0]?.block?.name || null,
         yearOfApproval: voucher.project?.approvalFinancialYear?.value || null,
+        pfmsId: voucher.pfmsId,
+        totalCentralUcReceived: voucher.project?.financialDetails?.totalCentralUcReceived || 0,
+        totalStateUcReceived: voucher.project?.financialDetails?.totalStateUcReceived || 0,
         createdDate: voucher.createdAt,
         updatedDate: voucher.updatedAt,
         status: voucher.status,
@@ -164,6 +168,7 @@ const getVoucherById = async (req, res) => {
     const response = {
       id: voucher.Id,
       number: voucher.voucherNumber,
+      projectId: voucher.projectId,
       project: voucher.project ? voucher.project.projectName : null,
       amount: voucher.amount,
       expenseType: voucher.expenseType, // Added expenseType
@@ -174,6 +179,9 @@ const getVoucherById = async (req, res) => {
       districtName: voucher.project?.district?.name || null,
       blockName: voucher.project?.unitDetails?.[0]?.block?.name || null,
       yearOfApproval: voucher.project?.approvalFinancialYear?.value || null,
+      pfmsId: voucher.pfmsId,
+      totalCentralUcReceived: voucher.project?.financialDetails?.totalCentralUcReceived || 0,
+      totalStateUcReceived: voucher.project?.financialDetails?.totalStateUcReceived || 0,
       updatedDate: voucher.updatedAt,
       // Keep same key but now source it from attachments table (first attachment path)
       attachment_url:

@@ -166,6 +166,8 @@ const getProjectFinancialInfo = async (req, res) => {
       centralUtilizationPercentage,
       stateRemainingFund,
       stateUtilizationPercentage,
+      totalCentralUcReceived,
+      totalStateUcReceived,
       stateName,
       districtName,
       yearOfApproval,

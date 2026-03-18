@@ -124,7 +124,7 @@ module.exports = (sequelize, DataTypes) => {
       // Units and costs
       unitCount: DataTypes.DECIMAL(11, 3),
       nUnits: DataTypes.DECIMAL(20, 4),
-      unit_cost: DataTypes.DECIMAL(20, 4),
+      unit_cost: DataTypes.DOUBLE,
 
       // Dates and duration
       projectStartDate: DataTypes.DATEONLY,

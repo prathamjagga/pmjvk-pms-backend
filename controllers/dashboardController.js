@@ -31,8 +31,18 @@ const getProjectTypeStateSummary = async (req, res) => {
   }
 };
 
+const getHomepageData = async (req, res) => {
+  try {
+    const data = await dashboardService.getHomepageData();
+    return resFound(res, data);
+  } catch (error) {
+    return resServerError(res, error);
+  }
+};
+
 module.exports = {
   getDashboard,
   getFinancialSummary,
   getProjectTypeStateSummary,
+  getHomepageData,
 };

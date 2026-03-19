@@ -20,6 +20,7 @@ app.use("/api/v1/master",routes.master );
 app.use("/api/v1/dashboard", routes.dashboard);
 app.use("/api/v1/user",routes.user );
 app.use("/api/v1/administrative_sanction", routes.administrativeSanction);
+app.use("/api/v1/announcement", routes.announcements);
 
 
 const PORT = '3000';

@@ -92,6 +92,55 @@ const getProjectTypeStateSummary = async () => {
 };
 
 /* ─────────────────────────────────────────────
+   Homepage data summary
+───────────────────────────────────────────── */
+const getHomepageData = async () => {
+  const [
+    totalDistrictsCovered,
+    statesCoveredRow,
+    totalCentralRelease,
+    totalStateRelease,
+  ] = await Promise.all([
+    db.projects.count({
+      distinct: true,
+      col: "districtId",
+    }),
+    db.projects.findOne({
+      attributes: [
+        [
+          Sequelize.fn(
+            "COUNT",
+            Sequelize.fn("DISTINCT", Sequelize.col("district.stateId"))
+          ),
+          "totalStatesCovered",
+        ],
+      ],
+      include: [
+        {
+          model: db.districts,
+          as: "district",
+          attributes: [],
+          required: true,
+        },
+      ],
+      raw: true,
+    }),
+    db.projectFinancialDetails.sum("total_central_release"),
+    db.projectFinancialDetails.sum("total_state_release"),
+  ]);
+
+  return {
+    totalProjectsSanctioned: null,
+    totalBeneficiaries: null,
+    totalDistrictsCovered: totalDistrictsCovered || 0,
+    totalStatesCovered:
+      parseInt(statesCoveredRow?.totalStatesCovered, 10) || 0,
+    totalFundsReleased:
+      (totalCentralRelease ?? 0) + (totalStateRelease ?? 0),
+  };
+};
+
+/* ─────────────────────────────────────────────
    1. Total projects + count per status
 ───────────────────────────────────────────── */
 const getStatusCounts = async () => {
@@ -197,4 +246,5 @@ module.exports = {
   getDashboard,
   getFinancialSummary,
   getProjectTypeStateSummary,
+  getHomepageData,
 };

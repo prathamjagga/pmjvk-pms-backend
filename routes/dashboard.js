@@ -11,5 +11,6 @@ routes.get(
   "/project-type-state-summary",
   dashboardController.getProjectTypeStateSummary
 );
+routes.get("/homepage-data", dashboardController.getHomepageData);
 
 module.exports = routes;

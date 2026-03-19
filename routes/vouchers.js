@@ -22,6 +22,12 @@ routes.post("/", authMiddleware, upload.single("attachment"), voucherController.
 // Get all vouchers
 routes.get("/", voucherController.getAllVouchers);
 
+// Download vouchers in Excel format
+routes.get("/download/excel", voucherController.downloadVouchersExcel);
+
+// Download vouchers in PDF format
+routes.get("/download/pdf", voucherController.downloadVouchersPdf);
+
 // Get a single voucher by ID
 routes.get("/:id", authMiddleware, voucherController.getVoucherById);
 
@@ -33,5 +39,8 @@ routes.post("/send-to-ifmis", authMiddleware, voucherController.sendToIfmis);
 
 // Edit a voucher
 routes.put("/:id", authMiddleware, upload.single("attachment"), voucherController.editVoucher);
+
+// Soft delete voucher
+routes.delete("/soft-delete", authMiddleware, voucherController.deleteVoucher);
 
 module.exports = routes;

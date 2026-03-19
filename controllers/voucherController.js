@@ -1,6 +1,7 @@
 const db = require("../models");
 const vouchers = db.vouchers;
 const voucherService = require("../services/voucherService");
+const voucherExport = require("../utils/voucherExport");
 
 const {
   resServerError,
@@ -10,6 +11,7 @@ const {
   resNotFound,
   resErrorOccured,
   resReqError,
+  resReqProcessed,
 } = require("../utils/response");
 
 const raiseVoucher = async (req, res) => {
@@ -333,6 +335,77 @@ const editVoucher = async (req, res) => {
   }
 };
 
+const downloadVouchersExcel = async (req, res) => {
+  try {
+    const { search, status, projectId } = req.query;
+    const vouchers = await voucherService.getVouchersForDownload({
+      search,
+      status,
+      projectId,
+    });
+
+    const buffer = await voucherExport.generateVoucherExcel(vouchers);
+
+    res.setHeader(
+      'Content-Type',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    );
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename=vouchers_${Date.now()}.xlsx`
+    );
+
+    return res.end(buffer);
+  } catch (error) {
+    console.error(error);
+    return resServerError(res, error);
+  }
+};
+
+const downloadVouchersPdf = async (req, res) => {
+  try {
+    const { search, status, projectId } = req.query;
+    const vouchers = await voucherService.getVouchersForDownload({
+      search,
+      status,
+      projectId,
+    });
+
+    const buffer = await voucherExport.generateVoucherPdf(vouchers);
+
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename=vouchers_${Date.now()}.pdf`
+    );
+
+    return res.end(buffer);
+  } catch (error) {
+    console.error(error);
+    return resServerError(res, error);
+  }
+};
+
+const deleteVoucher = async (req, res) => {
+  try {
+    const { id } = req.query;
+    const userId = req?.user?.userId;
+
+    if (!id) {
+      return resReqError(res, "Voucher ID is required in query parameters");
+    }
+
+    const result = await voucherService.deleteVoucher(id, userId);
+    return resReqProcessed(res, "Voucher deleted successfully", result);
+  } catch (error) {
+    console.error(error);
+    if (error.message === "Voucher not found") {
+      return resNotFound(res, error.message);
+    }
+    return resServerError(res, error);
+  }
+};
+
 module.exports = {
   getAllVouchers,
   raiseVoucher,
@@ -340,4 +413,7 @@ module.exports = {
   updateApprovalStatus,
   sendToIfmis,
   editVoucher,
+  downloadVouchersExcel,
+  downloadVouchersPdf,
+  deleteVoucher,
 };

@@ -39,11 +39,20 @@ module.exports = (sequelize, DataTypes) => {
       createdBy: { type: DataTypes.STRING(15), allowNull: true },
       updatedBy: { type: DataTypes.STRING(15), allowNull: true },
       pfmsId: { type: DataTypes.STRING, allowNull: true },
+      isActive: { type: DataTypes.BOOLEAN, defaultValue: true },
     },
     {
       sequelize,
       modelName: "vouchers",
       tableName: "vouchers",
+      defaultScope: {
+        where: {
+          isActive: true,
+        },
+      },
+      scopes: {
+        withInactive: { where: {} },
+      },
     }
   );
 

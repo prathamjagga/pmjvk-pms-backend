@@ -210,7 +210,7 @@ class VoucherService {
           include: [{
             model: db.users,
             as: 'approver',
-            attributes: ['name', 'phoneNumber']
+            attributes: ['firstName', 'lastName', 'phoneNumber']
           }]
         },
         {
@@ -239,7 +239,7 @@ class VoucherService {
         {
           model: db.users,
           as: 'creator',
-          attributes: ['name']
+          attributes: ['firstName', 'lastName']
         }
       ],
       order: [['createdAt', 'DESC']],
@@ -252,6 +252,64 @@ class VoucherService {
       total: count,
       page: parseInt(page)
     };
+  }
+
+  /**
+   * Retrieves all vouchers for download without pagination.
+   * @param {Object} query - Filter options
+   * @returns {Promise<Array<vouchers>>} List of all matching vouchers
+   */
+  async getVouchersForDownload(query) {
+    const { search, status, projectId } = query;
+
+    const where = {};
+    if (status) where.status = status;
+    if (projectId) where.projectId = projectId;
+    if (search) where.voucherNumber = { [db.Sequelize.Op.like]: `%${search}%` };
+
+    return await vouchers.findAll({
+      where,
+      include: [
+        {
+          model: voucherApprovals,
+          as: 'approvals',
+          include: [{
+            model: db.users,
+            as: 'approver',
+            attributes: ['firstName', 'lastName', 'phoneNumber']
+          }]
+        },
+        {
+          model: db.projects,
+          as: 'project',
+          attributes: ['Id', 'projectName'],
+          include: [
+            {
+              model: db.districts,
+              as: 'district',
+              attributes: ['Id', 'name'],
+              include: [{ model: db.states, as: 'state', attributes: ['Id', 'name'] }]
+            },
+            { model: db.financialYears, as: 'approvalFinancialYear', attributes: ['Id', 'value'] },
+            { model: db.projectFinancialDetails, as: 'financialDetails' },
+            {
+              model: db.projectUnitDetails,
+              as: 'unitDetails',
+              attributes: ['Id', 'projectId', 'blockId'],
+              include: [{ model: db.blocks, as: 'block', attributes: ['Id', 'name'] }],
+              limit: 1,
+              separate: true
+            }
+          ]
+        },
+        {
+          model: db.users,
+          as: 'creator',
+          attributes: ['firstName', 'lastName']
+        }
+      ],
+      order: [['createdAt', 'DESC']]
+    });
   }
 
   /**
@@ -268,7 +326,7 @@ class VoucherService {
           include: [{
             model: db.users,
             as: 'approver',
-            attributes: ['name', 'phoneNumber']
+            attributes: ['firstName', 'lastName', 'phoneNumber']
           }]
         },
         {
@@ -297,7 +355,7 @@ class VoucherService {
         {
           model: db.users,
           as: 'creator',
-          attributes: ['name']
+          attributes: ['firstName', 'lastName']
         }
       ]
     });
@@ -451,6 +509,26 @@ class VoucherService {
 
       return voucher;
     });
+  }
+
+  /**
+   * Soft deletes a voucher by setting isActive to false.
+   * @param {string} id - Voucher ID
+   * @param {string} userId - ID of the user performing the deletion
+   * @returns {Promise<vouchers>} The updated voucher
+   */
+  async deleteVoucher(id, userId) {
+    const voucher = await vouchers.findByPk(id);
+    if (!voucher) {
+      throw new Error("Voucher not found");
+    }
+
+    await voucher.update({
+      isActive: false,
+      updatedBy: userId,
+    });
+
+    return voucher;
   }
 }
 

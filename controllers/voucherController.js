@@ -122,7 +122,7 @@ const getAllVouchers = async (req, res) => {
         project: voucher.project ? { name: voucher.project.projectName } : null,
         amount: voucher.amount,
         expenseType: voucher.expenseType,
-        createdBy: voucher?.creator?.dataValues?.name || null,
+        createdBy: voucher.creator ? `${voucher.creator.firstName || ""} ${voucher.creator.lastName || ""}`.trim() : null,
         createdById: voucher.createdBy,
         stateName: voucher.project?.district?.state?.name || null,
         districtName: voucher.project?.district?.name || null,
@@ -175,7 +175,7 @@ const getVoucherById = async (req, res) => {
       amount: voucher.amount,
       expenseType: voucher.expenseType, // Added expenseType
       description: voucher.description,
-      createdBy: voucher.creator ? voucher.creator.name : null,
+      createdBy: voucher.creator ? `${voucher.creator.firstName || ""} ${voucher.creator.lastName || ""}`.trim() : null,
       createdById: voucher.createdBy,
       stateName: voucher.project?.district?.state?.name || null,
       districtName: voucher.project?.district?.name || null,
@@ -193,7 +193,7 @@ const getVoucherById = async (req, res) => {
       timeline: voucher.approvals.map((approval) => ({
         level: approval.level,
         status: approval.status,
-        approver: approval.approver ? approval.approver.name : null,
+        approver: approval.approver ? `${approval.approver.firstName || ""} ${approval.approver.lastName || ""}`.trim() : null,
         date: approval.actionDate,
         note: approval.remarks, // Using 'remarks' as per the updated schema
       })),

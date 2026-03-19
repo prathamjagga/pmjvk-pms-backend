@@ -7,5 +7,9 @@ routes.get(
   "/financial-summary",
   dashboardController.getFinancialSummary
 );
+routes.get(
+  "/project-type-state-summary",
+  dashboardController.getProjectTypeStateSummary
+);
 
 module.exports = routes;

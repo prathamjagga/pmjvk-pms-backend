@@ -39,6 +39,59 @@ const getFinancialSummary = async () => {
 };
 
 /* ─────────────────────────────────────────────
+   Project type -> state wise summary
+───────────────────────────────────────────── */
+const getProjectTypeStateSummary = async () => {
+  const query = `SELECT
+       pt.name AS "projectType",
+       s.name  AS "state",
+       COUNT(p."Id") AS "totalProjects",
+       SUM(CASE WHEN p.status IN ('Complete', 'Completed') THEN 1 ELSE 0 END) AS "completed",
+       SUM(CASE WHEN p.status IN ('Complete', 'Completed') THEN 0 ELSE 1 END) AS "ongoing",
+       COALESCE(SUM(pfd."totalProjectCost"), 0) AS "amount"
+     FROM projects p
+     JOIN "projectTypes" pt ON pt."Id" = p."projectTypeId"
+     JOIN districts d ON d."Id" = p."districtId"
+     JOIN states s ON s."Id" = d."stateId"
+     JOIN "projectFinancialDetails" pfd ON pfd."projectId" = p."Id"
+     GROUP BY pt.name, s.name
+     ORDER BY pt.name ASC, s.name ASC`;
+
+  const rows = await db.sequelize.query(query, {
+    type: db.Sequelize.QueryTypes.SELECT,
+  });
+
+  const grouped = {};
+
+  for (const row of rows) {
+    const projectType = row.projectType;
+    if (!grouped[projectType]) {
+      grouped[projectType] = {
+        total_projects: 0,
+        state_wise_data: [],
+      };
+    }
+
+    const total = parseInt(row.totalProjects, 10) || 0;
+    const completed = parseInt(row.completed, 10) || 0;
+    const ongoing = parseInt(row.ongoing, 10) || 0;
+
+    grouped[projectType].total_projects += total;
+    grouped[projectType].state_wise_data.push({
+      state: row.state,
+      total,
+      completed,
+      ongoing,
+      amount: row.amount ?? 0,
+    });
+  }
+
+  return Object.entries(grouped).map(([projectType, data]) => ({
+    [projectType]: data,
+  }));
+};
+
+/* ─────────────────────────────────────────────
    1. Total projects + count per status
 ───────────────────────────────────────────── */
 const getStatusCounts = async () => {
@@ -65,32 +118,17 @@ const getStatusCounts = async () => {
    projects → districts → states
 ───────────────────────────────────────────── */
 const getTopStatesByCompleted = async () => {
-  const isPg = db.sequelize.getDialect() === "postgres";
-
-  const query = isPg
-    ? `SELECT
-         s."Id"        AS "stateId",
-         s.name        AS "stateName",
-         COUNT(p."Id") AS "totalProjects",
-         SUM(CASE WHEN p.status = 'Completed' THEN 1 ELSE 0 END) AS "completedProjects"
-       FROM projects p
-       INNER JOIN districts d ON p."districtId" = d."Id"
-       INNER JOIN states s    ON d."stateId"    = s."Id"
-       GROUP BY s."Id", s.name
-       HAVING COUNT(p."Id") > 0
-       ORDER BY "completedProjects" DESC`
-    : `SELECT
-         s.Id        AS stateId,
-         s.name      AS stateName,
-         COUNT(p.Id) AS totalProjects,
-         SUM(CASE WHEN p.status = 'Completed' THEN 1 ELSE 0 END) AS completedProjects
-       FROM projects p
-       INNER JOIN districts d ON p.districtId = d.Id
-       INNER JOIN states s    ON d.stateId    = s.Id
-       GROUP BY s.Id, s.name
-       HAVING COUNT(p.Id) > 0
-       ORDER BY completedProjects DESC
-       LIMIT 10`;
+  const query = `SELECT
+       s."Id"        AS "stateId",
+       s.name        AS "stateName",
+       COUNT(p."Id") AS "totalProjects",
+       SUM(CASE WHEN p.status = 'Completed' THEN 1 ELSE 0 END) AS "completedProjects"
+     FROM projects p
+     INNER JOIN districts d ON p."districtId" = d."Id"
+     INNER JOIN states s    ON d."stateId"    = s."Id"
+     GROUP BY s."Id", s.name
+     HAVING COUNT(p."Id") > 0
+     ORDER BY "completedProjects" DESC`;
 
   const rows = await db.sequelize.query(query, {
     type: db.Sequelize.QueryTypes.SELECT,
@@ -144,4 +182,8 @@ const getSectorDistribution = async () => {
   });
 };
 
-module.exports = { getDashboard, getFinancialSummary };
+module.exports = {
+  getDashboard,
+  getFinancialSummary,
+  getProjectTypeStateSummary,
+};

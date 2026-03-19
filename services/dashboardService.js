@@ -110,6 +110,17 @@ const getStatusCounts = async () => {
     return acc;
   }, {});
 
+  const delayedProjects = await db.projects.count({
+    where: {
+      status: "Not Incomplete",
+      expectedCompletionDate: {
+        [db.Sequelize.Op.lt]: db.Sequelize.literal("CURRENT_DATE"),
+      },
+    },
+  });
+
+  statusCounts.delayed = delayedProjects;
+
   return { totalProjects, statusCounts };
 };
 

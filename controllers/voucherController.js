@@ -122,7 +122,7 @@ const getAllVouchers = async (req, res) => {
         project: voucher.project ? { name: voucher.project.projectName } : null,
         amount: voucher.amount,
         expenseType: voucher.expenseType,
-        createdBy: voucher.creator ? `${voucher.creator.firstName || ""} ${voucher.creator.lastName || ""}`.trim() : null,
+        createdBy: voucher.creator ? voucher.creator.name : null,
         createdById: voucher.createdBy,
         stateName: voucher.project?.district?.state?.name || null,
         districtName: voucher.project?.district?.name || null,
@@ -175,7 +175,7 @@ const getVoucherById = async (req, res) => {
       amount: voucher.amount,
       expenseType: voucher.expenseType, // Added expenseType
       description: voucher.description,
-      createdBy: voucher.creator ? `${voucher.creator.firstName || ""} ${voucher.creator.lastName || ""}`.trim() : null,
+      createdBy: voucher.creator ? voucher.creator.name : null,
       createdById: voucher.createdBy,
       stateName: voucher.project?.district?.state?.name || null,
       districtName: voucher.project?.district?.name || null,
@@ -193,7 +193,7 @@ const getVoucherById = async (req, res) => {
       timeline: voucher.approvals.map((approval) => ({
         level: approval.level,
         status: approval.status,
-        approver: approval.approver ? `${approval.approver.firstName || ""} ${approval.approver.lastName || ""}`.trim() : null,
+        approver: approval.approver ? approval.approver.name : null,
         date: approval.actionDate,
         note: approval.remarks, // Using 'remarks' as per the updated schema
       })),
@@ -304,10 +304,10 @@ const editVoucher = async (req, res) => {
       ...req.body,
       attachment: req.file
         ? {
-            path: req.file.path,
-            name: req.file.originalname,
-            attachmentType: req.file.mimetype,
-          }
+          path: req.file.path,
+          name: req.file.originalname,
+          attachmentType: req.file.mimetype,
+        }
         : undefined, // Use undefined to avoid overwriting if no file is uploaded
     };
 

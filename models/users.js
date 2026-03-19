@@ -27,15 +27,19 @@ module.exports = (sequelize, DataTypes) => {
         defaultValue: () => utils.genrateUUI(),
       },
       firstName: {
-        type: DataTypes.STRING(100),
+        type: DataTypes.STRING(30),
         allowNull: true,
       },
       lastName: {
-        type: DataTypes.STRING(100),
+        type: DataTypes.STRING(30),
+        allowNull: true,
+      },
+      name: {
+        type: DataTypes.STRING(150),
         allowNull: true,
       },
       username: {
-        type: DataTypes.STRING(20),
+        type: DataTypes.STRING(30),
         allowNull: true,
         unique: true,
       },

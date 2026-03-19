@@ -53,6 +53,7 @@ class UserService {
     const user = await db.users.create({
       firstName,
       lastName,
+      name: `${firstName || ""} ${lastName || ""}`.trim() || null,
       email,
       phoneNumber,
       passwordHash,
@@ -111,6 +112,7 @@ class UserService {
 
     user.firstName = firstName;
     user.lastName = lastName;
+    user.name = `${firstName || ""} ${lastName || ""}`.trim() || null;
     user.email = email;
     user.phoneNumber = phoneNumber;
     user.roleId = roleId;
@@ -220,6 +222,7 @@ class UserService {
     const data = rows.map((user) => ({
       firstName: user.firstName,
       lastName: user.lastName,
+      name: user.name,
       isActive: user.isActive,
       roleName: user.role ? user.role.name : null,
       email: user.email,
@@ -272,6 +275,7 @@ class UserService {
       Id: user.Id,
       firstName: user.firstName,
       lastName: user.lastName,
+      name: user.name,
       username: user.username,
       email: user.email,
       phoneNumber: user.phoneNumber,

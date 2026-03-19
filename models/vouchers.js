@@ -17,6 +17,14 @@ module.exports = (sequelize, DataTypes) => {
         foreignKey: "createdBy",
         as: "creator",
       });
+      vouchers.hasMany(models.attachments, {
+        foreignKey: "entityId",
+        constraints: false,
+        scope: {
+          entityType: "VOUCHER",
+        },
+        as: "attachments",
+      });
     }
   }
 

@@ -52,7 +52,10 @@ function getMulterUpload() {
   });
 
   // 🔥 THIS LINE WAS WRONG EARLIER
-  return multer({ storage }).fields([
+  return multer({
+    storage,
+    limits: { fileSize: 5 * 1024 * 1024 } // 5MB limit
+  }).fields([
     { name: "image", maxCount: 10 },
     { name: "audio", maxCount: 1 },
     { name: "video", maxCount: 1 },
@@ -98,7 +101,10 @@ function getProfileUpload() {
     },
   });
 
-  return multer({ storage }).single("profilePic");
+  return multer({
+    storage,
+    limits: { fileSize: 5 * 1024 * 1024 } // 5MB limit
+  }).single("profilePic");
 }
 
 function getGenericFileUpload() {
@@ -130,7 +136,10 @@ function getGenericFileUpload() {
     },
   });
 
-  return multer({ storage }).single("file");
+  return multer({
+    storage,
+    limits: { fileSize: 5 * 1024 * 1024 } // 5MB limit
+  }).single("file");
 }
 
 module.exports = {getMulterUpload,getProfileUpload,getGenericFileUpload};

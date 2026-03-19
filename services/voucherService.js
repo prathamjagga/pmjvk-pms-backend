@@ -69,7 +69,7 @@ class VoucherService {
       const parts = Number(amount).toFixed(4).split(".");
       const whole = parts[0];
       const decimal = parts[1];
-      
+
       let lastThree = whole.substring(whole.length - 3);
       const otherNumbers = whole.substring(0, whole.length - 3);
       if (otherNumbers !== "") {
@@ -141,7 +141,8 @@ class VoucherService {
         voucherDate: voucherDate || new Date(),
         status: 'Pending', // Ministry approval pending
         currentStage: isStateCreator ? 'L3' : (isDistrictCreator ? 'L2' : 'L1'),
-        pfmsId
+        pfmsId,
+        isActive: true
       }, { transaction: t });
 
       // Define the approval workflow based on creator role
@@ -210,7 +211,7 @@ class VoucherService {
           include: [{
             model: db.users,
             as: 'approver',
-            attributes: ['firstName', 'lastName', 'phoneNumber']
+            attributes: ['name', 'phoneNumber']
           }]
         },
         {
@@ -239,7 +240,7 @@ class VoucherService {
         {
           model: db.users,
           as: 'creator',
-          attributes: ['firstName', 'lastName']
+          attributes: ['name']
         }
       ],
       order: [['createdAt', 'DESC']],
@@ -276,7 +277,7 @@ class VoucherService {
           include: [{
             model: db.users,
             as: 'approver',
-            attributes: ['firstName', 'lastName', 'phoneNumber']
+            attributes: ['name', 'phoneNumber']
           }]
         },
         {
@@ -305,7 +306,7 @@ class VoucherService {
         {
           model: db.users,
           as: 'creator',
-          attributes: ['firstName', 'lastName']
+          attributes: ['name']
         }
       ],
       order: [['createdAt', 'DESC']]
@@ -326,7 +327,7 @@ class VoucherService {
           include: [{
             model: db.users,
             as: 'approver',
-            attributes: ['firstName', 'lastName', 'phoneNumber']
+            attributes: ['name', 'phoneNumber']
           }]
         },
         {
@@ -355,7 +356,7 @@ class VoucherService {
         {
           model: db.users,
           as: 'creator',
-          attributes: ['firstName', 'lastName']
+          attributes: ['name']
         }
       ]
     });
@@ -452,38 +453,39 @@ class VoucherService {
       const isDistrictCreator = userRole === 'District' || userRole === 'DA' || userRole === 'District Agency';
 
       // Update voucher fields
-      await voucher.update({ 
-        ...otherData, 
-        updatedBy: userId, 
-        status: 'Pending', 
-        currentStage: isStateCreator ? 'L3' : (isDistrictCreator ? 'L2' : 'L1') 
+      await voucher.update({
+        ...otherData,
+        updatedBy: userId,
+        status: 'Pending',
+        currentStage: isStateCreator ? 'L3' : (isDistrictCreator ? 'L2' : 'L1'),
+        isActive: true
       }, { transaction: t });
 
       // Reset or set approval levels
       await voucherApprovals.update(
-        { 
-          status: (isStateCreator || isDistrictCreator) ? 'NA' : 'Pending', 
-          remarks: isStateCreator ? 'Not applicable: created by State' : (isDistrictCreator ? 'Not applicable: created by District' : 'Awaiting action'), 
-          approvedBy: null, 
-          actionDate: null 
+        {
+          status: (isStateCreator || isDistrictCreator) ? 'NA' : 'Pending',
+          remarks: isStateCreator ? 'Not applicable: created by State' : (isDistrictCreator ? 'Not applicable: created by District' : 'Awaiting action'),
+          approvedBy: null,
+          actionDate: null
         },
         { where: { voucherId: id, level: 'L1' }, transaction: t }
       );
       await voucherApprovals.update(
-        { 
-          status: isStateCreator ? 'NA' : 'Pending', 
-          remarks: isStateCreator ? 'Not applicable: created by State' : 'Awaiting action', 
-          approvedBy: null, 
-          actionDate: null 
+        {
+          status: isStateCreator ? 'NA' : 'Pending',
+          remarks: isStateCreator ? 'Not applicable: created by State' : 'Awaiting action',
+          approvedBy: null,
+          actionDate: null
         },
         { where: { voucherId: id, level: 'L2' }, transaction: t }
       );
       await voucherApprovals.update(
-        { 
-          status: 'Pending', 
-          remarks: 'Awaiting action', 
-          approvedBy: null, 
-          actionDate: null 
+        {
+          status: 'Pending',
+          remarks: 'Awaiting action',
+          approvedBy: null,
+          actionDate: null
         },
         { where: { voucherId: id, level: 'L3' }, transaction: t }
       );

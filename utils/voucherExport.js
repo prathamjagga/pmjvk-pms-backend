@@ -48,9 +48,7 @@ async function generateVoucherExcel(vouchers) {
       pfmsId: voucher.pfmsId || "N/A",
       centralUc: voucher.project?.financialDetails?.totalCentralUcReceived || 0,
       stateUc: voucher.project?.financialDetails?.totalStateUcReceived || 0,
-      createdBy: voucher.creator
-        ? `${voucher.creator.firstName || ""} ${voucher.creator.lastName || ""}`.trim()
-        : "N/A",
+      createdBy: voucher.creator ? voucher.creator.name : "N/A",
       expenseType: voucher.expenseType,
       districtStatus: districtStatus,
       stateStatus: stateStatus,
@@ -214,9 +212,7 @@ async function generateVoucherPdf(vouchers) {
         pfmsId: v.pfmsId || "N/A",
         centralUc: v.project?.financialDetails?.totalCentralUcReceived || 0,
         stateUc: v.project?.financialDetails?.totalStateUcReceived || 0,
-        createdBy: v.creator
-          ? `${v.creator.firstName || ""} ${v.creator.lastName || ""}`.trim()
-          : "N/A",
+        createdBy: v.creator ? v.creator.name : "N/A",
         state: v.project?.district?.state?.name || "N/A",
         status: v.approvals?.find((a) => a.level === "L3")?.status || "N/A",
       })),

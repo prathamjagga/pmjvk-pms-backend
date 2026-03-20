@@ -10,7 +10,7 @@ app.set("view engine", "ejs");
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use("/uploads", express.static(path.join(__dirname, "uploads")));
-
+console.log(__dirname);
 app.use("/api/v1/voucher",routes.vouchers );
 app.use("/api/v1/project",routes.projects );
 app.use("/api/v1/files",routes.files );

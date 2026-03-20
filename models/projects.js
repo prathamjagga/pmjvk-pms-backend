@@ -44,6 +44,14 @@ module.exports = (sequelize, DataTypes) => {
         foreignKey: "districtId",
         as: "district",
       });
+      projects.belongsTo(models.blocks, {
+        foreignKey: "blockId",
+        as: "block",
+      });
+      projects.belongsTo(models.states, {
+        foreignKey: "stateId",
+        as: "state",
+      });
       projects.belongsTo(models.sectors, {
         foreignKey: "sectorId",
         as: "sector",
@@ -100,6 +108,8 @@ module.exports = (sequelize, DataTypes) => {
       },
       // Foreign keys (UUID strings, length 15)
       districtId: DataTypes.STRING(15),
+      blockId: DataTypes.STRING(15),
+      stateId: DataTypes.STRING(15),
       sectorId: DataTypes.STRING(15),
       projectTypeId: DataTypes.STRING(15),
       projectSchemeId: DataTypes.STRING(15),

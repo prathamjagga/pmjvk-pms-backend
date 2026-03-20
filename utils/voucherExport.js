@@ -2,6 +2,28 @@ const ExcelJS = require('exceljs');
 const PDFDocument = require('pdfkit-table');
 
 /**
+ * Formats an amount from Crore to Indian Rupees (INR) format.
+ * @param {number|string} amountInCrore - The amount in Crores.
+ * @param {boolean} forPdf - Whether the format is for PDF (uses 'Rs.' instead of '₹').
+ * @returns {string} Formatted Indian Rupee string.
+ */
+function formatINR(amountInCrore, forPdf = false) {
+  const amount = parseFloat(amountInCrore) || 0;
+  const inRupees = amount * 10000000; // 1 Crore = 10^7
+  if (forPdf) {
+    return "Rs. " + new Intl.NumberFormat("en-IN", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(inRupees);
+  }
+  return new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency: "INR",
+    minimumFractionDigits: 2,
+  }).format(inRupees);
+}
+
+/**
  * Generates an Excel buffer for a list of vouchers.
  * @param {Array} vouchers - List of voucher objects with nested project/location data.
  * @returns {Promise<Buffer>} Excel file buffer.
@@ -44,10 +66,10 @@ async function generateVoucherExcel(vouchers) {
       stateName: voucher.project?.district?.state?.name || "N/A",
       districtName: voucher.project?.district?.name || "N/A",
       blockName: voucher.project?.unitDetails?.[0]?.block?.name || "N/A",
-      amount: voucher.amount,
+      amount: formatINR(voucher.amount),
       pfmsId: voucher.pfmsId || "N/A",
-      centralUc: voucher.project?.financialDetails?.totalCentralUcReceived || 0,
-      stateUc: voucher.project?.financialDetails?.totalStateUcReceived || 0,
+      centralUc: formatINR(voucher.project?.financialDetails?.totalCentralUcReceived || 0),
+      stateUc: formatINR(voucher.project?.financialDetails?.totalStateUcReceived || 0),
       createdBy: voucher.creator ? voucher.creator.name : "N/A",
       expenseType: voucher.expenseType,
       districtStatus: districtStatus,
@@ -120,7 +142,7 @@ async function generateVoucherPdf(vouchers) {
     doc.moveDown(0.2);
     doc
       .fontSize(10)
-      .text(`Generated on: ${new Date().toLocaleString()}`, { align: "center" });
+      .text(`Generated on: ${new Date().toLocaleString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true }).toUpperCase().replace(',', '')}`, { align: "center" });
     doc.moveDown(1.5);
 
     const table = {
@@ -137,7 +159,7 @@ async function generateVoucherPdf(vouchers) {
         {
           label: "Project",
           property: "projectName",
-          width: 120,
+          width: 110,
           headerColor: "#2c3e50",
           headerOpacity: 1,
           color: "#ffffff",
@@ -145,7 +167,7 @@ async function generateVoucherPdf(vouchers) {
         {
           label: "Amount",
           property: "amount",
-          width: 50,
+          width: 110,
           headerColor: "#2c3e50",
           headerOpacity: 1,
           color: "#ffffff",
@@ -154,7 +176,7 @@ async function generateVoucherPdf(vouchers) {
         {
           label: "PFMIS ID",
           property: "pfmsId",
-          width: 110,
+          width: 80,
           headerColor: "#2c3e50",
           headerOpacity: 1,
           color: "#ffffff",
@@ -163,7 +185,7 @@ async function generateVoucherPdf(vouchers) {
         {
           label: "Central UC",
           property: "centralUc",
-          width: 60,
+          width: 90,
           headerColor: "#2c3e50",
           headerOpacity: 1,
           color: "#ffffff",
@@ -172,7 +194,7 @@ async function generateVoucherPdf(vouchers) {
         {
           label: "State UC",
           property: "stateUc",
-          width: 60,
+          width: 80,
           headerColor: "#2c3e50",
           headerOpacity: 1,
           color: "#ffffff",
@@ -181,7 +203,7 @@ async function generateVoucherPdf(vouchers) {
         {
           label: "Created By",
           property: "createdBy",
-          width: 90,
+          width: 60,
           headerColor: "#2c3e50",
           headerOpacity: 1,
           color: "#ffffff",
@@ -189,7 +211,7 @@ async function generateVoucherPdf(vouchers) {
         {
           label: "State",
           property: "state",
-          width: 90,
+          width: 60,
           headerColor: "#2c3e50",
           headerOpacity: 1,
           color: "#ffffff",
@@ -198,7 +220,7 @@ async function generateVoucherPdf(vouchers) {
         {
           label: "Status (Ministry)",
           property: "status",
-          width: 80,
+          width: 50,
           headerColor: "#2c3e50",
           headerOpacity: 1,
           color: "#ffffff",
@@ -208,10 +230,10 @@ async function generateVoucherPdf(vouchers) {
       datas: vouchers.map((v) => ({
         voucherNumber: v.voucherNumber || "",
         projectName: v.project?.projectName || "",
-        amount: v.amount ? parseFloat(v.amount).toFixed(2) : "0.00",
+        amount: formatINR(v.amount, true),
         pfmsId: v.pfmsId || "N/A",
-        centralUc: v.project?.financialDetails?.totalCentralUcReceived || 0,
-        stateUc: v.project?.financialDetails?.totalStateUcReceived || 0,
+        centralUc: formatINR(v.project?.financialDetails?.totalCentralUcReceived || 0, true),
+        stateUc: formatINR(v.project?.financialDetails?.totalStateUcReceived || 0, true),
         createdBy: v.creator ? v.creator.name : "N/A",
         state: v.project?.district?.state?.name || "N/A",
         status: v.approvals?.find((a) => a.level === "L3")?.status || "N/A",
@@ -219,9 +241,9 @@ async function generateVoucherPdf(vouchers) {
     };
 
     doc.table(table, {
-      prepareHeader: () => doc.font("Helvetica-Bold").fontSize(9.5).fillColor("#ffffff"),
+      prepareHeader: () => doc.font("Helvetica-Bold").fontSize(8).fillColor("#ffffff"),
       prepareRow: (row, indexColumn, indexRow, rectRow, rectCell) => {
-        doc.font("Helvetica").fontSize(8.5).fillColor("#000000");
+        doc.font("Helvetica").fontSize(7.5).fillColor("#000000");
       },
       padding: 5,
     });

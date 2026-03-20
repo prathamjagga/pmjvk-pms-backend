@@ -115,6 +115,19 @@ const getAllVouchers = async (req, res) => {
         });
       }
 
+      const protocol = req.protocol;
+      const host = req.get("host");
+      const BASE_URL = `${protocol}://${host}`;
+
+      let attachment_url = null;
+      if (voucher.attachments && voucher.attachments.length > 0) {
+        const path = voucher.attachments[0].path;
+        const uploadIndex = path.indexOf("uploads");
+        if (uploadIndex !== -1) {
+          attachment_url = `${BASE_URL}/${path.substring(uploadIndex).replace(/\\/g, "/")}`;
+        }
+      }
+
       return {
         id: voucher.Id,
         voucherNumber: voucher.voucherNumber,
@@ -122,7 +135,7 @@ const getAllVouchers = async (req, res) => {
         project: voucher.project ? { name: voucher.project.projectName } : null,
         amount: voucher.amount,
         expenseType: voucher.expenseType,
-        createdBy: voucher?.creator?.dataValues?.name || null,
+        createdBy: voucher.creator ? voucher.creator.name : null,
         createdById: voucher.createdBy,
         stateName: voucher.project?.district?.state?.name || null,
         districtName: voucher.project?.district?.name || null,
@@ -134,6 +147,7 @@ const getAllVouchers = async (req, res) => {
         createdDate: voucher.createdAt,
         updatedDate: voucher.updatedAt,
         status: voucher.status,
+        attachment_url: attachment_url,
         approvals: approvalsMap,
       };
     });
@@ -154,16 +168,17 @@ const getVoucherById = async (req, res) => {
     const { id } = req.params;
     const voucher = await voucherService.getVoucherById(id);
 
-    // Fetch attachments stored against this voucher from attachments table
-    const voucherAttachments = await db.attachments.findAll({
-      where: {
-        entityId: voucher.Id,
-        entityType: "VOUCHER",
-      },
-    });
+    const protocol = req.protocol;
+    const host = req.get("host");
+    const BASE_URL = `${protocol}://${host}`;
 
-    if (!voucher) {
-      return resNotFound(res, "Voucher not found");
+    let attachment_url = null;
+    if (voucher.attachments && voucher.attachments.length > 0) {
+      const path = voucher.attachments[0].path;
+      const uploadIndex = path.indexOf("uploads");
+      if (uploadIndex !== -1) {
+        attachment_url = `${BASE_URL}/${path.substring(uploadIndex).replace(/\\/g, "/")}`;
+      }
     }
 
     // Format the response to match the frontend requirement
@@ -185,11 +200,7 @@ const getVoucherById = async (req, res) => {
       totalCentralUcReceived: voucher.project?.financialDetails?.totalCentralUcReceived || 0,
       totalStateUcReceived: voucher.project?.financialDetails?.totalStateUcReceived || 0,
       updatedDate: voucher.updatedAt,
-      // Keep same key but now source it from attachments table (first attachment path)
-      attachment_url:
-        voucherAttachments && voucherAttachments.length > 0
-          ? voucherAttachments[0].path
-          : null,
+      attachment_url: attachment_url,
       timeline: voucher.approvals.map((approval) => ({
         level: approval.level,
         status: approval.status,
@@ -304,10 +315,10 @@ const editVoucher = async (req, res) => {
       ...req.body,
       attachment: req.file
         ? {
-            path: req.file.path,
-            name: req.file.originalname,
-            attachmentType: req.file.mimetype,
-          }
+          path: req.file.path,
+          name: req.file.originalname,
+          attachmentType: req.file.mimetype,
+        }
         : undefined, // Use undefined to avoid overwriting if no file is uploaded
     };
 

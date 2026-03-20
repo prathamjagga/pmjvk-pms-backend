@@ -14,7 +14,13 @@ const storage = multer.diskStorage({
   },
 });
 
-const upload = multer({ storage: storage });
+const upload = multer({
+  storage: storage,
+  limits: {
+    fileSize: 5 * 1024 * 1024, // 5MB limit for the file
+    fieldSize: 5 * 1024 * 1024 // 5MB limit for text fields
+  }
+});
 
 // Create a new voucher with file upload
 routes.post("/", authMiddleware, upload.single("attachment"), voucherController.raiseVoucher);

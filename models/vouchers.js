@@ -17,6 +17,14 @@ module.exports = (sequelize, DataTypes) => {
         foreignKey: "createdBy",
         as: "creator",
       });
+      vouchers.hasMany(models.attachments, {
+        foreignKey: "entityId",
+        constraints: false,
+        scope: {
+          entityType: "VOUCHER",
+        },
+        as: "attachments",
+      });
     }
   }
 
@@ -39,7 +47,7 @@ module.exports = (sequelize, DataTypes) => {
       createdBy: { type: DataTypes.STRING(15), allowNull: true },
       updatedBy: { type: DataTypes.STRING(15), allowNull: true },
       pfmsId: { type: DataTypes.STRING, allowNull: true },
-      isActive: { type: DataTypes.BOOLEAN, defaultValue: true },
+      isActive: { type: DataTypes.BOOLEAN, defaultValue: true, allowNull: false },
     },
     {
       sequelize,

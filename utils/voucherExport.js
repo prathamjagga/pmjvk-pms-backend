@@ -39,7 +39,7 @@ async function generateVoucherExcel(vouchers) {
     { header: "District", key: "districtName", width: 20 },
     { header: "Block", key: "blockName", width: 20 },
     { header: "Amount", key: "amount", width: 15, style: { alignment: { horizontal: "right" } } },
-    { header: "PFMIS ID", key: "pfmsId", width: 20, style: { alignment: { horizontal: "center" } } },
+    { header: "PFMS ID", key: "pfmsId", width: 20, style: { alignment: { horizontal: "center" } } },
     { header: "Central UC", key: "centralUc", width: 15, style: { alignment: { horizontal: "right" } } },
     { header: "State UC", key: "stateUc", width: 15, style: { alignment: { horizontal: "right" } } },
     { header: "Created By", key: "createdBy", width: 25 },
@@ -174,7 +174,7 @@ async function generateVoucherPdf(vouchers) {
           align: "right",
         },
         {
-          label: "PFMIS ID",
+          label: "PFMS ID",
           property: "pfmsId",
           width: 80,
           headerColor: "#2c3e50",

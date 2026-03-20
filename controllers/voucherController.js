@@ -48,7 +48,7 @@ const raiseVoucher = async (req, res) => {
 
     const projectUniqueId = project.projectUniqueId;
 
-    const lastVoucher = await vouchers.findOne({
+    const lastVoucher = await vouchers.scope("withInactive").findOne({
       where: { projectId },
       order: [["createdAt", "DESC"]],
     });

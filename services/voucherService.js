@@ -241,6 +241,10 @@ class VoucherService {
           model: db.users,
           as: 'creator',
           attributes: ['name']
+        },
+        {
+          model: attachments,
+          as: 'attachments'
         }
       ],
       order: [['createdAt', 'DESC']],
@@ -307,6 +311,10 @@ class VoucherService {
           model: db.users,
           as: 'creator',
           attributes: ['name']
+        },
+        {
+          model: attachments,
+          as: 'attachments'
         }
       ],
       order: [['createdAt', 'DESC']]
@@ -357,6 +365,10 @@ class VoucherService {
           model: db.users,
           as: 'creator',
           attributes: ['name']
+        },
+        {
+          model: attachments,
+          as: 'attachments'
         }
       ]
     });

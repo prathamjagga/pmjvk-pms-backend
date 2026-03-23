@@ -1,5 +1,7 @@
 const ExcelJS = require('exceljs');
 const PDFDocument = require('pdfkit-table');
+const path = require('path');
+const fs = require('fs');
 
 /**
  * Formats an amount from Crore to Indian Rupees (INR) format.
@@ -126,6 +128,12 @@ async function generateVoucherPdf(vouchers) {
     doc.on("error", (err) => reject(err));
 
     // Government Header
+    const logoPath = path.join(__dirname, '../assets/images/ashok_stambh.png');
+    if (fs.existsSync(logoPath)) {
+      doc.image(logoPath, doc.page.width / 2 - 40, 20, { width: 80 });
+      doc.moveDown(5.5);
+    }
+
     doc
       .fillColor("#000000")
       .font("Helvetica-Bold")

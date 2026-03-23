@@ -48,18 +48,17 @@ class VoucherService {
     }
 
     const finDetails = project.financialDetails || {};
+    const centralSupport = Number(finDetails.centralSupport) || 0;
+    const stateSupport = Number(finDetails.stateSupport) || 0;
     const totalCentralUcReceived = Number(finDetails.totalCentralUcReceived) || 0;
-    const totalBilledAmount = Number(finDetails.total_billed_amount) || 0;
-    const centralShareReleased = Number(finDetails.total_central_release) || 0;
-
     const totalStateUcReceived = Number(finDetails.totalStateUcReceived) || 0;
-    const stateShareReleased = Number(finDetails.total_state_release) || 0;
+    const totalBilledAmount = Number(finDetails.total_billed_amount) || 0;
 
     const centralRemainingFund =
-      centralShareReleased - (totalCentralUcReceived + totalBilledAmount);
+      centralSupport - totalCentralUcReceived + totalBilledAmount;
 
     const stateRemainingFund =
-      stateShareReleased - totalStateUcReceived + totalBilledAmount;
+      stateSupport - totalStateUcReceived + totalBilledAmount;
 
     const totalRemainingFund =
       (centralRemainingFund || 0) + (stateRemainingFund || 0);
@@ -90,8 +89,6 @@ class VoucherService {
     }
 
     // Logic for Sharing Ratio from centralSupport and stateSupport
-    const centralSupport = Number(finDetails.centralSupport) || 0;
-    const stateSupport = Number(finDetails.stateSupport) || 0;
     const totalSupport = centralSupport + stateSupport;
 
     if (totalSupport > 0) {

@@ -135,12 +135,11 @@ const getProjectFinancialInfo = async (req, res) => {
     const totalStateUcReceived = finDetails.totalStateUcReceived || 0;
     const stateShareReleased = finDetails.total_state_release || 0;
 
-    // Central Remaining Fund = centralShareReleased - (totalCentralUcReceived + totalBilledAmount)
-    const centralRemainingFund = centralShareReleased - (totalCentralUcReceived + totalBilledAmount);
+    // Central Remaining Fund = centralSupport - totalCentralUcReceived + totalBilledAmount
+    const centralRemainingFund = centralShare - totalCentralUcReceived + totalBilledAmount;
 
-    // State Remaining Fund = stateShareReleased - totalStateUcReceived + approvedStateBillAmount
-    // approvedStateBillAmount uses total_billed_amount as the approved bill proxy
-    const stateRemainingFund = stateShareReleased - totalStateUcReceived + totalBilledAmount;
+    // State Remaining Fund = stateSupport - totalStateUcReceived + totalBilledAmount
+    const stateRemainingFund = stateShare - totalStateUcReceived + totalBilledAmount;
 
     // Central Utilization Percentage
     const centralUtilizationPercentage = centralShareReleased > 0

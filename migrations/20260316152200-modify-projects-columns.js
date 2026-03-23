@@ -10,10 +10,14 @@ module.exports = {
       unique: true,
     });
 
-    // 2. Null out all existing yearApproval values
+    // 2. Map existing yearApproval strings to financialYears.Id
+    // If yearApproval is "2024", it maps to a financialYear where startYear = 2024.
     await queryInterface.sequelize.query(`
-      UPDATE projects
-      SET "yearApproval" = NULL;
+      UPDATE projects p
+      SET "yearApproval" = fy."Id"
+      FROM "financialYears" fy
+      WHERE p."yearApproval" ~ '^[0-9]{4}$'
+      AND CAST(p."yearApproval" AS INTEGER) = fy."startYear";
     `);
 
     // 3. Change yearApproval to STRING(15)

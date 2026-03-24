@@ -231,6 +231,7 @@ class UserService {
       block: user.block ? user.block.name : null,
       createdAt: user.createdAt,
       updatedAt: user.updatedAt,
+      Id: user.Id
     }));
 
     return {

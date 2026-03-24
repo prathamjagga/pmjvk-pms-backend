@@ -23,6 +23,7 @@ const login = async (req, res) => {
 
     let user = await db.users.findOne({ where: { phoneNumber } });
     if (!user) return resReqError(res, "User not exist");
+    if (user.isActive === false) return resReqError(res, "User is inactive");
     await db.otps.create({
       phoneNumber,
       otp: STATIC_OTP,
@@ -98,6 +99,9 @@ const webLogin = async (req, res) => {
 
     if (!user) {
       return resReqError(res, "wrong credentials");
+    }
+    if (user.isActive === false) {
+      return resReqError(res, "User is inactive");
     }
 
     const phoneNumber = user.phoneNumber;

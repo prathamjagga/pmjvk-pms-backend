@@ -364,8 +364,8 @@ const uploadMilestoneFiles = async (files, body) => {
     if (files.audio?.[0]) {
       attachments.push({
           entityId:milestoneId,
-          entityType: "image",
-          attachmentType: "image",
+          entityType: "audio",
+          attachmentType: "audio",
           path: files.audio?.[0].path,
           createdAt: new Date(),
           updatedAt: new Date(),
@@ -375,8 +375,8 @@ const uploadMilestoneFiles = async (files, body) => {
     if (files.video?.[0]) {
       attachments.push({
           entityId:milestoneId,
-          entityType: "image",
-          attachmentType: "image",
+          entityType: "video",
+          attachmentType: "video",
           path: files.video?.[0].path,
           createdAt: new Date(),
           updatedAt: new Date(),

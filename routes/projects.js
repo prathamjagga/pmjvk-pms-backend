@@ -25,4 +25,7 @@ routes.get("/list", projectController.getProjectList);
 // New route for project financial info
 routes.get("/financial-info", projectController.getProjectFinancialInfo);
 
+// New route for returning incomplete projects by state
+routes.get("/getProjectByState", projectController.getIncompleteProjectsByState);
+
 module.exports = routes;

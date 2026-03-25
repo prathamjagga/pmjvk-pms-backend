@@ -180,4 +180,19 @@ const getProjectFinancialInfo = async (req, res) => {
   }
 };
 
-module.exports = { getAllProjects, getProject, createProject, updateProject, getProjectList, getProjectFinancialInfo };
+const getIncompleteProjectsByState = async (req, res) => {
+  try {
+    const { stateId } = req.query;
+    if (!stateId) {
+      return resReqError(res, "stateId is required in query params");
+    }
+
+    const projects = await projectService.getIncompleteProjectsByStateId(stateId);
+    
+    return resFound(res, projects);
+  } catch (error) {
+    return resServerError(res, error);
+  }
+};
+
+module.exports = { getAllProjects, getProject, createProject, updateProject, getProjectList, getProjectFinancialInfo, getIncompleteProjectsByState };

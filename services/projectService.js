@@ -548,6 +548,74 @@ const getProjectList = async (search = "", limit = 100) => {
   }));
 };
 
+const getIncompleteProjectsByStateId = async (stateId) => {
+  const where = {
+    status: {
+      [db.Sequelize.Op.notIn]: ['Complete', 'Completed']
+    }
+  };
+
+  if (stateId) {
+    where.stateId = stateId;
+  }
+
+  const rows = await projects.findAll({
+    attributes: [
+      "Id",
+      [
+        db.sequelize.literal(
+          `TRIM(REPLACE(REPLACE(REPLACE("projects"."projectName", '_x000D_', ''), chr(13), ''), chr(10), ' '))`
+        ),
+        "projectName",
+      ],
+      [
+        db.sequelize.literal(
+          `(SELECT b."name" FROM "projectUnitDetails" pud JOIN "blocks" b ON pud."blockId" = b."Id" WHERE pud."projectId" = "projects"."Id" LIMIT 1)`
+        ),
+        "blockName",
+      ],
+    ],
+    where,
+    include: [
+      {
+        model: db.districts,
+        as: "district",
+        attributes: ["name"],
+        include: [
+          {
+            model: db.states,
+            as: "state",
+            attributes: ["name"],
+          },
+        ],
+      },
+      {
+        model: db.financialYears,
+        as: "approvalFinancialYear",
+        attributes: ["value"],
+      },
+    ],
+    order: [
+      [
+        db.sequelize.literal(
+          `TRIM(REPLACE(REPLACE(REPLACE("projects"."projectName", '_x000D_', ''), chr(13), ''), chr(10), ' '))`
+        ),
+        "ASC",
+      ],
+    ],
+  });
+
+  // Transform to match the requested output format
+  return rows.map((project) => ({
+    Id: project.Id,
+    projectName: project.getDataValue("projectName"),
+    stateName: project.district?.state?.name || null,
+    districtName: project.district?.name || null,
+    yearOfApproval: project.approvalFinancialYear?.value || null,
+    blockName: project.getDataValue("blockName"),
+  }));
+};
+
 
 module.exports = {
   getAllProjects,
@@ -556,4 +624,5 @@ module.exports = {
   updateProject,
   syncOneToManyRelation,
   getProjectList,
+  getIncompleteProjectsByStateId,
 };

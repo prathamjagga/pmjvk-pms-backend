@@ -66,6 +66,8 @@ module.exports = (sequelize, DataTypes) => {
       total_central_expenditure: DataTypes.FLOAT,
       total_billed_amount_rupees: DataTypes.FLOAT,
       total_billed_amount: DataTypes.FLOAT,
+      centralShareApproved: DataTypes.DECIMAL(20, 4),
+      totalCostApproved: DataTypes.DECIMAL(20, 4),
 
       // Audit
       createdBy: DataTypes.STRING(15),

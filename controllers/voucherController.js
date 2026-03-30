@@ -417,6 +417,26 @@ const deleteVoucher = async (req, res) => {
   }
 };
 
+const getSparshDashboardRecords = async (req, res) => {
+  try {
+    const result = await voucherService.getSparshDashboardRecords();
+    return resFound(res, result);
+  } catch (error) {
+    console.error(error);
+    return resServerError(res, error);
+  }
+};
+
+const getSparshDashboardCounts = async (req, res) => {
+  try {
+    const result = await voucherService.getSparshDashboardCountsData();
+    return resFound(res, result);
+  } catch (error) {
+    console.error(error);
+    return resServerError(res, error);
+  }
+};
+
 module.exports = {
   getAllVouchers,
   raiseVoucher,
@@ -427,4 +447,6 @@ module.exports = {
   downloadVouchersExcel,
   downloadVouchersPdf,
   deleteVoucher,
+  getSparshDashboardRecords,
+  getSparshDashboardCounts,
 };

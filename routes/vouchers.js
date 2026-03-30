@@ -28,6 +28,10 @@ routes.post("/", authMiddleware, upload.single("attachment"), voucherController.
 // Get all vouchers
 routes.get("/", voucherController.getAllVouchers);
 
+// Sparsh dashboard records (placeholder)
+routes.get("/sparsh-dashboard-records", authMiddleware, voucherController.getSparshDashboardRecords);
+routes.get("/sparsh-dashboard-counts", authMiddleware, voucherController.getSparshDashboardCounts);
+
 // Download vouchers in Excel format
 routes.get("/download/excel", voucherController.downloadVouchersExcel);
 

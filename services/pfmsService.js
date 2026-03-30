@@ -1,0 +1,239 @@
+const db = require('../models');
+const { Sequelize } = require('sequelize');
+
+class PfmsService {
+    async processCsvData(rows, userId) {
+        // Prepare bulk insert data
+        const dataToInsert = rows.map(row => ({
+            stateName: row.stateName,
+            districtName: row.districtName,
+            unique_txn_id: row.unique_txn_id,
+            beneficiary_name: row.beneficiary_name,
+            account_no: row.account_no,
+            ifsc_code: row.ifsc_code,
+            payment_file_name: row.payment_file_name,
+            bill_date_pfms: this.formatDate(row.bill_date_pfms),
+            gross_amount: parseFloat(row.gross_amount && row.gross_amount.replace ? row.gross_amount.replace(/,/g, '') : row.gross_amount) || 0,
+            net_amount: parseFloat(row.net_amount && row.net_amount.replace ? row.net_amount.replace(/,/g, '') : row.net_amount) || 0,
+            topup: parseFloat(row.topup && row.topup.replace ? row.topup.replace(/,/g, '') : row.topup) || 0,
+            uploadedBy: userId,
+            _debugHeaders: row._debugHeaders
+        }));
+
+        // Validate and Deduplicate batch
+        const uniqueSet = new Map();
+        for (const item of dataToInsert) {
+            if (!item.unique_txn_id || item.unique_txn_id.trim() === '') {
+                throw new Error(`Missing Transaction ID (PmtInfId) for beneficiary: ${item.beneficiary_name || 'UNKNOWN'}. Expected data in PmtInfId column. Available Headers in File: [${item._debugHeaders}]`);
+            }
+            // Strip debug artifact before DB insertion
+            delete item._debugHeaders;
+            
+            // Keep the latest instance if duplicates exist in the same file
+            uniqueSet.set(item.unique_txn_id, item);
+        }
+
+        const pristineInsertData = Array.from(uniqueSet.values());
+
+        // Bulk insert or update
+        return await db.pfmsData.bulkCreate(pristineInsertData, {
+            updateOnDuplicate: [
+                'stateName', 'districtName', 'beneficiary_name', 'account_no', 
+                'ifsc_code', 'payment_file_name', 'bill_date_pfms', 
+                'gross_amount', 'net_amount', 'topup', 'uploadedBy'
+            ]
+        });
+    }
+
+    formatDate(dateStr) {
+        if (!dateStr) return null;
+        const trimmed = dateStr.trim();
+        // Check for DD/MM/YYYY or DD-MM-YYYY HH:mm format, grab just the date portion
+        const datePart = trimmed.split(' ')[0];
+        const parts = datePart.includes('-') ? datePart.split('-') : datePart.split('/');
+        
+        if (parts.length === 3) {
+            if (parts[0].length === 4) return datePart; // already YYYY-MM-DD
+            return `${parts[2]}-${parts[1]}-${parts[0]}`; // Convert DD-MM-YYYY to YYYY-MM-DD
+        }
+        return datePart;
+    }
+
+    async getList(query) {
+        const { limit = 20, page = 1, search } = query;
+        const offset = (page - 1) * limit;
+
+        const whereClause = {};
+        if (search) {
+            whereClause[Sequelize.Op.or] = [
+                { unique_txn_id: { [Sequelize.Op.like]: `%${search}%` } },
+                { payment_file_name: { [Sequelize.Op.like]: `%${search}%` } },
+                { beneficiary_name: { [Sequelize.Op.like]: `%${search}%` } }
+            ];
+        }
+
+        const { count, rows } = await db.pfmsData.findAndCountAll({
+            where: whereClause,
+            include: [
+                {
+                    model: db.users,
+                    as: 'uploader',
+                    attributes: ['Id', 'name']
+                }
+            ],
+            limit: parseInt(limit, 10),
+            offset: parseInt(offset, 10),
+            order: [['createdAt', 'DESC']]
+        });
+
+        // We need to fetch related Project Id, State, District from vouchers
+        const uniqueTxnIds = rows.map(r => r.unique_txn_id);
+        const vouchersData = await db.vouchers.findAll({
+            where: { pfmsId: { [Sequelize.Op.in]: uniqueTxnIds } },
+            include: [
+                {
+                    model: db.projects,
+                    as: 'project',
+                    attributes: ['Id', 'projectUniqueId'],
+                    include: [
+                        { model: db.states, as: 'state', attributes: ['name'] },
+                        { model: db.districts, as: 'district', attributes: ['name'] }
+                    ]
+                }
+            ]
+        });
+
+        // Map vouchers data by pfmsId
+        const voucherMap = {};
+        vouchersData.forEach(v => {
+            if (v.pfmsId && v.project) {
+                voucherMap[v.pfmsId] = {
+                    projectId: v.project.projectUniqueId,
+                    stateName: v.project.state ? v.project.state.name : '',
+                    districtName: v.project.district ? v.project.district.name : ''
+                };
+            }
+        });
+
+        // Merge the data
+        const finalRows = rows.map(r => {
+            const mapped = voucherMap[r.unique_txn_id] || {};
+            const rowJson = r.toJSON();
+            return {
+                ...rowJson,
+                projectId: mapped.projectId || '',
+                stateName: mapped.stateName || rowJson.stateName || '',
+                districtName: mapped.districtName || rowJson.districtName || ''
+            };
+        });
+
+        return {
+            total: count,
+            page: parseInt(page, 10),
+            data: finalRows
+        };
+    }
+
+    async processSummaryCsvData(rows, userId) {
+        const dataToInsert = rows.map(row => {
+            let status = 'PENDING'; // Default to PENDING
+            if (row.remark) {
+                const remarkLower = row.remark.toLowerCase();
+                if (remarkLower.includes('accepted')) {
+                    status = 'ACCEPTED';
+                } else if (remarkLower.includes('rejected')) {
+                    status = 'REJECTED';
+                } else if (remarkLower.includes('pending')) {
+                    status = 'PENDING';
+                }
+            }
+
+            const sanctionStatus = row.SanctionStatusText || null;
+
+            return {
+                s_no: row.s_no,
+                payment_file_name: row.payment_file_name,
+                bill_date_pfms: this.formatDate(row.bill_date_pfms),
+                SanctionStatusText: row.SanctionStatusText,
+                SanctionStatus: sanctionStatus,
+                CenterShareAmount: parseFloat(row.CenterShareAmount) || 0,
+                StateShareAmount: parseFloat(row.StateShareAmount) || 0,
+                TotalGrossAmt: parseFloat(row.TotalGrossAmt) || 0,
+                TotalNetAmt1: parseFloat(row.TotalNetAmt1) || 0,
+                no_of_txn: parseInt(row.no_of_txn, 10) || 0,
+                remark: row.remark,
+                status: status,
+                uploadedBy: userId
+            };
+        });
+
+        return await db.pfmsSummary.bulkCreate(dataToInsert, {
+            updateOnDuplicate: [
+                's_no', 'bill_date_pfms', 'SanctionStatusText', 'SanctionStatus',
+                'CenterShareAmount', 'StateShareAmount', 'TotalGrossAmt',
+                'TotalNetAmt1', 'no_of_txn', 'remark', 'status', 'uploadedBy'
+            ]
+        });
+    }
+
+    async getSummaryList(query) {
+        const { limit = 20, page = 1, search } = query;
+        const offset = (page - 1) * limit;
+
+        const whereClause = {};
+        if (search) {
+            whereClause[Sequelize.Op.or] = [
+                { payment_file_name: { [Sequelize.Op.like]: `%${search}%` } },
+                { SanctionStatusText: { [Sequelize.Op.like]: `%${search}%` } },
+                { remark: { [Sequelize.Op.like]: `%${search}%` } }
+            ];
+        }
+
+        const { count, rows } = await db.pfmsSummary.findAndCountAll({
+            where: whereClause,
+            include: [
+                {
+                    model: db.users,
+                    as: 'uploader',
+                    attributes: ['Id', 'name']
+                }
+            ],
+            limit: parseInt(limit, 10),
+            offset: parseInt(offset, 10),
+            order: [['createdAt', 'DESC']]
+        });
+
+        return {
+            total: count,
+            page: parseInt(page, 10),
+            data: rows
+        };
+    }
+
+    async getSummaryExport(query) {
+        const { search } = query;
+
+        const whereClause = {};
+        if (search) {
+            whereClause[Sequelize.Op.or] = [
+                { payment_file_name: { [Sequelize.Op.like]: `%${search}%` } },
+                { SanctionStatusText: { [Sequelize.Op.like]: `%${search}%` } },
+                { remark: { [Sequelize.Op.like]: `%${search}%` } }
+            ];
+        }
+
+        return await db.pfmsSummary.findAll({
+            where: whereClause,
+            include: [
+                {
+                    model: db.users,
+                    as: 'uploader',
+                    attributes: ['Id', 'name']
+                }
+            ],
+            order: [['createdAt', 'DESC']]
+        });
+    }
+}
+
+module.exports = new PfmsService();

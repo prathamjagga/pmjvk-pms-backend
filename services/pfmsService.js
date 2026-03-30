@@ -29,13 +29,13 @@ class PfmsService {
             // Strip debug artifact before DB insertion
             delete item._debugHeaders;
             
-            // Keep the latest instance if duplicates exist in the same file
+            // Keep the latest instance if duplicates exist in the same file.
             uniqueSet.set(item.unique_txn_id, item);
         }
 
         const pristineInsertData = Array.from(uniqueSet.values());
 
-        // Bulk insert or update
+        // Bulk insert or update 
         return await db.pfmsData.bulkCreate(pristineInsertData, {
             updateOnDuplicate: [
                 'stateName', 'districtName', 'beneficiary_name', 'account_no', 

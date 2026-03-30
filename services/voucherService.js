@@ -2,6 +2,7 @@ const db = require("../models");
 const vouchers = db.vouchers;
 const voucherApprovals = db.voucherApprovals;
 const attachments = db.attachments;
+const { parseYyyyMmDd } = require("../utils/date");
 
 class VoucherService {
 
@@ -542,7 +543,87 @@ class VoucherService {
     return voucher;
   }
 
-  async getSparshDashboardRecords() {
+  async getSparshDashboardRecords(query = {}) {
+    const {
+      stateId,
+      districtId,
+      currentBillStatus,
+      billDateFrom,
+      billDateTo,
+    } = query;
+
+    const page = Math.max(parseInt(query.page, 10) || 1, 1);
+    const size = Math.max(parseInt(query.size, 10) || 10, 1);
+    const offset = (page - 1) * size;
+
+    const whereParts = [`v."isActive" = true`];
+    const replacements = { limit: size, offset };
+
+    if (stateId) {
+      whereParts.push(`p."stateId" = :stateId`);
+      replacements.stateId = stateId;
+    }
+    if (districtId) {
+      whereParts.push(`p."districtId" = :districtId`);
+      replacements.districtId = districtId;
+    }
+
+    const fromDate = parseYyyyMmDd(billDateFrom);
+    if (fromDate) {
+      whereParts.push(`v."voucherDate" >= :billDateFrom`);
+      replacements.billDateFrom = fromDate;
+    }
+
+    const toDate = parseYyyyMmDd(billDateTo);
+    if (toDate) {
+      whereParts.push(`v."voucherDate" <= :billDateTo`);
+      replacements.billDateTo = toDate;
+    }
+
+    if (currentBillStatus === "Approved by Ministry") {
+      whereParts.push(`
+        EXISTS (
+          SELECT 1
+          FROM "voucherApprovals" va
+          WHERE va."voucherId" = v."Id"
+            AND va."level" = 'L3'
+            AND va."status" = 'Approved'
+        )
+      `);
+    } else if (currentBillStatus === "Rejected by Ministry") {
+      whereParts.push(`
+        EXISTS (
+          SELECT 1
+          FROM "voucherApprovals" va
+          WHERE va."voucherId" = v."Id"
+            AND va."level" = 'L3'
+            AND va."status" = 'Rejected'
+        )
+      `);
+    } else if (currentBillStatus === "Pending") {
+      whereParts.push(`
+        NOT EXISTS (
+          SELECT 1
+          FROM "voucherApprovals" va
+          WHERE va."voucherId" = v."Id"
+            AND va."level" = 'L3'
+            AND va."status" IN ('Approved', 'Rejected')
+        )
+      `);
+    }
+
+    const whereClause = whereParts.join(" AND ");
+
+    const [totalRow] = await db.sequelize.query(
+      `
+      SELECT COUNT(*)::int AS "total"
+      FROM "vouchers" v
+      LEFT JOIN "projects" p ON p."Id" = v."projectId"
+      WHERE ${whereClause}
+      `,
+      { type: db.Sequelize.QueryTypes.SELECT, replacements }
+    );
+
     const rows = await db.sequelize.query(
       `
       SELECT
@@ -567,6 +648,7 @@ class VoucherService {
         pfd."centralSupport" AS "centralShare",
         pfd."stateSupport" AS "stateShare",
         v."amount" AS "billAmount",
+        v."voucherDate" AS "voucherDate",
         NULL::text AS "totalExpenditure",
         NULL::text AS "utilization",
         COALESCE(
@@ -591,14 +673,14 @@ class VoucherService {
             WHERE va."voucherId" = v."Id"
               AND va."level" = 'L3'
               AND va."status" = 'Approved'
-          ) THEN 'Approved By Ministry'
+          ) THEN 'Approved by Ministry'
           WHEN EXISTS (
             SELECT 1
             FROM "voucherApprovals" va
             WHERE va."voucherId" = v."Id"
               AND va."level" = 'L3'
               AND va."status" = 'Rejected'
-          ) THEN 'Rejected By Ministry'
+          ) THEN 'Rejected by Ministry'
           ELSE 'Pending'
         END AS "currentBillStatus"
       FROM "vouchers" v
@@ -606,13 +688,24 @@ class VoucherService {
       LEFT JOIN "states" s ON s."Id" = p."stateId"
       LEFT JOIN "districts" d ON d."Id" = p."districtId"
       LEFT JOIN "projectFinancialDetails" pfd ON pfd."projectId" = p."Id"
-      WHERE v."isActive" = true
+      WHERE ${whereClause}
       ORDER BY v."createdAt" DESC
+      LIMIT :limit
+      OFFSET :offset
       `,
-      { type: db.Sequelize.QueryTypes.SELECT }
+      { type: db.Sequelize.QueryTypes.SELECT, replacements }
     );
 
-    return rows;
+    const totalRecords = Number(totalRow?.total) || 0;
+    const totalPages = Math.ceil(totalRecords / size);
+
+    return {
+      page,
+      size,
+      totalRecords,
+      totalPages,
+      data: rows,
+    };
   }
 
   async getSparshDashboardCountsData() {

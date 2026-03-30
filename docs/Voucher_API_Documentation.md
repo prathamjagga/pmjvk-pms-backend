@@ -230,3 +230,94 @@ curl --location 'http://localhost:3000/api/v1/voucher/send-to-ifmis' \
   }
 }
 ```
+
+### 6. Sparsh Dashboard Counts
+**Endpoint:** `GET /sparsh-dashboard-counts`
+
+**Description:** Returns aggregated bill counts for Sparsh dashboard.
+
+**Authentication:** Bearer token required.
+
+**cURL Example:**
+```bash
+curl --location 'http://localhost:3000/api/v1/voucher/sparsh-dashboard-counts' \
+--header 'Authorization: Bearer <your_token>'
+```
+
+**Response (Success):**
+```json
+{
+  "status": "success",
+  "data": {
+    "totalBills": 23,
+    "totalBillsAtMinistry": 21,
+    "totalBillsPendingAtState": 1,
+    "totalApprovedBillsAtMinistry": 0,
+    "totalRejectedBillsAtMinistry": 0,
+    "totalPendingBillsAtMinistry": 21
+  }
+}
+```
+
+### 7. Sparsh Dashboard Records
+**Endpoint:** `GET /sparsh-dashboard-records`
+
+**Description:** Returns paginated bill records for Sparsh dashboard with filters.
+
+**Authentication:** Bearer token required.
+
+**Query Parameters:**
+- `page` (Optional): Page number (default: `1`).
+- `size` (Optional): Page size (default: `10`).
+- `stateId` (Optional): Filter by state ID.
+- `districtId` (Optional): Filter by district ID.
+- `currentBillStatus` (Optional): One of `"Approved by Ministry"`, `"Rejected by Ministry"`, `"Pending"`.
+- `billDateFrom` (Optional): Filter start date in `YYYY-MM-DD` (applied on `voucherDate`).
+- `billDateTo` (Optional): Filter end date in `YYYY-MM-DD` (applied on `voucherDate`).
+
+**cURL Example:**
+```bash
+curl --location 'http://localhost:3000/api/v1/voucher/sparsh-dashboard-records?page=1&size=10&stateId=STATE_ID&districtId=DISTRICT_ID&currentBillStatus=Pending&billDateFrom=2026-03-01&billDateTo=2026-03-31' \
+--header 'Authorization: Bearer <your_token>'
+```
+
+**Response (Success):**
+```json
+{
+  "status": "success",
+  "data": {
+    "page": 1,
+    "size": 10,
+    "totalRecords": 2,
+    "totalPages": 1,
+    "data": [
+      {
+        "projectId": "PRJ123",
+        "projectUniqueId": "PROJ-UNIQ-001",
+        "stateId": "ST001",
+        "stateName": "Assam",
+        "districtId": "DIST001",
+        "districtName": "Kamrup",
+        "totalCostApproved": "15000000.0000",
+        "centralShareApproved": "9000000.0000",
+        "totalCentralUcReceived": 1200000,
+        "centralUcPercent": 13.3333333333,
+        "pfmsBillSubmnDate": "2026-03-12",
+        "pfmsId": "PFMS-123",
+        "centralShare": 9000000,
+        "stateShare": 6000000,
+        "billAmount": "250000.0000",
+        "voucherDate": "2026-03-10",
+        "totalExpenditure": null,
+        "utilization": null,
+        "voucherApprovalRemarks": [
+          { "level": "L1", "status": "NA", "remarks": "Not applicable: created by State" },
+          { "level": "L2", "status": "NA", "remarks": "Not applicable: created by State" },
+          { "level": "L3", "status": "Pending", "remarks": "Awaiting action" }
+        ],
+        "currentBillStatus": "Pending"
+      }
+    ]
+  }
+}
+```

@@ -419,7 +419,7 @@ const deleteVoucher = async (req, res) => {
 
 const getSparshDashboardRecords = async (req, res) => {
   try {
-    const result = await voucherService.getSparshDashboardRecords();
+    const result = await voucherService.getSparshDashboardRecords(req.query || {});
     return resFound(res, result);
   } catch (error) {
     console.error(error);

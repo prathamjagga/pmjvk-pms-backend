@@ -24,12 +24,12 @@ class VoucherService {
       };
     }
 
-    // if (numericAmount <= 0) {
-    //   return {
-    //     isValid: false,
-    //     message: "Amount must be greater than 0",
-    //   };
-    // }
+    if (numericAmount <= 0) {
+      return {
+        isValid: false,
+        message: "Amount must be greater than 0",
+      };
+    }
 
     // Fetch project with financials + sharing ratio
     const project = await db.projects.findOne({

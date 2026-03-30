@@ -2,6 +2,7 @@ const db = require("../models");
 const vouchers = db.vouchers;
 const voucherApprovals = db.voucherApprovals;
 const attachments = db.attachments;
+const { parseYyyyMmDd } = require("../utils/date");
 
 class VoucherService {
 
@@ -540,6 +541,248 @@ class VoucherService {
     });
 
     return voucher;
+  }
+
+  async getSparshDashboardRecords(query = {}) {
+    const {
+      stateId,
+      districtId,
+      currentBillStatus,
+      billDateFrom,
+      billDateTo,
+    } = query;
+
+    const page = Math.max(parseInt(query.page, 10) || 1, 1);
+    const size = Math.max(parseInt(query.size, 10) || 10, 1);
+    const offset = (page - 1) * size;
+
+    const whereParts = [`v."isActive" = true`];
+    const replacements = { limit: size, offset };
+
+    if (stateId) {
+      whereParts.push(`p."stateId" = :stateId`);
+      replacements.stateId = stateId;
+    }
+    if (districtId) {
+      whereParts.push(`p."districtId" = :districtId`);
+      replacements.districtId = districtId;
+    }
+
+    const fromDate = parseYyyyMmDd(billDateFrom);
+    if (fromDate) {
+      whereParts.push(`v."voucherDate" >= :billDateFrom`);
+      replacements.billDateFrom = fromDate;
+    }
+
+    const toDate = parseYyyyMmDd(billDateTo);
+    if (toDate) {
+      whereParts.push(`v."voucherDate" <= :billDateTo`);
+      replacements.billDateTo = toDate;
+    }
+
+    if (currentBillStatus === "Approved by Ministry") {
+      whereParts.push(`
+        EXISTS (
+          SELECT 1
+          FROM "voucherApprovals" va
+          WHERE va."voucherId" = v."Id"
+            AND va."level" = 'L3'
+            AND va."status" = 'Approved'
+        )
+      `);
+    } else if (currentBillStatus === "Rejected by Ministry") {
+      whereParts.push(`
+        EXISTS (
+          SELECT 1
+          FROM "voucherApprovals" va
+          WHERE va."voucherId" = v."Id"
+            AND va."level" = 'L3'
+            AND va."status" = 'Rejected'
+        )
+      `);
+    } else if (currentBillStatus === "Pending") {
+      whereParts.push(`
+        NOT EXISTS (
+          SELECT 1
+          FROM "voucherApprovals" va
+          WHERE va."voucherId" = v."Id"
+            AND va."level" = 'L3'
+            AND va."status" IN ('Approved', 'Rejected')
+        )
+      `);
+    }
+
+    const whereClause = whereParts.join(" AND ");
+
+    const [totalRow] = await db.sequelize.query(
+      `
+      SELECT COUNT(*)::int AS "total"
+      FROM "vouchers" v
+      LEFT JOIN "projects" p ON p."Id" = v."projectId"
+      WHERE ${whereClause}
+      `,
+      { type: db.Sequelize.QueryTypes.SELECT, replacements }
+    );
+
+    const rows = await db.sequelize.query(
+      `
+      SELECT
+        p."Id" AS "projectId",
+        p."projectUniqueId" AS "projectUniqueId",
+        p."stateId" AS "stateId",
+        s."name" AS "stateName",
+        p."districtId" AS "districtId",
+        d."name" AS "districtName",
+        pfd."totalCostApproved" AS "totalCostApproved",
+        pfd."centralShareApproved" AS "centralShareApproved",
+        pfd."totalCentralUcReceived" AS "totalCentralUcReceived",
+        CASE
+          WHEN pfd."totalCentralUcReceived" IS NULL
+            OR pfd."centralShareApproved" IS NULL
+            OR pfd."centralShareApproved" = 0
+          THEN NULL
+          ELSE (pfd."totalCentralUcReceived" * 100.0 / pfd."centralShareApproved")
+        END AS "centralUcPercent",
+        v."pfmsBillSubmnDate" AS "pfmsBillSubmnDate",
+        v."pfmsId" AS "pfmsId",
+        pfd."centralSupport" AS "centralShare",
+        pfd."stateSupport" AS "stateShare",
+        v."amount" AS "billAmount",
+        v."voucherDate" AS "voucherDate",
+        NULL::text AS "totalExpenditure",
+        NULL::text AS "utilization",
+        COALESCE(
+          (
+            SELECT json_agg(
+              json_build_object(
+                'level', va."level",
+                'status', va."status",
+                'remarks', va."remarks"
+              )
+              ORDER BY va."level"
+            )
+            FROM "voucherApprovals" va
+            WHERE va."voucherId" = v."Id"
+          ),
+          '[]'::json
+        ) AS "voucherApprovalRemarks",
+        CASE
+          WHEN EXISTS (
+            SELECT 1
+            FROM "voucherApprovals" va
+            WHERE va."voucherId" = v."Id"
+              AND va."level" = 'L3'
+              AND va."status" = 'Approved'
+          ) THEN 'Approved by Ministry'
+          WHEN EXISTS (
+            SELECT 1
+            FROM "voucherApprovals" va
+            WHERE va."voucherId" = v."Id"
+              AND va."level" = 'L3'
+              AND va."status" = 'Rejected'
+          ) THEN 'Rejected by Ministry'
+          ELSE 'Pending'
+        END AS "currentBillStatus"
+      FROM "vouchers" v
+      LEFT JOIN "projects" p ON p."Id" = v."projectId"
+      LEFT JOIN "states" s ON s."Id" = p."stateId"
+      LEFT JOIN "districts" d ON d."Id" = p."districtId"
+      LEFT JOIN "projectFinancialDetails" pfd ON pfd."projectId" = p."Id"
+      WHERE ${whereClause}
+      ORDER BY v."createdAt" DESC
+      LIMIT :limit
+      OFFSET :offset
+      `,
+      { type: db.Sequelize.QueryTypes.SELECT, replacements }
+    );
+
+    const totalRecords = Number(totalRow?.total) || 0;
+    const totalPages = Math.ceil(totalRecords / size);
+
+    return {
+      page,
+      size,
+      totalRecords,
+      totalPages,
+      data: rows,
+    };
+  }
+
+  async getSparshDashboardCountsData() {
+    const [row] = await db.sequelize.query(
+      `
+      SELECT
+        COUNT(*) AS "totalBills",
+        SUM(
+          CASE WHEN EXISTS (
+            SELECT 1
+            FROM "voucherApprovals" va
+            WHERE va."voucherId" = v."Id"
+              AND va."level" = 'L3'
+              AND va."status" = 'Pending'
+          ) THEN 1 ELSE 0 END
+        ) AS "totalBillsAtMinistry",
+        SUM(
+          CASE WHEN EXISTS (
+            SELECT 1
+            FROM "voucherApprovals" va
+            WHERE va."voucherId" = v."Id"
+              AND va."level" = 'L2'
+              AND va."status" = 'Pending'
+          ) THEN 1 ELSE 0 END
+        ) AS "totalBillsPendingAtState",
+        SUM(
+          CASE WHEN EXISTS (
+            SELECT 1
+            FROM "voucherApprovals" va
+            WHERE va."voucherId" = v."Id"
+              AND va."level" = 'L3'
+              AND va."status" = 'Approved'
+          ) THEN 1 ELSE 0 END
+        ) AS "totalApprovedBillsAtMinistry",
+        SUM(
+          CASE WHEN EXISTS (
+            SELECT 1
+            FROM "voucherApprovals" va
+            WHERE va."voucherId" = v."Id"
+              AND va."level" = 'L3'
+              AND va."status" = 'Rejected'
+          ) THEN 1 ELSE 0 END
+        ) AS "totalRejectedBillsAtMinistry",
+        SUM(
+          CASE WHEN EXISTS (
+            SELECT 1
+            FROM "voucherApprovals" va
+            WHERE va."voucherId" = v."Id"
+              AND va."level" = 'L3'
+              AND va."status" = 'Pending'
+          ) THEN 1 ELSE 0 END
+        ) AS "totalPendingBillsAtMinistry"
+      FROM "vouchers" v
+      WHERE v."isActive" = true
+      `,
+      { type: db.Sequelize.QueryTypes.SELECT }
+    );
+
+    const counts = {
+      totalBills: 0,
+      totalBillsAtMinistry: 0,
+      totalBillsPendingAtState: 0,
+      totalApprovedBillsAtMinistry: 0,
+      totalRejectedBillsAtMinistry: 0,
+      totalPendingBillsAtMinistry: 0,
+    };
+
+    if (row) {
+      counts.totalBills = Number(row.totalBills) || 0;
+      counts.totalBillsAtMinistry = Number(row.totalBillsAtMinistry) || 0;
+      counts.totalBillsPendingAtState = Number(row.totalBillsPendingAtState) || 0;
+      counts.totalApprovedBillsAtMinistry = Number(row.totalApprovedBillsAtMinistry) || 0;
+      counts.totalRejectedBillsAtMinistry = Number(row.totalRejectedBillsAtMinistry) || 0;
+      counts.totalPendingBillsAtMinistry = Number(row.totalPendingBillsAtMinistry) || 0;
+    }
+
+    return counts;
   }
 }
 

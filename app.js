@@ -22,6 +22,7 @@ app.use("/api/v1/user",routes.user );
 app.use("/api/v1/administrative_sanction", routes.administrativeSanction);
 app.use("/api/v1/announcement", routes.announcements);
 app.use("/api/v1/pfms", routes.pfms);
+app.use("/api/v1/roles", routes.roles);
 const PORT = '3000';
 const HOST = '0.0.0.0';
 app.listen(PORT, HOST, () => {

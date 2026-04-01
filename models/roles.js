@@ -5,7 +5,8 @@ const utils = require("../utils/generateUniqueId");
 module.exports = (sequelize, DataTypes) => {
     class roles extends Model {
         static associate(models) {
-            // roles can be associated to users later via a userRoles junction table
+            roles.hasMany(models.users, { foreignKey: "roleId", as: "users" });
+            roles.hasMany(models.rolePermissions, { foreignKey: "roleId", as: "rolePermissions" });
         }
     }
 

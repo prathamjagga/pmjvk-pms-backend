@@ -182,7 +182,6 @@ class PfmsService {
             }
         });
 
-        console.log(voucherMap)
         const finalRows = rows.map(r => {
             const mapped = voucherMap[r.unique_txn_id] || {};
             const rowJson = r.toJSON();

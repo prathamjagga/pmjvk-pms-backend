@@ -181,6 +181,16 @@ class PfmsController {
         }
     }
 
+    async getListGroupedByStatePaymentFile(req, res) {
+        try {
+            const data = await pfmsService.getListGroupedByStatePaymentFile();
+            res.status(200).json({ status: 200, message: 'Success', ...data });
+        } catch (error) {
+            console.error('Error fetching grouped PFMS list:', error);
+            res.status(500).json({ status: 500, message: 'Internal server error', error: error.message });
+        }
+    }
+
     async uploadSummaryCsv(req, res) {
         try {
             if (!req.file) {

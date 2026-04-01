@@ -134,6 +134,112 @@ class PfmsService {
         };
     }
 
+    async getListGroupedByStatePaymentFile() {
+        const rows = await db.pfmsData.findAll({
+            include: [
+                {
+                    model: db.users,
+                    as: 'uploader',
+                    attributes: ['Id', 'name']
+                }
+            ],
+            order: [['createdAt', 'DESC']]
+        });
+
+        const uniqueTxnIds = rows.map(r => r.unique_txn_id).filter(Boolean);
+        const vouchersData = await db.vouchers.findAll({
+            where: { pfmsId: { [Sequelize.Op.in]: uniqueTxnIds } },
+            include: [
+                {
+                    model: db.projects,
+                    as: 'project',
+                    attributes: ['Id', 'projectUniqueId', 'projectName'],
+                    include: [
+                        { model: db.states, as: 'state', attributes: ['name'] },
+                        { model: db.districts, as: 'district', attributes: ['name'] },
+                        {
+                            model: db.projectFinancialDetails,
+                            as: 'financialDetails',
+                            attributes: ['totalProjectCost', 'centralSupport', 'maxEligibleAmt']
+                        }
+                    ]
+                }
+            ]
+        });
+
+        const voucherMap = {};
+        vouchersData.forEach(v => {
+            if (v.pfmsId) {
+                voucherMap[v.pfmsId] = {
+                    projectId: v.project?.projectUniqueId || '',
+                    projectName: v.project?.projectName || '',
+                    stateName: v.project?.state?.name || '',
+                    districtName: v.project?.district?.name || '',
+                    totalProjectCost: v.project?.financialDetails?.totalProjectCost ?? null,
+                    centralShare: v.project?.financialDetails?.centralSupport ?? null,
+                    maxEligibleAmt: v.project?.financialDetails?.maxEligibleAmt ?? null
+                };
+            }
+        });
+
+        console.log(voucherMap)
+        const finalRows = rows.map(r => {
+            const mapped = voucherMap[r.unique_txn_id] || {};
+            const rowJson = r.toJSON();
+            const projectId = mapped.projectId || '';
+
+            return {
+                ...rowJson,
+                projectId,
+                projectName: mapped.projectName || '',
+                stateName: mapped.stateName || rowJson.stateName || '',
+                districtName: mapped.districtName || rowJson.districtName || '',
+                totalProjectCost: mapped.totalProjectCost,
+                centralShare: mapped.centralShare,
+                maxEligibleAmt: mapped.maxEligibleAmt,
+                status: projectId ? 'Approved' : 'Pending'
+            };
+        });
+
+        const groupedMap = new Map();
+
+        finalRows.forEach(row => {
+            const stateName = row.stateName || 'Unknown';
+            const paymentFileName = row.payment_file_name || 'Unknown';
+
+            if (!groupedMap.has(stateName)) {
+                groupedMap.set(stateName, {
+                    stateName,
+                    totalPaymentFiles: 0,
+                    _paymentFileSet: new Set(),
+                    paymentFiles: new Map()
+                });
+            }
+
+            const stateGroup = groupedMap.get(stateName);
+            stateGroup._paymentFileSet.add(paymentFileName);
+
+            if (!stateGroup.paymentFiles.has(paymentFileName)) {
+                stateGroup.paymentFiles.set(paymentFileName, {
+                    paymentFileName,
+                    records: []
+                });
+            }
+
+            stateGroup.paymentFiles.get(paymentFileName).records.push(row);
+        });
+
+        const data = Array.from(groupedMap.values()).map(stateGroup => ({
+            stateName: stateGroup.stateName,
+            totalPaymentFiles: stateGroup._paymentFileSet.size,
+            paymentFiles: Array.from(stateGroup.paymentFiles.values())
+        }));
+
+        return {
+            data
+        };
+    }
+
     async processSummaryCsvData(rows, userId) {
         const dataToInsert = rows.map(row => {
             let status = 'PENDING'; // Default to PENDING

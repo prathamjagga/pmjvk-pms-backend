@@ -9,6 +9,7 @@ const upload = multer({ dest: "uploads/" });
 routes.post("/upload", authMiddleware, upload.single("file"), pfmsController.uploadCsv);
 routes.post("/upload-summary", authMiddleware, upload.single("file"), pfmsController.uploadSummaryCsv);
 routes.get("/list", authMiddleware, pfmsController.getList);
+routes.get("/list-grouped-by-state-payment-file", authMiddleware, pfmsController.getListGroupedByStatePaymentFile);
 routes.get("/summary-list", authMiddleware, pfmsController.getSummaryList);
 routes.get("/download-summary", authMiddleware, pfmsController.downloadSummaryCsv);
 

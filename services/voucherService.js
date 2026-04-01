@@ -627,7 +627,10 @@ class VoucherService {
     const rows = await db.sequelize.query(
       `
       SELECT
+        v."Id" AS "Id",
+        v."createdAt" AS "createdAt",
         p."Id" AS "projectId",
+        p."projectName" AS "projectName",
         p."projectUniqueId" AS "projectUniqueId",
         p."stateId" AS "stateId",
         s."name" AS "stateName",

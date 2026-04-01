@@ -6,6 +6,11 @@ module.exports = {
   async up(queryInterface, Sequelize) {
     const now = new Date();
 
+    // 0. CLEANUP (To avoid primary key conflicts on re-run)
+    await queryInterface.bulkDelete("rolePermissions", null, {});
+    await queryInterface.bulkDelete("appPermissions", null, {});
+    await queryInterface.bulkDelete("appModules", null, {});
+
     // 1. SEED MODULES
     const modulesData = [
       { name: "Dashboard", slug: "dashboard", icon: "dashboard", order: 1 },
@@ -94,15 +99,23 @@ module.exports = {
 
     // 3. SEED ROLE PERMISSIONS (Full Access for Admin, State Agency, Ministry Admin)
     const [roles] = await queryInterface.sequelize.query(
-      `SELECT "Id", "label" FROM "roles"`
+      `SELECT "Id", "name", "label" FROM "roles"`
     );
 
-    const targetRoleLabels = ["Admin", "State Agency", "Ministry Admin"];
-    const targetRoles = roles.filter(r => 
-      targetRoleLabels.some(label => r.label.toLowerCase().includes(label.toLowerCase()))
-    );
+    // Target roles based on names and labels seen in the screenshot
+    const targetStrings = ["admin", "state agency", "ministry", "sa", "ma", "ca"];
+    const targetRoles = roles.filter(r => {
+      const name = (r.name || "").toLowerCase();
+      const label = (r.label || "").toLowerCase();
+      
+      // Specifically exclude District Agency (DA)
+      if (name.includes("district") || label === "da") return false;
+
+      return targetStrings.some(str => name.includes(str) || label === str);
+    });
 
     if (targetRoles.length > 0) {
+      console.log(`Matching roles found: ${targetRoles.map(r => r.name).join(", ")}`);
       const rolePermissionsRecords = [];
       for (const role of targetRoles) {
         for (const module of modules) {

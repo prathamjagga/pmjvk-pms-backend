@@ -195,4 +195,42 @@ const getIncompleteProjectsByState = async (req, res) => {
   }
 };
 
-module.exports = { getAllProjects, getProject, createProject, updateProject, getProjectList, getProjectFinancialInfo, getIncompleteProjectsByState };
+const getProjectMilestones = async (req, res) => {
+  try {
+    const { projectId } = req.query;
+    if (!projectId) {
+      return resReqError(res, "projectId is required in query params");
+    }
+
+    const milestones = await db.projectMilestones.findAll({
+      where: { projectId },
+      include: [
+        {
+          model: db.attachments,
+          as: "attachments",
+          required: false,
+          where: { entityType: "PROJECT_MILESTONE" },
+        },
+      ],
+      order: [
+        ["milestoneTargetDate", "ASC"],
+        ["createdAt", "ASC"],
+      ],
+    });
+
+    return resFound(res, milestones);
+  } catch (error) {
+    return resServerError(res, error);
+  }
+};
+
+module.exports = {
+  getAllProjects,
+  getProject,
+  createProject,
+  updateProject,
+  getProjectList,
+  getProjectFinancialInfo,
+  getIncompleteProjectsByState,
+  getProjectMilestones,
+};

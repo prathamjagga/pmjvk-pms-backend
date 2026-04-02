@@ -383,6 +383,16 @@ Project Creation API Response:
 }
 ```
 
+---
+
+## Get Project Milestones (with attachments)
+
+Returns all milestones for a given `projectId`. Each milestone includes its `attachments` (filtered to `entityType = "PROJECT_MILESTONE"`).
+
+```sh
+curl --location 'http://localhost:3000/api/v1/project/milestones?projectId=PROJECT_ID'
+```
+
 
 Project updation API Request:
 ```sh

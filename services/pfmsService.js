@@ -48,13 +48,25 @@ class PfmsService {
     formatDate(dateStr) {
         if (!dateStr) return null;
         const trimmed = dateStr.trim();
-        // Check for DD/MM/YYYY or DD-MM-YYYY HH:mm format, grab just the date portion
         const datePart = trimmed.split(' ')[0];
         const parts = datePart.includes('-') ? datePart.split('-') : datePart.split('/');
         
         if (parts.length === 3) {
-            if (parts[0].length === 4) return datePart; // already YYYY-MM-DD
-            return `${parts[2]}-${parts[1]}-${parts[0]}`; // Convert DD-MM-YYYY to YYYY-MM-DD
+            let [d, m, y] = parts;
+            // Handle YYYY-MM-DD
+            if (d.length === 4) return datePart;
+            
+            // Handle DD-MMM-YYYY (e.g. 19-Mar-2026)
+            const months = {
+                jan: '01', feb: '02', mar: '03', apr: '04', may: '05', jun: '06',
+                jul: '07', aug: '08', sep: '09', oct: '10', nov: '11', dec: '12'
+            };
+            if (isNaN(parseInt(m))) {
+                const mKey = m.toLowerCase().substring(0, 3);
+                m = months[mKey] || '01';
+            }
+            
+            return `${y}-${m.toString().padStart(2, '0')}-${d.toString().padStart(2, '0')}`;
         }
         return datePart;
     }
@@ -116,17 +128,25 @@ class PfmsService {
         });
 
         // Merge the data
+        console.log(`PFMS List Trace: Found ${rows.length} rows, and ${vouchersData.length} voucher overlaps.`);
+        
         const finalRows = rows.map(r => {
             const mapped = voucherMap[r.unique_txn_id] || {};
-            const rowJson = r.toJSON();
-            return {
-                ...rowJson,
-                projectId: mapped.projectId || '',
-                stateName: mapped.stateName || rowJson.stateName || '',
-                districtName: mapped.districtName || rowJson.districtName || ''
-            };
-        });
+            try {
+                const rowJson = r.toJSON();
+                return {
+                    ...rowJson,
+                    projectId: mapped.projectId || '',
+                    stateName: mapped.stateName || rowJson.stateName || '',
+                    districtName: mapped.districtName || rowJson.districtName || ''
+                };
+            } catch (e) {
+                console.error(`Error processing row ${r.unique_txn_id}:`, e);
+                return null;
+            }
+        }).filter(Boolean);
 
+        console.log(`PFMS List Trace: Successfully mapped ${finalRows.length} rows.`);
         return {
             total: count,
             page: parseInt(page, 10),

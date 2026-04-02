@@ -81,9 +81,9 @@ class PfmsController {
                                     return (idx !== -1 && row[idx]) ? row[idx].replace(/,/g, '').trim() : '';
                                 };
 
-                                const netAmt = getCol('CNetAmt2');
+                                const netAmt = getCol('CNetAmt') || getCol('CNetAmt2');
                                 // Valid data row has a numeric net amount
-                                if (netAmt && netAmt.toLowerCase() !== 'cnetamt2' && netAmt.toLowerCase() !== 'total' && !isNaN(parseFloat(netAmt))) {
+                                if (netAmt && netAmt.toLowerCase() !== 'cnetamt' && netAmt.toLowerCase() !== 'cnetamt2' && netAmt.toLowerCase() !== 'total' && !isNaN(parseFloat(netAmt))) {
                                     
                                     // Strip leading number code from district using regex (e.g., "506 - GUNTUR" -> "GUNTUR")
                                     let rawDistrict = getCol('cdDistrict') || getCol('CDistrict');
@@ -98,7 +98,7 @@ class PfmsController {
                                         ifsc_code: getCol('cdtrMmbId') || getCol('CdorMbId'),
                                         payment_file_name: payment_file_name,
                                         bill_date_pfms: bill_date_pfms,
-                                        gross_amount: getCol('CGrossAmt2') || getCol('CGrossAmt') || netAmt,
+                                        gross_amount: getCol('CGrossAmt') || getCol('CGrossAmt2') || netAmt,
                                         net_amount: netAmt,
                                         topup: getCol('CTopupAmt2') || '0',
                                         _debugHeaders: benHeaders.join('|')
@@ -181,6 +181,16 @@ class PfmsController {
         }
     }
 
+    async getListGroupedByStatePaymentFile(req, res) {
+        try {
+            const data = await pfmsService.getListGroupedByStatePaymentFile();
+            res.status(200).json({ status: 200, message: 'Success', ...data });
+        } catch (error) {
+            console.error('Error fetching grouped PFMS list:', error);
+            res.status(500).json({ status: 500, message: 'Internal server error', error: error.message });
+        }
+    }
+
     async uploadSummaryCsv(req, res) {
         try {
             if (!req.file) {
@@ -240,8 +250,10 @@ class PfmsController {
                                 return (idx !== -1 && row[idx]) ? row[idx].replace(/,/g, '').trim() : '';
                             };
                             
+                            
                             const paymentFileName = getCol('BenFileName1');
-                            const netAmt = getCol('TotalNetAmt1');
+                            const netAmt = getCol('CNetAmt') || getCol('TotalNetAmt1');
+                            const grossAmt = getCol('CGrossAmt') || getCol('TotalGrossAmt');
 
                             // Valid data row check (ignore header or total rows)
                             if (paymentFileName && paymentFileName.toLowerCase() !== 'benfilename1' && !isNaN(parseFloat(netAmt))) {
@@ -252,7 +264,7 @@ class PfmsController {
                                     SanctionStatusText: getCol('SanctionStatus') || '',
                                     CenterShareAmount: getCol('CenterShareAmount') || '0',
                                     StateShareAmount: getCol('StateShareAmount') || '0',
-                                    TotalGrossAmt: getCol('TotalGrossAmt') || '0',
+                                    TotalGrossAmt: grossAmt || '0',
                                     TotalNetAmt1: netAmt || '0',
                                     no_of_txn: getCol('NbofTxs1') || '0',
                                     remark: globalRemark
@@ -261,7 +273,7 @@ class PfmsController {
                         }
                     }
 
-                    try { fs.unlinkSync(req.file.path); } catch (e) {}
+                    setTimeout(() => { try { fs.unlinkSync(req.file.path); } catch(e) {} }, 1000);
 
                     if (results.length === 0) {
                         return res.status(400).json({ status: 400, message: 'Could not extract any summary records from the raw CSV.' });
@@ -353,6 +365,26 @@ class PfmsController {
         } catch (error) {
             console.error('Error exporting PFMS summary CSV:', error);
             res.status(500).json({ status: 500, message: 'Internal server error', error: error.message });
+        }
+    }
+    async updateProjectId(req, res) {
+        try {
+            const id = req.query.id;
+            const projectUniqueId = req.body.projectUniqueId || req.body.projectId;
+
+            if (!id || !projectUniqueId) {
+                return res.status(400).json({ status: 400, message: 'Row ID and Project identifier (projectId) are required' });
+            }
+
+            const updated = await pfmsService.updateProjectId(id, projectUniqueId);
+            res.status(200).json({
+                status: 200,
+                message: 'Project ID updated successfully for PFMS row',
+                data: updated
+            });
+        } catch (error) {
+            console.error('Error updating project ID for PFMS raw data:', error);
+            res.status(500).json({ status: 500, message: error.message || 'Internal server error' });
         }
     }
 }

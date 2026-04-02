@@ -48,13 +48,25 @@ class PfmsService {
     formatDate(dateStr) {
         if (!dateStr) return null;
         const trimmed = dateStr.trim();
-        // Check for DD/MM/YYYY or DD-MM-YYYY HH:mm format, grab just the date portion
         const datePart = trimmed.split(' ')[0];
         const parts = datePart.includes('-') ? datePart.split('-') : datePart.split('/');
         
         if (parts.length === 3) {
-            if (parts[0].length === 4) return datePart; // already YYYY-MM-DD
-            return `${parts[2]}-${parts[1]}-${parts[0]}`; // Convert DD-MM-YYYY to YYYY-MM-DD
+            let [d, m, y] = parts;
+            // Handle YYYY-MM-DD
+            if (d.length === 4) return datePart;
+            
+            // Handle DD-MMM-YYYY (e.g. 19-Mar-2026)
+            const months = {
+                jan: '01', feb: '02', mar: '03', apr: '04', may: '05', jun: '06',
+                jul: '07', aug: '08', sep: '09', oct: '10', nov: '11', dec: '12'
+            };
+            if (isNaN(parseInt(m))) {
+                const mKey = m.toLowerCase().substring(0, 3);
+                m = months[mKey] || '01';
+            }
+            
+            return `${y}-${m.toString().padStart(2, '0')}-${d.toString().padStart(2, '0')}`;
         }
         return datePart;
     }
@@ -79,6 +91,15 @@ class PfmsService {
                     model: db.users,
                     as: 'uploader',
                     attributes: ['Id', 'name']
+                },
+                {
+                    model: db.projects,
+                    as: 'project',
+                    attributes: ['Id', 'projectUniqueId'],
+                    include: [
+                        { model: db.states, as: 'state', attributes: ['name'] },
+                        { model: db.districts, as: 'district', attributes: ['name'] }
+                    ]
                 }
             ],
             limit: parseInt(limit, 10),
@@ -116,21 +137,142 @@ class PfmsService {
         });
 
         // Merge the data
+        console.log(`PFMS List Trace: Found ${rows.length} rows, and ${vouchersData.length} voucher overlaps.`);
+        
         const finalRows = rows.map(r => {
             const mapped = voucherMap[r.unique_txn_id] || {};
             const rowJson = r.toJSON();
-            return {
-                ...rowJson,
-                projectId: mapped.projectId || '',
-                stateName: mapped.stateName || rowJson.stateName || '',
-                districtName: mapped.districtName || rowJson.districtName || ''
-            };
-        });
+            
+            // Prioritize the direct linkage in pfmsData
+            const hasDirectLink = !!rowJson.project;
+            const projId = hasDirectLink ? rowJson.project.projectUniqueId : (mapped.projectId || '');
+            const stName = hasDirectLink ? (rowJson.project.state?.name || rowJson.stateName) : (mapped.stateName || rowJson.stateName || '');
+            const distName = hasDirectLink ? (rowJson.project.district?.name || rowJson.districtName) : (mapped.districtName || rowJson.districtName || '');
 
+            try {
+                const { projectId, ...rest } = rowJson;
+                return {
+                    ...rest,
+                    projectUniqueId: projId,
+                    stateName: stName,
+                    districtName: distName
+                };
+            } catch (e) {
+                console.error(`Error processing row ${r.unique_txn_id}:`, e);
+                return null;
+            }
+        }).filter(Boolean);
+
+        console.log(`PFMS List Trace: Successfully mapped ${finalRows.length} rows.`);
         return {
             total: count,
             page: parseInt(page, 10),
             data: finalRows
+        };
+    }
+
+    async getListGroupedByStatePaymentFile() {
+        const rows = await db.pfmsData.findAll({
+            include: [
+                {
+                    model: db.users,
+                    as: 'uploader',
+                    attributes: ['Id', 'name']
+                }
+            ],
+            order: [['createdAt', 'DESC']]
+        });
+
+        const uniqueTxnIds = rows.map(r => r.unique_txn_id).filter(Boolean);
+        const vouchersData = await db.vouchers.findAll({
+            where: { pfmsId: { [Sequelize.Op.in]: uniqueTxnIds } },
+            include: [
+                {
+                    model: db.projects,
+                    as: 'project',
+                    attributes: ['Id', 'projectUniqueId', 'projectName'],
+                    include: [
+                        { model: db.states, as: 'state', attributes: ['name'] },
+                        { model: db.districts, as: 'district', attributes: ['name'] },
+                        {
+                            model: db.projectFinancialDetails,
+                            as: 'financialDetails',
+                            attributes: ['totalProjectCost', 'centralSupport', 'maxEligibleAmt']
+                        }
+                    ]
+                }
+            ]
+        });
+
+        const voucherMap = {};
+        vouchersData.forEach(v => {
+            if (v.pfmsId) {
+                voucherMap[v.pfmsId] = {
+                    projectId: v.project?.projectUniqueId || '',
+                    projectName: v.project?.projectName || '',
+                    stateName: v.project?.state?.name || '',
+                    districtName: v.project?.district?.name || '',
+                    totalProjectCost: v.project?.financialDetails?.totalProjectCost ?? null,
+                    centralShare: v.project?.financialDetails?.centralSupport ?? null,
+                    maxEligibleAmt: v.project?.financialDetails?.maxEligibleAmt ?? null
+                };
+            }
+        });
+
+        const finalRows = rows.map(r => {
+            const mapped = voucherMap[r.unique_txn_id] || {};
+            const rowJson = r.toJSON();
+            const projectId = mapped.projectId || '';
+
+            return {
+                ...rowJson,
+                projectId,
+                projectName: mapped.projectName || '',
+                stateName: mapped.stateName || rowJson.stateName || '',
+                districtName: mapped.districtName || rowJson.districtName || '',
+                totalProjectCost: mapped.totalProjectCost,
+                centralShare: mapped.centralShare,
+                maxEligibleAmt: mapped.maxEligibleAmt,
+                status: projectId ? 'Approved' : 'Pending'
+            };
+        });
+
+        const groupedMap = new Map();
+
+        finalRows.forEach(row => {
+            const stateName = row.stateName || 'Unknown';
+            const paymentFileName = row.payment_file_name || 'Unknown';
+
+            if (!groupedMap.has(stateName)) {
+                groupedMap.set(stateName, {
+                    stateName,
+                    totalPaymentFiles: 0,
+                    _paymentFileSet: new Set(),
+                    paymentFiles: new Map()
+                });
+            }
+
+            const stateGroup = groupedMap.get(stateName);
+            stateGroup._paymentFileSet.add(paymentFileName);
+
+            if (!stateGroup.paymentFiles.has(paymentFileName)) {
+                stateGroup.paymentFiles.set(paymentFileName, {
+                    paymentFileName,
+                    records: []
+                });
+            }
+
+            stateGroup.paymentFiles.get(paymentFileName).records.push(row);
+        });
+
+        const data = Array.from(groupedMap.values()).map(stateGroup => ({
+            stateName: stateGroup.stateName,
+            totalPaymentFiles: stateGroup._paymentFileSet.size,
+            paymentFiles: Array.from(stateGroup.paymentFiles.values())
+        }));
+
+        return {
+            data
         };
     }
 
@@ -233,6 +375,35 @@ class PfmsService {
             ],
             order: [['createdAt', 'DESC']]
         });
+    }
+    async updateProjectId(id, identifier) {
+        const record = await db.pfmsData.findByPk(id);
+        if (!record) {
+            throw new Error(`PFMS Record with ID ${id} not found`);
+        }
+
+        // Smart lookup: check Id, projectUniqueId, or projectName
+        let project = await db.projects.findByPk(identifier);
+        
+        if (!project) {
+            project = await db.projects.findOne({ where: { projectUniqueId: identifier } });
+        }
+
+        if (!project) {
+            project = await db.projects.findOne({ where: { projectName: identifier } });
+        }
+
+        if (!project) {
+            throw new Error(`Project matching "${identifier}" not found`);
+        }
+
+        record.projectId = project.projectUniqueId;
+        const saved = await record.save();
+        const { projectId, ...rest } = saved.toJSON();
+        return {
+            ...rest,
+            projectUniqueId: project.projectUniqueId
+        };
     }
 }
 

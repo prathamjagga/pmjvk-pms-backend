@@ -11,5 +11,6 @@ router.files = require("./files");
 router.administrativeSanction = require("./administrativeSanction");
 router.announcements = require("./announcements");
 router.pfms = require("./pfms");
+router.roles = require("./roles");
 
 module.exports = router;

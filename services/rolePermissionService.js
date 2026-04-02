@@ -183,6 +183,38 @@ const getPermissionsByModule = async (moduleId) => {
     });
 };
 
+/**
+ * Update an existing role.
+ */
+const updateRole = async (roleId, data) => {
+    const role = await roles.findByPk(roleId);
+    if (!role) {
+        throw new Error("Role not found");
+    }
+
+    return await role.update({
+        name: data.name || role.name,
+        label: data.label || role.label,
+    });
+};
+
+/**
+ * Update an existing permission.
+ */
+const updatePermission = async (permissionId, data) => {
+    const permission = await appPermissions.findByPk(permissionId);
+    if (!permission) {
+        throw new Error("Permission not found");
+    }
+
+    return await permission.update({
+        moduleId: data.moduleId || permission.moduleId,
+        name: data.name || permission.name,
+        slug: data.slug || permission.slug,
+        isActive: data.isActive !== undefined ? data.isActive : permission.isActive,
+    });
+};
+
 module.exports = {
     getPermissionsConfig,
     getRoleFullMatrix,
@@ -193,4 +225,6 @@ module.exports = {
     getAllRoles,
     getAllModules,
     getPermissionsByModule,
+    updateRole,
+    updatePermission,
 };

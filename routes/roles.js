@@ -19,6 +19,7 @@ router.put("/role-permissions", checkPermission("roles-admin", "assign_permissio
 
 // 3. Role Management
 router.post("/", checkPermission("roles-admin", "manage_roles"), rolePermissionController.createRole);
+router.put("/:roleId", checkPermission("roles-admin", "manage_roles"), rolePermissionController.updateRole);
 
 // 4. Dynamic Module & Permission Management
 router.get("/list", checkPermission("roles-admin", "view_roles"), rolePermissionController.getRoles);
@@ -28,5 +29,6 @@ router.get("/full-matrix/:roleId", checkPermission("roles-admin", "view_roles"),
 
 router.post("/modules", checkPermission("roles-admin", "manage_roles"), rolePermissionController.createModule);
 router.post("/permissions", checkPermission("roles-admin", "manage_roles"), rolePermissionController.createPermission);
+router.put("/permissions/:permissionId", checkPermission("roles-admin", "manage_roles"), rolePermissionController.updatePermission);
 
 module.exports = router;

@@ -9,12 +9,12 @@ const upload = multer({ dest: "uploads/" });
 
 routes.use(authMiddleware);
 
-routes.post("/upload", checkPermission("monitoring-evaluation", "submit_evaluation"), upload.single("file"), pfmsController.uploadCsv);
-routes.post("/upload-summary", checkPermission("monitoring-evaluation", "submit_evaluation"), upload.single("file"), pfmsController.uploadSummaryCsv);
+routes.post("/upload", checkPermission("monitoring-evaluation", "pfms_upload"), upload.single("file"), pfmsController.uploadCsv);
+routes.post("/upload-summary", checkPermission("monitoring-evaluation", "pfms_upload_summary"), upload.single("file"), pfmsController.uploadSummaryCsv);
 routes.get("/list", checkPermission("monitoring-evaluation", "view_monitoring"), pfmsController.getList);
 routes.get("/list-grouped-by-state-payment-file", checkPermission("monitoring-evaluation", "view_monitoring"), pfmsController.getListGroupedByStatePaymentFile);
 routes.get("/summary-list", checkPermission("monitoring-evaluation", "view_monitoring"), pfmsController.getSummaryList);
-routes.get("/download-summary", checkPermission("monitoring-evaluation", "view_monitoring"), pfmsController.downloadSummaryCsv);
-routes.post("/update-project", checkPermission("monitoring-evaluation", "submit_evaluation"), pfmsController.updateProjectId);
+routes.get("/download-summary", checkPermission("monitoring-evaluation", "pfms_download_summary"), pfmsController.downloadSummaryCsv);
+routes.post("/update-project", checkPermission("monitoring-evaluation", "pfms_link_project"), pfmsController.updateProjectId);
 
 module.exports = routes;

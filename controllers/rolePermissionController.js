@@ -149,6 +149,38 @@ const getRoleFullMatrix = async (req, res) => {
     }
 };
 
+/**
+ * Update an existing role.
+ */
+const updateRole = async (req, res) => {
+    try {
+        const { roleId } = req.params;
+        if (!roleId) return res.status(400).json({ status: "error", message: "roleId is required" });
+
+        const result = await rolePermissionService.updateRole(roleId, req.body);
+        return resDocUpdated(res, result);
+    } catch (error) {
+        console.error(error);
+        return res.status(500).json({ status: "error", message: error.message || "Server Error", error: error });
+    }
+};
+
+/**
+ * Update an existing permission.
+ */
+const updatePermission = async (req, res) => {
+    try {
+        const { permissionId } = req.params;
+        if (!permissionId) return res.status(400).json({ status: "error", message: "permissionId is required" });
+
+        const result = await rolePermissionService.updatePermission(permissionId, req.body);
+        return resDocUpdated(res, result);
+    } catch (error) {
+        console.error(error);
+        return res.status(500).json({ status: "error", message: error.message || "Server Error", error: error });
+    }
+};
+
 module.exports = {
     getPermissionsConfig,
     getRolePermissions,
@@ -160,4 +192,6 @@ module.exports = {
     getModules,
     getPermissions,
     getRoleFullMatrix,
+    updateRole,
+    updatePermission,
 };

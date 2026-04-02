@@ -383,6 +383,65 @@ Project Creation API Response:
 }
 ```
 
+---
+
+## Get Project Milestones (with attachments)
+
+Returns all milestones for a given `projectId`. Each milestone includes its attachments where `entityType = "PROJECT_MILESTONE"`.
+
+```sh
+curl --location 'http://localhost:3000/api/v1/project/milestones?projectId=PROJECT_ID' \
+--header 'Authorization: Bearer <your_token>'
+```
+
+Sample Response:
+```json
+{
+  "statusCode": "200",
+  "statusMessage": "Found",
+  "data": [
+    {
+      "Id": "mstone12345abcde",
+      "projectId": "proj12345abcde",
+      "milestoneName": "Site survey & layout finalization",
+      "milestoneDescription": "Site survey completed and layout drawings finalized with stakeholder sign-off.",
+      "milestoneStartDate": "2026-03-10",
+      "milestoneTargetDate": "2026-03-25",
+      "status": "Completed",
+      "progress": 100,
+      "createdBy": null,
+      "updatedBy": null,
+      "createdAt": "2026-04-02T10:00:00.000Z",
+      "updatedAt": "2026-04-02T10:00:00.000Z",
+      "attachments": [
+        {
+          "Id": "attch12345abcde",
+          "entityId": "mstone12345abcde",
+          "entityType": "PROJECT_MILESTONE",
+          "attachmentType": "PROJECT_MILESTONE_PHOTO",
+          "name": "Photo1",
+          "path": "",
+          "createdBy": null,
+          "updatedBy": null,
+          "createdAt": "2026-04-02T10:00:00.000Z",
+          "updatedAt": "2026-04-02T10:00:00.000Z"
+        }
+      ]
+    }
+  ]
+}
+```
+
+---
+
+## Get Project Milestones (with attachments)
+
+Returns all milestones for a given `projectId`. Each milestone includes its `attachments` (filtered to `entityType = "PROJECT_MILESTONE"`).
+
+```sh
+curl --location 'http://localhost:3000/api/v1/project/milestones?projectId=PROJECT_ID'
+```
+
 
 Project updation API Request:
 ```sh

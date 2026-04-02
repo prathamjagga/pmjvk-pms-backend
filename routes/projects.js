@@ -3,7 +3,6 @@ const routes = require("express").Router();
 const authMiddleware = require("../middlewares/authMiddleware");
 const checkPermission = require("../middlewares/permissionMiddleware");
 const { validate } = require("../validations");
-const authMiddleware = require("../middlewares/authMiddleware");
 const {
   createProjectSchema,
   updateProjectSchema,

@@ -8,24 +8,38 @@ module.exports = {
   async up(queryInterface, Sequelize) {
     const now = new Date();
 
-    // 1. Ensure target roles exist
+    // 1. Define target roles and their preferred IDs (if creating new)
     const rolesToEnsure = [
-      { Id: "bjbxsjd8e8dh", name: "State Agency", label: "SA", createdAt: now, updatedAt: now },
-      { Id: "kjoeuf8r04fvgf", name: "Ministry Admin", label: "MA", createdAt: now, updatedAt: now },
-      { Id: "cdkiur94f4jf04", name: "Cubastion Admin", label: "CA", createdAt: now, updatedAt: now },
-      { Id: "adminrole00001", name: "Admin", label: "Ad", createdAt: now, updatedAt: now },
+      { Id: "bjbxsjd8e8dh", name: "State Agency", label: "SA" },
+      { Id: "kjoeuf8r04fvgf", name: "Ministry Admin", label: "MA" },
+      { Id: "cdkiur94f4jf04", name: "Cubastion Admin", label: "CA" },
+      { Id: "adminrole00001", name: "Admin", label: "Ad" },
     ];
 
-    for (const role of rolesToEnsure) {
+    for (const roleDef of rolesToEnsure) {
       const [existing] = await queryInterface.sequelize.query(
-        `SELECT "Id" FROM "roles" WHERE "label" = '${role.label}'`
+        `SELECT "Id" FROM "roles" WHERE "label" = '${roleDef.label}'`
       );
       if (existing.length === 0) {
-        await queryInterface.bulkInsert("roles", [role]);
+        await queryInterface.bulkInsert("roles", [{
+          ...roleDef,
+          createdAt: now,
+          updatedAt: now
+        }]);
       }
     }
 
-    // 2. Define Missing Modules and Permissions
+    // 2. Fetch all target roles from DB to get their actual IDs (important for existing roles with different IDs)
+    const [allTargetRoles] = await queryInterface.sequelize.query(
+      `SELECT "Id", "label" FROM "roles" WHERE "label" IN ('Ad', 'SA', 'MA', 'CA')`
+    );
+
+    const getRoleIdByLabel = (label) => {
+      const role = allTargetRoles.find(r => r.label === label);
+      return role ? role.Id : null;
+    };
+
+    // 3. Define Missing Modules and Permissions
     const modulesToEnsure = [
        { name: "Announcements", slug: "announcements", icon: "announcement", order: 13 }
     ];
@@ -38,7 +52,10 @@ module.exports = {
     }
 
     const [allModules] = await queryInterface.sequelize.query(`SELECT "Id", "slug" FROM "appModules"`);
-    const getModIdBySlug = (slug) => allModules.find(m => m.slug === slug).Id;
+    const getModIdBySlug = (slug) => {
+      const m = allModules.find(m => m.slug === slug);
+      return m ? m.Id : null;
+    };
 
     const permsToEnsure = [
       // Vouchers
@@ -55,32 +72,27 @@ module.exports = {
     ];
 
     for (const perm of permsToEnsure) {
+       if (!perm.moduleId) continue;
        const [existing] = await queryInterface.sequelize.query(`SELECT "Id" FROM "appPermissions" WHERE "slug" = '${perm.slug}'`);
        if (existing.length === 0) {
           await queryInterface.bulkInsert("appPermissions", [{ Id: randomId(), ...perm, isActive: true, createdAt: now, updatedAt: now }]);
        }
     }
 
-    // 3. Fetch all target roles IDs
-    const [targetRoles] = await queryInterface.sequelize.query(
-      `SELECT "Id", "label" FROM "roles" WHERE "label" IN ('Ad', 'SA', 'MA', 'CA')`
-    );
-
-    // 4. Fetch all modules and permissions
+    // 4. Fetch all modules and permissions from DB
     const [modules] = await queryInterface.sequelize.query(`SELECT "Id" FROM "appModules"`);
     const [permissions] = await queryInterface.sequelize.query(`SELECT "Id", "moduleId" FROM "appPermissions"`);
 
     const rolePermissionsRecords = [];
 
-    console.log(`Granting full access to roles: ${targetRoles.map(r => r.label).join(", ")}`);
+    console.log(`Granting full access to roles: ${allTargetRoles.map(r => r.label).join(", ")}`);
 
-    for (const role of targetRoles) {
+    for (const role of allTargetRoles) {
       for (const module of modules) {
         const modulePerms = permissions.filter(p => p.moduleId === module.Id);
         
         if (modulePerms.length > 0) {
           for (const perm of modulePerms) {
-            // Check if this specific permission is already assigned to this role
             const [existing] = await queryInterface.sequelize.query(
               `SELECT "Id" FROM "rolePermissions" WHERE "roleId" = '${role.Id}' AND "moduleId" = '${module.Id}' AND "permissionId" = '${perm.Id}'`
             );
@@ -97,7 +109,6 @@ module.exports = {
             }
           }
         } else {
-          // If no specific permissions are defined for a module, ensure the role has at least module/screen access (view only)
           const [existing] = await queryInterface.sequelize.query(
             `SELECT "Id" FROM "rolePermissions" WHERE "roleId" = '${role.Id}' AND "moduleId" = '${module.Id}' AND "permissionId" IS NULL`
           );
@@ -123,16 +134,17 @@ module.exports = {
       console.log("All target roles already have full access permissions.");
     }
 
-    // 5. Update specific users to their correct roles based on server analysis
-    console.log("Updating 'admin' user to 'Ad' role...");
-    await queryInterface.sequelize.query(
-      `UPDATE "users" SET "roleId" = 'adminrole00001' WHERE "username" = 'admin'`
-    );
+    // 5. Update specific 'admin' user to the actual 'Ad' role ID found in DB
+    const adminRoleId = getRoleIdByLabel("Ad");
+    if (adminRoleId) {
+      console.log(`Updating 'admin' user to 'Ad' role (Id: ${adminRoleId})...`);
+      await queryInterface.sequelize.query(
+        `UPDATE "users" SET "roleId" = '${adminRoleId}' WHERE "username" = 'admin'`
+      );
+    } else {
+      console.warn("Could not find 'Ad' role to assign to 'admin' user.");
+    }
   },
 
-  async down(queryInterface, Sequelize) {
-    // Safe down: Only remove permissions for these roles if necessary, 
-    // but typically we don't want to accidentally remove manually assigned perms.
-    // For this seeder, we leave down as no-op or specific deletion.
-  }
+  async down(queryInterface, Sequelize) {}
 };

@@ -12,7 +12,7 @@ const getPermissionsConfig = async (req, res) => {
         return resFound(res, config);
     } catch (error) {
         console.error(error);
-        return resServerError(res, error);
+        return res.status(500).json({ status: "error", message: error.message || "Server Error", error: error });
     }
 };
 
@@ -28,7 +28,7 @@ const getRolePermissions = async (req, res) => {
         return resFound(res, permissions);
     } catch (error) {
         console.error(error);
-        return resServerError(res, error);
+        return res.status(500).json({ status: "error", message: error.message || "Server Error", error: error });
     }
 };
 
@@ -38,14 +38,17 @@ const getRolePermissions = async (req, res) => {
 const updateRolePermissions = async (req, res) => {
     try {
         const { roleId } = req.query;
-        const { permissionsData } = req.body;
-        if (!roleId) return res.status(400).json({ status: "error", message: "roleId is required" });
+        const { data, permissionsData } = req.body;
+        const finalData = data || permissionsData;
 
-        const result = await rolePermissionService.updateRolePermissions(roleId, permissionsData);
+        if (!roleId) return res.status(400).json({ status: "error", message: "roleId is required" });
+        if (!finalData) return res.status(400).json({ status: "error", message: "Payload 'data' or 'permissionsData' is required" });
+
+        const result = await rolePermissionService.updateRolePermissions(roleId, finalData);
         return resDocUpdated(res, result);
     } catch (error) {
         console.error(error);
-        return resServerError(res, error);
+        return res.status(500).json({ status: "error", message: error.message || "Server Error", error: error });
     }
 };
 
@@ -60,7 +63,7 @@ const createRole = async (req, res) => {
         return resDocUpdated(res, result);
     } catch (error) {
         console.error(error);
-        return resServerError(res, error);
+        return res.status(500).json({ status: "error", message: error.message || "Server Error", error: error });
     }
 };
 
@@ -73,7 +76,7 @@ const createModule = async (req, res) => {
         return resDocUpdated(res, result);
     } catch (error) {
         console.error(error);
-        return resServerError(res, error);
+        return res.status(500).json({ status: "error", message: error.message || "Server Error", error: error });
     }
 };
 
@@ -86,7 +89,63 @@ const createPermission = async (req, res) => {
         return resDocUpdated(res, result);
     } catch (error) {
         console.error(error);
-        return resServerError(res, error);
+        return res.status(500).json({ status: "error", message: error.message || "Server Error", error: error });
+    }
+};
+
+/**
+ * Fetch all roles.
+ */
+const getRoles = async (req, res) => {
+    try {
+        const roles = await rolePermissionService.getAllRoles();
+        return resFound(res, roles);
+    } catch (error) {
+        console.error(error);
+        return res.status(500).json({ status: "error", message: error.message || "Server Error", error: error });
+    }
+};
+
+/**
+ * Fetch all modules.
+ */
+const getModules = async (req, res) => {
+    try {
+        const modules = await rolePermissionService.getAllModules();
+        return resFound(res, modules);
+    } catch (error) {
+        console.error(error);
+        return res.status(500).json({ status: "error", message: error.message || "Server Error", error: error });
+    }
+};
+
+/**
+ * Fetch permissions for a specific module.
+ */
+const getPermissions = async (req, res) => {
+    try {
+        const { moduleId } = req.query;
+        const permissions = await rolePermissionService.getPermissionsByModule(moduleId);
+        return resFound(res, permissions);
+    } catch (error) {
+        console.error(error);
+        return res.status(500).json({ status: "error", message: error.message || "Server Error", error: error });
+    }
+};
+
+/**
+ * Get consolidated Role Matrix (UI Ready).
+ */
+const getRoleFullMatrix = async (req, res) => {
+    try {
+        const { roleId } = req.params;
+        if (!roleId) return res.status(400).json({ status: "error", message: "roleId is required" });
+
+        const result = await rolePermissionService.getRoleFullMatrix(roleId);
+        return resFound(res, result);
+    } catch (error) {
+        console.error(error);
+        return res.status(500).json({ status: "error", message: error.message || "Server Error", error: error });
     }
 };
 
@@ -97,4 +156,8 @@ module.exports = {
     createRole,
     createModule,
     createPermission,
+    getRoles,
+    getModules,
+    getPermissions,
+    getRoleFullMatrix,
 };

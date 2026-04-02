@@ -1,6 +1,7 @@
 "use strict";
 
-const { appModules, appPermissions, rolePermissions, roles } = require("../models");
+const { appModules, appPermissions, rolePermissions, roles, users } = require("../models");
+const utils = require("../utils/generateUniqueId");
 
 /**
  * Get the master configuration of all modules and their available permissions.
@@ -18,6 +19,46 @@ const getPermissionsConfig = async () => {
         ],
         order: [["order", "ASC"]],
     });
+};
+
+/**
+ * Get the full matrix for a specific role (UI-optimized).
+ * Returns Role Info + User Count + All Modules/Permissions with isAssigned flag.
+ */
+const getRoleFullMatrix = async (roleId) => {
+    const role = await roles.findByPk(roleId);
+    if (!role) throw new Error("Role not found");
+
+    const userCount = await users.count({ where: { roleId } });
+    const config = await getPermissionsConfig();
+    const assignments = await rolePermissions.findAll({ where: { roleId } });
+
+    const matrix = config.map(mod => {
+        const modJson = mod.toJSON();
+        const modAssignments = assignments.filter(a => a.moduleId === mod.Id);
+        
+        // Screen Access: True if there is at least one entry for this module
+        const hasScreenAccess = modAssignments.length > 0;
+
+        return {
+            ...modJson,
+            hasScreenAccess,
+            permissions: (modJson.permissions || []).map(p => ({
+                ...p,
+                isAssigned: modAssignments.some(a => a.permissionId === p.Id)
+            }))
+        };
+    });
+
+    return {
+        role: {
+            Id: role.Id,
+            name: role.name,
+            label: role.label,
+            userCount
+        },
+        matrix
+    };
 };
 
 /**
@@ -44,13 +85,34 @@ const updateRolePermissions = async (roleId, data) => {
     const recordsToInsert = [];
     for (const item of data) {
         if (item.screenAccess) {
+            // Verify module exists
+            const mod = await appModules.findByPk(item.moduleId);
+            if (!mod) {
+                throw new Error(`Module ID ${item.moduleId} not found`);
+            }
+
             if (item.permissionIds && item.permissionIds.length > 0) {
                 for (const permId of item.permissionIds) {
-                    recordsToInsert.push({ roleId, moduleId: item.moduleId, permissionId: permId });
+                    // Verify permission existence and link to module
+                    const perm = await appPermissions.findOne({ where: { Id: permId, moduleId: item.moduleId } });
+                    if (!perm) {
+                        throw new Error(`Permission ID ${permId} not found or doesn't belong to module ${item.moduleId}`);
+                    }
+                    recordsToInsert.push({ 
+                        Id: utils.genrateUUI(), 
+                        roleId, 
+                        moduleId: item.moduleId, 
+                        permissionId: permId 
+                    });
                 }
             } else {
                 // If screenAccess is true but no permissionIds, it's a "view only" access to the screen
-                recordsToInsert.push({ roleId, moduleId: item.moduleId, permissionId: null });
+                recordsToInsert.push({ 
+                    Id: utils.genrateUUI(), 
+                    roleId, 
+                    moduleId: item.moduleId, 
+                    permissionId: null 
+                });
             }
         }
     }
@@ -92,10 +154,43 @@ const createPermission = async (data) => {
     });
 };
 
+/**
+ * Get all roles.
+ */
+const getAllRoles = async () => {
+    return await roles.findAll({
+        order: [["label", "ASC"]],
+    });
+};
+
+/**
+ * Get all application modules.
+ */
+const getAllModules = async () => {
+    return await appModules.findAll({
+        order: [["order", "ASC"]],
+    });
+};
+
+/**
+ * Get all permissions or filtered by specific module.
+ */
+const getPermissionsByModule = async (moduleId) => {
+    const where = moduleId ? { moduleId } : {};
+    return await appPermissions.findAll({
+        where,
+        order: [["name", "ASC"]],
+    });
+};
+
 module.exports = {
     getPermissionsConfig,
+    getRoleFullMatrix,
     getRolePermissions,
     updateRolePermissions,
     createModule,
     createPermission,
+    getAllRoles,
+    getAllModules,
+    getPermissionsByModule,
 };

@@ -367,6 +367,26 @@ class PfmsController {
             res.status(500).json({ status: 500, message: 'Internal server error', error: error.message });
         }
     }
+    async updateProjectId(req, res) {
+        try {
+            const id = req.query.id;
+            const projectUniqueId = req.body.projectUniqueId || req.body.projectId;
+
+            if (!id || !projectUniqueId) {
+                return res.status(400).json({ status: 400, message: 'Row ID and Project identifier (projectId) are required' });
+            }
+
+            const updated = await pfmsService.updateProjectId(id, projectUniqueId);
+            res.status(200).json({
+                status: 200,
+                message: 'Project ID updated successfully for PFMS row',
+                data: updated
+            });
+        } catch (error) {
+            console.error('Error updating project ID for PFMS raw data:', error);
+            res.status(500).json({ status: 500, message: error.message || 'Internal server error' });
+        }
+    }
 }
 
 module.exports = new PfmsController();

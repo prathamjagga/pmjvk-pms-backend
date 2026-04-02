@@ -91,6 +91,15 @@ class PfmsService {
                     model: db.users,
                     as: 'uploader',
                     attributes: ['Id', 'name']
+                },
+                {
+                    model: db.projects,
+                    as: 'project',
+                    attributes: ['Id', 'projectUniqueId'],
+                    include: [
+                        { model: db.states, as: 'state', attributes: ['name'] },
+                        { model: db.districts, as: 'district', attributes: ['name'] }
+                    ]
                 }
             ],
             limit: parseInt(limit, 10),
@@ -132,13 +141,21 @@ class PfmsService {
         
         const finalRows = rows.map(r => {
             const mapped = voucherMap[r.unique_txn_id] || {};
+            const rowJson = r.toJSON();
+            
+            // Prioritize the direct linkage in pfmsData
+            const hasDirectLink = !!rowJson.project;
+            const projId = hasDirectLink ? rowJson.project.projectUniqueId : (mapped.projectId || '');
+            const stName = hasDirectLink ? (rowJson.project.state?.name || rowJson.stateName) : (mapped.stateName || rowJson.stateName || '');
+            const distName = hasDirectLink ? (rowJson.project.district?.name || rowJson.districtName) : (mapped.districtName || rowJson.districtName || '');
+
             try {
-                const rowJson = r.toJSON();
+                const { projectId, ...rest } = rowJson;
                 return {
-                    ...rowJson,
-                    projectId: mapped.projectId || '',
-                    stateName: mapped.stateName || rowJson.stateName || '',
-                    districtName: mapped.districtName || rowJson.districtName || ''
+                    ...rest,
+                    projectUniqueId: projId,
+                    stateName: stName,
+                    districtName: distName
                 };
             } catch (e) {
                 console.error(`Error processing row ${r.unique_txn_id}:`, e);
@@ -358,6 +375,35 @@ class PfmsService {
             ],
             order: [['createdAt', 'DESC']]
         });
+    }
+    async updateProjectId(id, identifier) {
+        const record = await db.pfmsData.findByPk(id);
+        if (!record) {
+            throw new Error(`PFMS Record with ID ${id} not found`);
+        }
+
+        // Smart lookup: check Id, projectUniqueId, or projectName
+        let project = await db.projects.findByPk(identifier);
+        
+        if (!project) {
+            project = await db.projects.findOne({ where: { projectUniqueId: identifier } });
+        }
+
+        if (!project) {
+            project = await db.projects.findOne({ where: { projectName: identifier } });
+        }
+
+        if (!project) {
+            throw new Error(`Project matching "${identifier}" not found`);
+        }
+
+        record.projectId = project.projectUniqueId;
+        const saved = await record.save();
+        const { projectId, ...rest } = saved.toJSON();
+        return {
+            ...rest,
+            projectUniqueId: project.projectUniqueId
+        };
     }
 }
 

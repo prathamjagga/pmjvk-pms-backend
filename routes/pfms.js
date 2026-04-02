@@ -15,5 +15,6 @@ routes.get("/list", checkPermission("monitoring-evaluation", "view_monitoring"),
 routes.get("/list-grouped-by-state-payment-file", checkPermission("monitoring-evaluation", "view_monitoring"), pfmsController.getListGroupedByStatePaymentFile);
 routes.get("/summary-list", checkPermission("monitoring-evaluation", "view_monitoring"), pfmsController.getSummaryList);
 routes.get("/download-summary", checkPermission("monitoring-evaluation", "view_monitoring"), pfmsController.downloadSummaryCsv);
+routes.post("/update-project", checkPermission("monitoring-evaluation", "submit_evaluation"), pfmsController.updateProjectId);
 
 module.exports = routes;

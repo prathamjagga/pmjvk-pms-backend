@@ -41,8 +41,26 @@ const updateRolePermissions = async (req, res) => {
         const { data, permissionsData } = req.body;
         const finalData = data || permissionsData;
 
-        if (!roleId) return res.status(400).json({ status: "error", message: "roleId is required" });
-        if (!finalData) return res.status(400).json({ status: "error", message: "Payload 'data' or 'permissionsData' is required" });
+        if (!roleId || roleId.trim() === "") {
+            return res.status(400).json({ status: "error", message: "roleId is required and cannot be empty" });
+        }
+        if (!finalData) {
+            return res.status(400).json({ status: "error", message: "Payload 'data' or 'permissionsData' is required" });
+        }
+        
+        // Validate data structure
+        if (!Array.isArray(finalData)) {
+            return res.status(400).json({ status: "error", message: "Data must be an array" });
+        }
+        
+        for (const item of finalData) {
+            if (!item.moduleId || item.moduleId.trim() === "") {
+                return res.status(400).json({ status: "error", message: "Each item must have a valid moduleId" });
+            }
+            if (typeof item.screenAccess !== "boolean") {
+                return res.status(400).json({ status: "error", message: "Each item must have screenAccess as boolean" });
+            }
+        }
 
         const result = await rolePermissionService.updateRolePermissions(roleId, finalData);
         return resDocUpdated(res, result);
@@ -58,8 +76,8 @@ const updateRolePermissions = async (req, res) => {
 const createRole = async (req, res) => {
     try {
         const db = require("../models");
-        const { name, label } = req.body;
-        const result = await db.roles.create({ name, label });
+        const { name, label, description } = req.body;
+        const result = await db.roles.create({ name, label, description });
         return resDocUpdated(res, result);
     } catch (error) {
         console.error(error);

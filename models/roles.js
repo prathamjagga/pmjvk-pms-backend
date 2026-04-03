@@ -32,6 +32,11 @@ module.exports = (sequelize, DataTypes) => {
                 unique: true,
                 // e.g. "Field Officer", "District Officer", "State Officer", "Admin", "Central Officer"
             },
+
+            description: {
+                type: DataTypes.TEXT,
+                allowNull: true,
+            },
         },
         {
             sequelize,

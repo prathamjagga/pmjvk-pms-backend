@@ -55,6 +55,7 @@ const getRoleFullMatrix = async (roleId) => {
             Id: role.Id,
             name: role.name,
             label: role.label,
+            description: role.description,
             userCount
         },
         matrix
@@ -74,25 +75,44 @@ const getRolePermissions = async (roleId) => {
  * Update permissions for a specific role (Bulk update).
  */
 const updateRolePermissions = async (roleId, data) => {
-    const role = await roles.findByPk(roleId);
-    if (!role) {
-        throw new Error("Role not found");
+    console.log(`[updateRolePermissions] Starting update for roleId: ${roleId}`);
+    console.log(`[updateRolePermissions] Received data:`, JSON.stringify(data, null, 2));
+
+    // Validate input
+    if (!roleId || roleId.toString().trim() === "") {
+        throw new Error("Invalid roleId provided");
     }
 
-    // Clear existing permissions for this role
-    await rolePermissions.destroy({ where: { roleId } });
+    const role = await roles.findByPk(roleId);
+    if (!role) {
+        throw new Error(`Role not found for roleId: ${roleId}`);
+    }
+    console.log(`[updateRolePermissions] Found role: ${role.name}`);
+
+    // Extract module IDs being updated
+    const moduleIdsToUpdate = data.map(item => item.moduleId);
+    console.log(`[updateRolePermissions] Modules being updated:`, moduleIdsToUpdate);
+
+    // Clear existing permissions ONLY for modules being updated (preserve other modules' permissions)
+    await rolePermissions.destroy({ where: { roleId, moduleId: moduleIdsToUpdate } });
+    console.log(`[updateRolePermissions] Cleared existing permissions ONLY for specified modules`);
 
     const recordsToInsert = [];
     for (const item of data) {
+        console.log(`[updateRolePermissions] Processing module: ${item.moduleId}, screenAccess: ${item.screenAccess}`);
+        
         if (item.screenAccess) {
             // Verify module exists
+            console.log(`[updateRolePermissions] Verifying module existence for moduleId: ${item.moduleId}`);
             const mod = await appModules.findByPk(item.moduleId);
             if (!mod) {
-                throw new Error(`Module ID ${item.moduleId} not found`);
+                throw new Error(`Module ID ${item.moduleId} not found in database`);
             }
+            console.log(`[updateRolePermissions] Found module: ${mod.name}`);
 
             if (item.permissionIds && item.permissionIds.length > 0) {
                 for (const permId of item.permissionIds) {
+                    console.log(`[updateRolePermissions] Verifying permission ${permId} for module ${item.moduleId}`);
                     // Verify permission existence and link to module
                     const perm = await appPermissions.findOne({ where: { Id: permId, moduleId: item.moduleId } });
                     if (!perm) {
@@ -107,6 +127,7 @@ const updateRolePermissions = async (roleId, data) => {
                 }
             } else {
                 // If screenAccess is true but no permissionIds, it's a "view only" access to the screen
+                console.log(`[updateRolePermissions] Adding screen-only access for module ${item.moduleId}`);
                 recordsToInsert.push({ 
                     Id: utils.genrateUUI(), 
                     roleId, 
@@ -117,11 +138,14 @@ const updateRolePermissions = async (roleId, data) => {
         }
     }
 
+    console.log(`[updateRolePermissions] Preparing to insert ${recordsToInsert.length} permission records`);
+    
     if (recordsToInsert.length > 0) {
         await rolePermissions.bulkCreate(recordsToInsert);
+        console.log(`[updateRolePermissions] Successfully inserted ${recordsToInsert.length} permission records`);
     }
 
-    return { message: "Role permissions updated successfully" };
+    return { message: "Role permissions updated successfully", recordCount: recordsToInsert.length };
 };
 
 /**
@@ -195,6 +219,7 @@ const updateRole = async (roleId, data) => {
     return await role.update({
         name: data.name || role.name,
         label: data.label || role.label,
+        description: data.description !== undefined ? data.description : role.description,
     });
 };
 

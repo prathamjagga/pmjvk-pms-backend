@@ -108,7 +108,7 @@ class PfmsService {
                 {
                     model: db.projects,
                     as: 'project',
-                    attributes: ['Id', 'projectUniqueId'],
+                    attributes: ['Id', 'projectUniqueId', 'stateId'],
                     include: [
                         { model: db.states, as: 'state', attributes: ['name'] },
                         { model: db.districts, as: 'district', attributes: ['name'] }
@@ -156,20 +156,17 @@ class PfmsService {
             const mapped = voucherMap[r.unique_txn_id] || {};
             const rowJson = r.toJSON();
             
-            // Prioritize the direct linkage in pfmsData
             const hasDirectLink = !!rowJson.project;
             const projId = hasDirectLink ? rowJson.project.projectUniqueId : (mapped.projectId || '');
-            const stName = hasDirectLink ? (rowJson.project.state?.name || rowJson.stateName) : (mapped.stateName || rowJson.stateName || '');
-            const distName = hasDirectLink ? (rowJson.project.district?.name || rowJson.districtName) : (mapped.districtName || rowJson.districtName || '');
-
+            
             try {
                 const { projectId, ...rest } = rowJson;
                 return {
                     ...rest,
+                    projectId: projId,
                     projectUniqueId: projId,
-                    stateName: stName,
-                    stateId: r.stateId || (hasDirectLink ? rowJson.project.stateId : (mapped.stateId || null)),
-                    districtName: distName
+                    linkedProjectStateName: hasDirectLink ? rowJson.project.state?.name : (mapped.stateName || ''),
+                    linkedProjectDistrictName: hasDirectLink ? rowJson.project.district?.name : (mapped.districtName || '')
                 };
             } catch (e) {
                 console.error(`Error processing row ${r.unique_txn_id}:`, e);
@@ -242,10 +239,9 @@ class PfmsService {
             return {
                 ...rowJson,
                 projectId,
-                projectName: mapped.projectName || '',
-                stateName: mapped.stateName || rowJson.stateName || '',
-                stateId: r.stateId || mapped.stateId || '',
-                districtName: mapped.districtName || rowJson.districtName || '',
+                linkedProjectName: mapped.projectName || '',
+                linkedProjectStateName: mapped.stateName || '',
+                linkedProjectDistrictName: mapped.districtName || '',
                 totalProjectCost: mapped.totalProjectCost,
                 centralShare: mapped.centralShare,
                 maxEligibleAmt: mapped.maxEligibleAmt,
@@ -415,9 +411,10 @@ class PfmsService {
 
         record.projectId = project.projectUniqueId;
         const saved = await record.save();
-        const { projectId, ...rest } = saved.toJSON();
+        
+        const rowJson = saved.toJSON();
         return {
-            ...rest,
+            ...rowJson,
             projectUniqueId: project.projectUniqueId
         };
     }

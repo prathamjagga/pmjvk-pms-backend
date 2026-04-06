@@ -29,9 +29,9 @@ routes.post("/", authMiddleware, checkPermission("vouchers", "add_voucher"), upl
 // Get all vouchers
 routes.get("/", authMiddleware, checkPermission("vouchers", "view_vouchers"), voucherController.getAllVouchers);
 
-// Sparsh dashboard records (placeholder)
-routes.get("/sparsh-dashboard-records", authMiddleware, voucherController.getSparshDashboardRecords);
-routes.get("/sparsh-dashboard-counts", authMiddleware, voucherController.getSparshDashboardCounts);
+// Sparsh dashboard records
+routes.get("/sparsh-dashboard-records", authMiddleware, checkPermission("vouchers", "view_vouchers"), voucherController.getSparshDashboardRecords);
+routes.get("/sparsh-dashboard-counts", authMiddleware, checkPermission("vouchers", "view_vouchers"), voucherController.getSparshDashboardCounts);
 
 // Download vouchers in Excel format
 routes.get("/download/excel", authMiddleware, checkPermission("vouchers", "view_vouchers"), voucherController.downloadVouchersExcel);

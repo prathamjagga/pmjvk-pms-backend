@@ -33,7 +33,7 @@ routes.get("/list", checkPermission("project-onboarding", "view_projects_onboard
 routes.get("/financial-info", checkPermission("project-onboarding", "view_projects_onboarding"), projectController.getProjectFinancialInfo);
 
 // Project milestones by projectId
-routes.get("/milestones", authMiddleware, projectController.getProjectMilestones);
+routes.get("/milestones", authMiddleware, checkPermission("project-onboarding", "view_projects_onboarding"), projectController.getProjectMilestones);
 
 // New route for returning incomplete projects by state
 routes.get("/getProjectByState", checkPermission("project-onboarding", "view_projects_onboarding"), projectController.getIncompleteProjectsByState);

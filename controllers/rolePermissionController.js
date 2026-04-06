@@ -264,6 +264,20 @@ const updatePermission = async (req, res) => {
     }
 };
 
+/**
+ * Get permissions for the currently authenticated user.
+ */
+const getUserPermissions = async (req, res) => {
+    try {
+        const userId = req.user.userId;
+        const result = await rolePermissionService.getUserPermissions(userId);
+        return resFound(res, result);
+    } catch (error) {
+        console.error(error);
+        return res.status(500).json({ status: "error", message: error.message || "Server Error", error: error });
+    }
+};
+
 module.exports = {
     getPermissionsConfig,
     getRolePermissions,
@@ -281,4 +295,5 @@ module.exports = {
     deleteModule,
     updatePermission,
     deletePermission,
+    getUserPermissions,
 };

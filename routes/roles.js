@@ -12,6 +12,9 @@ router.use(authMiddleware);
 // 1. Get the master list of all modules and permissions (the UI matrix)
 router.get("/permissions-config", checkPermission("roles-admin", "view_roles"), rolePermissionController.getPermissionsConfig);
 
+// 2. Get permissions for the CURRENT authenticated user (for frontend UI filtering)
+router.get("/me/permissions", rolePermissionController.getUserPermissions);
+
 // 2. Role-based Permissions Configuration
 router.get("/role-permissions", checkPermission("roles-admin", "view_roles"), rolePermissionController.getRolePermissions);
 router.post("/role-permissions", checkPermission("roles-admin", "assign_permissions"), rolePermissionController.updateRolePermissions);

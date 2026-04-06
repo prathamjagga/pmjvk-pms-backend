@@ -90,11 +90,11 @@ const updateRolePermissions = async (roleId, data) => {
     }
     console.log(`[updateRolePermissions] Found role: ${role.name}`);
 
-    const recordsToInsert = [];
+    const targetPermissions = [];
     const resolvedModuleIds = new Set();
     const modulesBeingUpdated = [];
 
-    // Step 1: Pre-resolve all modules and their permissions
+    // Step 1: Pre-resolve all modules and their permissions from input
     for (const item of data) {
         console.log(`[updateRolePermissions] Resolving module: ${item.moduleId}`);
         
@@ -142,18 +142,17 @@ const updateRolePermissions = async (roleId, data) => {
                         throw new Error(`Permission ID ${permId} not found or doesn't belong to module ${mod.name}`);
                     }
                     
-                    recordsToInsert.push({ 
-                        Id: utils.genrateUUI(), 
+                    targetPermissions.push({ 
                         roleId, 
                         moduleId: actualModuleId, 
-                        permissionId: perm.Id 
+                        permissionId: perm.Id,
+                        permissionName: perm.name // helper for summary
                     });
                     moduleSummary.permissions.push(perm.name);
                 }
             } else {
-                // If screenAccess is true but no permissionIds, it's a "view only" access to the screen
-                recordsToInsert.push({ 
-                    Id: utils.genrateUUI(), 
+                // Screen-only access
+                targetPermissions.push({ 
                     roleId, 
                     moduleId: actualModuleId, 
                     permissionId: null 
@@ -163,27 +162,70 @@ const updateRolePermissions = async (roleId, data) => {
         }
     }
 
-    // Step 2: Clear existing permissions ONLY for modules being updated
     const finalModuleIdsArray = Array.from(resolvedModuleIds);
-    console.log(`[updateRolePermissions] Clearing existing permissions for modules:`, finalModuleIdsArray);
-    
-    await rolePermissions.destroy({ 
-        where: { 
-            roleId, 
-            moduleId: finalModuleIdsArray 
-        } 
+
+    // Step 2: Fetch existing permissions for these modules
+    const existingPermissions = await rolePermissions.findAll({
+        where: {
+            roleId,
+            moduleId: finalModuleIdsArray
+        }
     });
 
-    // Step 3: Insert new permissions
-    console.log(`[updateRolePermissions] Preparing to insert ${recordsToInsert.length} permission records`);
-    if (recordsToInsert.length > 0) {
-        await rolePermissions.bulkCreate(recordsToInsert);
-        console.log(`[updateRolePermissions] Successfully inserted ${recordsToInsert.length} permission records`);
+    // Step 3: Compare and find what to Add and what to Remove
+    const toAdd = [];
+    const toRemoveIds = [];
+
+    // Find permissions to add
+    for (const target of targetPermissions) {
+        const alreadyExists = existingPermissions.find(exist => 
+            exist.moduleId === target.moduleId && 
+            exist.permissionId === target.permissionId
+        );
+        
+        if (!alreadyExists) {
+            toAdd.push({
+                Id: utils.genrateUUI(),
+                roleId: target.roleId,
+                moduleId: target.moduleId,
+                permissionId: target.permissionId
+            });
+        }
     }
+
+    // Find permissions to remove
+    for (const exist of existingPermissions) {
+        const stillShouldExist = targetPermissions.find(target => 
+            target.moduleId === exist.moduleId && 
+            target.permissionId === exist.permissionId
+        );
+        
+        if (!stillShouldExist) {
+            toRemoveIds.push(exist.Id);
+        }
+    }
+
+    // Step 4: Apply changes
+    if (toRemoveIds.length > 0) {
+        console.log(`[updateRolePermissions] Removing ${toRemoveIds.length} obsolete permission records...`);
+        await rolePermissions.destroy({ where: { Id: toRemoveIds } });
+    }
+
+    if (toAdd.length > 0) {
+        console.log(`[updateRolePermissions] Inserting ${toAdd.length} new permission records...`);
+        await rolePermissions.bulkCreate(toAdd);
+    }
+
+    console.log(`[updateRolePermissions] Sync complete. Added: ${toAdd.length}, Removed: ${toRemoveIds.length}`);
 
     return { 
         message: "Role permissions updated successfully", 
-        recordCount: recordsToInsert.length,
+        recordCount: targetPermissions.length,
+        changes: {
+            added: toAdd.length,
+            removed: toRemoveIds.length,
+            unchanged: targetPermissions.length - toAdd.length
+        },
         updatedPermissions: modulesBeingUpdated
     };
 };
@@ -325,11 +367,66 @@ const updatePermission = async (permissionId, data) => {
     });
 };
 
+/**
+ * Get consolidated permissions for a specific user.
+ * Used by the frontend to filter UI elements (sidebar, buttons).
+ */
+const getUserPermissions = async (userId) => {
+    const user = await users.findByPk(userId);
+    if (!user || !user.roleId) {
+        return { role: null, permissions: [] };
+    }
+
+    const roleData = await roles.findByPk(user.roleId);
+    
+    // Fetch all assignments for this role
+    const assignments = await rolePermissions.findAll({
+        where: { roleId: user.roleId },
+        include: [
+            { model: appModules, as: "module", where: { isActive: true } },
+            { model: appPermissions, as: "permission", where: { isActive: true }, required: false }
+        ]
+    });
+
+    // Group by module
+    const moduleMap = new Map();
+
+    for (const a of assignments) {
+        if (!a.module) continue;
+        
+        if (!moduleMap.has(a.moduleId)) {
+            moduleMap.set(a.moduleId, {
+                moduleName: a.module.name,
+                moduleSlug: a.module.slug,
+                moduleIcon: a.module.icon,
+                permissions: []
+            });
+        }
+
+        if (a.permission) {
+            moduleMap.get(a.moduleId).permissions.push({
+                name: a.permission.name,
+                slug: a.permission.slug
+            });
+        }
+    }
+
+    return {
+        role: {
+            Id: roleData.Id,
+            name: roleData.name,
+            label: roleData.label
+        },
+        permissions: Array.from(moduleMap.values())
+    };
+};
+
 module.exports = {
     getPermissionsConfig,
     getRoleFullMatrix,
     getRolePermissions,
     updateRolePermissions,
+    getUserPermissions,
     createModule,
     createPermission,
     getAllRoles,

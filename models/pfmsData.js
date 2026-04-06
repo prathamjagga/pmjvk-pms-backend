@@ -14,6 +14,10 @@ module.exports = (sequelize, DataTypes) => {
                 targetKey: "projectUniqueId",
                 as: "project",
             });
+            pfmsData.belongsTo(models.states, {
+                foreignKey: "stateId",
+                as: "state",
+            });
         }
     }
 
@@ -37,7 +41,8 @@ module.exports = (sequelize, DataTypes) => {
             net_amount: DataTypes.DECIMAL(20, 4),
             topup: DataTypes.DECIMAL(20, 4),
             uploadedBy: DataTypes.STRING(15),
-            projectId: DataTypes.STRING(30)
+            projectId: DataTypes.STRING(30),
+            stateId: DataTypes.STRING(15)
         },
         {
             sequelize,

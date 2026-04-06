@@ -1,6 +1,7 @@
 "use strict";
 
-const { appModules, appPermissions, rolePermissions, roles, users } = require("../models");
+const { appModules, appPermissions, rolePermissions, roles, users, Sequelize } = require("../models");
+const { Op } = require("sequelize");
 const utils = require("../utils/generateUniqueId");
 
 /**
@@ -102,19 +103,40 @@ const updateRolePermissions = async (roleId, data) => {
         console.log(`[updateRolePermissions] Processing module: ${item.moduleId}, screenAccess: ${item.screenAccess}`);
         
         if (item.screenAccess) {
-            // Verify module exists
+            // Verify module exists (allow by id, slug, or name)
             console.log(`[updateRolePermissions] Verifying module existence for moduleId: ${item.moduleId}`);
-            const mod = await appModules.findByPk(item.moduleId);
+            let mod = await appModules.findByPk(item.moduleId);
+            if (!mod) {
+                mod = await appModules.findOne({
+                    where: {
+                        [Op.or]: [
+                            { slug: item.moduleId },
+                            { name: item.moduleId },
+                        ],
+                    },
+                });
+            }
             if (!mod) {
                 throw new Error(`Module ID ${item.moduleId} not found in database`);
             }
-            console.log(`[updateRolePermissions] Found module: ${mod.name}`);
+            console.log(`[updateRolePermissions] Found module: ${mod.name} (Id: ${mod.Id})`);
 
             if (item.permissionIds && item.permissionIds.length > 0) {
                 for (const permId of item.permissionIds) {
                     console.log(`[updateRolePermissions] Verifying permission ${permId} for module ${item.moduleId}`);
                     // Verify permission existence and link to module
-                    const perm = await appPermissions.findOne({ where: { Id: permId, moduleId: item.moduleId } });
+                    let perm = await appPermissions.findOne({ where: { Id: permId, moduleId: mod.Id } });
+                    if (!perm) {
+                        perm = await appPermissions.findOne({
+                            where: {
+                                moduleId: mod.Id,
+                                [Op.or]: [
+                                    { slug: permId },
+                                    { name: permId },
+                                ],
+                            },
+                        });
+                    }
                     if (!perm) {
                         throw new Error(`Permission ID ${permId} not found or doesn't belong to module ${item.moduleId}`);
                     }
@@ -218,9 +240,54 @@ const updateRole = async (roleId, data) => {
 
     return await role.update({
         name: data.name || role.name,
-        label: data.label || role.label,
+        label: data.label || data.name || role.label || role.name,
         description: data.description !== undefined ? data.description : role.description,
     });
+};
+
+const deleteRole = async (roleId) => {
+    const role = await roles.findByPk(roleId);
+    if (!role) {
+        throw new Error("Role not found");
+    }
+    await rolePermissions.destroy({ where: { roleId } });
+    await role.destroy();
+    return { message: "Role deleted successfully" };
+};
+
+const updateModule = async (moduleId, data) => {
+    const module = await appModules.findByPk(moduleId);
+    if (!module) {
+        throw new Error("Module not found");
+    }
+    return await module.update({
+        name: data.name || module.name,
+        slug: data.slug || module.slug,
+        icon: data.icon || module.icon,
+        order: data.order !== undefined ? data.order : module.order,
+        isActive: data.isActive !== undefined ? data.isActive : module.isActive,
+    });
+};
+
+const deleteModule = async (moduleId) => {
+    const module = await appModules.findByPk(moduleId);
+    if (!module) {
+        throw new Error("Module not found");
+    }
+    await rolePermissions.destroy({ where: { moduleId } });
+    await appPermissions.destroy({ where: { moduleId } });
+    await module.destroy();
+    return { message: "Module deleted successfully" };
+};
+
+const deletePermission = async (permissionId) => {
+    const permission = await appPermissions.findByPk(permissionId);
+    if (!permission) {
+        throw new Error("Permission not found");
+    }
+    await rolePermissions.destroy({ where: { permissionId } });
+    await permission.destroy();
+    return { message: "Permission deleted successfully" };
 };
 
 /**
@@ -251,5 +318,9 @@ module.exports = {
     getAllModules,
     getPermissionsByModule,
     updateRole,
+    deleteRole,
+    updateModule,
+    deleteModule,
     updatePermission,
+    deletePermission,
 };

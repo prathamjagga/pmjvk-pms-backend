@@ -20,6 +20,7 @@ router.put("/role-permissions", checkPermission("roles-admin", "assign_permissio
 // 3. Role Management
 router.post("/", checkPermission("roles-admin", "manage_roles"), rolePermissionController.createRole);
 router.put("/:roleId", checkPermission("roles-admin", "manage_roles"), rolePermissionController.updateRole);
+router.delete("/:roleId", checkPermission("roles-admin", "manage_roles"), rolePermissionController.deleteRole);
 
 // 4. Dynamic Module & Permission Management
 router.get("/list", checkPermission("roles-admin", "view_roles"), rolePermissionController.getRoles);
@@ -28,7 +29,11 @@ router.get("/permissions-list", checkPermission("roles-admin", "view_roles"), ro
 router.get("/full-matrix/:roleId", checkPermission("roles-admin", "view_roles"), rolePermissionController.getRoleFullMatrix);
 
 router.post("/modules", checkPermission("roles-admin", "manage_roles"), rolePermissionController.createModule);
+router.put("/modules/:moduleId", checkPermission("roles-admin", "manage_roles"), rolePermissionController.updateModule);
+router.delete("/modules/:moduleId", checkPermission("roles-admin", "manage_roles"), rolePermissionController.deleteModule);
+
 router.post("/permissions", checkPermission("roles-admin", "manage_roles"), rolePermissionController.createPermission);
 router.put("/permissions/:permissionId", checkPermission("roles-admin", "manage_roles"), rolePermissionController.updatePermission);
+router.delete("/permissions/:permissionId", checkPermission("roles-admin", "manage_roles"), rolePermissionController.deletePermission);
 
 module.exports = router;

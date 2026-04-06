@@ -77,7 +77,8 @@ const createRole = async (req, res) => {
     try {
         const db = require("../models");
         const { name, label, description } = req.body;
-        const result = await db.roles.create({ name, label, description });
+        const roleLabel = label || name;
+        const result = await db.roles.create({ name, label: roleLabel, description });
         return resDocUpdated(res, result);
     } catch (error) {
         console.error(error);
@@ -184,6 +185,70 @@ const updateRole = async (req, res) => {
 };
 
 /**
+ * Delete an existing role.
+ */
+const deleteRole = async (req, res) => {
+    try {
+        const { roleId } = req.params;
+        if (!roleId) return res.status(400).json({ status: "error", message: "roleId is required" });
+
+        const result = await rolePermissionService.deleteRole(roleId);
+        return resDocUpdated(res, result);
+    } catch (error) {
+        console.error(error);
+        return res.status(500).json({ status: "error", message: error.message || "Server Error", error: error });
+    }
+};
+
+/**
+ * Update an existing module.
+ */
+const updateModule = async (req, res) => {
+    try {
+        const { moduleId } = req.params;
+        if (!moduleId) return res.status(400).json({ status: "error", message: "moduleId is required" });
+
+        const result = await rolePermissionService.updateModule(moduleId, req.body);
+        return resDocUpdated(res, result);
+    } catch (error) {
+        console.error(error);
+        return res.status(500).json({ status: "error", message: error.message || "Server Error", error: error });
+    }
+};
+
+/**
+ * Delete an existing module.
+ */
+const deleteModule = async (req, res) => {
+    try {
+        const { moduleId } = req.params;
+        if (!moduleId) return res.status(400).json({ status: "error", message: "moduleId is required" });
+
+        const result = await rolePermissionService.deleteModule(moduleId);
+        return resDocUpdated(res, result);
+    } catch (error) {
+        console.error(error);
+        return res.status(500).json({ status: "error", message: error.message || "Server Error", error: error });
+    }
+};
+
+/**
+ * Delete an existing permission.
+ */
+const deletePermission = async (req, res) => {
+    try {
+        const { permissionId } = req.params;
+        if (!permissionId) return res.status(400).json({ status: "error", message: "permissionId is required" });
+
+        const result = await rolePermissionService.deletePermission(permissionId);
+        return resDocUpdated(res, result);
+    } catch (error) {
+        console.error(error);
+        return res.status(500).json({ status: "error", message: error.message || "Server Error", error: error });
+    }
+};
+
+/**
  * Update an existing permission.
  */
 const updatePermission = async (req, res) => {
@@ -211,5 +276,9 @@ module.exports = {
     getPermissions,
     getRoleFullMatrix,
     updateRole,
+    deleteRole,
+    updateModule,
+    deleteModule,
     updatePermission,
+    deletePermission,
 };

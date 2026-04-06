@@ -3,22 +3,35 @@ const { Sequelize } = require('sequelize');
 
 class PfmsService {
     async processCsvData(rows, userId) {
+        // Fetch all states for mapping
+        const states = await db.states.findAll();
+        const stateMap = {};
+        states.forEach(s => {
+            stateMap[s.name.toLowerCase().trim()] = s.Id;
+        });
+
         // Prepare bulk insert data
-        const dataToInsert = rows.map(row => ({
-            stateName: row.stateName,
-            districtName: row.districtName,
-            unique_txn_id: row.unique_txn_id,
-            beneficiary_name: row.beneficiary_name,
-            account_no: row.account_no,
-            ifsc_code: row.ifsc_code,
-            payment_file_name: row.payment_file_name,
-            bill_date_pfms: this.formatDate(row.bill_date_pfms),
-            gross_amount: parseFloat(row.gross_amount && row.gross_amount.replace ? row.gross_amount.replace(/,/g, '') : row.gross_amount) || 0,
-            net_amount: parseFloat(row.net_amount && row.net_amount.replace ? row.net_amount.replace(/,/g, '') : row.net_amount) || 0,
-            topup: parseFloat(row.topup && row.topup.replace ? row.topup.replace(/,/g, '') : row.topup) || 0,
-            uploadedBy: userId,
-            _debugHeaders: row._debugHeaders
-        }));
+        const dataToInsert = rows.map(row => {
+            const rawStateName = row.stateName ? row.stateName.trim() : '';
+            const matchedStateId = stateMap[rawStateName.toLowerCase()] || null;
+
+            return {
+                stateName: rawStateName,
+                stateId: matchedStateId,
+                districtName: row.districtName,
+                unique_txn_id: row.unique_txn_id,
+                beneficiary_name: row.beneficiary_name,
+                account_no: row.account_no,
+                ifsc_code: row.ifsc_code,
+                payment_file_name: row.payment_file_name,
+                bill_date_pfms: this.formatDate(row.bill_date_pfms),
+                gross_amount: parseFloat(row.gross_amount && row.gross_amount.replace ? row.gross_amount.replace(/,/g, '') : row.gross_amount) || 0,
+                net_amount: parseFloat(row.net_amount && row.net_amount.replace ? row.net_amount.replace(/,/g, '') : row.net_amount) || 0,
+                topup: parseFloat(row.topup && row.topup.replace ? row.topup.replace(/,/g, '') : row.topup) || 0,
+                uploadedBy: userId,
+                _debugHeaders: row._debugHeaders
+            };
+        });
 
         // Validate and Deduplicate batch
         const uniqueSet = new Map();
@@ -38,7 +51,7 @@ class PfmsService {
         // Bulk insert or update 
         return await db.pfmsData.bulkCreate(pristineInsertData, {
             updateOnDuplicate: [
-                'stateName', 'districtName', 'beneficiary_name', 'account_no', 
+                'stateName', 'stateId', 'districtName', 'beneficiary_name', 'account_no', 
                 'ifsc_code', 'payment_file_name', 'bill_date_pfms', 
                 'gross_amount', 'net_amount', 'topup', 'uploadedBy'
             ]
@@ -155,6 +168,7 @@ class PfmsService {
                     ...rest,
                     projectUniqueId: projId,
                     stateName: stName,
+                    stateId: r.stateId || (hasDirectLink ? rowJson.project.stateId : (mapped.stateId || null)),
                     districtName: distName
                 };
             } catch (e) {
@@ -192,7 +206,7 @@ class PfmsService {
                     as: 'project',
                     attributes: ['Id', 'projectUniqueId', 'projectName'],
                     include: [
-                        { model: db.states, as: 'state', attributes: ['name'] },
+                        { model: db.states, as: 'state', attributes: ['Id', 'name'] },
                         { model: db.districts, as: 'district', attributes: ['name'] },
                         {
                             model: db.projectFinancialDetails,
@@ -211,6 +225,7 @@ class PfmsService {
                     projectId: v.project?.projectUniqueId || '',
                     projectName: v.project?.projectName || '',
                     stateName: v.project?.state?.name || '',
+                    stateId: v.project?.state?.Id || '',
                     districtName: v.project?.district?.name || '',
                     totalProjectCost: v.project?.financialDetails?.totalProjectCost ?? null,
                     centralShare: v.project?.financialDetails?.centralSupport ?? null,
@@ -229,6 +244,7 @@ class PfmsService {
                 projectId,
                 projectName: mapped.projectName || '',
                 stateName: mapped.stateName || rowJson.stateName || '',
+                stateId: r.stateId || mapped.stateId || '',
                 districtName: mapped.districtName || rowJson.districtName || '',
                 totalProjectCost: mapped.totalProjectCost,
                 centralShare: mapped.centralShare,

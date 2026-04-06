@@ -117,7 +117,7 @@ class PfmsService {
             ],
             limit: parseInt(limit, 10),
             offset: parseInt(offset, 10),
-            order: [['createdAt', 'DESC']]
+            order: [['createdAt', 'DESC'], ['Id', 'ASC']]
         });
 
         // We need to fetch related Project Id, State, District from vouchers
@@ -194,7 +194,7 @@ class PfmsService {
                     attributes: ['Id', 'name']
                 }
             ],
-            order: [['createdAt', 'DESC']]
+            order: [['createdAt', 'DESC'], ['Id', 'ASC']]
         });
 
         const uniqueTxnIds = rows.map(r => r.unique_txn_id).filter(Boolean);
@@ -358,7 +358,7 @@ class PfmsService {
             ],
             limit: parseInt(limit, 10),
             offset: parseInt(offset, 10),
-            order: [['createdAt', 'DESC']]
+            order: [['createdAt', 'DESC'], ['Id', 'ASC']]
         });
 
         return {
@@ -389,7 +389,7 @@ class PfmsService {
                     attributes: ['Id', 'name']
                 }
             ],
-            order: [['createdAt', 'DESC']]
+            order: [['createdAt', 'DESC'], ['Id', 'ASC']]
         });
     }
     async updateProjectId(id, identifier) {

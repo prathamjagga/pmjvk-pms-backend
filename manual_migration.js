@@ -4,7 +4,7 @@ const db = require('./models');
     try {
         console.log('Starting manual migration to add stateId column...');
         // Raw query to add the column and constraint directly
-        await db.sequelize.query('ALTER TABLE "pfmsData" ADD COLUMN IF NOT EXISTS "stateId" varchar(15) REFERENCES "states"("Id") ON DELETE SET NULL ON UPDATE CASCADE');
+        await db.sequelize.query('ALTER TABLE "pfmsData" ADD COLUMN IF NOT EXISTS "stateId" varchar(15) REFERENCES "states"("Id") ON DELETE SET NULL ON UPDATE CASCADE', { logging: false });
         console.log('Migration completed successfully');
         process.exit(0);
     } catch (error) {

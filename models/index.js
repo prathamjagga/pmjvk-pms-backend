@@ -36,6 +36,7 @@ Object.keys(db).forEach((modelName) => {
     db[modelName].associate(db);
   }
 });
+/*
 sequelize
   .authenticate()
   .then(() => {
@@ -44,6 +45,7 @@ sequelize
   .catch((err) => {
     console.log(err);
   });
+*/
 db.sequelize = sequelize;
 db.Sequelize = Sequelize;
 

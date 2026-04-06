@@ -111,7 +111,8 @@ class PfmsService {
                     attributes: ['Id', 'projectUniqueId', 'stateId'],
                     include: [
                         { model: db.states, as: 'state', attributes: ['name'] },
-                        { model: db.districts, as: 'district', attributes: ['name'] }
+                        { model: db.districts, as: 'district', attributes: ['name'] },
+                        { model: db.blocks, as: 'block', attributes: ['name'] }
                     ]
                 }
             ],
@@ -144,7 +145,8 @@ class PfmsService {
                 voucherMap[v.pfmsId] = {
                     projectId: v.project.projectUniqueId,
                     stateName: v.project.state ? v.project.state.name : '',
-                    districtName: v.project.district ? v.project.district.name : ''
+                    districtName: v.project.district ? v.project.district.name : '',
+                    blockName: v.project.block ? v.project.block.name : ''
                 };
             }
         });
@@ -166,7 +168,8 @@ class PfmsService {
                     projectId: projId,
                     projectUniqueId: projId,
                     linkedProjectStateName: hasDirectLink ? rowJson.project.state?.name : (mapped.stateName || ''),
-                    linkedProjectDistrictName: hasDirectLink ? rowJson.project.district?.name : (mapped.districtName || '')
+                    linkedProjectDistrictName: hasDirectLink ? rowJson.project.district?.name : (mapped.districtName || ''),
+                    linkedProjectBlockName: hasDirectLink ? rowJson.project.block?.name : (mapped.blockName || '')
                 };
             } catch (e) {
                 console.error(`Error processing row ${r.unique_txn_id}:`, e);
@@ -189,6 +192,21 @@ class PfmsService {
                     model: db.users,
                     as: 'uploader',
                     attributes: ['Id', 'name']
+                },
+                {
+                    model: db.projects,
+                    as: 'project',
+                    attributes: ['Id', 'projectUniqueId', 'projectName'],
+                    include: [
+                        { model: db.states, as: 'state', attributes: ['Id', 'name'] },
+                        { model: db.districts, as: 'district', attributes: ['name'] },
+                        { model: db.blocks, as: 'block', attributes: ['name'] },
+                        {
+                            model: db.projectFinancialDetails,
+                            as: 'financialDetails',
+                            attributes: ['totalProjectCost', 'centralSupport', 'maxEligibleAmt']
+                        }
+                    ]
                 }
             ],
             order: [['createdAt', 'DESC'], ['Id', 'ASC']]
@@ -205,6 +223,7 @@ class PfmsService {
                     include: [
                         { model: db.states, as: 'state', attributes: ['Id', 'name'] },
                         { model: db.districts, as: 'district', attributes: ['name'] },
+                        { model: db.blocks, as: 'block', attributes: ['name'] },
                         {
                             model: db.projectFinancialDetails,
                             as: 'financialDetails',
@@ -224,6 +243,7 @@ class PfmsService {
                     stateName: v.project?.state?.name || '',
                     stateId: v.project?.state?.Id || '',
                     districtName: v.project?.district?.name || '',
+                    blockName: v.project?.block?.name || '',
                     totalProjectCost: v.project?.financialDetails?.totalProjectCost ?? null,
                     centralShare: v.project?.financialDetails?.centralSupport ?? null,
                     maxEligibleAmt: v.project?.financialDetails?.maxEligibleAmt ?? null
@@ -234,17 +254,21 @@ class PfmsService {
         const finalRows = rows.map(r => {
             const mapped = voucherMap[r.unique_txn_id] || {};
             const rowJson = r.toJSON();
-            const projectId = mapped.projectId || '';
+            
+            // Prioritize direct link if available, fallback to voucher mapping
+            const hasDirectLink = !!rowJson.project;
+            const projectId = hasDirectLink ? rowJson.project.projectUniqueId : (mapped.projectId || '');
 
             return {
                 ...rowJson,
                 projectId,
-                linkedProjectName: mapped.projectName || '',
-                linkedProjectStateName: mapped.stateName || '',
-                linkedProjectDistrictName: mapped.districtName || '',
-                totalProjectCost: mapped.totalProjectCost,
-                centralShare: mapped.centralShare,
-                maxEligibleAmt: mapped.maxEligibleAmt,
+                linkedProjectName: hasDirectLink ? rowJson.project.projectName : (mapped.projectName || ''),
+                linkedProjectStateName: hasDirectLink ? (rowJson.project.state?.name || '') : (mapped.stateName || ''),
+                linkedProjectDistrictName: hasDirectLink ? (rowJson.project.district?.name || '') : (mapped.districtName || ''),
+                linkedProjectBlockName: hasDirectLink ? (rowJson.project.block?.name || '') : (mapped.blockName || ''),
+                totalProjectCost: hasDirectLink ? (rowJson.project.financialDetails?.totalProjectCost ?? null) : mapped.totalProjectCost,
+                centralShare: hasDirectLink ? (rowJson.project.financialDetails?.centralSupport ?? null) : mapped.centralShare,
+                maxEligibleAmt: hasDirectLink ? (rowJson.project.financialDetails?.maxEligibleAmt ?? null) : mapped.maxEligibleAmt,
                 status: projectId ? 'Approved' : 'Pending'
             };
         });

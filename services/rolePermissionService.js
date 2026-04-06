@@ -77,7 +77,7 @@ const getRolePermissions = async (roleId) => {
  */
 const updateRolePermissions = async (roleId, data) => {
     console.log(`[updateRolePermissions] Starting update for roleId: ${roleId}`);
-    console.log(`[updateRolePermissions] Received data:`, JSON.stringify(data, null, 2));
+    // console.log(`[updateRolePermissions] Received data:`, JSON.stringify(data, null, 2));
 
     // Validate input
     if (!roleId || roleId.toString().trim() === "") {
@@ -90,84 +90,102 @@ const updateRolePermissions = async (roleId, data) => {
     }
     console.log(`[updateRolePermissions] Found role: ${role.name}`);
 
-    // Extract module IDs being updated
-    const moduleIdsToUpdate = data.map(item => item.moduleId);
-    console.log(`[updateRolePermissions] Modules being updated:`, moduleIdsToUpdate);
-
-    // Clear existing permissions ONLY for modules being updated (preserve other modules' permissions)
-    await rolePermissions.destroy({ where: { roleId, moduleId: moduleIdsToUpdate } });
-    console.log(`[updateRolePermissions] Cleared existing permissions ONLY for specified modules`);
-
     const recordsToInsert = [];
-    for (const item of data) {
-        console.log(`[updateRolePermissions] Processing module: ${item.moduleId}, screenAccess: ${item.screenAccess}`);
-        
-        if (item.screenAccess) {
-            // Verify module exists (allow by id, slug, or name)
-            console.log(`[updateRolePermissions] Verifying module existence for moduleId: ${item.moduleId}`);
-            let mod = await appModules.findByPk(item.moduleId);
-            if (!mod) {
-                mod = await appModules.findOne({
-                    where: {
-                        [Op.or]: [
-                            { slug: item.moduleId },
-                            { name: item.moduleId },
-                        ],
-                    },
-                });
-            }
-            if (!mod) {
-                throw new Error(`Module ID ${item.moduleId} not found in database`);
-            }
-            console.log(`[updateRolePermissions] Found module: ${mod.name} (Id: ${mod.Id})`);
+    const resolvedModuleIds = new Set();
+    const modulesBeingUpdated = [];
 
+    // Step 1: Pre-resolve all modules and their permissions
+    for (const item of data) {
+        console.log(`[updateRolePermissions] Resolving module: ${item.moduleId}`);
+        
+        let mod = await appModules.findByPk(item.moduleId);
+        if (!mod) {
+            mod = await appModules.findOne({
+                where: {
+                    [Op.or]: [
+                        { slug: item.moduleId },
+                        { name: item.moduleId },
+                    ],
+                },
+            });
+        }
+        if (!mod) {
+            throw new Error(`Module ID ${item.moduleId} not found in database`);
+        }
+
+        const actualModuleId = mod.Id;
+        resolvedModuleIds.add(actualModuleId);
+        
+        const moduleSummary = {
+            module: mod.name,
+            moduleId: mod.Id,
+            permissions: []
+        };
+
+        if (item.screenAccess) {
             if (item.permissionIds && item.permissionIds.length > 0) {
                 for (const permId of item.permissionIds) {
-                    console.log(`[updateRolePermissions] Verifying permission ${permId} for module ${item.moduleId}`);
-                    // Verify permission existence and link to module
-                    let perm = await appPermissions.findOne({ where: { Id: permId, moduleId: mod.Id } });
+                    console.log(`[updateRolePermissions] Resolving permission ${permId} for module ${mod.name}`);
+                    
+                    let perm = await appPermissions.findOne({ 
+                        where: { 
+                            moduleId: actualModuleId,
+                            [Op.or]: [
+                                { Id: permId },
+                                { slug: permId },
+                                { name: permId },
+                            ],
+                        } 
+                    });
+                    
                     if (!perm) {
-                        perm = await appPermissions.findOne({
-                            where: {
-                                moduleId: mod.Id,
-                                [Op.or]: [
-                                    { slug: permId },
-                                    { name: permId },
-                                ],
-                            },
-                        });
+                        throw new Error(`Permission ID ${permId} not found or doesn't belong to module ${mod.name}`);
                     }
-                    if (!perm) {
-                        throw new Error(`Permission ID ${permId} not found or doesn't belong to module ${item.moduleId}`);
-                    }
+                    
                     recordsToInsert.push({ 
                         Id: utils.genrateUUI(), 
                         roleId, 
-                        moduleId: item.moduleId, 
-                        permissionId: permId 
+                        moduleId: actualModuleId, 
+                        permissionId: perm.Id 
                     });
+                    moduleSummary.permissions.push(perm.name);
                 }
             } else {
                 // If screenAccess is true but no permissionIds, it's a "view only" access to the screen
-                console.log(`[updateRolePermissions] Adding screen-only access for module ${item.moduleId}`);
                 recordsToInsert.push({ 
                     Id: utils.genrateUUI(), 
                     roleId, 
-                    moduleId: item.moduleId, 
+                    moduleId: actualModuleId, 
                     permissionId: null 
                 });
             }
+            modulesBeingUpdated.push(moduleSummary);
         }
     }
 
-    console.log(`[updateRolePermissions] Preparing to insert ${recordsToInsert.length} permission records`);
+    // Step 2: Clear existing permissions ONLY for modules being updated
+    const finalModuleIdsArray = Array.from(resolvedModuleIds);
+    console.log(`[updateRolePermissions] Clearing existing permissions for modules:`, finalModuleIdsArray);
     
+    await rolePermissions.destroy({ 
+        where: { 
+            roleId, 
+            moduleId: finalModuleIdsArray 
+        } 
+    });
+
+    // Step 3: Insert new permissions
+    console.log(`[updateRolePermissions] Preparing to insert ${recordsToInsert.length} permission records`);
     if (recordsToInsert.length > 0) {
         await rolePermissions.bulkCreate(recordsToInsert);
         console.log(`[updateRolePermissions] Successfully inserted ${recordsToInsert.length} permission records`);
     }
 
-    return { message: "Role permissions updated successfully", recordCount: recordsToInsert.length };
+    return { 
+        message: "Role permissions updated successfully", 
+        recordCount: recordsToInsert.length,
+        updatedPermissions: modulesBeingUpdated
+    };
 };
 
 /**

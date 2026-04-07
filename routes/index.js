@@ -10,6 +10,7 @@ router.user = require("./users");
 router.files = require("./files");
 router.administrativeSanction = require("./administrativeSanction");
 router.announcements = require("./announcements");
+router.latestUpdates = require("./latestUpdates");
 router.pfms = require("./pfms");
 router.roles = require("./roles");
 

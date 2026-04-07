@@ -204,7 +204,7 @@ class PfmsService {
                         {
                             model: db.projectFinancialDetails,
                             as: 'financialDetails',
-                            attributes: ['totalProjectCost', 'centralSupport', 'totalCentralUcReceived', 'maxEligibleAmt']
+                            attributes: ['totalProjectCost', 'centralSupport', 'totalCentralUcReceived', 'total_billed_amount', 'maxEligibleAmt']
                         }
                     ]
                 }
@@ -227,7 +227,7 @@ class PfmsService {
                         {
                             model: db.projectFinancialDetails,
                             as: 'financialDetails',
-                            attributes: ['totalProjectCost', 'centralSupport', 'totalCentralUcReceived', 'maxEligibleAmt']
+                            attributes: ['totalProjectCost', 'centralSupport', 'totalCentralUcReceived', 'total_billed_amount', 'maxEligibleAmt']
                         }
                     ]
                 }
@@ -247,6 +247,7 @@ class PfmsService {
                     totalProjectCost: v.project?.financialDetails?.totalProjectCost ?? null,
                     centralShare: v.project?.financialDetails?.centralSupport ?? null,
                     totalCentralUcReceived: v.project?.financialDetails?.totalCentralUcReceived ?? null,
+                    totalBilledAmount: v.project?.financialDetails?.total_billed_amount ?? null,
                     maxEligibleAmt: v.project?.financialDetails?.maxEligibleAmt ?? null
                 };
             }
@@ -263,20 +264,23 @@ class PfmsService {
             const totalCentralUcReceived = hasDirectLink
                 ? (rowJson.project.financialDetails?.totalCentralUcReceived ?? null)
                 : mapped.totalCentralUcReceived;
+            const totalBilledAmount = hasDirectLink
+                ? (rowJson.project.financialDetails?.total_billed_amount ?? null)
+                : mapped.totalBilledAmount;
             const netAmount = rowJson.net_amount != null ? Number(rowJson.net_amount) : null;
 
             // Override DB maxEligibleAmt with computed value:
-            // centralSupport - (totalCentralUcReceived + pfms.net_amount)
+            // centralSupport - (totalCentralUcReceived + total_billed_amount)
             const hasAllInputs =
                 centralShare != null &&
                 totalCentralUcReceived != null &&
-                netAmount != null &&
+                totalBilledAmount != null &&
                 !Number.isNaN(Number(centralShare)) &&
                 !Number.isNaN(Number(totalCentralUcReceived)) &&
-                !Number.isNaN(netAmount);
+                !Number.isNaN(Number(totalBilledAmount));
 
             const computedMaxEligibleAmt = hasAllInputs
-                ? (Number(centralShare) * Math.pow(10, 7)) - ((Number(totalCentralUcReceived) * Math.pow(10, 7)) + netAmount)
+                ? (Number(centralShare) * Math.pow(10, 7)) - ((Number(totalCentralUcReceived) * Math.pow(10, 7)) + Number(totalBilledAmount))
                 : null;
 
             const isApproved =

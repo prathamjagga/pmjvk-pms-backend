@@ -36,16 +36,11 @@ Object.keys(db).forEach((modelName) => {
     db[modelName].associate(db);
   }
 });
-/*
-sequelize
-  .authenticate()
-  .then(() => {
-    console.log("PMJVK db connected..");
-  })
-  .catch((err) => {
-    console.log(err);
+sequelize.authenticate()
+  .then(() => console.log('DB connected'))
+  .catch(err => {
+    console.error('DB connection failed:', err.message);
   });
-*/
 db.sequelize = sequelize;
 db.Sequelize = Sequelize;
 

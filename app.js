@@ -25,6 +25,13 @@ app.use("/api/v1/pfms", routes.pfms);
 app.use("/api/v1/roles", routes.roles);
 const PORT = '3000';
 const HOST = '0.0.0.0';
+process.on('uncaughtException', (err) => {
+  console.error('Uncaught Exception:', err);
+});
+
+process.on('unhandledRejection', (err) => {
+  console.error('Unhandled Rejection:', err);
+});
 app.listen(PORT, HOST, () => {
   console.log(
     `Pmjvk backend server is running on port http://${HOST}:${PORT}`

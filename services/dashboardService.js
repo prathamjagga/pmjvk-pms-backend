@@ -96,11 +96,29 @@ const getProjectTypeStateSummary = async () => {
 ───────────────────────────────────────────── */
 const getHomepageData = async () => {
   const [
+    totalProjectsSanctioned,
     totalDistrictsCovered,
     statesCoveredRow,
     totalCentralRelease,
     totalStateRelease,
   ] = await Promise.all([
+    db.projects.count({
+      include: [
+        {
+          model: db.projectFinancialDetails,
+          as: "financialDetails",
+          attributes: [],
+          required: true,
+          where: {
+            totalProjectCost: {
+              [Sequelize.Op.ne]: null,
+            },
+          },
+        },
+      ],
+      distinct: true,
+      col: "Id",
+    }),
     db.projects.count({
       distinct: true,
       col: "districtId",
@@ -130,7 +148,7 @@ const getHomepageData = async () => {
   ]);
 
   return {
-    totalProjectsSanctioned: null,
+    totalProjectsSanctioned: totalProjectsSanctioned || 0,
     totalBeneficiaries: null,
     totalDistrictsCovered: totalDistrictsCovered || 0,
     totalStatesCovered:

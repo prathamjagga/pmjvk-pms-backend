@@ -9,13 +9,29 @@ const ANNOUNCEMENT_IDS = {
 
 module.exports = {
   async up(queryInterface, Sequelize) {
+    const { Op } = Sequelize;
+    await queryInterface.bulkDelete(
+      "announcements",
+      {
+        Id: {
+          [Op.in]: [
+            ANNOUNCEMENT_IDS.guidelines,
+            ANNOUNCEMENT_IDS.review,
+            ANNOUNCEMENT_IDS.sanction,
+            ANNOUNCEMENT_IDS.meeting,
+          ],
+        },
+      },
+      {}
+    );
+
     await queryInterface.bulkInsert("announcements", [
       {
         Id: ANNOUNCEMENT_IDS.guidelines,
         createdAt: new Date("2024-01-15T00:00:00.000Z"),
         updatedAt: new Date("2024-01-15T00:00:00.000Z"),
         category: "Guidelines",
-        url: "https://pmjvk.minorityaffairs.gov.in/assets/site/main/frontend/pdf/PMJVK_Guidelines.pdf",
+        attachmentUrl: "https://pmjvk.minorityaffairs.gov.in/assets/site/main/frontend/pdf/PMJVK_Guidelines.pdf",
         heading: "New Guidelines Released for PMJVK Implementation 2024-25",
       },
       {

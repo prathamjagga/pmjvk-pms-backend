@@ -204,7 +204,7 @@ class PfmsService {
                         {
                             model: db.projectFinancialDetails,
                             as: 'financialDetails',
-                            attributes: ['totalProjectCost', 'centralSupport', 'maxEligibleAmt']
+                            attributes: ['totalProjectCost', 'centralSupport', 'totalCentralUcReceived', 'maxEligibleAmt']
                         }
                     ]
                 }
@@ -227,7 +227,7 @@ class PfmsService {
                         {
                             model: db.projectFinancialDetails,
                             as: 'financialDetails',
-                            attributes: ['totalProjectCost', 'centralSupport', 'maxEligibleAmt']
+                            attributes: ['totalProjectCost', 'centralSupport', 'totalCentralUcReceived', 'maxEligibleAmt']
                         }
                     ]
                 }
@@ -246,6 +246,7 @@ class PfmsService {
                     blockName: v.project?.block?.name || '',
                     totalProjectCost: v.project?.financialDetails?.totalProjectCost ?? null,
                     centralShare: v.project?.financialDetails?.centralSupport ?? null,
+                    totalCentralUcReceived: v.project?.financialDetails?.totalCentralUcReceived ?? null,
                     maxEligibleAmt: v.project?.financialDetails?.maxEligibleAmt ?? null
                 };
             }
@@ -258,18 +259,57 @@ class PfmsService {
             // Prioritize direct link if available, fallback to voucher mapping
             const hasDirectLink = !!rowJson.project;
             const projectId = hasDirectLink ? rowJson.project.projectUniqueId : (mapped.projectId || '');
+            const centralShare = hasDirectLink ? (rowJson.project.financialDetails?.centralSupport ?? null) : mapped.centralShare;
+            const totalCentralUcReceived = hasDirectLink
+                ? (rowJson.project.financialDetails?.totalCentralUcReceived ?? null)
+                : mapped.totalCentralUcReceived;
+            const netAmount = rowJson.net_amount != null ? Number(rowJson.net_amount) : null;
 
+            // Override DB maxEligibleAmt with computed value:
+            // centralSupport - (totalCentralUcReceived + pfms.net_amount)
+            const hasAllInputs =
+                centralShare != null &&
+                totalCentralUcReceived != null &&
+                netAmount != null &&
+                !Number.isNaN(Number(centralShare)) &&
+                !Number.isNaN(Number(totalCentralUcReceived)) &&
+                !Number.isNaN(netAmount);
+
+            const computedMaxEligibleAmt = hasAllInputs
+                ? (Number(centralShare) * Math.pow(10, 7)) - ((Number(totalCentralUcReceived) * Math.pow(10, 7)) + netAmount)
+                : null;
+
+            const isApproved =
+                !!projectId &&
+                computedMaxEligibleAmt != null &&
+                netAmount != null &&
+                netAmount <= computedMaxEligibleAmt;
+
+            const overriddenProject = rowJson.project
+                ? {
+                    ...rowJson.project,
+                    financialDetails: rowJson.project.financialDetails
+                        ? {
+                            ...rowJson.project.financialDetails,
+                            maxEligibleAmt: computedMaxEligibleAmt
+                        }
+                        : rowJson.project.financialDetails
+                }
+                : rowJson.project;
+            
             return {
                 ...rowJson,
+                project: overriddenProject,
                 projectId,
                 linkedProjectName: hasDirectLink ? rowJson.project.projectName : (mapped.projectName || ''),
                 linkedProjectStateName: hasDirectLink ? (rowJson.project.state?.name || '') : (mapped.stateName || ''),
                 linkedProjectDistrictName: hasDirectLink ? (rowJson.project.district?.name || '') : (mapped.districtName || ''),
                 linkedProjectBlockName: hasDirectLink ? (rowJson.project.block?.name || '') : (mapped.blockName || ''),
                 totalProjectCost: hasDirectLink ? (rowJson.project.financialDetails?.totalProjectCost ?? null) : mapped.totalProjectCost,
-                centralShare: hasDirectLink ? (rowJson.project.financialDetails?.centralSupport ?? null) : mapped.centralShare,
-                maxEligibleAmt: hasDirectLink ? (rowJson.project.financialDetails?.maxEligibleAmt ?? null) : mapped.maxEligibleAmt,
-                status: projectId ? 'Approved' : 'Pending'
+                centralShare,
+                totalCentralUcReceived,
+                maxEligibleAmt: computedMaxEligibleAmt,
+                status: isApproved ? 'Approved' : 'Pending'
             };
         });
 

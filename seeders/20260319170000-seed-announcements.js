@@ -31,7 +31,7 @@ module.exports = {
         createdAt: new Date("2024-01-15T00:00:00.000Z"),
         updatedAt: new Date("2024-01-15T00:00:00.000Z"),
         category: "Guidelines",
-        attachmentUrl: "https://pmjvk.minorityaffairs.gov.in/assets/site/main/frontend/pdf/PMJVK_Guidelines.pdf",
+        url: "https://pmjvk.minorityaffairs.gov.in/assets/site/main/frontend/pdf/PMJVK_Guidelines.pdf",
         heading: "New Guidelines Released for PMJVK Implementation 2024-25",
       },
       {

@@ -18,6 +18,10 @@ module.exports = (sequelize, DataTypes) => {
                 foreignKey: "stateId",
                 as: "state",
             });
+            pfmsData.hasMany(models.pfmsFinancialDetails, {
+                foreignKey: "rowId",
+                as: "financialDetails",
+            });
         }
     }
 

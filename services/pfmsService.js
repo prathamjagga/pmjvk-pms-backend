@@ -194,6 +194,12 @@ class PfmsService {
                     attributes: ['Id', 'name']
                 },
                 {
+                    model: db.pfmsSummary,
+                    as: 'summaryFile',
+                    required: false,
+                    attributes: ['SanctionStatus']
+                },
+                {
                     model: db.projects,
                     as: 'project',
                     attributes: ['Id', 'projectUniqueId', 'projectName'],
@@ -300,6 +306,9 @@ class PfmsService {
                         : rowJson.project.financialDetails
                 }
                 : rowJson.project;
+
+            const isClosedFromSummary =
+                rowJson.summaryFile?.SanctionStatus === 'Closed';
             
             return {
                 ...rowJson,
@@ -313,7 +322,7 @@ class PfmsService {
                 centralShare,
                 totalCentralUcReceived,
                 maxEligibleAmt: computedMaxEligibleAmt,
-                status: isApproved ? 'Approved' : 'Pending'
+                status: isClosedFromSummary ? 'Closed' : (isApproved ? 'Approved' : 'Pending')
             };
         });
 

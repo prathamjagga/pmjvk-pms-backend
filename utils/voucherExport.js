@@ -113,6 +113,60 @@ async function generateVoucherExcel(vouchers) {
   return await workbook.xlsx.writeBuffer();
 }
 
+async function generateSparshDashboardRecordsExcel(rows) {
+  const workbook = new ExcelJS.Workbook();
+  const worksheet = workbook.addWorksheet("Sparsh Dashboard Records");
+
+  worksheet.columns = [
+    { header: "PFMS ID", key: "pfmsId", width: 22 },
+    { header: "Project Name", key: "projectName", width: 30 },
+    { header: "Project Unique ID", key: "projectUniqueId", width: 24 },
+    { header: "State Name", key: "stateName", width: 24 },
+    { header: "District Name", key: "districtName", width: 24 },
+    { header: "Total Cost Approved", key: "totalCostApproved", width: 22 },
+    { header: "Central Share Approved", key: "centralShareApproved", width: 22 },
+    { header: "Total Central UC Received", key: "totalCentralUcReceived", width: 24 },
+    { header: "Central UC Percent", key: "centralUcPercent", width: 18 },
+    { header: "PFMS Bill Submission Date", key: "pfmsBillSubmnDate", width: 24 },
+    { header: "Central Share", key: "centralShare", width: 18 },
+    { header: "State Share", key: "stateShare", width: 18 },
+    { header: "Bill Amount", key: "billAmount", width: 18 },
+    { header: "Voucher Date", key: "voucherDate", width: 18 },
+    { header: "Total Expenditure", key: "totalExpenditure", width: 20 },
+    { header: "Utilization", key: "utilization", width: 16 },
+    { header: "Remarks", key: "remarks", width: 30 },
+    { header: "Current Bill Status", key: "currentBillStatus", width: 22 },
+  ];
+
+  rows.forEach((row) => {
+    worksheet.addRow(row);
+  });
+
+  const headerRow = worksheet.getRow(1);
+  headerRow.eachCell((cell) => {
+    cell.font = { bold: true, color: { argb: "FFFFFFFF" } };
+    cell.fill = {
+      type: "pattern",
+      pattern: "solid",
+      fgColor: { argb: "FF2C3E50" },
+    };
+    cell.alignment = { vertical: "middle", horizontal: "center" };
+  });
+
+  worksheet.eachRow((row) => {
+    row.eachCell((cell) => {
+      cell.border = {
+        top: { style: "thin" },
+        left: { style: "thin" },
+        bottom: { style: "thin" },
+        right: { style: "thin" },
+      };
+    });
+  });
+
+  return await workbook.xlsx.writeBuffer();
+}
+
 /**
  * Generates a PDF buffer for a list of vouchers.
  * @param {Array} vouchers - List of voucher objects.
@@ -262,5 +316,6 @@ async function generateVoucherPdf(vouchers) {
 
 module.exports = {
   generateVoucherExcel,
+  generateSparshDashboardRecordsExcel,
   generateVoucherPdf,
 };

@@ -486,6 +486,49 @@ class PfmsService {
             projectUniqueId: project.projectUniqueId
         };
     }
+
+    async saveFinancialDetails(rowId, data, userId) {
+        const transaction = await db.sequelize.transaction();
+        try {
+            const pfmsRow = await db.pfmsData.findByPk(rowId, { transaction });
+            if (!pfmsRow) {
+                throw new Error(`PFMS Record with ID ${rowId} not found`);
+            }
+
+            const grossAmount = parseFloat(pfmsRow.gross_amount) || 0;
+            const totalRequestedAmount = data.reduce((acc, curr) => acc + (parseFloat(curr.amount) || 0), 0);
+
+            if (totalRequestedAmount > grossAmount) {
+                throw new Error(`Total requested amount (${totalRequestedAmount}) exceeds the gross amount (${grossAmount}) of the PFMS record.`);
+            }
+
+            // Remove existing financial details for this rowId
+            await db.pfmsFinancialDetails.destroy({
+                where: { rowId },
+                transaction
+            });
+
+            // Insert new data
+            const dataToInsert = data.map(item => ({
+                rowId,
+                projectId: item.projectId || null,
+                amount: parseFloat(item.amount) || 0,
+                createdBy: userId,
+                updatedBy: userId
+            }));
+
+            const createdData = await db.pfmsFinancialDetails.bulkCreate(dataToInsert, { transaction });
+
+            await transaction.commit();
+            return {
+                records: createdData,
+                totalAmount: totalRequestedAmount
+            };
+        } catch (error) {
+            await transaction.rollback();
+            throw error;
+        }
+    }
 }
 
 module.exports = new PfmsService();

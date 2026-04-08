@@ -46,7 +46,9 @@ module.exports = (sequelize, DataTypes) => {
             topup: DataTypes.DECIMAL(20, 4),
             uploadedBy: DataTypes.STRING(15),
             projectId: DataTypes.STRING(30),
-            stateId: DataTypes.STRING(15)
+            stateId: DataTypes.STRING(15),
+            billStatus: DataTypes.STRING(50),
+            remarks: DataTypes.TEXT
         },
         {
             sequelize,

@@ -493,6 +493,7 @@ const getProjectList = async (search = "", limit = 100) => {
   const rows = await projects.findAll({
     attributes: [
       "Id",
+      "projectUniqueId",
       [
         db.sequelize.literal(
           `TRIM(REPLACE(REPLACE(REPLACE("projects"."projectName", '_x000D_', ''), chr(13), ''), chr(10), ' '))`
@@ -545,6 +546,7 @@ const getProjectList = async (search = "", limit = 100) => {
     districtName: project.district?.name || null,
     yearOfApproval: project.approvalFinancialYear?.value || null,
     blockName: project.getDataValue("blockName"),
+    projectUniqueId: project.projectUniqueId,
   }));
 };
 
@@ -562,6 +564,7 @@ const getIncompleteProjectsByStateId = async (stateId) => {
   const rows = await projects.findAll({
     attributes: [
       "Id",
+      "projectUniqueId",
       [
         db.sequelize.literal(
           `TRIM(REPLACE(REPLACE(REPLACE("projects"."projectName", '_x000D_', ''), chr(13), ''), chr(10), ' '))`
@@ -613,6 +616,7 @@ const getIncompleteProjectsByStateId = async (stateId) => {
     districtName: project.district?.name || null,
     yearOfApproval: project.approvalFinancialYear?.value || null,
     blockName: project.getDataValue("blockName"),
+    projectUniqueId: project.projectUniqueId,
   }));
 };
 

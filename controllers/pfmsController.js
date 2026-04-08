@@ -396,12 +396,13 @@ class PfmsController {
             }
 
             const userId = req.user ? (req.user.userId || req.user.Id) : null;
-            const savedData = await pfmsService.saveFinancialDetails(rowId, data, userId);
+            const savedResult = await pfmsService.saveFinancialDetails(rowId, data, userId);
 
             res.status(200).json({
                 status: 200,
                 message: 'Financial details saved successfully',
-                data: savedData
+                data: savedResult.records,
+                totalAmount: savedResult.totalAmount
             });
         } catch (error) {
             console.error('Error saving financial details:', error);

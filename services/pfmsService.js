@@ -520,7 +520,10 @@ class PfmsService {
             const createdData = await db.pfmsFinancialDetails.bulkCreate(dataToInsert, { transaction });
 
             await transaction.commit();
-            return createdData;
+            return {
+                records: createdData,
+                totalAmount: totalRequestedAmount
+            };
         } catch (error) {
             await transaction.rollback();
             throw error;

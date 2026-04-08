@@ -552,6 +552,7 @@ class VoucherService {
       billDateTo,
     } = query;
 
+    const isExportExcel = String(query.exportExcel).toLowerCase() === "true";
     const page = Math.max(parseInt(query.page, 10) || 1, 1);
     const size = Math.max(parseInt(query.size, 10) || 10, 1);
     const offset = (page - 1) * size;
@@ -621,7 +622,7 @@ class VoucherService {
       pfmsWhere.districtName = { [db.Sequelize.Op.iLike]: district.name };
     }
 
-    const { count, rows } = await db.pfmsData.findAndCountAll({
+    const findOptions = {
       where: pfmsWhere,
       include: [
         {
@@ -661,11 +662,16 @@ class VoucherService {
         },
       ],
       order: [["createdAt", "DESC"]],
-      limit: size,
-      offset,
       distinct: true,
       col: "Id",
-    });
+    };
+
+    if (!isExportExcel) {
+      findOptions.limit = size;
+      findOptions.offset = offset;
+    }
+
+    const { count, rows } = await db.pfmsData.findAndCountAll(findOptions);
 
     const totalRecords = Number(count) || 0;
     const totalPages = Math.ceil(totalRecords / size);

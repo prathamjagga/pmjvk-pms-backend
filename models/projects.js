@@ -88,6 +88,10 @@ module.exports = (sequelize, DataTypes) => {
         foreignKey: "yearApproval",
         as: "approvalFinancialYear",
       });
+      projects.hasMany(models.pfmsFinancialDetails, {
+        foreignKey: "projectId",
+        as: "pfmsFinancialDetails",
+      });
     }
   }
   projects.init(

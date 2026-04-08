@@ -24,6 +24,10 @@ module.exports = (sequelize, DataTypes) => {
                 as: "summaryFile",
                 constraints: false,
             });
+            pfmsData.hasMany(models.pfmsFinancialDetails, {
+                foreignKey: "rowId",
+                as: "financialDetails",
+            });
         }
     }
 

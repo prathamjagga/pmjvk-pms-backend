@@ -387,6 +387,28 @@ class PfmsController {
             res.status(500).json({ status: 500, message: error.message || 'Internal server error' });
         }
     }
+
+    async saveFinancialDetails(req, res) {
+        try {
+            const { rowId, data } = req.body;
+            if (!rowId || !Array.isArray(data) || data.length === 0) {
+                return res.status(400).json({ status: 400, message: 'Valid rowId and an array of data {projectId, amount} are required' });
+            }
+
+            const userId = req.user ? (req.user.userId || req.user.Id) : null;
+            const savedResult = await pfmsService.saveFinancialDetails(rowId, data, userId);
+
+            res.status(200).json({
+                status: 200,
+                message: 'Financial details saved successfully',
+                data: savedResult.records,
+                totalAmount: savedResult.totalAmount
+            });
+        } catch (error) {
+            console.error('Error saving financial details:', error);
+            res.status(500).json({ status: 500, message: error.message || 'Internal server error' });
+        }
+    }
 }
 
 module.exports = new PfmsController();

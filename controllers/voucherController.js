@@ -420,6 +420,22 @@ const deleteVoucher = async (req, res) => {
 const getSparshDashboardRecords = async (req, res) => {
   try {
     const result = await voucherService.getSparshDashboardRecords(req.query || {});
+
+    if (String(req.query?.exportExcel).toLowerCase() === "true") {
+      const buffer = await voucherExport.generateSparshDashboardRecordsExcel(
+        result.data || []
+      );
+      res.setHeader(
+        "Content-Type",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+      );
+      res.setHeader(
+        "Content-Disposition",
+        `attachment; filename=sparsh_dashboard_records_${Date.now()}.xlsx`
+      );
+      return res.end(buffer);
+    }
+    
     return resFound(res, result);
   } catch (error) {
     console.error(error);

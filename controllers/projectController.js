@@ -83,8 +83,16 @@ const updateProject = async (req, res) => {
 
 const getProjectList = async (req, res) => {
   try {
-    const { search = "", limit = 100 } = req.query;
-    const projects = await projectService.getProjectList(search, limit);
+    const {
+      search = "",
+      limit = 100,
+      onlyIncludeEligibleAmtProjects = "false",
+    } = req.query;
+    const projects = await projectService.getProjectList(
+      search,
+      limit,
+      onlyIncludeEligibleAmtProjects
+    );
     return resFound(res, projects);
   } catch (error) {
     return resServerError(res, error);

@@ -653,6 +653,7 @@ class VoucherService {
                 "centralSupport",
                 "stateSupport",
                 "totalCentralUcReceived",
+                "total_billed_amount",
                 "centralShareApproved",
                 "totalCostApproved",
                 "maxEligibleAmt",
@@ -685,9 +686,12 @@ class VoucherService {
         const pfms = row.toJSON();
         const project = pfms.project || {};
         const financialDetails = project.financialDetails || {};
+        const centralSupport = financialDetails.centralSupport;
+        const totalProjectCost = financialDetails.totalProjectCost;
+        const totalCentralUcReceived = financialDetails.totalCentralUcReceived;
+        const totalBilledAmount = financialDetails.total_billed_amount;
 
         let centralUcPercent = null;
-        const totalCentralUcReceived = financialDetails.totalCentralUcReceived;
         const centralShareApproved = financialDetails.centralShareApproved;
         if (
           totalCentralUcReceived !== null &&
@@ -698,6 +702,24 @@ class VoucherService {
         ) {
           centralUcPercent =
             (Number(totalCentralUcReceived) * 100.0) / Number(centralShareApproved);
+        }
+
+        let totalExpenditure = null;
+        if (totalCentralUcReceived != null || totalBilledAmount != null) {
+          totalExpenditure =
+            (Number(totalCentralUcReceived) || 0) + (Number(totalBilledAmount) || 0);
+        }
+
+        let utilization = null;
+        if (
+          totalCentralUcReceived !== null &&
+          totalCentralUcReceived !== undefined &&
+          centralSupport !== null &&
+          centralSupport !== undefined &&
+          Number(centralSupport) !== 0
+        ) {
+          utilization =
+            (Number(totalCentralUcReceived) * 100.0) / Number(centralSupport);
         }
 
         let mappedCurrentBillStatus = "Pending";
@@ -717,8 +739,8 @@ class VoucherService {
           stateName: project.state?.name || pfms.stateName || null,
           districtId: project.districtId || null,
           districtName: project.district?.name || pfms.districtName || null,
-          totalCostApproved: financialDetails.totalCostApproved ?? null,
-          centralShareApproved: financialDetails.centralShareApproved ?? null,
+          totalCostApproved: totalProjectCost ?? null,
+          centralShareApproved: centralSupport ?? null,
           totalCentralUcReceived: financialDetails.totalCentralUcReceived ?? null,
           centralUcPercent,
           pfmsBillSubmnDate: pfms.bill_date_pfms || null,
@@ -727,8 +749,8 @@ class VoucherService {
           stateShare: financialDetails.stateSupport ?? null,
           billAmount: pfms.net_amount ?? null,
           voucherDate: pfms.bill_date_pfms || null,
-          totalExpenditure: null,
-          utilization: null,
+          totalExpenditure,
+          utilization,
           remarks: pfms.remarks ?? null,
           currentBillStatus: mappedCurrentBillStatus,
         };

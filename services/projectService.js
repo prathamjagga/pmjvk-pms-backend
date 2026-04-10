@@ -473,10 +473,13 @@ const updateProject = async (projectId, projectData) => {
 
 const getProjectList = async (
   search = "",
+  page = 1,
   limit = 100,
   onlyIncludeEligibleAmtProjects = "false"
 ) => {
-  const limitNum = Math.min(500, Math.max(1, parseInt(limit) || 100));
+  const pageNum = Math.max(1, parseInt(page, 10) || 1);
+  const limitNum = Math.max(1, parseInt(limit, 10) || 100);
+  const offset = (pageNum - 1) * limitNum;
   const shouldOnlyIncludeEligible = onlyIncludeEligibleAmtProjects === "true";
   const searchPattern = search ? `%${search.trim()}%` : null;
 
@@ -506,7 +509,7 @@ const getProjectList = async (
     where[db.Sequelize.Op.and] = andConditions;
   }
 
-  const rows = await projects.findAll({
+  const { count, rows } = await projects.findAndCountAll({
     attributes: [
       "Id",
       "projectUniqueId",
@@ -558,10 +561,12 @@ const getProjectList = async (
       ],
     ],
     limit: limitNum,
+    offset,
+    distinct: true,
   });
 
   // Transform to flat structure for backward compatibility
-  return rows.map((project) => ({
+  const data = rows.map((project) => ({
       Id: project.Id,
       projectName: project.getDataValue("projectName"),
       stateName: project.district?.state?.name || null,
@@ -570,6 +575,14 @@ const getProjectList = async (
       blockName: project.getDataValue("blockName"),
       projectUniqueId: project.projectUniqueId,
     }));
+
+  return {
+    data,
+    page: pageNum,
+    limit: limitNum,
+    total: count,
+    totalPages: Math.ceil(count / limitNum),
+  };
 };
 
 const getIncompleteProjectsByStateId = async (stateId) => {

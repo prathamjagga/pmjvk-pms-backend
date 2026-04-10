@@ -313,7 +313,8 @@ class PfmsService {
                 centralShare,
                 totalCentralUcReceived,
                 maxEligibleAmt: computedMaxEligibleAmt,
-                status: isApproved ? 'Approved' : 'Pending'
+                status: rowJson.billStatus || (isApproved ? 'Approved' : 'Pending'),
+                remarks: rowJson.remarks || ''
             };
         });
 
@@ -495,39 +496,93 @@ class PfmsService {
                 throw new Error(`PFMS Record with ID ${rowId} not found`);
             }
 
-            const grossAmount = parseFloat(pfmsRow.gross_amount) || 0;
-            const totalRequestedAmount = data.reduce((acc, curr) => acc + (parseFloat(curr.amount) || 0), 0);
-
-            if (totalRequestedAmount > grossAmount) {
-                throw new Error(`Total requested amount (${totalRequestedAmount}) exceeds the gross amount (${grossAmount}) of the PFMS record.`);
+            // Extract single project linkage (handle both array and object)
+            const inputData = Array.isArray(data) ? data[0] : data;
+            if (!inputData || !inputData.projectId) {
+                throw new Error('Valid projectId is required.');
             }
 
-            // Remove existing financial details for this rowId
+            const projectId = inputData.projectId;
+            const amount = parseFloat(inputData.amount) || 0;
+            const grossAmount = parseFloat(pfmsRow.gross_amount) || 0;
+
+            // Validate projectId existence
+            const projectExists = await db.projects.findOne({
+                where: { projectUniqueId: projectId },
+                transaction
+            });
+            if (!projectExists) {
+                throw new Error(`Project with ID "${projectId}" not found. Please provide a valid projectUniqueId.`);
+            }
+
+            if (amount > grossAmount) {
+                throw new Error(`Requested amount (${amount}) exceeds the gross amount (${grossAmount}) of the PFMS record.`);
+            }
+
+            // Synchronize projectUniqueId to pfmsData (it uses projectUniqueId as FK)
+            pfmsRow.projectId = projectId;
+            await pfmsRow.save({ transaction });
+
+            // Remove existing financial details for this rowId (Enforce 1:1)
             await db.pfmsFinancialDetails.destroy({
                 where: { rowId },
                 transaction
             });
 
-            // Insert new data
-            const dataToInsert = data.map(item => ({
+            // Insert new data (pfmsFinancialDetails uses the internal projects.Id as FK)
+            const createdRecord = await db.pfmsFinancialDetails.create({
                 rowId,
-                projectId: item.projectId || null,
-                amount: parseFloat(item.amount) || 0,
+                projectId: projectExists.Id,
+                amount: amount,
                 createdBy: userId,
                 updatedBy: userId
-            }));
-
-            const createdData = await db.pfmsFinancialDetails.bulkCreate(dataToInsert, { transaction });
+            }, { transaction });
 
             await transaction.commit();
             return {
-                records: createdData,
-                totalAmount: totalRequestedAmount
+                record: createdRecord,
+                totalAmount: amount
             };
         } catch (error) {
             await transaction.rollback();
             throw error;
         }
+    }
+
+    async updateStatus(id, status, remarks) {
+        const record = await db.pfmsData.findByPk(id);
+        if (!record) {
+            throw new Error(`PFMS Record with ID ${id} not found`);
+        }
+
+        if (status === 'Reject' && (!remarks || remarks.trim() === '')) {
+            throw new Error('Remarks are required when rejecting a record');
+        }
+
+        record.billStatus = status;
+        if (remarks !== undefined) {
+            record.remarks = remarks;
+        }
+
+        await record.save();
+        return record;
+    }
+
+    async isFileAlreadyUploaded(paymentFileName, type) {
+        if (!paymentFileName) return false;
+        
+        if (type === 'payment') {
+            const exists = await db.pfmsData.findOne({
+                where: { payment_file_name: paymentFileName }
+            });
+            return !!exists;
+        } else if (type === 'summary') {
+            const exists = await db.pfmsSummary.findOne({
+                where: { payment_file_name: paymentFileName }
+            });
+            return !!exists;
+        }
+        return false;
     }
 }
 

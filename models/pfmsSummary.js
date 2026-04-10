@@ -9,6 +9,12 @@ module.exports = (sequelize, DataTypes) => {
                 foreignKey: "uploadedBy",
                 as: "uploader",
             });
+            pfmsSummary.hasMany(models.pfmsData, {
+                foreignKey: "payment_file_name",
+                sourceKey: "payment_file_name",
+                as: "pfmsData",
+                constraints: false,
+            });
         }
     }
 

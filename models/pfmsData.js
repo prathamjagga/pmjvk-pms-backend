@@ -18,6 +18,12 @@ module.exports = (sequelize, DataTypes) => {
                 foreignKey: "stateId",
                 as: "state",
             });
+            pfmsData.belongsTo(models.pfmsSummary, {
+                foreignKey: "payment_file_name",
+                targetKey: "payment_file_name",
+                as: "summaryFile",
+                constraints: false,
+            });
             pfmsData.hasMany(models.pfmsFinancialDetails, {
                 foreignKey: "rowId",
                 as: "financialDetails",

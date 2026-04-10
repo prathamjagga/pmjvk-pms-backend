@@ -4,172 +4,287 @@ const pfmsService = require('../services/pfmsService');
 const { Parser } = require('json2csv');
 
 class PfmsController {
-    async uploadCsv(req, res) {
+    uploadFiles = async (req, res) => {
         try {
-            if (!req.file) {
-                return res.status(400).json({ error: 'No file uploaded. Accepts .csv' });
+            if (!req.files || req.files.length === 0) {
+                return res.status(400).json({ status: 400, message: 'No files uploaded.' });
             }
 
+            const resultsSummary = [];
+
+            for (const file of req.files) {
+                try {
+                    const result = await this._processSingleFile(file, req.user);
+                    resultsSummary.push({
+                        fileName: file.originalname,
+                        status: 'success',
+                        message: result.message,
+                        type: result.type,
+                        count: result.count
+                    });
+                } catch (error) {
+                    resultsSummary.push({
+                        fileName: file.originalname,
+                        status: 'error',
+                        message: error.message
+                    });
+                } finally {
+                    // Try to remove file
+                    try { fs.unlinkSync(file.path); } catch (e) {}
+                }
+            }
+
+            const overallSuccess = resultsSummary.every(r => r.status === 'success');
+            res.status(overallSuccess ? 200 : 207).json({
+                status: overallSuccess ? 200 : 207,
+                message: overallSuccess ? 'All files processed successfully.' : 'Some files failed to process.',
+                details: resultsSummary
+            });
+
+        } catch (error) {
+            console.error('Error in uploadFiles:', error);
+            res.status(500).json({ status: 500, message: 'Internal server error', error: error.message });
+        }
+    }
+
+    _processSingleFile = async (file, user) => {
+        return new Promise((resolve, reject) => {
             const rawRows = [];
-            
-            // Read lines perfectly handling quotes
-            fs.createReadStream(req.file.path)
+            fs.createReadStream(file.path)
                 .pipe(csv({ headers: false }))
                 .on('data', (data) => {
                     rawRows.push(Object.values(data).map(val => val ? val.trim() : ''));
                 })
                 .on('end', async () => {
                     if (rawRows.length === 0) {
-                        try { fs.unlinkSync(req.file.path); } catch(e) {}
-                        return res.status(400).json({ status: 400, message: 'Uploaded file is empty.' });
+                        return reject(new Error('File is empty.'));
                     }
 
-
-
-                    let results = [];
-                    // Detect format: Check if any row in the first 5 contains BenFileName
-                    const isRawPfms = rawRows.slice(0, 5).some(r => r.join('').toLowerCase().includes('benfilename'));
-
-                    if (isRawPfms) {
-                        // Extract global attributes from SSRS format
-                        // Extract global attributes from SSRS format independently
-                        let state_code = '';
-                        let payment_file_name = '';
-                        let bill_date_pfms = '';
-
-                        // Scan first 10 rows to locate our global values reliably
-                        for (let i = 0; i < Math.min(10, rawRows.length); i++) {
-                            const row = rawRows[i];
-                            
-                            const idxBfn = row.findIndex(c => c.toLowerCase() === 'benfilename');
-                            if (idxBfn !== -1 && rawRows[i + 1]) {
-                                payment_file_name = rawRows[i + 1][idxBfn] || payment_file_name;
-                            }
-
-                            const idxTb = row.findIndex(c => c.toLowerCase() === 'textbox53');
-                            if (idxTb !== -1 && rawRows[i + 1]) {
-                                state_code = rawRows[i + 1][idxTb] || state_code;
-                            }
-
-                            const idxDate = row.findIndex(c => c.toLowerCase() === 'signdate');
-                            if (idxDate !== -1 && rawRows[i + 1]) {
-                                bill_date_pfms = rawRows[i + 1][idxDate] || bill_date_pfms;
-                            }
-                        }
-
-                        // Extract Beneficiary Detail rows
-                        let inDataSection = false;
-                        let benHeaders = [];
-
-                        for (let i = 0; i < rawRows.length; i++) {
-                            const row = rawRows[i];
-                            const headerLine = row.join(',').toLowerCase();
-
-                            if (headerLine.includes('cnetamt2') && headerLine.includes('ctopupamt2')) {
-                                inDataSection = true;
-                                benHeaders = row;
-                                continue;
-                            }
-
-                            if (inDataSection) {
-                                // Once we hit a blank or summary row, we can skip or stop
-                                if (row.length === 0 || row.join('').trim() === '') continue;
-
-                                const getCol = (name) => {
-                                    const cleanName = name.replace(/\s+/g, '').toLowerCase();
-                                    const idx = benHeaders.findIndex(h => h && h.replace(/\s+/g, '').toLowerCase() === cleanName);
-                                    return (idx !== -1 && row[idx]) ? row[idx].replace(/,/g, '').trim() : '';
-                                };
-
-                                const netAmt = getCol('CNetAmt') || getCol('CNetAmt2');
-                                // Valid data row has a numeric net amount
-                                if (netAmt && netAmt.toLowerCase() !== 'cnetamt' && netAmt.toLowerCase() !== 'cnetamt2' && netAmt.toLowerCase() !== 'total' && !isNaN(parseFloat(netAmt))) {
-                                    
-                                    // Strip leading number code from district using regex (e.g., "506 - GUNTUR" -> "GUNTUR")
-                                    let rawDistrict = getCol('cdDistrict') || getCol('CDistrict');
-                                    let cleanDistrict = rawDistrict.replace(/^\d+\s*-\s*/, '').trim();
-
-                                    results.push({
-                                        stateName: state_code,
-                                        districtName: cleanDistrict,
-                                        unique_txn_id: getCol('PmtInfId') || getCol('CEndToEndId') || getCol('CBndTrtstId') || getCol('PrnRefId'),
-                                        beneficiary_name: getCol('cdtrNM2') || getCol('CdorNm2'),
-                                        account_no: getCol('cdtracctId') || getCol('CdorAcctID'),
-                                        ifsc_code: getCol('cdtrMmbId') || getCol('CdorMbId'),
-                                        payment_file_name: payment_file_name,
-                                        bill_date_pfms: bill_date_pfms,
-                                        gross_amount: getCol('CGrossAmt') || getCol('CGrossAmt2') || netAmt,
-                                        net_amount: netAmt,
-                                        topup: getCol('CTopupAmt2') || '0',
-                                        _debugHeaders: benHeaders.join('|')
-                                    });
-                                }
-                            }
-                        }
-
-                        if (results.length === 0) {
-                            setTimeout(() => { try { fs.unlinkSync(req.file.path); } catch(e) {} }, 1000);
-                            return res.status(400).json({ status: 400, message: 'Could not extract any beneficiary records from the raw PFMS report.' });
-                        }
-
-                    } else {
-                        // STANDARD TEMPLATE parsing fallback
-                        const expectedHeaders = [
+                    try {
+                        // 1. Detect File Type
+                        const rawHeader = rawRows[0].map(h => h.replace(/^\uFEFF/, '').trim().toLowerCase());
+                        
+                        // Payment Standard Check
+                        const expectedPaymentHeaders = [
                             'stateName', 'districtName', 'unique_txn_id', 'beneficiary_name', 
                             'account_no', 'ifsc_code', 'payment_file_name', 'bill_date_pfms', 
                             'gross_amount', 'net_amount', 'topup'
                         ];
+                        const isPaymentStandard = expectedPaymentHeaders.every(eh => rawHeader.includes(eh));
 
-                        const rawHeader = rawRows[0].map(h => h.replace(/^\uFEFF/, '').trim().toLowerCase());
-                        const missing = expectedHeaders.filter(eh => !rawHeader.includes(eh));
+                        // Summary Standard Check
+                        const expectedSummaryHeaders = [
+                            's_no', 'payment_file_name', 'bill_date_pfms', 'SanctionStatusText',
+                            'CenterShareAmount', 'StateShareAmount', 'TotalGrossAmt', 'TotalNetAmt1',
+                            'no_of_txn', 'remark'
+                        ];
+                        const isSummaryStandard = expectedSummaryHeaders.every(eh => rawHeader.includes(eh));
 
-                        if (missing.length > 0) {
-                            setTimeout(() => { try { fs.unlinkSync(req.file.path); } catch(e) {} }, 1000);
-                            return res.status(400).json({ status: 400, message: `Invalid CSV format. Missing headers: ${missing.join(', ')}` });
+                        // SSRS Markers
+                        const joinedSample = rawRows.slice(0, 100).map(r => r.join(',').toLowerCase()).join(' ');
+                        
+                        // Payment SSRS specifically has cnetamt2 in the data section
+                        const isPaymentSSRS = joinedSample.includes('benfilename') && joinedSample.includes('cnetamt2');
+                        // Summary SSRS specifically has benfilename1
+                        const isSummarySSRS = joinedSample.includes('benfilename1') || (joinedSample.includes('reqdexecdt') && joinedSample.includes('nboftxs1'));
+
+                        if (isPaymentStandard || isPaymentSSRS) {
+                            const result = await this._processPaymentFile(rawRows, isPaymentSSRS, user);
+                            resolve({ type: 'payment', count: result.count, message: 'Payment data processed.' });
+                        } else if (isSummaryStandard || isSummarySSRS) {
+                            const result = await this._processSummaryFile(rawRows, isSummarySSRS, user);
+                            resolve({ type: 'summary', count: result.count, message: 'Summary data processed.' });
+                        } else {
+                            reject(new Error('Invalid CSV format. Could not detect Payment or Summary headers. Please check the file.'));
                         }
-
-                        // Map standard rows
-                        for (let i = 1; i < rawRows.length; i++) {
-                            const row = rawRows[i];
-                            if (row.length === 0 || row.join('').trim() === '') continue;
-
-                            let dataObj = {};
-                            expectedHeaders.forEach(eh => {
-                                const idx = rawHeader.indexOf(eh);
-                                dataObj[eh] = row[idx] || '';
-                            });
-                            results.push(dataObj);
-                        }
-                    }
-
-                    // Perform DB Insert
-                    try {
-                        const userId = req.user ? (req.user.userId || req.user.Id) : null;
-                        await pfmsService.processCsvData(results, userId);
-                        setTimeout(() => { try { fs.unlinkSync(req.file.path); } catch(e) {} }, 1000);
-                        res.status(200).json({
-                            status: 200,
-                            message: 'CSV raw PFMS data parsed and inserted successfully.',
-                            insertedCount: results.length
-                        });
-                    } catch (error) {
-                        console.error('Error inserting raw CSV data:', error);
-                        setTimeout(() => { try { fs.unlinkSync(req.file.path); } catch(e) {} }, 1000);
-                        res.status(500).json({ status: 500, message: 'Data conflict or error. ' + error.message });
+                    } catch (err) {
+                        reject(err);
                     }
                 })
-                .on('error', (err) => {
-                    console.error('Error parsing File:', err);
-                    setTimeout(() => { try { fs.unlinkSync(req.file.path); } catch(e) {} }, 1000);
-                    res.status(500).json({ status: 500, message: 'Error parsing the file' });
-                });
-
-        } catch (error) {
-            console.error('Error in uploadCsv:', error);
-            setTimeout(() => { try { if (req.file && req.file.path) fs.unlinkSync(req.file.path); } catch(e) {} }, 1000);
-            res.status(500).json({ status: 500, message: 'Internal server error', error: error.message });
-        }
+                .on('error', (err) => reject(err));
+        });
     }
+
+    _processPaymentFile = async (rawRows, isSSRS, user) => {
+        let results = [];
+        const expectedHeaders = [
+            'stateName', 'districtName', 'unique_txn_id', 'beneficiary_name', 
+            'account_no', 'ifsc_code', 'payment_file_name', 'bill_date_pfms', 
+            'gross_amount', 'net_amount', 'topup'
+        ];
+
+        if (isSSRS) {
+            let state_code = '';
+            let payment_file_name = '';
+            let bill_date_pfms = '';
+
+            for (let i = 0; i < Math.min(10, rawRows.length); i++) {
+                const row = rawRows[i];
+                const idxBfn = row.findIndex(c => c.toLowerCase() === 'benfilename');
+                if (idxBfn !== -1 && rawRows[i + 1]) payment_file_name = rawRows[i + 1][idxBfn] || payment_file_name;
+                const idxTb = row.findIndex(c => c.toLowerCase() === 'textbox53');
+                if (idxTb !== -1 && rawRows[i + 1]) state_code = rawRows[i + 1][idxTb] || state_code;
+                const idxDate = row.findIndex(c => c.toLowerCase() === 'signdate');
+                if (idxDate !== -1 && rawRows[i + 1]) bill_date_pfms = rawRows[i + 1][idxDate] || bill_date_pfms;
+            }
+
+            let inDataSection = false;
+            let benHeaders = [];
+
+            for (let i = 0; i < rawRows.length; i++) {
+                const row = rawRows[i];
+                const headerLine = row.join(',').toLowerCase();
+
+                if (headerLine.includes('cnetamt2') && headerLine.includes('ctopupamt2')) {
+                    inDataSection = true;
+                    benHeaders = row;
+                    continue;
+                }
+
+                if (inDataSection) {
+                    if (row.length === 0 || row.join('').trim() === '') continue;
+                    const getCol = (name) => {
+                        const cleanName = name.replace(/\s+/g, '').toLowerCase();
+                        const idx = benHeaders.findIndex(h => h && h.replace(/\s+/g, '').toLowerCase() === cleanName);
+                        return (idx !== -1 && row[idx]) ? row[idx].replace(/,/g, '').trim() : '';
+                    };
+                    const netAmt = getCol('CNetAmt') || getCol('CNetAmt2');
+                    if (netAmt && netAmt.toLowerCase() !== 'cnetamt' && netAmt.toLowerCase() !== 'cnetamt2' && netAmt.toLowerCase() !== 'total' && !isNaN(parseFloat(netAmt))) {
+                        let rawDistrict = getCol('cdDistrict') || getCol('CDistrict');
+                        let cleanDistrict = rawDistrict.replace(/^\d+\s*-\s*/, '').trim();
+                        results.push({
+                            stateName: state_code,
+                            districtName: cleanDistrict,
+                            unique_txn_id: getCol('PmtInfId') || getCol('CEndToEndId') || getCol('CBndTrtstId') || getCol('PrnRefId'),
+                            beneficiary_name: getCol('cdtrNM2') || getCol('CdorNm2'),
+                            account_no: getCol('cdtracctId') || getCol('CdorAcctID'),
+                            ifsc_code: getCol('cdtrMmbId') || getCol('CdorMbId'),
+                            payment_file_name: payment_file_name,
+                            bill_date_pfms: bill_date_pfms,
+                            gross_amount: getCol('CGrossAmt') || getCol('CGrossAmt2') || netAmt,
+                            net_amount: netAmt,
+                            topup: getCol('CTopupAmt2') || '0'
+                        });
+                    }
+                }
+            }
+        } else {
+            const rawHeader = rawRows[0].map(h => h.replace(/^\uFEFF/, '').trim().toLowerCase());
+            for (let i = 1; i < rawRows.length; i++) {
+                const row = rawRows[i];
+                if (row.length === 0 || row.join('').trim() === '') continue;
+                let dataObj = {};
+                expectedHeaders.forEach(eh => {
+                    const idx = rawHeader.indexOf(eh);
+                    dataObj[eh] = row[idx] || '';
+                });
+                results.push(dataObj);
+            }
+        }
+
+        if (results.length === 0) throw new Error('Could not extract any beneficiary records from the Payment CSV.');
+        
+        // Duplicate Check
+        const fileNameToCheck = results[0].payment_file_name;
+        if (fileNameToCheck) {
+            const alreadyUploaded = await pfmsService.isFileAlreadyUploaded(fileNameToCheck, 'payment');
+            if (alreadyUploaded) {
+                throw new Error(`File "${fileNameToCheck}" has already been uploaded.`);
+            }
+        }
+
+        const userId = user ? (user.userId || user.Id) : null;
+        await pfmsService.processCsvData(results, userId);
+        return { count: results.length };
+    }
+
+    _processSummaryFile = async (rawRows, isSSRS, user) => {
+        let results = [];
+        const expectedHeaders = [
+            's_no', 'payment_file_name', 'bill_date_pfms', 'SanctionStatusText',
+            'CenterShareAmount', 'StateShareAmount', 'TotalGrossAmt', 'TotalNetAmt1',
+            'no_of_txn', 'remark'
+        ];
+
+        if (isSSRS) {
+            let globalRemark = '';
+            for (let i = 0; i < Math.min(10, rawRows.length); i++) {
+                const row = rawRows[i];
+                const idxTb8 = row.indexOf('Textbox8');
+                if (idxTb8 !== -1) {
+                    globalRemark = (rawRows[i + 1] && rawRows[i + 1][idxTb8]) ? rawRows[i + 1][idxTb8] : globalRemark;
+                    break;
+                }
+            }
+
+            let inDataSection = false;
+            let summaryHeaders = [];
+
+            for (let i = 0; i < rawRows.length; i++) {
+                const row = rawRows[i];
+                const headerLine = row.join(',').toLowerCase();
+                if (headerLine.includes('benfilename1') || headerLine.includes('textbox76')) {
+                    inDataSection = true;
+                    summaryHeaders = row;
+                    continue;
+                }
+
+                if (inDataSection) {
+                    if (row.length === 0 || row.join('').trim() === '') continue;
+                    const getCol = (name) => {
+                        const cleanName = name.replace(/\s+/g, '').toLowerCase();
+                        const idx = summaryHeaders.findIndex(h => h && h.replace(/\s+/g, '').toLowerCase() === cleanName);
+                        return (idx !== -1 && row[idx]) ? row[idx].replace(/,/g, '').trim() : '';
+                    };
+                    const paymentFileName = getCol('BenFileName1');
+                    const netAmt = getCol('CNetAmt') || getCol('TotalNetAmt1');
+                    const grossAmt = getCol('CGrossAmt') || getCol('TotalGrossAmt');
+                    if (paymentFileName && paymentFileName.toLowerCase() !== 'benfilename1' && !isNaN(parseFloat(netAmt))) {
+                        results.push({
+                            s_no: getCol('Textbox76'),
+                            payment_file_name: paymentFileName || '',
+                            bill_date_pfms: getCol('ReqdExecDt') || '',
+                            SanctionStatusText: getCol('SanctionStatus') || '',
+                            CenterShareAmount: getCol('CenterShareAmount') || '0',
+                            StateShareAmount: getCol('StateShareAmount') || '0',
+                            TotalGrossAmt: grossAmt || '0',
+                            TotalNetAmt1: netAmt || '0',
+                            no_of_txn: getCol('NbofTxs1') || '0',
+                            remark: globalRemark
+                        });
+                    }
+                }
+            }
+        } else {
+            const rawHeader = rawRows[0].map(h => h.replace(/^\uFEFF/, '').trim().toLowerCase());
+            for (let i = 1; i < rawRows.length; i++) {
+                const row = rawRows[i];
+                if (row.length === 0 || row.join('').trim() === '') continue;
+                let dataObj = {};
+                expectedHeaders.forEach(eh => {
+                    const idx = rawHeader.indexOf(eh);
+                    dataObj[eh] = row[idx] || '';
+                });
+                results.push(dataObj);
+            }
+        }
+
+        if (results.length === 0) throw new Error('Could not extract any summary records from the Summary CSV.');
+
+        // Duplicate Check
+        const fileNameToCheck = results[0].payment_file_name;
+        if (fileNameToCheck) {
+            const alreadyUploaded = await pfmsService.isFileAlreadyUploaded(fileNameToCheck, 'summary');
+            if (alreadyUploaded) {
+                throw new Error(`File "${fileNameToCheck}" has already been uploaded.`);
+            }
+        }
+
+        const userId = user ? (user.userId || user.Id) : null;
+        await pfmsService.processSummaryCsvData(results, userId);
+        return { count: results.length };
+    }
+
 
     async getList(req, res) {
         try {
@@ -191,124 +306,6 @@ class PfmsController {
         }
     }
 
-    async uploadSummaryCsv(req, res) {
-        try {
-            if (!req.file) {
-                return res.status(400).json({ error: 'No file uploaded. Accepts .csv' });
-            }
-
-            const rawRows = [];
-            
-            fs.createReadStream(req.file.path)
-                .pipe(csv({ headers: false }))
-                .on('data', (data) => {
-                    rawRows.push(Object.values(data).map(val => val ? val.trim() : ''));
-                })
-                .on('end', async () => {
-                    if (rawRows.length === 0) {
-                        try { fs.unlinkSync(req.file.path); } catch(e) {}
-                        return res.status(400).json({ status: 400, message: 'Uploaded file is empty.' });
-                    }
-
-
-
-                    let results = [];
-                    let globalRemark = '';
-
-                    // 1. Find Textbox8 containing row (Global remark)
-                    for (let i = 0; i < Math.min(10, rawRows.length); i++) {
-                        const row = rawRows[i];
-                        const idxTb8 = row.indexOf('Textbox8');
-                        if (idxTb8 !== -1) {
-                            // Data usually on row below header
-                            globalRemark = (rawRows[i + 1] && rawRows[i + 1][idxTb8]) ? rawRows[i + 1][idxTb8] : globalRemark;
-                            break;
-                        }
-                    }
-
-                    // 2. Find internal headers row
-                    let inDataSection = false;
-                    let summaryHeaders = [];
-
-                    for (let i = 0; i < rawRows.length; i++) {
-                        const row = rawRows[i];
-                        const headerLine = row.join(',').toLowerCase();
-
-                        // Header detection based on common SSRS textboxes or names
-                        if (headerLine.includes('benfilename1') || headerLine.includes('textbox76')) {
-                            inDataSection = true;
-                            summaryHeaders = row;
-                            continue;
-                        }
-
-                        if (inDataSection) {
-                            if (row.length === 0 || row.join('').trim() === '') continue;
-
-                            const getCol = (name) => {
-                                const cleanName = name.replace(/\s+/g, '').toLowerCase();
-                                const idx = summaryHeaders.findIndex(h => h && h.replace(/\s+/g, '').toLowerCase() === cleanName);
-                                return (idx !== -1 && row[idx]) ? row[idx].replace(/,/g, '').trim() : '';
-                            };
-                            
-                            
-                            const paymentFileName = getCol('BenFileName1');
-                            const netAmt = getCol('CNetAmt') || getCol('TotalNetAmt1');
-                            const grossAmt = getCol('CGrossAmt') || getCol('TotalGrossAmt');
-
-                            // Valid data row check (ignore header or total rows)
-                            if (paymentFileName && paymentFileName.toLowerCase() !== 'benfilename1' && !isNaN(parseFloat(netAmt))) {
-                                results.push({
-                                    s_no: getCol('Textbox76'),
-                                    payment_file_name: paymentFileName || '',
-                                    bill_date_pfms: getCol('ReqdExecDt') || '',
-                                    SanctionStatusText: getCol('SanctionStatus') || '',
-                                    CenterShareAmount: getCol('CenterShareAmount') || '0',
-                                    StateShareAmount: getCol('StateShareAmount') || '0',
-                                    TotalGrossAmt: grossAmt || '0',
-                                    TotalNetAmt1: netAmt || '0',
-                                    no_of_txn: getCol('NbofTxs1') || '0',
-                                    remark: globalRemark
-                                });
-                            }
-                        }
-                    }
-
-                    setTimeout(() => { try { fs.unlinkSync(req.file.path); } catch(e) {} }, 1000);
-
-                    if (results.length === 0) {
-                        return res.status(400).json({ status: 400, message: 'Could not extract any summary records from the raw CSV.' });
-                    }
-
-                    // Perform DB Insert for summary
-                    try {
-                        const userId = req.user ? (req.user.userId || req.user.Id) : null;
-                        await pfmsService.processSummaryCsvData(results, userId);
-                        
-                        return res.status(200).json({
-                            status: 200,
-                            message: `File uploaded successfully and ${results.length} rows inserted.`,
-                            insertedCount: results.length,
-                            data: results
-                        });
-                    } catch (error) {
-                        console.error('Error inserting CSV summary data:', error);
-                        return res.status(500).json({ status: 500, message: 'Internal server error while inserting CSV summary', error: error.message });
-                    }
-                })
-                .on('error', (err) => {
-                    console.error('Error parsing File:', err);
-                    try { fs.unlinkSync(req.file.path); } catch(e) {}
-                    return res.status(500).json({ status: 500, message: 'Error parsing the file' });
-                });
-
-        } catch (error) {
-            console.error('Error in uploadSummaryCsv:', error);
-            try { 
-                if (req.file && req.file.path) fs.unlinkSync(req.file.path);
-            } catch(e) {}
-            return res.status(500).json({ status: 500, message: 'Internal server error', error: error.message });
-        }
-    }
 
     async getSummaryList(req, res) {
         try {
@@ -390,22 +387,69 @@ class PfmsController {
 
     async saveFinancialDetails(req, res) {
         try {
-            const { rowId, data } = req.body;
-            if (!rowId || !Array.isArray(data) || data.length === 0) {
-                return res.status(400).json({ status: 400, message: 'Valid rowId and an array of data {projectId, amount} are required' });
+            const { rowId, data, projectId, amount } = req.body;
+            
+            // Flexible input: handle {rowId, data: [{projectId, amount}]} or {rowId, projectId, amount}
+            const linkData = data || { projectId, amount };
+
+            if (!rowId || !linkData) {
+                return res.status(400).json({ status: 400, message: 'Valid rowId and project information are required' });
             }
 
             const userId = req.user ? (req.user.userId || req.user.Id) : null;
-            const savedResult = await pfmsService.saveFinancialDetails(rowId, data, userId);
+            const savedResult = await pfmsService.saveFinancialDetails(rowId, linkData, userId);
 
             res.status(200).json({
                 status: 200,
                 message: 'Financial details saved successfully',
-                data: savedResult.records,
+                data: savedResult.record,
                 totalAmount: savedResult.totalAmount
             });
         } catch (error) {
             console.error('Error saving financial details:', error);
+            res.status(500).json({ status: 500, message: error.message || 'Internal server error' });
+        }
+    }
+
+    async updateStatus(req, res) {
+        try {
+            const { id, status, remarks } = req.body;
+            if (!id || !status) {
+                return res.status(400).json({ status: 400, message: 'Row ID and status (Approve/Reject) are required' });
+            }
+
+            const updated = await pfmsService.updateStatus(id, status, remarks);
+            res.status(200).json({
+                status: 200,
+                message: `Record ${status} successfully`,
+                data: updated
+            });
+        } catch (error) {
+            console.error('Error updating PFMS status:', error);
+            res.status(500).json({ status: 500, message: error.message || 'Internal server error' });
+        }
+    }
+
+    async updateFinancialDetailByRowId(req, res) {
+        try {
+            const { rowId, data, projectId, amount } = req.body;
+            const linkData = data || { projectId, amount };
+
+            if (!rowId || !linkData) {
+                return res.status(400).json({ status: 400, message: 'Valid rowId and project information are required' });
+            }
+
+            const userId = req.user ? (req.user.userId || req.user.Id) : null;
+            const savedResult = await pfmsService.saveFinancialDetails(rowId, linkData, userId);
+
+            res.status(200).json({
+                status: 200,
+                message: 'Financial details saved successfully',
+                data: savedResult.record,
+                totalAmount: savedResult.totalAmount
+            });
+        } catch (error) {
+            console.error('Error editing financial details:', error);
             res.status(500).json({ status: 500, message: error.message || 'Internal server error' });
         }
     }

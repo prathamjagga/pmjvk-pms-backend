@@ -692,16 +692,15 @@ class VoucherService {
         const totalBilledAmount = financialDetails.total_billed_amount;
 
         let centralUcPercent = null;
-        const centralShareApproved = financialDetails.centralShareApproved;
         if (
           totalCentralUcReceived !== null &&
           totalCentralUcReceived !== undefined &&
-          centralShareApproved !== null &&
-          centralShareApproved !== undefined &&
-          Number(centralShareApproved) !== 0
+          centralSupport !== null &&
+          centralSupport !== undefined &&
+          Number(centralSupport) !== 0
         ) {
           centralUcPercent =
-            (Number(totalCentralUcReceived) * 100.0) / Number(centralShareApproved);
+            (Number(totalCentralUcReceived) * 100.0) / Number(centralSupport);
         }
 
         let totalExpenditure = null;
@@ -712,14 +711,14 @@ class VoucherService {
 
         let utilization = null;
         if (
-          totalCentralUcReceived !== null &&
-          totalCentralUcReceived !== undefined &&
+          totalExpenditure !== null &&
+          totalExpenditure !== undefined &&
           centralSupport !== null &&
           centralSupport !== undefined &&
           Number(centralSupport) !== 0
         ) {
           utilization =
-            (Number(totalCentralUcReceived) * 100.0) / Number(centralSupport);
+            (Number(totalExpenditure) * 100.0) / Number(centralSupport);
         }
 
         let mappedCurrentBillStatus = "Pending";

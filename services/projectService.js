@@ -471,11 +471,17 @@ const updateProject = async (projectId, projectData) => {
   }
 };
 
-const getProjectList = async (search = "", limit = 100) => {
+const getProjectList = async (
+  search = "",
+  limit = 100,
+  onlyIncludeEligibleAmtProjects = "false"
+) => {
   const limitNum = Math.min(500, Math.max(1, parseInt(limit) || 100));
+  const shouldOnlyIncludeEligible = onlyIncludeEligibleAmtProjects === "true";
   const searchPattern = search ? `%${search.trim()}%` : null;
 
   const where = {};
+  const andConditions = [];
   if (searchPattern) {
     where.projectName = {
       [db.Sequelize.Op.iLike]: searchPattern,
@@ -488,6 +494,16 @@ const getProjectList = async (search = "", limit = 100) => {
         { [db.Sequelize.Op.ne]: "" },
       ],
     };
+  }
+  if (shouldOnlyIncludeEligible) {
+    andConditions.push(
+      db.sequelize.literal(
+        `(("financialDetails"."centralSupport" * 10000000) - (("financialDetails"."totalCentralUcReceived" * 10000000) + "financialDetails"."total_billed_amount")) > 0`
+      )
+    );
+  }
+  if (andConditions.length > 0) {
+    where[db.Sequelize.Op.and] = andConditions;
   }
 
   const rows = await projects.findAll({
@@ -526,6 +542,12 @@ const getProjectList = async (search = "", limit = 100) => {
         as: "approvalFinancialYear",
         attributes: ["value"],
       },
+      {
+        model: db.projectFinancialDetails,
+        as: "financialDetails",
+        attributes: ["centralSupport", "totalCentralUcReceived", "total_billed_amount"],
+        required: shouldOnlyIncludeEligible,
+      },
     ],
     order: [
       [
@@ -540,14 +562,14 @@ const getProjectList = async (search = "", limit = 100) => {
 
   // Transform to flat structure for backward compatibility
   return rows.map((project) => ({
-    Id: project.Id,
-    projectName: project.getDataValue("projectName"),
-    stateName: project.district?.state?.name || null,
-    districtName: project.district?.name || null,
-    yearOfApproval: project.approvalFinancialYear?.value || null,
-    blockName: project.getDataValue("blockName"),
-    projectUniqueId: project.projectUniqueId,
-  }));
+      Id: project.Id,
+      projectName: project.getDataValue("projectName"),
+      stateName: project.district?.state?.name || null,
+      districtName: project.district?.name || null,
+      yearOfApproval: project.approvalFinancialYear?.value || null,
+      blockName: project.getDataValue("blockName"),
+      projectUniqueId: project.projectUniqueId,
+    }));
 };
 
 const getIncompleteProjectsByStateId = async (stateId) => {

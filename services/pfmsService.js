@@ -309,7 +309,9 @@ class PfmsService {
 
             const isClosedFromSummary =
                 rowJson.summaryFile?.SanctionStatus === 'Closed';
-            
+            const finalStatus = rowJson.billStatus
+                ? rowJson.billStatus
+                : (isClosedFromSummary ? 'Closed' : (isApproved ? 'Approved' : 'Pending'));
             return {
                 ...rowJson,
                 project: overriddenProject,
@@ -322,7 +324,7 @@ class PfmsService {
                 centralShare,
                 totalCentralUcReceived,
                 maxEligibleAmt: computedMaxEligibleAmt,
-                status: isClosedFromSummary ? 'Closed' : (isApproved ? 'Approved' : 'Pending')
+                status: finalStatus
             };
         });
 

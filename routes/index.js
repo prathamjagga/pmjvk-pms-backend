@@ -13,5 +13,7 @@ router.announcements = require("./announcements");
 router.latestUpdates = require("./latestUpdates");
 router.pfms = require("./pfms");
 router.roles = require("./roles");
+router.contractors = require("./contractors");
+router.headDeductions = require("./headDeductions");
 
 module.exports = router;

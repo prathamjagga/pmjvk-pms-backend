@@ -102,6 +102,12 @@ curl --location 'http://localhost:3000/api/v1/project/create' \
       "otherCostTargetValue": 5000000,
       "otherCostActualExpenditure": 2500000
     },
+    "contractorBankDetails": {
+      "contractorName": "ABC Infra Pvt Ltd",
+      "bankName": "State Bank of India",
+      "ifscCode": "SBIN0001234",
+      "branchName": "New Delhi Main Branch"
+    },
     "fundingPartners": [
       {
         "name": "World Bank",
@@ -312,6 +318,16 @@ Project Creation API Response:
             "updatedBy": "1",
             "createdAt": "2026-02-19T05:56:49.684Z",
             "updatedAt": "2026-02-19T05:56:49.684Z"
+        },
+        "contractorBankDetails": {
+            "Id": "pcbd123456789ab",
+            "projectId": "wfy1bo8ch29hllo",
+            "contractorName": "ABC Infra Pvt Ltd",
+            "bankName": "State Bank of India",
+            "ifscCode": "SBIN0001234",
+            "branchName": "New Delhi Main Branch",
+            "createdAt": "2026-02-19T05:56:49.688Z",
+            "updatedAt": "2026-02-19T05:56:49.688Z"
         },
         "fundingPartners": [
             {
@@ -597,6 +613,12 @@ curl --location --request PUT 'http://localhost:3000/api/v1/project/update/wdbxl
         "createdAt": "2026-02-18T13:13:17.707Z",
         "updatedAt": "2026-02-18T13:13:17.707Z"
     },
+    "contractorBankDetails": {
+        "contractorName": "ABC Infra Pvt Ltd",
+        "bankName": "State Bank of India",
+        "ifscCode": "SBIN0001234",
+        "branchName": "New Delhi Main Branch"
+    },
     "fundingPartners": [
         {
             "Id": "ju0uxa4vanik8jr",
@@ -826,6 +848,16 @@ Project updation API response:
             "createdAt": "2026-02-18T13:13:17.707Z",
             "updatedAt": "2026-02-18T13:13:17.707Z"
         },
+        "contractorBankDetails": {
+            "Id": "pcbd123456789ab",
+            "projectId": "wdbxljrcephzc67",
+            "contractorName": "ABC Infra Pvt Ltd",
+            "bankName": "State Bank of India",
+            "ifscCode": "SBIN0001234",
+            "branchName": "New Delhi Main Branch",
+            "createdAt": "2026-02-18T13:13:17.711Z",
+            "updatedAt": "2026-02-19T05:59:40.100Z"
+        },
         "fundingPartners": [
             {
                 "Id": "ju0uxa4vanik8jr",
@@ -890,5 +922,35 @@ Project updation API response:
             }
         ]
     }
+}
+```
+
+---
+
+## contractorBankDetails support (Create/Update)
+
+`POST /api/v1/project/create` and `PUT /api/v1/project/update/:id` now also accept:
+
+```json
+"contractorBankDetails": {
+  "contractorName": "ABC Infra Pvt Ltd",
+  "bankName": "State Bank of India",
+  "ifscCode": "SBIN0001234",
+  "branchName": "New Delhi Main Branch"
+}
+```
+
+The same object is also returned in response as:
+
+```json
+"contractorBankDetails": {
+  "Id": "some_id",
+  "projectId": "project_id",
+  "contractorName": "ABC Infra Pvt Ltd",
+  "bankName": "State Bank of India",
+  "ifscCode": "SBIN0001234",
+  "branchName": "New Delhi Main Branch",
+  "createdAt": "2026-04-15T00:00:00.000Z",
+  "updatedAt": "2026-04-15T00:00:00.000Z"
 }
 ```

@@ -189,6 +189,15 @@ const unitDetailsSchema = z
   })
   .passthrough();
 
+const projectContractorBankDetailsSchema = z
+  .object({
+    contractorName: reqdString(300),
+    bankName: reqdString(300),
+    ifscCode: reqdString(100),
+    branchName: reqdString(200),
+  })
+  .passthrough();
+
 const baseProjectSchema = z
   .object({
     projectName: reqdString(500),
@@ -253,6 +262,7 @@ const baseProjectSchema = z
     contactDetails: projectContactDetailsSchema,
     tenderDetails: projectTenderDetailsSchema,
     financialDetails: projectFinancialDetailsSchema,
+    contractorBankDetails: projectContractorBankDetailsSchema,
 
     fundingPartners: z.array(fundingPartnerSchema).optional().nullable(),
     projectMilestones: z.array(projectMilestoneSchema).optional().nullable(),

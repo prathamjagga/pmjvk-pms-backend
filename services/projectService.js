@@ -92,6 +92,7 @@ const ALLOWED_INCLUDES = {
   landDetails: { model: db.projectLandDetails, as: "landDetails" },
   contactDetails: { model: db.projectContactDetails, as: "contactDetails" },
   tenderDetails: { model: db.projectTenderDetails, as: "tenderDetails" },
+  contractorBankDetails: { model: db.projectContractorBankDetails, as: "contractorBankDetails" },
   fundingPartners: { model: db.projectFundingPartners, as: "fundingPartners" },
   unitDetails: { model: db.projectUnitDetails, as: "unitDetails" },
 };
@@ -147,6 +148,7 @@ const getProjectById = async (projectId) => {
     ALLOWED_INCLUDES.landDetails,
     ALLOWED_INCLUDES.contactDetails,
     ALLOWED_INCLUDES.tenderDetails,
+    ALLOWED_INCLUDES.contractorBankDetails,
     ALLOWED_INCLUDES.fundingPartners,
     ALLOWED_INCLUDES.unitDetails,
   ];
@@ -175,6 +177,7 @@ const createProject = async (projectData) => {
       contactDetails,
       tenderDetails,
       financialDetails,
+      contractorBankDetails,
       fundingPartners,
       projectMilestones,
       unitDetails,
@@ -240,6 +243,13 @@ const createProject = async (projectData) => {
       );
     }
 
+    if (contractorBankDetails) {
+      await db.projectContractorBankDetails.create(
+        { projectId, ...contractorBankDetails },
+        { transaction }
+      );
+    }
+
     // Create one-to-many relations
     if (Array.isArray(fundingPartners) && fundingPartners.length > 0) {
       const partnersData = fundingPartners.map((partner) => ({
@@ -298,6 +308,7 @@ const createProject = async (projectData) => {
         { model: db.projectContactDetails, as: "contactDetails" },
         { model: db.projectTenderDetails, as: "tenderDetails" },
         { model: db.projectFinancialDetails, as: "financialDetails" },
+        { model: db.projectContractorBankDetails, as: "contractorBankDetails" },
         { model: db.projectFundingPartners, as: "fundingPartners" },
         { model: db.projectMilestones, as: "projectMilestones" },
         { model: db.projectUnitDetails, as: "unitDetails" },
@@ -325,8 +336,7 @@ const updateProject = async (projectId, projectData) => {
   try {
     const existingProject = await projects.findByPk(projectId, { transaction });
     if (!existingProject) {
-      await transaction.rollback();
-      throw new Error("Project not found");
+      throw new Error(`Project not found with id ${projectId}`);
     }
 
     const existingFinancialDetails = await db.projectFinancialDetails.findOne({
@@ -339,6 +349,7 @@ const updateProject = async (projectId, projectData) => {
       contactDetails,
       tenderDetails,
       financialDetails,
+      contractorBankDetails,
       fundingPartners,
       projectMilestones,
       unitDetails,
@@ -408,6 +419,13 @@ const updateProject = async (projectId, projectData) => {
       );
     }
 
+    if (contractorBankDetails) {
+      await db.projectContractorBankDetails.upsert(
+        { projectId, ...contractorBankDetails },
+        { transaction }
+      );
+    }
+
     // Sync one-to-many relations (smart diff)
     await syncOneToManyRelation(
       db.projectFundingPartners,
@@ -450,6 +468,7 @@ const updateProject = async (projectId, projectData) => {
         { model: db.projectContactDetails, as: "contactDetails" },
         { model: db.projectTenderDetails, as: "tenderDetails" },
         { model: db.projectFinancialDetails, as: "financialDetails" },
+        { model: db.projectContractorBankDetails, as: "contractorBankDetails" },
         { model: db.projectFundingPartners, as: "fundingPartners" },
         { model: db.projectMilestones, as: "projectMilestones" },
         { model: db.projectUnitDetails, as: "unitDetails" },

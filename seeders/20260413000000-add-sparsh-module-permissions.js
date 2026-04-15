@@ -39,6 +39,8 @@ module.exports = {
     // 2. Add SPARSH permissions
     const sparshPermissions = [
       { name: "View SPARSH",             slug: "view_sparsh" },
+      { name: "SPARSH Dashboard",        slug: "sparsh_dashboard" },
+      { name: "SPARSH Bill Report",      slug: "sparsh_bill_report" },
       { name: "SPARSH Upload",           slug: "sparsh_upload" },
       { name: "SPARSH Upload Summary",   slug: "sparsh_upload_summary" },
       { name: "SPARSH Download Summary", slug: "sparsh_download_summary" },

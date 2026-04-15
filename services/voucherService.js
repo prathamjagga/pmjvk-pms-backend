@@ -556,6 +556,10 @@ class VoucherService {
     const page = Math.max(parseInt(query.page, 10) || 1, 1);
     const size = Math.max(parseInt(query.size, 10) || 10, 1);
     const offset = (page - 1) * size;
+    const requestedStatus =
+      ["Approved", "Rejected", "Pending"].includes(currentBillStatus)
+        ? currentBillStatus
+        : null;
     const pfmsWhere = {};
 
     const fromDate = parseYyyyMmDd(billDateFrom);
@@ -567,20 +571,6 @@ class VoucherService {
       }
       if (toDate) {
         pfmsWhere.bill_date_pfms[db.Sequelize.Op.lte] = toDate;
-      }
-    }
-
-    if (currentBillStatus) {
-      if (currentBillStatus === "Approved by Ministry") {
-        pfmsWhere.billStatus = "APPROVED_BY_MINISTRY";
-      } else if (currentBillStatus === "Rejected by Ministry") {
-        pfmsWhere.billStatus = "REJECTED_BY_MINISTRY";
-      } else if (currentBillStatus === "Pending") {
-        pfmsWhere.billStatus = {
-          [db.Sequelize.Op.in]: ["PENDING_AT_MINISTRY", "APPROVED_BY_STATE", "PENDING_AT_STATE"],
-        };
-      } else {
-        pfmsWhere.billStatus = currentBillStatus;
       }
     }
 
@@ -620,6 +610,31 @@ class VoucherService {
       }
 
       pfmsWhere.districtName = { [db.Sequelize.Op.iLike]: district.name };
+    }
+
+    if (requestedStatus) {
+      const escapedRequestedStatus = db.sequelize.escape(requestedStatus);
+      const computedStatusSql = `
+        CASE
+          WHEN "pfmsData"."billStatus" IS NOT NULL AND BTRIM("pfmsData"."billStatus") <> '' THEN "pfmsData"."billStatus"
+          WHEN "pfmsData"."projectId" IS NOT NULL
+            AND BTRIM("pfmsData"."projectId") <> ''
+            AND "project->financialDetails"."centralSupport" IS NOT NULL
+            AND "project->financialDetails"."totalCentralUcReceived" IS NOT NULL
+            AND "project->financialDetails"."total_billed_amount" IS NOT NULL
+            AND (
+              ("project->financialDetails"."centralSupport" * POWER(10, 7))
+              - (("project->financialDetails"."totalCentralUcReceived" * POWER(10, 7)) + "project->financialDetails"."total_billed_amount")
+            ) > 0
+          THEN 'Approved'
+          ELSE 'Pending'
+        END
+      `;
+
+      pfmsWhere[db.Sequelize.Op.and] = [
+        ...(pfmsWhere[db.Sequelize.Op.and] || []),
+        db.sequelize.literal(`${computedStatusSql} ILIKE ${escapedRequestedStatus}`),
+      ];
     }
 
     const findOptions = {
@@ -674,6 +689,103 @@ class VoucherService {
 
     const { count, rows } = await db.pfmsData.findAndCountAll(findOptions);
 
+    const mappedRows = rows.map((row) => {
+      const pfms = row.toJSON();
+      const project = pfms.project || {};
+      const financialDetails = project.financialDetails || {};
+      const centralSupport = financialDetails.centralSupport;
+      const totalProjectCost = financialDetails.totalProjectCost;
+      const totalCentralUcReceived = financialDetails.totalCentralUcReceived;
+      const totalBilledAmount = financialDetails.total_billed_amount;
+
+      let centralUcPercent = null;
+      if (
+        totalCentralUcReceived !== null &&
+        totalCentralUcReceived !== undefined &&
+        centralSupport !== null &&
+        centralSupport !== undefined &&
+        Number(centralSupport) !== 0
+      ) {
+        centralUcPercent =
+          (Number(totalCentralUcReceived) * 100.0) / Number(centralSupport);
+      }
+
+      let totalExpenditure = null;
+      if (totalCentralUcReceived != null || totalBilledAmount != null) {
+        totalExpenditure =
+          (Number(totalCentralUcReceived) || 0) + (Number(totalBilledAmount) || 0);
+      }
+
+      let utilization = null;
+      if (
+        totalExpenditure !== null &&
+        totalExpenditure !== undefined &&
+        centralSupport !== null &&
+        centralSupport !== undefined &&
+        Number(centralSupport) !== 0
+      ) {
+        utilization =
+          (Number(totalExpenditure) * 100.0) / Number(centralSupport);
+      }
+
+      const hasProjectId =
+        pfms.projectId !== null &&
+        pfms.projectId !== undefined &&
+        String(pfms.projectId).trim() !== "";
+      const hasComputedMaxEligibleInputs =
+        centralSupport !== null &&
+        centralSupport !== undefined &&
+        totalCentralUcReceived !== null &&
+        totalCentralUcReceived !== undefined &&
+        totalBilledAmount !== null &&
+        totalBilledAmount !== undefined &&
+        !Number.isNaN(Number(centralSupport)) &&
+        !Number.isNaN(Number(totalCentralUcReceived)) &&
+        !Number.isNaN(Number(totalBilledAmount));
+      const computedMaxEligibleAmt = hasComputedMaxEligibleInputs
+        ? (Number(centralSupport) * Math.pow(10, 7)) -
+          ((Number(totalCentralUcReceived) * Math.pow(10, 7)) + Number(totalBilledAmount))
+        : null;
+
+      let mappedCurrentBillStatus = "Pending";
+      if (
+        pfms.billStatus !== null &&
+        pfms.billStatus !== undefined &&
+        String(pfms.billStatus).trim() !== ""
+      ) {
+        mappedCurrentBillStatus = String(pfms.billStatus).trim();
+      } else if (hasProjectId && computedMaxEligibleAmt !== null && computedMaxEligibleAmt > 0) {
+        mappedCurrentBillStatus = "Approved";
+      }
+
+      return {
+        Id: pfms.Id,
+        createdAt: pfms.createdAt,
+        projectId: project.Id || null,
+        projectName: project.projectName || null,
+        projectUniqueId: project.projectUniqueId || null,
+        stateId: project.stateId || null,
+        stateName: project.state?.name || pfms.stateName || null,
+        districtId: project.districtId || null,
+        districtName: project.district?.name || pfms.districtName || null,
+        totalCostApproved: totalProjectCost ?? null,
+        centralShareApproved: centralSupport ?? null,
+        totalCentralUcReceived: financialDetails.totalCentralUcReceived ?? null,
+        centralUcPercent,
+        pfmsBillSubmnDate: pfms.bill_date_pfms || null,
+        pfmsId: pfms.unique_txn_id || null,
+        centralShare: financialDetails.centralSupport ?? null,
+        stateShare: financialDetails.stateSupport ?? null,
+        billAmount: pfms.net_amount ?? null,
+        voucherDate: pfms.bill_date_pfms || null,
+        totalExpenditure,
+        utilization,
+        remarks: pfms.remarks ?? null,
+        currentBillStatus: mappedCurrentBillStatus,
+      };
+    });
+
+    const data = mappedRows;
     const totalRecords = Number(count) || 0;
     const totalPages = Math.ceil(totalRecords / size);
 
@@ -682,126 +794,53 @@ class VoucherService {
       size,
       totalRecords,
       totalPages,
-      data: rows.map((row) => {
-        const pfms = row.toJSON();
-        const project = pfms.project || {};
-        const financialDetails = project.financialDetails || {};
-        const centralSupport = financialDetails.centralSupport;
-        const totalProjectCost = financialDetails.totalProjectCost;
-        const totalCentralUcReceived = financialDetails.totalCentralUcReceived;
-        const totalBilledAmount = financialDetails.total_billed_amount;
-
-        let centralUcPercent = null;
-        if (
-          totalCentralUcReceived !== null &&
-          totalCentralUcReceived !== undefined &&
-          centralSupport !== null &&
-          centralSupport !== undefined &&
-          Number(centralSupport) !== 0
-        ) {
-          centralUcPercent =
-            (Number(totalCentralUcReceived) * 100.0) / Number(centralSupport);
-        }
-
-        let totalExpenditure = null;
-        if (totalCentralUcReceived != null || totalBilledAmount != null) {
-          totalExpenditure =
-            (Number(totalCentralUcReceived) || 0) + (Number(totalBilledAmount) || 0);
-        }
-
-        let utilization = null;
-        if (
-          totalExpenditure !== null &&
-          totalExpenditure !== undefined &&
-          centralSupport !== null &&
-          centralSupport !== undefined &&
-          Number(centralSupport) !== 0
-        ) {
-          utilization =
-            (Number(totalExpenditure) * 100.0) / Number(centralSupport);
-        }
-
-        let mappedCurrentBillStatus = "Pending";
-        if (pfms.billStatus === "APPROVED_BY_MINISTRY") {
-          mappedCurrentBillStatus = "Approved by Ministry";
-        } else if (pfms.billStatus === "REJECTED_BY_MINISTRY") {
-          mappedCurrentBillStatus = "Rejected by Ministry";
-        }
-
-        return {
-          Id: pfms.Id,
-          createdAt: pfms.createdAt,
-          projectId: project.Id || null,
-          projectName: project.projectName || null,
-          projectUniqueId: project.projectUniqueId || null,
-          stateId: project.stateId || null,
-          stateName: project.state?.name || pfms.stateName || null,
-          districtId: project.districtId || null,
-          districtName: project.district?.name || pfms.districtName || null,
-          totalCostApproved: totalProjectCost ?? null,
-          centralShareApproved: centralSupport ?? null,
-          totalCentralUcReceived: financialDetails.totalCentralUcReceived ?? null,
-          centralUcPercent,
-          pfmsBillSubmnDate: pfms.bill_date_pfms || null,
-          pfmsId: pfms.unique_txn_id || null,
-          centralShare: financialDetails.centralSupport ?? null,
-          stateShare: financialDetails.stateSupport ?? null,
-          billAmount: pfms.net_amount ?? null,
-          voucherDate: pfms.bill_date_pfms || null,
-          totalExpenditure,
-          utilization,
-          remarks: pfms.remarks ?? null,
-          currentBillStatus: mappedCurrentBillStatus,
-        };
-      }),
+      data,
     };
   }
 
   async getSparshDashboardCountsData() {
     const [row] = await db.sequelize.query(
       `
+      WITH "computedStatuses" AS (
+        SELECT
+          CASE
+            WHEN p."billStatus" IS NOT NULL AND BTRIM(p."billStatus") <> '' THEN p."billStatus"
+            WHEN p."projectId" IS NOT NULL
+              AND BTRIM(p."projectId") <> ''
+              AND pfd."centralSupport" IS NOT NULL
+              AND pfd."totalCentralUcReceived" IS NOT NULL
+              AND pfd."total_billed_amount" IS NOT NULL
+              AND (
+                (pfd."centralSupport" * POWER(10, 7))
+                - ((pfd."totalCentralUcReceived" * POWER(10, 7)) + pfd."total_billed_amount")
+              ) > 0
+            THEN 'Approved'
+            ELSE 'Pending'
+          END AS "status"
+        FROM "pfmsData" p
+        LEFT JOIN "projects" pr ON pr."projectUniqueId" = p."projectId"
+        LEFT JOIN "projectFinancialDetails" pfd ON pfd."projectId" = pr."Id"
+      )
       SELECT
-        COUNT(*) AS "totalBills",
-        SUM(
-          CASE
-            WHEN p."billStatus" IS NOT NULL
-              AND p."billStatus" NOT IN ('REJECTED_BY_STATE', 'PENDING_AT_STATE')
-            THEN 1 ELSE 0
-          END
-        ) AS "totalBillsAtMinistry",
-        SUM(CASE WHEN p."billStatus" = 'PENDING_AT_STATE' THEN 1 ELSE 0 END) AS "totalBillsPendingAtState",
-        SUM(CASE WHEN p."billStatus" = 'APPROVED_BY_MINISTRY' THEN 1 ELSE 0 END) AS "totalApprovedBillsAtMinistry",
-        SUM(CASE WHEN p."billStatus" = 'REJECTED_BY_MINISTRY' THEN 1 ELSE 0 END) AS "totalRejectedBillsAtMinistry",
-        SUM(
-          CASE
-            WHEN p."billStatus" IN ('PENDING_AT_MINISTRY', 'APPROVED_BY_STATE')
-            THEN 1 ELSE 0
-          END
-        ) AS "totalPendingBillsAtMinistry"
-      FROM "pfmsData" p
+        COUNT(*)::int AS "totalBills",
+        COUNT(*)::int AS "totalBillsAtMinistry",
+        0::int AS "totalBillsPendingAtState",
+        SUM(CASE WHEN LOWER("status") = 'approved' THEN 1 ELSE 0 END)::int AS "totalApprovedBillsAtMinistry",
+        SUM(CASE WHEN LOWER("status") = 'rejected' THEN 1 ELSE 0 END)::int AS "totalRejectedBillsAtMinistry",
+        SUM(CASE WHEN LOWER("status") = 'pending' THEN 1 ELSE 0 END)::int AS "totalPendingBillsAtMinistry"
+      FROM "computedStatuses"
       `,
       { type: db.Sequelize.QueryTypes.SELECT }
     );
 
-    const counts = {
-      totalBills: 0,
-      totalBillsAtMinistry: 0,
-      totalBillsPendingAtState: 0,
-      totalApprovedBillsAtMinistry: 0,
-      totalRejectedBillsAtMinistry: 0,
-      totalPendingBillsAtMinistry: 0,
+    return {
+      totalBills: Number(row?.totalBills) || 0,
+      totalBillsAtMinistry: Number(row?.totalBillsAtMinistry) || 0,
+      totalBillsPendingAtState: Number(row?.totalBillsPendingAtState) || 0,
+      totalApprovedBillsAtMinistry: Number(row?.totalApprovedBillsAtMinistry) || 0,
+      totalRejectedBillsAtMinistry: Number(row?.totalRejectedBillsAtMinistry) || 0,
+      totalPendingBillsAtMinistry: Number(row?.totalPendingBillsAtMinistry) || 0,
     };
-
-    if (row) {
-      counts.totalBills = Number(row.totalBills) || 0;
-      counts.totalBillsAtMinistry = Number(row.totalBillsAtMinistry) || 0;
-      counts.totalBillsPendingAtState = Number(row.totalBillsPendingAtState) || 0;
-      counts.totalApprovedBillsAtMinistry = Number(row.totalApprovedBillsAtMinistry) || 0;
-      counts.totalRejectedBillsAtMinistry = Number(row.totalRejectedBillsAtMinistry) || 0;
-      counts.totalPendingBillsAtMinistry = Number(row.totalPendingBillsAtMinistry) || 0;
-    }
-
-    return counts;
   }
 }
 

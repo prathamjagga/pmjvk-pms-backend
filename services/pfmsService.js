@@ -560,13 +560,49 @@ class PfmsService {
     }
 
     async updateStatus(id, status, remarks) {
-        const record = await db.pfmsData.findByPk(id);
+        const record = await db.pfmsData.findByPk(id, {
+            include: [
+                {
+                    model: db.projects,
+                    as: 'project',
+                    required: false,
+                    include: [
+                        {
+                            model: db.projectFinancialDetails,
+                            as: 'financialDetails',
+                            required: false
+                        }
+                    ]
+                }
+            ]
+        });
         if (!record) {
             throw new Error(`PFMS Record with ID ${id} not found`);
         }
 
-        if (status === 'Reject' && (!remarks || remarks.trim() === '')) {
+        if (status === 'Rejected' && (!remarks || remarks.trim() === '')) {
             throw new Error('Remarks are required when rejecting a record');
+        }
+
+        if (status === 'Approved') {
+            if (!record.project) {
+                throw new Error('Cannot approve record: project is not linked');
+            }
+
+            const maxEligibleAmt = record.project?.financialDetails?.maxEligibleAmt;
+            const netAmount = record.net_amount;
+
+            if (
+                maxEligibleAmt === null ||
+                maxEligibleAmt === undefined ||
+                netAmount === null ||
+                netAmount === undefined ||
+                Number.isNaN(Number(maxEligibleAmt)) ||
+                Number.isNaN(Number(netAmount)) ||
+                Number(maxEligibleAmt) < Number(netAmount)
+            ) {
+                throw new Error('Maximum Eligible Amount for the project must be greater than or equal to Net Amount in Payment File');
+            }
         }
 
         record.billStatus = status;

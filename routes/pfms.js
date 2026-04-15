@@ -9,14 +9,14 @@ const upload = multer({ dest: "uploads/" });
 
 routes.use(authMiddleware);
 
-routes.post("/upload", checkPermission("monitoring-evaluation", "pfms_upload"), upload.array("files", 10), pfmsController.uploadFiles);
-routes.get("/list", checkPermission("monitoring-evaluation", "view_monitoring"), pfmsController.getList);
-routes.get("/list-grouped-by-state-payment-file", checkPermission("monitoring-evaluation", "view_monitoring"), pfmsController.getListGroupedByStatePaymentFile);
-routes.get("/summary-list", checkPermission("monitoring-evaluation", "view_monitoring"), pfmsController.getSummaryList);
-routes.get("/download-summary", checkPermission("monitoring-evaluation", "pfms_download_summary"), pfmsController.downloadSummaryCsv);
-routes.post("/update-project", checkPermission("monitoring-evaluation", "pfms_link_project"), pfmsController.updateProjectId);
-routes.post("/financial-details", checkPermission("monitoring-evaluation", "pfms_link_project"), pfmsController.saveFinancialDetails);
-routes.post("/update-status", checkPermission("monitoring-evaluation", "pfms_link_project"), pfmsController.updateStatus);
-routes.post("/update-financial-detail", checkPermission("monitoring-evaluation", "pfms_link_project"), pfmsController.updateFinancialDetailByRowId);
+routes.post("/upload", checkPermission("sparsh", "sparsh_upload"), upload.array("files", 10), pfmsController.uploadFiles);
+routes.get("/list", checkPermission("sparsh", "view_sparsh"), pfmsController.getList);
+routes.get("/list-grouped-by-state-payment-file", checkPermission("sparsh", "view_sparsh"), pfmsController.getListGroupedByStatePaymentFile);
+routes.get("/summary-list", checkPermission("sparsh", "sparsh_upload_summary"), pfmsController.getSummaryList);
+routes.get("/download-summary", checkPermission("sparsh", "sparsh_download_summary"), pfmsController.downloadSummaryCsv);
+routes.post("/update-project", checkPermission("sparsh", "sparsh_link_project"), pfmsController.updateProjectId);
+routes.post("/financial-details", checkPermission("sparsh", "sparsh_link_project"), pfmsController.saveFinancialDetails);
+routes.post("/update-status", checkPermission("sparsh", "sparsh_approve_reject"), pfmsController.updateStatus);
+routes.post("/update-financial-detail", checkPermission("sparsh", "sparsh_link_project"), pfmsController.updateFinancialDetailByRowId);
 
 module.exports = routes;

@@ -25,6 +25,14 @@ module.exports = (sequelize, DataTypes) => {
         },
         as: "attachments",
       });
+      vouchers.belongsTo(models.contractors, {
+        foreignKey: "contractorId",
+        as: "contractor",
+      });
+      vouchers.hasMany(models.voucherDeductions, {
+        foreignKey: "voucherId",
+        as: "deductions",
+      });
     }
   }
 
@@ -36,7 +44,7 @@ module.exports = (sequelize, DataTypes) => {
         defaultValue: () => utils.genrateUUI(),
         primaryKey: true,
       },
-      voucherNumber: { type: DataTypes.STRING(50), allowNull: false, unique: true },
+      voucherNumber: { type: DataTypes.STRING(15), allowNull: false, unique: true },
       projectId: { type: DataTypes.STRING(15), allowNull: false },
       expenseType: { type: DataTypes.STRING(100), allowNull: false },
       amount: { type: DataTypes.DECIMAL(20, 4), allowNull: false },
@@ -48,6 +56,14 @@ module.exports = (sequelize, DataTypes) => {
       createdBy: { type: DataTypes.STRING(15), allowNull: true },
       updatedBy: { type: DataTypes.STRING(15), allowNull: true },
       pfmsId: { type: DataTypes.STRING, allowNull: true },
+      billNumber: { type: DataTypes.STRING(100), allowNull: true },
+      invoiceDate: { type: DataTypes.DATEONLY, allowNull: true },
+      netPayment: {
+        type: DataTypes.DECIMAL(20, 4),
+        allowNull: true,
+        comment: "Gross amount minus total deductions",
+      },
+      contractorId: { type: DataTypes.STRING(15), allowNull: true },
       isActive: { type: DataTypes.BOOLEAN, defaultValue: true, allowNull: false },
     },
     {

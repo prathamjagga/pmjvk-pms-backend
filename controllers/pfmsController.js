@@ -189,7 +189,7 @@ class PfmsController {
         if (fileNameToCheck) {
             const alreadyUploaded = await pfmsService.isFileAlreadyUploaded(fileNameToCheck, 'payment');
             if (alreadyUploaded) {
-                throw new Error(`File "${fileNameToCheck}" has already been uploaded.`);
+                throw new Error(`File "${fileNameToCheck}" already exists.`);
             }
         }
 
@@ -276,7 +276,7 @@ class PfmsController {
         if (fileNameToCheck) {
             const alreadyUploaded = await pfmsService.isFileAlreadyUploaded(fileNameToCheck, 'summary');
             if (alreadyUploaded) {
-                throw new Error(`File "${fileNameToCheck}" has already been uploaded.`);
+                throw new Error(`File "${fileNameToCheck}" already exists.`);
             }
         }
 

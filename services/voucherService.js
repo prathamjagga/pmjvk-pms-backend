@@ -120,7 +120,12 @@ class VoucherService {
    * @returns {Promise<vouchers>} The created voucher
    */
   async createVoucher(data) {
-    const { voucherNumber, projectId, expenseType, amount, description, createdBy, voucherDate, attachment, creatorRole, pfmsId } = data;
+    const {
+      voucherNumber, projectId, expenseType, amount, description, createdBy,
+      voucherDate, attachment, creatorRole, pfmsId,
+      billNumber, invoiceDate, contractorId,
+      deductions, // Array of { headDeductionId, deductionAmount }
+    } = data;
 
     // Use a transaction to ensure atomicity
     return await db.sequelize.transaction(async (t) => {
@@ -137,9 +142,13 @@ class VoucherService {
         description,
         createdBy,
         voucherDate: voucherDate || new Date(),
-        status: 'Pending', // Ministry approval pending
+        status: 'Pending',
         currentStage: isStateCreator ? 'L3' : (isDistrictCreator ? 'L2' : 'L1'),
         pfmsId,
+        billNumber: billNumber || null,
+        invoiceDate: invoiceDate || null,
+        contractorId: contractorId || null,
+        netPayment: null, // Will be calculated below
         isActive: true
       }, { transaction: t });
 
@@ -170,6 +179,41 @@ class VoucherService {
 
       // Insert approval steps linked to the voucher
       await voucherApprovals.bulkCreate(approvalSteps, { transaction: t });
+
+      // Handle deductions: compute and bulk insert
+      let totalDeductions = 0;
+      if (Array.isArray(deductions) && deductions.length > 0) {
+        // Fetch deduction masters to get rates and types
+        const headIds = deductions.map(d => d.headDeductionId);
+        const masters = await db.headDeductions.findAll({
+          where: { Id: headIds },
+          transaction: t
+        });
+        const masterMap = new Map(masters.map(m => [m.Id, m]));
+
+        const deductionRows = deductions.map((d) => {
+          const master = masterMap.get(d.headDeductionId);
+          let finalAmount = parseFloat(d.deductionAmount) || 0;
+          
+          // Auto-calculate if amount is 0/null and master has a percentage rate
+          if (finalAmount === 0 && master && master.type === 'PERCENTAGE' && master.rate) {
+            finalAmount = (parseFloat(amount) * parseFloat(master.rate)) / 100;
+          }
+          
+          return {
+            voucherId: newVoucher.Id,
+            headDeductionId: d.headDeductionId,
+            deductionAmount: finalAmount,
+          };
+        });
+
+        await db.voucherDeductions.bulkCreate(deductionRows, { transaction: t });
+        totalDeductions = deductionRows.reduce((sum, d) => sum + d.deductionAmount, 0);
+      }
+
+      // Update netPayment = gross amount - total deductions
+      const netPayment = parseFloat(amount) - totalDeductions;
+      await newVoucher.update({ netPayment }, { transaction: t });
 
       // If an attachment was provided, store it in the attachments table
       if (attachment && attachment.path) {
@@ -462,9 +506,52 @@ class VoucherService {
       const isStateCreator = userRole === 'State' || userRole === 'Test Admin' || userRole === 'SA' || userRole === 'State Agency';
       const isDistrictCreator = userRole === 'District' || userRole === 'DA' || userRole === 'District Agency';
 
+      // Separate deductions from other data
+      const { deductions, ...voucherFields } = otherData;
+
+      // Handle deductions: delete and re-insert if provided
+      let netPayment = voucher.netPayment;
+      if (Array.isArray(deductions)) {
+        await db.voucherDeductions.destroy({ where: { voucherId: id }, transaction: t });
+        let totalDeductions = 0;
+        if (deductions.length > 0) {
+          // Fetch deduction masters to get rates and types
+          const headIds = deductions.map(d => d.headDeductionId);
+          const masters = await db.headDeductions.findAll({
+            where: { Id: headIds },
+            transaction: t
+          });
+          const masterMap = new Map(masters.map(m => [m.Id, m]));
+
+          const grossAmount = parseFloat(voucherFields.amount ?? voucher.amount) || 0;
+
+          const deductionRows = deductions.map((d) => {
+            const master = masterMap.get(d.headDeductionId);
+            let finalAmount = parseFloat(d.deductionAmount) || 0;
+
+            // Auto-calculate if amount is 0/null and master has a percentage rate
+            if (finalAmount === 0 && master && master.type === 'PERCENTAGE' && master.rate) {
+              finalAmount = (grossAmount * parseFloat(master.rate)) / 100;
+            }
+
+            return {
+              voucherId: id,
+              headDeductionId: d.headDeductionId,
+              deductionAmount: finalAmount,
+            };
+          });
+
+          await db.voucherDeductions.bulkCreate(deductionRows, { transaction: t });
+          totalDeductions = deductionRows.reduce((sum, d) => sum + d.deductionAmount, 0);
+        }
+        const currentGross = parseFloat(voucherFields.amount ?? voucher.amount) || 0;
+        netPayment = currentGross - totalDeductions;
+      }
+
       // Update voucher fields
       await voucher.update({
-        ...otherData,
+        ...voucherFields,
+        netPayment,
         updatedBy: userId,
         status: 'Pending',
         currentStage: isStateCreator ? 'L3' : (isDistrictCreator ? 'L2' : 'L1'),

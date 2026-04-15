@@ -38,11 +38,12 @@ module.exports = {
 
     // 2. Add SPARSH permissions
     const sparshPermissions = [
-      { name: "View PFMS",             slug: "view_pfms" },
-      { name: "PFMS Upload",           slug: "pfms_upload" },
-      { name: "PFMS Link Project",     slug: "pfms_link_project" },
-      { name: "PFMS Download",         slug: "pfms_download" },
-      { name: "PFMS Approve/Reject",   slug: "pfms_approve_reject" },
+      { name: "View SPARSH",             slug: "view_sparsh" },
+      { name: "SPARSH Upload",           slug: "sparsh_upload" },
+      { name: "SPARSH Upload Summary",   slug: "sparsh_upload_summary" },
+      { name: "SPARSH Download Summary", slug: "sparsh_download_summary" },
+      { name: "SPARSH Link Project",     slug: "sparsh_link_project" },
+      { name: "SPARSH Approve/Reject",   slug: "sparsh_approve_reject" },
     ];
 
     const insertedPerms = [];

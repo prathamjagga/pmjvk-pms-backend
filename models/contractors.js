@@ -9,6 +9,10 @@ module.exports = (sequelize, DataTypes) => {
         foreignKey: "contractorId",
         as: "vouchers",
       });
+      contractors.hasMany(models.projects, {
+        foreignKey: "contractorId",
+        as: "projects",
+      });
     }
   }
 

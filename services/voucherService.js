@@ -706,13 +706,14 @@ class VoucherService {
           WHEN "pfmsData"."billStatus" IS NOT NULL AND BTRIM("pfmsData"."billStatus") <> '' THEN "pfmsData"."billStatus"
           WHEN "pfmsData"."projectId" IS NOT NULL
             AND BTRIM("pfmsData"."projectId") <> ''
+            AND "pfmsData"."net_amount" IS NOT NULL
             AND "project->financialDetails"."centralSupport" IS NOT NULL
             AND "project->financialDetails"."totalCentralUcReceived" IS NOT NULL
             AND "project->financialDetails"."total_billed_amount" IS NOT NULL
             AND (
               ("project->financialDetails"."centralSupport" * POWER(10, 7))
               - (("project->financialDetails"."totalCentralUcReceived" * POWER(10, 7)) + "project->financialDetails"."total_billed_amount")
-            ) > 0
+            ) >= "pfmsData"."net_amount"
           THEN 'Approved'
           ELSE 'Pending'
         END
@@ -784,6 +785,7 @@ class VoucherService {
       const totalProjectCost = financialDetails.totalProjectCost;
       const totalCentralUcReceived = financialDetails.totalCentralUcReceived;
       const totalBilledAmount = financialDetails.total_billed_amount;
+      const netAmount = pfms.net_amount;
 
       let centralUcPercent = null;
       if (
@@ -826,9 +828,12 @@ class VoucherService {
         totalCentralUcReceived !== undefined &&
         totalBilledAmount !== null &&
         totalBilledAmount !== undefined &&
+        netAmount !== null &&
+        netAmount !== undefined &&
         !Number.isNaN(Number(centralSupport)) &&
         !Number.isNaN(Number(totalCentralUcReceived)) &&
-        !Number.isNaN(Number(totalBilledAmount));
+        !Number.isNaN(Number(totalBilledAmount)) &&
+        !Number.isNaN(Number(netAmount));
       const computedMaxEligibleAmt = hasComputedMaxEligibleInputs
         ? (Number(centralSupport) * Math.pow(10, 7)) -
           ((Number(totalCentralUcReceived) * Math.pow(10, 7)) + Number(totalBilledAmount))
@@ -841,7 +846,11 @@ class VoucherService {
         String(pfms.billStatus).trim() !== ""
       ) {
         mappedCurrentBillStatus = String(pfms.billStatus).trim();
-      } else if (hasProjectId && computedMaxEligibleAmt !== null && computedMaxEligibleAmt > 0) {
+      } else if (
+        hasProjectId &&
+        computedMaxEligibleAmt !== null &&
+        Number(netAmount) <= Number(computedMaxEligibleAmt)
+      ) {
         mappedCurrentBillStatus = "Approved";
       }
 
@@ -894,13 +903,14 @@ class VoucherService {
             WHEN p."billStatus" IS NOT NULL AND BTRIM(p."billStatus") <> '' THEN p."billStatus"
             WHEN p."projectId" IS NOT NULL
               AND BTRIM(p."projectId") <> ''
+              AND p."net_amount" IS NOT NULL
               AND pfd."centralSupport" IS NOT NULL
               AND pfd."totalCentralUcReceived" IS NOT NULL
               AND pfd."total_billed_amount" IS NOT NULL
               AND (
                 (pfd."centralSupport" * POWER(10, 7))
                 - ((pfd."totalCentralUcReceived" * POWER(10, 7)) + pfd."total_billed_amount")
-              ) > 0
+              ) >= p."net_amount"
             THEN 'Approved'
             ELSE 'Pending'
           END AS "status"

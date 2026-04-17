@@ -189,6 +189,18 @@ const unitDetailsSchema = z
   })
   .passthrough();
 
+const contractorSchema = z
+  .object({
+    name: reqdString(200),
+    bankName: reqdString(200),
+    ifscCode: reqdString(20),
+    panNumber: z.string().length(10, {
+      message: "PAN number must be exactly 10 characters",
+    }),
+    accountNumber: reqdString(50)
+  })
+  .passthrough();
+
 const baseProjectSchema = z
   .object({
     projectName: reqdString(500),
@@ -253,6 +265,7 @@ const baseProjectSchema = z
     contactDetails: projectContactDetailsSchema,
     tenderDetails: projectTenderDetailsSchema,
     financialDetails: projectFinancialDetailsSchema,
+    contractor: contractorSchema,
 
     fundingPartners: z.array(fundingPartnerSchema).optional().nullable(),
     projectMilestones: z.array(projectMilestoneSchema).optional().nullable(),

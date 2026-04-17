@@ -2,11 +2,6 @@
 
 module.exports = {
   async up(queryInterface, Sequelize) {
-    await queryInterface.addColumn("contractors", "branchName", {
-      type: Sequelize.STRING(200),
-      allowNull: true,
-    });
-
     await queryInterface.addColumn("projects", "contractorId", {
       type: Sequelize.STRING(15),
       allowNull: true,
@@ -21,7 +16,6 @@ module.exports = {
 
   async down(queryInterface) {
     await queryInterface.removeColumn("projects", "contractorId");
-    await queryInterface.removeColumn("contractors", "branchName");
   },
 };
 

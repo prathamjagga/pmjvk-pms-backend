@@ -208,8 +208,8 @@ const createProject = async (projectData) => {
           name: contractor.name,
           ifscCode: contractor.ifscCode,
           bankName: contractor.bankName,
-          branchName: contractor.branchName,
-          accountNumber: "",
+          panNumber: contractor.panNumber,
+          accountNumber: contractor.accountNumber,
         },
         { transaction }
       );
@@ -433,7 +433,8 @@ const updateProject = async (projectId, projectData) => {
             name: contractor.name,
             ifscCode: contractor.ifscCode,
             bankName: contractor.bankName,
-            branchName: contractor.branchName,
+            panNumber: contractor.panNumber,
+            accountNumber: contractor.accountNumber,
           },
           {
             where: { Id: existingProject.contractorId },
@@ -446,8 +447,8 @@ const updateProject = async (projectId, projectData) => {
             name: contractor.name,
             ifscCode: contractor.ifscCode,
             bankName: contractor.bankName,
-            branchName: contractor.branchName,
-            accountNumber: "",
+            panNumber: contractor.panNumber,
+            accountNumber: contractor.accountNumber,
           },
           { transaction }
         );

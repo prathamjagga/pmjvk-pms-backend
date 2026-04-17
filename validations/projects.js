@@ -194,7 +194,10 @@ const contractorSchema = z
     name: reqdString(200),
     bankName: reqdString(200),
     ifscCode: reqdString(20),
-    branchName: reqdString(200),
+    panNumber: z.string().length(10, {
+      message: "PAN number must be exactly 10 characters",
+    }),
+    accountNumber: reqdString(50)
   })
   .passthrough();
 

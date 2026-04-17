@@ -106,7 +106,8 @@ curl --location 'http://localhost:3000/api/v1/project/create' \
       "name": "ABC Infra Pvt Ltd",
       "bankName": "State Bank of India",
       "ifscCode": "SBIN0001234",
-      "branchName": "New Delhi Main Branch"
+      "panNumber": "ABCDE1234F",
+      "accountNumber": "1919219"
     },
     "fundingPartners": [
       {
@@ -325,8 +326,8 @@ Project Creation API Response:
             "accountNumber": "",
             "bankName": "State Bank of India",
             "ifscCode": "SBIN0001234",
-            "branchName": "New Delhi Main Branch",
-            "panNumber": null,
+            "panNumber": "ABCDE1234F",
+            "accountNumber": "1919219",
             "isActive": true,
             "createdAt": "2026-02-19T05:56:49.688Z",
             "updatedAt": "2026-02-19T05:56:49.688Z"
@@ -619,7 +620,8 @@ curl --location --request PUT 'http://localhost:3000/api/v1/project/update/wdbxl
         "name": "ABC Infra Pvt Ltd",
         "bankName": "State Bank of India",
         "ifscCode": "SBIN0001234",
-        "branchName": "New Delhi Main Branch"
+        "panNumber": "ABCDE1234F",
+        "accountNumber": "1919219"
     },
     "fundingPartners": [
         {
@@ -856,8 +858,8 @@ Project updation API response:
             "accountNumber": "",
             "bankName": "State Bank of India",
             "ifscCode": "SBIN0001234",
-            "branchName": "New Delhi Main Branch",
-            "panNumber": null,
+            "panNumber": "ABCDE1234F",
+            "accountNumber": "1919219",
             "isActive": true,
             "createdAt": "2026-02-18T13:13:17.711Z",
             "updatedAt": "2026-02-19T05:59:40.100Z"
@@ -940,7 +942,8 @@ Project updation API response:
   "name": "ABC Infra Pvt Ltd",
   "bankName": "State Bank of India",
   "ifscCode": "SBIN0001234",
-  "branchName": "New Delhi Main Branch"
+  "panNumber": "ABCDE1234F",
+  "accountNumber": "1919219"
 }
 ```
 
@@ -953,8 +956,8 @@ The same object is also returned in response as:
   "accountNumber": "",
   "bankName": "State Bank of India",
   "ifscCode": "SBIN0001234",
-  "branchName": "New Delhi Main Branch",
-  "panNumber": null,
+  "panNumber": "ABCDE1234F",
+  "accountNumber": "1919219",
   "isActive": true,
   "createdAt": "2026-04-15T00:00:00.000Z",
   "updatedAt": "2026-04-15T00:00:00.000Z"

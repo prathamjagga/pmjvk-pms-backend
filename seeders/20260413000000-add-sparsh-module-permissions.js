@@ -42,7 +42,6 @@ module.exports = {
       { name: "SPARSH Dashboard",        slug: "sparsh_dashboard" },
       { name: "SPARSH Bill Report",      slug: "sparsh_bill_report" },
       { name: "SPARSH Upload",           slug: "sparsh_upload" },
-      { name: "SPARSH Upload Summary",   slug: "sparsh_upload_summary" },
       { name: "SPARSH Download Summary", slug: "sparsh_download_summary" },
       { name: "SPARSH Link Project",     slug: "sparsh_link_project" },
       { name: "SPARSH Approve/Reject",   slug: "sparsh_approve_reject" },
@@ -70,6 +69,21 @@ module.exports = {
         insertedPerms.push({ Id: permId, ...p });
         console.log(`  ✅ Permission inserted: ${p.slug}`);
       }
+    }
+
+    // Remove deprecated summary-upload permission (replaced by sparsh_upload).
+    const [deprecatedPermRows] = await queryInterface.sequelize.query(
+      `SELECT "Id" FROM "appPermissions" WHERE "moduleId" = '${sparshModuleId}' AND "slug" = 'sparsh_upload_summary'`
+    );
+    if (deprecatedPermRows.length > 0) {
+      const deprecatedPermId = deprecatedPermRows[0].Id;
+      await queryInterface.sequelize.query(
+        `DELETE FROM "rolePermissions" WHERE "permissionId" = '${deprecatedPermId}'`
+      );
+      await queryInterface.sequelize.query(
+        `DELETE FROM "appPermissions" WHERE "Id" = '${deprecatedPermId}'`
+      );
+      console.log('  ✅ Deprecated permission removed: sparsh_upload_summary');
     }
 
     // 3. Grant all SPARSH permissions to core roles (Ad, SA, MA, CA)
@@ -102,6 +116,78 @@ module.exports = {
       console.log(`✅ Inserted ${rolePermRecords.length} role-permission grants for SPARSH`);
     } else {
       console.log("All SPARSH role-permissions already exist.");
+    }
+
+    // 4. Align SPARSH dashboard/bill-report/upload permissions with existing role capabilities
+    const [rolePermissionRows] = await queryInterface.sequelize.query(
+      `SELECT rp."roleId", ap."slug"
+       FROM "rolePermissions" rp
+       JOIN "appPermissions" ap ON ap."Id" = rp."permissionId"
+       WHERE ap."slug" IN ('view_sparsh', 'sparsh_upload', 'view_vouchers')`
+    );
+
+    const permBySlug = insertedPerms.reduce((acc, item) => {
+      acc[item.slug] = item.Id;
+      return acc;
+    }, {});
+
+    const roleFlags = new Map();
+    for (const row of rolePermissionRows) {
+      if (!roleFlags.has(row.roleId)) {
+        roleFlags.set(row.roleId, {
+          hasViewSparsh: false,
+          hasUpload: false,
+          hasViewVouchers: false,
+        });
+      }
+      const flags = roleFlags.get(row.roleId);
+      if (row.slug === "view_sparsh") flags.hasViewSparsh = true;
+      if (row.slug === "sparsh_upload") flags.hasUpload = true;
+      if (row.slug === "view_vouchers") flags.hasViewVouchers = true;
+    }
+
+    const mappedRolePermRecords = [];
+    for (const [roleId, flags] of roleFlags.entries()) {
+      const desiredSlugs = new Set();
+
+      if (flags.hasViewSparsh || flags.hasViewVouchers) {
+        desiredSlugs.add("sparsh_dashboard");
+        desiredSlugs.add("sparsh_bill_report");
+      }
+
+      if (flags.hasViewSparsh || flags.hasUpload) {
+        desiredSlugs.add("sparsh_upload");
+      }
+
+      for (const slug of desiredSlugs) {
+        const permissionId = permBySlug[slug];
+        if (!permissionId) continue;
+
+        const [existing] = await queryInterface.sequelize.query(
+          `SELECT "Id"
+           FROM "rolePermissions"
+           WHERE "roleId" = '${roleId}' AND "moduleId" = '${sparshModuleId}' AND "permissionId" = '${permissionId}'
+           LIMIT 1`
+        );
+
+        if (existing.length === 0) {
+          mappedRolePermRecords.push({
+            Id: randomId(),
+            roleId,
+            moduleId: sparshModuleId,
+            permissionId,
+            createdAt: now,
+            updatedAt: now,
+          });
+        }
+      }
+    }
+
+    if (mappedRolePermRecords.length > 0) {
+      await queryInterface.bulkInsert("rolePermissions", mappedRolePermRecords);
+      console.log(`✅ Inserted ${mappedRolePermRecords.length} mapped SPARSH role-permission grants`);
+    } else {
+      console.log("Mapped SPARSH role-permissions already exist.");
     }
   },
 

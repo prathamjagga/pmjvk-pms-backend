@@ -23,6 +23,16 @@ const upload = multer({
   }
 });
 
+const SPARSH_DASHBOARD_PERMISSIONS = [
+  ["sparsh", "sparsh_dashboard"],
+  ["vouchers", "view_vouchers"], // backward compatibility for existing roles
+];
+
+const SPARSH_BILL_REPORT_PERMISSIONS = [
+  ["sparsh", "sparsh_bill_report"],
+  ["vouchers", "view_vouchers"], // backward compatibility for existing roles
+];
+
 // Create a new voucher with file upload
 routes.post("/", authMiddleware, checkPermission("vouchers", "add_voucher"), upload.single("attachment"), voucherController.raiseVoucher);
 
@@ -30,8 +40,18 @@ routes.post("/", authMiddleware, checkPermission("vouchers", "add_voucher"), upl
 routes.get("/", authMiddleware, checkPermission("vouchers", "view_vouchers"), voucherController.getAllVouchers);
 
 // Sparsh dashboard records
-routes.get("/sparsh-dashboard-records", authMiddleware, checkPermission("vouchers", "view_vouchers"), voucherController.getSparshDashboardRecords);
-routes.get("/sparsh-dashboard-counts", authMiddleware, checkPermission("vouchers", "view_vouchers"), voucherController.getSparshDashboardCounts);
+routes.get(
+  "/sparsh-dashboard-records",
+  authMiddleware,
+  checkPermission.any(SPARSH_BILL_REPORT_PERMISSIONS),
+  voucherController.getSparshDashboardRecords
+);
+routes.get(
+  "/sparsh-dashboard-counts",
+  authMiddleware,
+  checkPermission.any(SPARSH_DASHBOARD_PERMISSIONS),
+  voucherController.getSparshDashboardCounts
+);
 
 // Download vouchers in Excel format
 routes.get("/download/excel", authMiddleware, checkPermission("vouchers", "view_vouchers"), voucherController.downloadVouchersExcel);

@@ -26,8 +26,16 @@ routes.put(
   projectController.updateProject
 );
 
-// New route for project list dropdown
-routes.get("/list", checkPermission("project-onboarding", "view_projects_onboarding"), projectController.getProjectList);
+// New route for project list dropdown (onboarding + State Analytics export uses this API)
+routes.get(
+  "/list",
+  checkPermission.any([
+    ["project-onboarding", "view_projects_onboarding"],
+    ["state-analytics", "view_projects_analytics"],
+    ["state-analytics", "export_reports_analytics"],
+  ]),
+  projectController.getProjectList
+);
 
 // New route for project financial info
 routes.get("/financial-info", checkPermission("project-onboarding", "view_projects_onboarding"), projectController.getProjectFinancialInfo);

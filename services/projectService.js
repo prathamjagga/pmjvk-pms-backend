@@ -92,7 +92,7 @@ const ALLOWED_INCLUDES = {
   landDetails: { model: db.projectLandDetails, as: "landDetails" },
   contactDetails: { model: db.projectContactDetails, as: "contactDetails" },
   tenderDetails: { model: db.projectTenderDetails, as: "tenderDetails" },
-  contractorBankDetails: { model: db.projectContractorBankDetails, as: "contractorBankDetails" },
+  contractor: { model: db.contractors, as: "contractor" },
   fundingPartners: { model: db.projectFundingPartners, as: "fundingPartners" },
   unitDetails: { model: db.projectUnitDetails, as: "unitDetails" },
 };
@@ -148,7 +148,7 @@ const getProjectById = async (projectId) => {
     ALLOWED_INCLUDES.landDetails,
     ALLOWED_INCLUDES.contactDetails,
     ALLOWED_INCLUDES.tenderDetails,
-    ALLOWED_INCLUDES.contractorBankDetails,
+    ALLOWED_INCLUDES.contractor,
     ALLOWED_INCLUDES.fundingPartners,
     ALLOWED_INCLUDES.unitDetails,
   ];
@@ -177,7 +177,7 @@ const createProject = async (projectData) => {
       contactDetails,
       tenderDetails,
       financialDetails,
-      contractorBankDetails,
+      contractor,
       fundingPartners,
       projectMilestones,
       unitDetails,
@@ -200,6 +200,20 @@ const createProject = async (projectData) => {
       if (projectUniqueId) {
         projectFields.projectUniqueId = projectUniqueId;
       }
+    }
+
+    if (contractor) {
+      const createdContractor = await db.contractors.create(
+        {
+          name: contractor.name,
+          ifscCode: contractor.ifscCode,
+          bankName: contractor.bankName,
+          branchName: contractor.branchName,
+          accountNumber: "",
+        },
+        { transaction }
+      );
+      projectFields.contractorId = createdContractor.Id;
     }
 
     // Create main project record
@@ -239,13 +253,6 @@ const createProject = async (projectData) => {
     if (financialDetails) {
       await db.projectFinancialDetails.create(
         { projectId, ...financialDetails, createdBy, updatedBy },
-        { transaction }
-      );
-    }
-
-    if (contractorBankDetails) {
-      await db.projectContractorBankDetails.create(
-        { projectId, ...contractorBankDetails },
         { transaction }
       );
     }
@@ -308,7 +315,7 @@ const createProject = async (projectData) => {
         { model: db.projectContactDetails, as: "contactDetails" },
         { model: db.projectTenderDetails, as: "tenderDetails" },
         { model: db.projectFinancialDetails, as: "financialDetails" },
-        { model: db.projectContractorBankDetails, as: "contractorBankDetails" },
+        { model: db.contractors, as: "contractor" },
         { model: db.projectFundingPartners, as: "fundingPartners" },
         { model: db.projectMilestones, as: "projectMilestones" },
         { model: db.projectUnitDetails, as: "unitDetails" },
@@ -349,7 +356,7 @@ const updateProject = async (projectId, projectData) => {
       contactDetails,
       tenderDetails,
       financialDetails,
-      contractorBankDetails,
+      contractor,
       fundingPartners,
       projectMilestones,
       unitDetails,
@@ -419,11 +426,37 @@ const updateProject = async (projectId, projectData) => {
       );
     }
 
-    if (contractorBankDetails) {
-      await db.projectContractorBankDetails.upsert(
-        { projectId, ...contractorBankDetails },
-        { transaction }
-      );
+    if (contractor) {
+      if (existingProject.contractorId) {
+        await db.contractors.update(
+          {
+            name: contractor.name,
+            ifscCode: contractor.ifscCode,
+            bankName: contractor.bankName,
+            branchName: contractor.branchName,
+          },
+          {
+            where: { Id: existingProject.contractorId },
+            transaction,
+          }
+        );
+      } else {
+        const createdContractor = await db.contractors.create(
+          {
+            name: contractor.name,
+            ifscCode: contractor.ifscCode,
+            bankName: contractor.bankName,
+            branchName: contractor.branchName,
+            accountNumber: "",
+          },
+          { transaction }
+        );
+        projectFields.contractorId = createdContractor.Id;
+        await projects.update(
+          { contractorId: createdContractor.Id, updatedBy },
+          { where: { Id: projectId }, transaction }
+        );
+      }
     }
 
     // Sync one-to-many relations (smart diff)
@@ -468,7 +501,7 @@ const updateProject = async (projectId, projectData) => {
         { model: db.projectContactDetails, as: "contactDetails" },
         { model: db.projectTenderDetails, as: "tenderDetails" },
         { model: db.projectFinancialDetails, as: "financialDetails" },
-        { model: db.projectContractorBankDetails, as: "contractorBankDetails" },
+        { model: db.contractors, as: "contractor" },
         { model: db.projectFundingPartners, as: "fundingPartners" },
         { model: db.projectMilestones, as: "projectMilestones" },
         { model: db.projectUnitDetails, as: "unitDetails" },

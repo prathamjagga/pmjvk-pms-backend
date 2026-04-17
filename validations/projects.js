@@ -189,11 +189,11 @@ const unitDetailsSchema = z
   })
   .passthrough();
 
-const projectContractorBankDetailsSchema = z
+const contractorSchema = z
   .object({
-    contractorName: reqdString(300),
-    bankName: reqdString(300),
-    ifscCode: reqdString(100),
+    name: reqdString(200),
+    bankName: reqdString(200),
+    ifscCode: reqdString(20),
     branchName: reqdString(200),
   })
   .passthrough();
@@ -262,7 +262,7 @@ const baseProjectSchema = z
     contactDetails: projectContactDetailsSchema,
     tenderDetails: projectTenderDetailsSchema,
     financialDetails: projectFinancialDetailsSchema,
-    contractorBankDetails: projectContractorBankDetailsSchema,
+    contractor: contractorSchema,
 
     fundingPartners: z.array(fundingPartnerSchema).optional().nullable(),
     projectMilestones: z.array(projectMilestoneSchema).optional().nullable(),

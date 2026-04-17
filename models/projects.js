@@ -33,9 +33,9 @@ module.exports = (sequelize, DataTypes) => {
         foreignKey: "projectId",
         as: "fundingPartners",
       });
-      projects.hasOne(models.projectContractorBankDetails, {
-        foreignKey: "projectId",
-        as: "contractorBankDetails",
+      projects.belongsTo(models.contractors, {
+        foreignKey: "contractorId",
+        as: "contractor",
       });
       projects.hasMany(models.userProjects, {
         foreignKey: "projectId",
@@ -126,6 +126,7 @@ module.exports = (sequelize, DataTypes) => {
       projectTenureTillFY: DataTypes.STRING(15),
       pqProjectTypeId: DataTypes.STRING(15),
       projectSubTypeId: DataTypes.STRING(15),
+      contractorId: DataTypes.STRING(15),
 
       // Core project details
       status: DataTypes.STRING(25),

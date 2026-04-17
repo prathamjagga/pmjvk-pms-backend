@@ -560,6 +560,8 @@ class PfmsService {
     }
 
     async updateStatus(id, status, remarks) {
+        if(status === 'Approve') status = 'Approved';
+        if(status === 'Reject') status = 'Rejected';
         const record = await db.pfmsData.findByPk(id, {
             include: [
                 {

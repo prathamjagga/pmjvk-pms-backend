@@ -644,7 +644,7 @@ class VoucherService {
     const size = Math.max(parseInt(query.size, 10) || 10, 1);
     const offset = (page - 1) * size;
     const requestedStatus =
-      ["Approved", "Rejected", "Pending"].includes(currentBillStatus)
+      ["Approved", "Rejected", "Pending", "Closed"].includes(currentBillStatus)
         ? currentBillStatus
         : null;
     const pfmsWhere = {};
@@ -704,6 +704,7 @@ class VoucherService {
       const computedStatusSql = `
         CASE
           WHEN "pfmsData"."billStatus" IS NOT NULL AND BTRIM("pfmsData"."billStatus") <> '' THEN "pfmsData"."billStatus"
+          WHEN "summaryFile"."SanctionStatus" = 'Closed' THEN 'Closed'
           WHEN "pfmsData"."projectId" IS NOT NULL
             AND BTRIM("pfmsData"."projectId") <> ''
             AND "pfmsData"."net_amount" IS NOT NULL
@@ -728,6 +729,12 @@ class VoucherService {
     const findOptions = {
       where: pfmsWhere,
       include: [
+        {
+          model: db.pfmsSummary,
+          as: "summaryFile",
+          required: false,
+          attributes: ["SanctionStatus"],
+        },
         {
           model: db.projects,
           as: "project",
@@ -840,12 +847,15 @@ class VoucherService {
         : null;
 
       let mappedCurrentBillStatus = "Pending";
+      const isClosedFromSummary = pfms.summaryFile?.SanctionStatus === "Closed";
       if (
         pfms.billStatus !== null &&
         pfms.billStatus !== undefined &&
         String(pfms.billStatus).trim() !== ""
       ) {
         mappedCurrentBillStatus = String(pfms.billStatus).trim();
+      } else if (isClosedFromSummary) {
+        mappedCurrentBillStatus = "Closed";
       } else if (
         hasProjectId &&
         computedMaxEligibleAmt !== null &&

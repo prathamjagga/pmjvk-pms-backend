@@ -711,8 +711,8 @@ class VoucherService {
             AND "project->financialDetails"."totalCentralUcReceived" IS NOT NULL
             AND "project->financialDetails"."total_billed_amount" IS NOT NULL
             AND (
-              ("project->financialDetails"."centralSupport" * POWER(10, 7))
-              - (("project->financialDetails"."totalCentralUcReceived" * POWER(10, 7)) + "project->financialDetails"."total_billed_amount")
+              ("project->financialDetails"."centralSupport")
+              - (("project->financialDetails"."totalCentralUcReceived") + "project->financialDetails"."total_billed_amount")
             ) >= "pfmsData"."net_amount"
           THEN 'Approved'
           ELSE 'Pending'
@@ -835,8 +835,8 @@ class VoucherService {
         !Number.isNaN(Number(totalBilledAmount)) &&
         !Number.isNaN(Number(netAmount));
       const computedMaxEligibleAmt = hasComputedMaxEligibleInputs
-        ? (Number(centralSupport) * Math.pow(10, 7)) -
-          ((Number(totalCentralUcReceived) * Math.pow(10, 7)) + Number(totalBilledAmount))
+        ? (Number(centralSupport)) -
+          ((Number(totalCentralUcReceived)) + Number(totalBilledAmount))
         : null;
 
       let mappedCurrentBillStatus = "Pending";
@@ -861,9 +861,9 @@ class VoucherService {
         projectName: project.projectName || null,
         projectUniqueId: project.projectUniqueId || null,
         stateId: project.stateId || null,
-        stateName: project.state?.name || pfms.stateName || null,
+        stateName: pfms.stateName || null,
         districtId: project.districtId || null,
-        districtName: project.district?.name || pfms.districtName || null,
+        districtName: pfms.districtName || null,
         totalCostApproved: totalProjectCost ?? null,
         centralShareApproved: centralSupport ?? null,
         totalCentralUcReceived: financialDetails.totalCentralUcReceived ?? null,
@@ -908,8 +908,8 @@ class VoucherService {
               AND pfd."totalCentralUcReceived" IS NOT NULL
               AND pfd."total_billed_amount" IS NOT NULL
               AND (
-                (pfd."centralSupport" * POWER(10, 7))
-                - ((pfd."totalCentralUcReceived" * POWER(10, 7)) + pfd."total_billed_amount")
+                (pfd."centralSupport")
+                - ((pfd."totalCentralUcReceived") + pfd."total_billed_amount")
               ) >= p."net_amount"
             THEN 'Approved'
             ELSE 'Pending'

@@ -265,7 +265,7 @@ const baseProjectSchema = z
     contactDetails: projectContactDetailsSchema,
     tenderDetails: projectTenderDetailsSchema,
     financialDetails: projectFinancialDetailsSchema,
-    contractor: contractorSchema,
+    contractor: contractorSchema.optional().nullable(),
 
     fundingPartners: z.array(fundingPartnerSchema).optional().nullable(),
     projectMilestones: z.array(projectMilestoneSchema).optional().nullable(),

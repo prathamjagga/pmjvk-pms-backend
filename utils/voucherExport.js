@@ -11,7 +11,7 @@ const fs = require('fs');
  */
 function formatINR(amountInCrore, forPdf = false) {
   const amount = parseFloat(amountInCrore) || 0;
-  const inRupees = amount * 10000000; // 1 Crore = 10^7
+  const inRupees = amount * 1; // 1 Crore = 10^7
   if (forPdf) {
     return "Rs. " + new Intl.NumberFormat("en-IN", {
       minimumFractionDigits: 2,

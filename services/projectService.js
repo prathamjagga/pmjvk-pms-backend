@@ -554,7 +554,7 @@ const getProjectList = async (
   if (shouldOnlyIncludeEligible) {
     andConditions.push(
       db.sequelize.literal(
-        `(("financialDetails"."centralSupport" * 10000000) - (("financialDetails"."totalCentralUcReceived" * 10000000) + "financialDetails"."total_billed_amount")) > 0`
+        `(("financialDetails"."centralSupport") - (("financialDetails"."totalCentralUcReceived") + "financialDetails"."total_billed_amount")) > 0`
       )
     );
   }
@@ -571,6 +571,12 @@ const getProjectList = async (
           `TRIM(REPLACE(REPLACE(REPLACE("projects"."projectName", '_x000D_', ''), chr(13), ''), chr(10), ' '))`
         ),
         "projectName",
+      ],
+      [
+        db.sequelize.literal(
+          `(("financialDetails"."centralSupport") - (("financialDetails"."totalCentralUcReceived") + "financialDetails"."total_billed_amount"))`
+        ),
+        "maxEligibleAmt",
       ],
       [
         db.sequelize.literal(
@@ -627,6 +633,7 @@ const getProjectList = async (
       yearOfApproval: project.approvalFinancialYear?.value || null,
       blockName: project.getDataValue("blockName"),
       projectUniqueId: project.projectUniqueId,
+      maxEligibleAmt: project.getDataValue("maxEligibleAmt"),
     }));
 
   return {

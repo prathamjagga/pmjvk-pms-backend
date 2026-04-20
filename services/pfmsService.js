@@ -286,7 +286,7 @@ class PfmsService {
                 !Number.isNaN(Number(totalBilledAmount));
 
             const computedMaxEligibleAmt = hasAllInputs
-                ? (Number(centralShare) * Math.pow(10, 7)) - ((Number(totalCentralUcReceived) * Math.pow(10, 7)) + Number(totalBilledAmount))
+                ? (Number(centralShare)) - ((Number(totalCentralUcReceived)) + Number(totalBilledAmount))
                 : null;
 
             const isApproved =
@@ -562,6 +562,9 @@ class PfmsService {
     async updateStatus(id, status, remarks) {
         if(status === 'Approve') status = 'Approved';
         if(status === 'Reject') status = 'Rejected';
+        if(!["Approved", "Rejected"].includes(status)) {
+            throw new Error("Status must be either 'Approve', 'Reject', 'Approved' or 'Rejected'");
+        }
         const record = await db.pfmsData.findByPk(id, {
             include: [
                 {
@@ -591,8 +594,26 @@ class PfmsService {
                 throw new Error('Cannot approve record: project is not linked');
             }
 
-            const maxEligibleAmt = record.project?.financialDetails?.maxEligibleAmt;
+            const centralSupport = record.project?.financialDetails?.centralSupport;
+            const totalCentralUcReceived = record.project?.financialDetails?.totalCentralUcReceived;
+            const totalBilledAmount = record.project?.financialDetails?.total_billed_amount;
             const netAmount = record.net_amount;
+
+            const hasAllInputs =
+                centralSupport !== null &&
+                centralSupport !== undefined &&
+                totalCentralUcReceived !== null &&
+                totalCentralUcReceived !== undefined &&
+                totalBilledAmount !== null &&
+                totalBilledAmount !== undefined &&
+                !Number.isNaN(Number(centralSupport)) &&
+                !Number.isNaN(Number(totalCentralUcReceived)) &&
+                !Number.isNaN(Number(totalBilledAmount));
+
+            const maxEligibleAmt = hasAllInputs
+                ? (Number(centralSupport)) -
+                  ((Number(totalCentralUcReceived)) + Number(totalBilledAmount))
+                : null;
 
             if (
                 maxEligibleAmt === null ||

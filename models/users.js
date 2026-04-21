@@ -27,11 +27,11 @@ module.exports = (sequelize, DataTypes) => {
         defaultValue: () => utils.genrateUUI(),
       },
       firstName: {
-        type: DataTypes.STRING(30),
+        type: DataTypes.STRING(255),
         allowNull: true,
       },
       lastName: {
-        type: DataTypes.STRING(30),
+        type: DataTypes.STRING(255),
         allowNull: true,
       },
       name: {
@@ -39,7 +39,7 @@ module.exports = (sequelize, DataTypes) => {
         allowNull: true,
       },
       username: {
-        type: DataTypes.STRING(30),
+        type: DataTypes.STRING(255),
         allowNull: true,
         unique: true,
       },
@@ -47,12 +47,9 @@ module.exports = (sequelize, DataTypes) => {
         type: DataTypes.STRING(150),
         allowNull: true,
         unique: true,
-        validate: {
-          isEmail: true,
-        },
       },
       phoneNumber: {
-        type: DataTypes.STRING(15),
+        type: DataTypes.STRING(255),
         allowNull: false,
         unique: true,
       },
@@ -94,6 +91,14 @@ module.exports = (sequelize, DataTypes) => {
       },
       profilePath: {
         type: DataTypes.TEXT,
+        allowNull: true,
+      },
+      lastCaptchaText: {
+        type: DataTypes.STRING(255),
+        allowNull: true,
+      },
+      captchaExpiryTime: {
+        type: DataTypes.DATE,
         allowNull: true,
       },
       isActive: {

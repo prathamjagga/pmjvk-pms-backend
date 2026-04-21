@@ -1,4 +1,5 @@
-const db = require("../models");
+// const db = require("../models");
+const db = require("../db/index2");
 const { Op } = require("sequelize");
 const { resFound, resNotFound } = require("../utils/response");
 

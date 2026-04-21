@@ -8,15 +8,33 @@ module.exports = {
   async up(queryInterface, Sequelize) {
     const now = new Date();
 
-    // 1. Add SPARSH module if not exists
-    const [existingMod] = await queryInterface.sequelize.query(
-      `SELECT "Id" FROM "appModules" WHERE slug = 'sparsh'`
+    // 1. Ensure only one SPARSH module exists and get its ID
+    const [matchingModules] = await queryInterface.sequelize.query(
+      `SELECT "Id" FROM "appModules" WHERE slug = 'sparsh' ORDER BY "createdAt" ASC`
     );
 
     let sparshModuleId;
-    if (existingMod.length > 0) {
-      sparshModuleId = existingMod[0].Id;
-      console.log(`SPARSH module already exists (Id: ${sparshModuleId}), skipping insert.`);
+    if (matchingModules.length > 0) {
+      sparshModuleId = matchingModules[0].Id;
+      console.log(`SPARSH module found (Id: ${sparshModuleId}).`);
+      
+      // Ensure the module is active
+      await queryInterface.sequelize.query(
+        `UPDATE "appModules" SET "isActive" = true, name = 'SPARSH', "updatedAt" = NOW() WHERE "Id" = '${sparshModuleId}'`
+      );
+
+      // Cleanup duplicate modules if any
+      if (matchingModules.length > 1) {
+        const extraModuleIds = matchingModules.slice(1).map(m => m.Id);
+        console.log(`Cleaning up ${extraModuleIds.length} duplicate SPARSH modules...`);
+        
+        // Delete role permissions and app permissions for extra modules
+        for (const mid of extraModuleIds) {
+          await queryInterface.sequelize.query(`DELETE FROM "rolePermissions" WHERE "moduleId" = '${mid}'`);
+          await queryInterface.sequelize.query(`DELETE FROM "appPermissions" WHERE "moduleId" = '${mid}'`);
+          await queryInterface.sequelize.query(`DELETE FROM "appModules" WHERE "Id" = '${mid}'`);
+        }
+      }
     } else {
       const [[{ maxorder }]] = await queryInterface.sequelize.query(
         `SELECT MAX("order") AS maxorder FROM "appModules"`
@@ -33,7 +51,7 @@ module.exports = {
         createdAt: now,
         updatedAt: now
       }]);
-      console.log(`✅ SPARSH module inserted (Id: ${sparshModuleId}, order: ${newOrder})`);
+      console.log(`✅ SPARSH module created (Id: ${sparshModuleId}, order: ${newOrder})`);
     }
 
     // 2. Add SPARSH permissions
@@ -50,12 +68,29 @@ module.exports = {
 
     const insertedPerms = [];
     for (const p of sparshPermissions) {
+      // Find permission by slug (any module) to rescue orphan or mislinked permissions
       const [ex] = await queryInterface.sequelize.query(
-        `SELECT "Id" FROM "appPermissions" WHERE slug = '${p.slug}'`
+        `SELECT "Id", "moduleId" FROM "appPermissions" WHERE slug = '${p.slug}'`
       );
+
       if (ex.length > 0) {
-        console.log(`  Permission "${p.slug}" already exists, skipping.`);
-        insertedPerms.push({ Id: ex[0].Id, ...p });
+        const permId = ex[0].Id;
+        // Update to correct moduleId and ensure isActive: true
+        await queryInterface.sequelize.query(
+          `UPDATE "appPermissions" SET "moduleId" = '${sparshModuleId}', name = '${p.name}', "isActive" = true, "updatedAt" = NOW() WHERE "Id" = '${permId}'`
+        );
+        insertedPerms.push({ Id: permId, ...p });
+        console.log(`  ✅ Permission updated/verified: ${p.slug}`);
+
+        // Cleanup duplicates for the same slug if any
+        if (ex.length > 1) {
+            const extraPermIds = ex.slice(1).map(e => e.Id);
+            for (const epid of extraPermIds) {
+                await queryInterface.sequelize.query(`DELETE FROM "rolePermissions" WHERE "permissionId" = '${epid}'`);
+                await queryInterface.sequelize.query(`DELETE FROM "appPermissions" WHERE "Id" = '${epid}'`);
+            }
+            console.log(`  🧹 Cleaned up duplicate slug entries for: ${p.slug}`);
+        }
       } else {
         const permId = randomId();
         await queryInterface.bulkInsert("appPermissions", [{

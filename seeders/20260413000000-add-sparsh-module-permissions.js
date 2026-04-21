@@ -90,9 +90,9 @@ module.exports = {
       }
     }
 
-    // 3. Grant all SPARSH permissions to core roles (Ad, SA, MA, CA)
+    // 3. Grant all SPARSH permissions to core roles (Ad, SA, MA, CA, DA, IA)
     const [coreRoles] = await queryInterface.sequelize.query(
-      `SELECT "Id", name, label FROM roles WHERE label IN ('Ad', 'SA', 'MA', 'CA')`
+      `SELECT "Id", name, label FROM roles WHERE label IN ('Ad', 'SA', 'MA', 'CA', 'DA', 'IA')`
     );
 
     const rolePermRecords = [];

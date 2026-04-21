@@ -38,11 +38,12 @@ module.exports = {
 
     // 2. Add SPARSH permissions
     const sparshPermissions = [
-      { name: "View SPARSH",             slug: "view_sparsh" },
+      { name: "View Payment File Section", slug: "view_payment_file_section" },
+      { name: "View Summary Section",      slug: "view_summary_section" },
       { name: "SPARSH Dashboard",        slug: "sparsh_dashboard" },
       { name: "SPARSH Bill Report",      slug: "sparsh_bill_report" },
       { name: "SPARSH Upload",           slug: "sparsh_upload" },
-      { name: "SPARSH Download Summary", slug: "sparsh_download_summary" },
+      { name: "SPARSH Download Excel",   slug: "sparsh_download_excel" },
       { name: "SPARSH Link Project",     slug: "sparsh_link_project" },
       { name: "SPARSH Approve/Reject",   slug: "sparsh_approve_reject" },
     ];
@@ -71,19 +72,22 @@ module.exports = {
       }
     }
 
-    // Remove deprecated summary-upload permission (replaced by sparsh_upload).
-    const [deprecatedPermRows] = await queryInterface.sequelize.query(
-      `SELECT "Id" FROM "appPermissions" WHERE "moduleId" = '${sparshModuleId}' AND "slug" = 'sparsh_upload_summary'`
-    );
-    if (deprecatedPermRows.length > 0) {
-      const deprecatedPermId = deprecatedPermRows[0].Id;
-      await queryInterface.sequelize.query(
-        `DELETE FROM "rolePermissions" WHERE "permissionId" = '${deprecatedPermId}'`
+    // Remove deprecated permissions (replaced by new ones).
+    const deprecatedSlugs = ['sparsh_upload_summary', 'view_sparsh', 'sparsh_download_summary'];
+    for (const slug of deprecatedSlugs) {
+      const [deprecatedPermRows] = await queryInterface.sequelize.query(
+        `SELECT "Id" FROM "appPermissions" WHERE "moduleId" = '${sparshModuleId}' AND "slug" = '${slug}'`
       );
-      await queryInterface.sequelize.query(
-        `DELETE FROM "appPermissions" WHERE "Id" = '${deprecatedPermId}'`
-      );
-      console.log('  ✅ Deprecated permission removed: sparsh_upload_summary');
+      if (deprecatedPermRows.length > 0) {
+        const deprecatedPermId = deprecatedPermRows[0].Id;
+        await queryInterface.sequelize.query(
+          `DELETE FROM "rolePermissions" WHERE "permissionId" = '${deprecatedPermId}'`
+        );
+        await queryInterface.sequelize.query(
+          `DELETE FROM "appPermissions" WHERE "Id" = '${deprecatedPermId}'`
+        );
+        console.log(`  ✅ Deprecated permission removed: ${slug}`);
+      }
     }
 
     // 3. Grant all SPARSH permissions to core roles (Ad, SA, MA, CA)
@@ -135,13 +139,15 @@ module.exports = {
     for (const row of rolePermissionRows) {
       if (!roleFlags.has(row.roleId)) {
         roleFlags.set(row.roleId, {
-          hasViewSparsh: false,
+          hasViewPaymentFile: false,
+          hasViewSummary: false,
           hasUpload: false,
           hasViewVouchers: false,
         });
       }
       const flags = roleFlags.get(row.roleId);
-      if (row.slug === "view_sparsh") flags.hasViewSparsh = true;
+      if (row.slug === "view_payment_file_section") flags.hasViewPaymentFile = true;
+      if (row.slug === "view_summary_section") flags.hasViewSummary = true;
       if (row.slug === "sparsh_upload") flags.hasUpload = true;
       if (row.slug === "view_vouchers") flags.hasViewVouchers = true;
     }
@@ -150,12 +156,12 @@ module.exports = {
     for (const [roleId, flags] of roleFlags.entries()) {
       const desiredSlugs = new Set();
 
-      if (flags.hasViewSparsh || flags.hasViewVouchers) {
+      if (flags.hasViewPaymentFile || flags.hasViewSummary || flags.hasViewVouchers) {
         desiredSlugs.add("sparsh_dashboard");
         desiredSlugs.add("sparsh_bill_report");
       }
 
-      if (flags.hasViewSparsh || flags.hasUpload) {
+      if (flags.hasViewPaymentFile || flags.hasViewSummary || flags.hasUpload) {
         desiredSlugs.add("sparsh_upload");
       }
 

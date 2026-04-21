@@ -3,6 +3,7 @@
 const utils = require("../utils/generateUniqueId");
 const randomId = () => utils.genrateUUI();
 
+
 module.exports = {
   async up(queryInterface, Sequelize) {
     const now = new Date();

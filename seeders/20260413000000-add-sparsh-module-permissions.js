@@ -23,7 +23,8 @@ module.exports = {
           );
         }
       } else {
-        sparshModuleId = 'sparsh-module-' + Math.random().toString(36).substr(2, 9);
+        // Use a VERY SHORT ID (6 chars) to avoid "value too long" errors
+        sparshModuleId = 'sparsh'; 
         await queryInterface.sequelize.query(
           `INSERT INTO "appModules" ("Id", name, slug, icon, "order", "isActive", "createdAt", "updatedAt") 
            VALUES ('${sparshModuleId}', 'SPARSH', 'sparsh', 'sparsh', 15, true, NOW(), NOW())`,
@@ -82,8 +83,8 @@ module.exports = {
             const usedSlugIndex = deprecatedSlugs.findIndex(s => s === dep[0].slug);
             if (usedSlugIndex !== -1) deprecatedSlugs.splice(usedSlugIndex, 1);
           } else {
-            // Insert entirely new
-            const newPermId = 'perm-' + Math.random().toString(36).substr(2, 9);
+            // Insert entirely new with SHORT ID (max 15 chars)
+            const newPermId = 'p_' + Math.random().toString(36).substr(2, 10);
             await queryInterface.sequelize.query(
               `INSERT INTO "appPermissions" ("Id", name, slug, "moduleId", "isActive", "createdAt", "updatedAt") 
                VALUES ('${newPermId}', '${p.name}', '${p.slug}', '${sparshModuleId}', true, NOW(), NOW())`,
@@ -121,10 +122,10 @@ module.exports = {
           );
 
           if (exists.length === 0) {
-            const rpId = 'rp-' + Math.random().toString(36).substr(2, 9);
+            const rpId = 'rp_' + Math.random().toString(36).substr(2, 11);
             await queryInterface.sequelize.query(
               `INSERT INTO "rolePermissions" ("Id", "roleId", "moduleId", "permissionId", "createdAt", "updatedAt") 
-               VALUES ('${rpId}', '${role.Id}', '${sparshModuleId}', '${perm.Id}', NOW(), NOW())`,
+               VALUES ('rp_' || substr(md5(random()::text), 1, 12), '${role.Id}', '${sparshModuleId}', '${perm.Id}', NOW(), NOW())`,
               { transaction }
             );
           } else {
@@ -140,7 +141,7 @@ module.exports = {
       await transaction.commit();
       console.log("SPARSH Granular Permissions Seeded Successfully.");
     } catch (error) {
-      await transaction.rollback();
+      if (transaction) await transaction.rollback();
       console.error("Seeder failed:", error);
       throw error;
     }

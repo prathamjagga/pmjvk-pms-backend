@@ -30,7 +30,7 @@ module.exports = {
         );
       }
 
-      // 2. Define Granular Permissions with Title Case Names
+      // 2. Define Granular Permissions with Title Case Name
       const sparshPermissions = [
         { name: "View Payment File Section", slug: "view_payment_file_section" },
         { name: "View Summary Section", slug: "view_summary_section" },

@@ -30,12 +30,13 @@ module.exports = {
         );
       }
 
-      // 2. Define Granular Permissions with Requested Names
+      // 2. Define Granular Permissions
       const sparshPermissions = [
         { name: "view payment file section", slug: "view_payment_file_section" },
         { name: "view summary section", slug: "view_summary_section" },
         { name: "View Bill Management", slug: "view_bill_management_list" },
         { name: "SPARSH Dashboard", slug: "sparsh_dashboard" },
+        { name: "SPARSH Bill Report", slug: "sparsh_bill_report" }, // Added for /sparsh-dashboard-records
         { name: "SPARSH Upload", slug: "sparsh_upload" },
         { name: "SPARSH Download Excel", slug: "sparsh_download_excel" },
         { name: "SPARSH Link Project", slug: "sparsh_link_project" },
@@ -116,24 +117,11 @@ module.exports = {
 
       if (mod.length > 0) {
         const sparshModuleId = mod[0].Id;
-        // 1. Delete Role Permissions
-        await queryInterface.sequelize.query(
-          `DELETE FROM "rolePermissions" WHERE "moduleId" = '${sparshModuleId}'`,
-          { transaction }
-        );
-        // 2. Delete Permissions
-        await queryInterface.sequelize.query(
-          `DELETE FROM "appPermissions" WHERE "moduleId" = '${sparshModuleId}'`,
-          { transaction }
-        );
-        // 3. Delete Module
-        await queryInterface.sequelize.query(
-          `DELETE FROM "appModules" WHERE "Id" = '${sparshModuleId}'`,
-          { transaction }
-        );
+        await queryInterface.sequelize.query(`DELETE FROM "rolePermissions" WHERE "moduleId" = '${sparshModuleId}'`, { transaction });
+        await queryInterface.sequelize.query(`DELETE FROM "appPermissions" WHERE "moduleId" = '${sparshModuleId}'`, { transaction });
+        await queryInterface.sequelize.query(`DELETE FROM "appModules" WHERE "Id" = '${sparshModuleId}'`, { transaction });
       }
       await transaction.commit();
-      console.log("SPARSH Module and Permissions Cleaned Up Successfully.");
     } catch (error) {
       if (transaction) await transaction.rollback();
       throw error;

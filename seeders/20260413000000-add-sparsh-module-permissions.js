@@ -30,13 +30,13 @@ module.exports = {
         );
       }
 
-      // 2. Define Granular Permissions
+      // 2. Define Granular Permissions with Title Case Names
       const sparshPermissions = [
-        { name: "view payment file section", slug: "view_payment_file_section" },
-        { name: "view summary section", slug: "view_summary_section" },
+        { name: "View Payment File Section", slug: "view_payment_file_section" },
+        { name: "View Summary Section", slug: "view_summary_section" },
         { name: "View Bill Management", slug: "view_bill_management_list" },
         { name: "SPARSH Dashboard", slug: "sparsh_dashboard" },
-        { name: "SPARSH Bill Report", slug: "sparsh_bill_report" }, // Added for /sparsh-dashboard-records
+        { name: "SPARSH Bill Report", slug: "sparsh_bill_report" },
         { name: "SPARSH Upload", slug: "sparsh_upload" },
         { name: "SPARSH Download Excel", slug: "sparsh_download_excel" },
         { name: "SPARSH Link Project", slug: "sparsh_link_project" },

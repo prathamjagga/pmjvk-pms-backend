@@ -104,10 +104,10 @@ const verifyOtp = async (req, res) => {
 
 const webLogin = async (req, res) => {
   try {
-    const { username, password, captchaText } = req.body;
+    const { username, password, captchaText, captchaId } = req.body;
 
-    if (!username || !password || !captchaText) {
-      return resReqError(res, "username, password and captchaText are required");
+    if (!username || !password || !captchaText || !captchaId) {
+      return resReqError(res, "username, password, captchaText and captchaId are required");
     }
 
     const user = await findUserBySensitiveField("username", username);
@@ -135,25 +135,25 @@ const webLogin = async (req, res) => {
       return resReqError(res, "wrong credentials");
     }
 
-    if (!user.lastCaptchaText || !user.captchaExpiryTime) {
+    const captchaEntry = await db.captchas.findByPk(captchaId);
+    if (!captchaEntry) {
       return resReqError(res, "Captcha not generated");
     }
 
-    if (new Date(user.captchaExpiryTime) < getCurrentISTTime()) {
+    if (new Date(captchaEntry.captchaExpiryTime) < getCurrentISTTime()) {
+      await captchaEntry.destroy();
       return resReqError(res, "Captcha expired, please refresh captcha and try again.");
     }
 
     const isCaptchaValid = await compareSensitiveValue(
       captchaText,
-      user.lastCaptchaText
+      captchaEntry.captchaText
     );
     if (!isCaptchaValid) {
       return resReqError(res, "Invalid captcha");
     }
 
-    user.lastCaptchaText = null;
-    user.captchaExpiryTime = null;
-    await user.save();
+    await captchaEntry.destroy();
 
     const token = jwt.sign(
       { userId: user.Id, phoneNumber },
@@ -174,35 +174,6 @@ const webLogin = async (req, res) => {
 
 const generateCaptcha = async (req, res) => {
   try {
-    const { username, password } = req.body;
-    if (!username || !password) {
-      return resReqError(res, "username and password are required");
-    }
-
-    const user = await findUserBySensitiveField("username", username);
-    if (!user) {
-      return res.status(401).send({
-        statusCode: "401",
-        statusMessage: "wrong credentials",
-      });
-    }
-
-    let valid = false;
-    if (user.passwordHash) {
-      if (user.passwordHash.startsWith("$2")) {
-        valid = await bcrypt.compare(password, user.passwordHash);
-      } else {
-        valid = user.passwordHash === password;
-      }
-    }
-
-    if (!valid) {
-      return res.status(401).send({
-        statusCode: "401",
-        statusMessage: "wrong credentials",
-      });
-    }
-
     const captcha = svgCaptcha.create({
       size: 4,
       noise: 2,
@@ -215,11 +186,11 @@ const generateCaptcha = async (req, res) => {
     });
 
     const captchaText = captcha.text;
-    // Debug log requested by user.
-    console.log(`[CAPTCHA_DEBUG] username=${username} captchaText=${captchaText}`);
-    user.lastCaptchaText = await hashSensitiveValue(captchaText);
-    user.captchaExpiryTime = new Date(getCurrentISTTime().getTime() + 60 * 1000);
-    await user.save();
+    console.log(`[CAPTCHA_DEBUG] captchaText=${captchaText}`);
+    const captchaEntry = await db.captchas.create({
+      captchaText: await hashSensitiveValue(captchaText),
+      captchaExpiryTime: new Date(getCurrentISTTime().getTime() + 60 * 1000),
+    });
 
     const blurredSvg = captcha.data
       .replace(
@@ -232,8 +203,10 @@ const generateCaptcha = async (req, res) => {
       )
       .replace(/<text /g, '<text filter="url(#captchaBlur)" ');
 
-    res.setHeader("Content-Type", "image/svg+xml");
-    return res.status(200).send(blurredSvg);
+    return resFound(res, {
+      captchaId: captchaEntry.Id,
+      captchaImage: blurredSvg,
+    });
   } catch (error) {
     console.error(error);
     return resServerError(res, error);

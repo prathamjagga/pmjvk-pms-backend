@@ -93,14 +93,6 @@ module.exports = (sequelize, DataTypes) => {
         type: DataTypes.TEXT,
         allowNull: true,
       },
-      lastCaptchaText: {
-        type: DataTypes.STRING(255),
-        allowNull: true,
-      },
-      captchaExpiryTime: {
-        type: DataTypes.DATE,
-        allowNull: true,
-      },
       isActive: {
         type: DataTypes.BOOLEAN,
         defaultValue: true,

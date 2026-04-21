@@ -1,5 +1,4 @@
 const loginController = require("../controllers/loginController");
-const verifyRecaptcha = require("../middlewares/recaptchaMiddleware");
 const routes = require("express").Router();
 const {
   resPaginationDoc,
@@ -8,8 +7,9 @@ const {
 } = require("../utils/response");
 
 routes.post("/login", loginController.login);
-routes.post("/webLogin", verifyRecaptcha, loginController.webLogin);
+routes.post("/webLogin", loginController.webLogin);
 routes.post("/verifyOtp", loginController.verifyOtp);
+routes.post("/generateCaptcha", loginController.generateCaptcha);
 
 
 module.exports = routes;

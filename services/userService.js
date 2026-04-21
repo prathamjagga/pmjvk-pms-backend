@@ -2,6 +2,12 @@
 
 const db = require("../models");
 const bcrypt = require("bcryptjs");
+const {
+  hashSensitiveValue,
+  compareSensitiveValue,
+  isValidEmail,
+  normalize,
+} = require("../utils/userSensitiveFields");
 
 const hashPassword = async (password) => {
   if (!password) return null;
@@ -16,6 +22,19 @@ const makeValidationError = (message) => {
 };
 
 class UserService {
+  async findUserBySensitiveField(fieldName, plainValue, excludeUserId = null) {
+    const normalized = normalize(plainValue);
+    if (!normalized) return null;
+    const users = await db.users.findAll();
+    for (const user of users) {
+      if (excludeUserId && user.Id === excludeUserId) continue;
+      if (await compareSensitiveValue(normalized, user[fieldName])) {
+        return user;
+      }
+    }
+    return null;
+  }
+
   async createUser(payload) {
     const {
       firstName,
@@ -30,38 +49,53 @@ class UserService {
       username,
     } = payload;
 
+    if (!isValidEmail(email)) {
+      throw makeValidationError("Invalid email format");
+    }
+
     // Uniqueness checks
-    const existingUsername = await db.users.findOne({ where: { username } });
+    const existingUsername = await this.findUserBySensitiveField(
+      "username",
+      username
+    );
     if (existingUsername) {
       throw makeValidationError("Username already exists");
     }
 
-    if (email) {
-      const existingEmail = await db.users.findOne({ where: { email } });
-      if (existingEmail) {
-        throw makeValidationError("Email already exists");
-      }
+    const existingEmail = await this.findUserBySensitiveField("email", email);
+    if (existingEmail) {
+      throw makeValidationError("Email already exists");
     }
 
-    const existingPhone = await db.users.findOne({ where: { phoneNumber } });
+    const existingPhone = await this.findUserBySensitiveField(
+      "phoneNumber",
+      phoneNumber
+    );
     if (existingPhone) {
       throw makeValidationError("Phone number already exists");
     }
 
     const passwordHash = await hashPassword(password);
+    const hashedFirstName = await hashSensitiveValue(firstName);
+    const hashedLastName = await hashSensitiveValue(lastName);
+    const hashedEmail = await hashSensitiveValue(email);
+    const hashedPhoneNumber = await hashSensitiveValue(phoneNumber);
+    const hashedUsername = await hashSensitiveValue(username);
+    const fullName = `${firstName || ""} ${lastName || ""}`.trim() || null;
+    const hashedName = await hashSensitiveValue(fullName);
 
     const user = await db.users.create({
-      firstName,
-      lastName,
-      name: `${firstName || ""} ${lastName || ""}`.trim() || null,
-      email,
-      phoneNumber,
+      firstName: hashedFirstName,
+      lastName: hashedLastName,
+      name: hashedName,
+      email: hashedEmail,
+      phoneNumber: hashedPhoneNumber,
       passwordHash,
       roleId,
       stateId,
       districtId,
       blockId,
-      username,
+      username: hashedUsername,
     });
 
     return user;
@@ -86,40 +120,57 @@ class UserService {
       throw makeValidationError("User not found");
     }
 
+    if (!isValidEmail(email)) {
+      throw makeValidationError("Invalid email format");
+    }
+
     // If username is being changed, check uniqueness
-    if (username && username !== user.username) {
-      const existingUsername = await db.users.findOne({ where: { username } });
+    if (username) {
+      const existingUsername = await this.findUserBySensitiveField(
+        "username",
+        username,
+        user.Id
+      );
       if (existingUsername) {
         throw makeValidationError("Username already exists");
       }
     }
 
     // If email is being changed, check uniqueness
-    if (email && email !== user.email) {
-      const existingEmail = await db.users.findOne({ where: { email } });
+    if (email) {
+      const existingEmail = await this.findUserBySensitiveField(
+        "email",
+        email,
+        user.Id
+      );
       if (existingEmail) {
         throw makeValidationError("Email already exists");
       }
     }
 
     // If phone is being changed, check uniqueness
-    if (phoneNumber && phoneNumber !== user.phoneNumber) {
-      const existingPhone = await db.users.findOne({ where: { phoneNumber } });
+    if (phoneNumber) {
+      const existingPhone = await this.findUserBySensitiveField(
+        "phoneNumber",
+        phoneNumber,
+        user.Id
+      );
       if (existingPhone) {
         throw makeValidationError("Phone number already exists");
       }
     }
 
-    user.firstName = firstName;
-    user.lastName = lastName;
-    user.name = `${firstName || ""} ${lastName || ""}`.trim() || null;
-    user.email = email;
-    user.phoneNumber = phoneNumber;
+    const fullName = `${firstName || ""} ${lastName || ""}`.trim() || null;
+    user.firstName = await hashSensitiveValue(firstName);
+    user.lastName = await hashSensitiveValue(lastName);
+    user.name = await hashSensitiveValue(fullName);
+    user.email = await hashSensitiveValue(email);
+    user.phoneNumber = await hashSensitiveValue(phoneNumber);
     user.roleId = roleId;
     user.stateId = stateId;
     user.districtId = districtId;
     user.blockId = blockId;
-    user.username = username;
+    user.username = await hashSensitiveValue(username);
 
     if (password) {
       user.passwordHash = await hashPassword(password);

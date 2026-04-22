@@ -27,29 +27,29 @@ module.exports = (sequelize, DataTypes) => {
         defaultValue: () => utils.genrateUUI(),
       },
       firstName: {
-        type: DataTypes.STRING(255),
+        type: DataTypes.TEXT,
         allowNull: true,
       },
       lastName: {
-        type: DataTypes.STRING(255),
+        type: DataTypes.TEXT,
         allowNull: true,
       },
       name: {
-        type: DataTypes.STRING(150),
+        type: DataTypes.TEXT,
         allowNull: true,
       },
       username: {
-        type: DataTypes.STRING(255),
+        type: DataTypes.TEXT,
         allowNull: true,
         unique: true,
       },
       email: {
-        type: DataTypes.STRING(150),
+        type: DataTypes.TEXT,
         allowNull: true,
         unique: true,
       },
       phoneNumber: {
-        type: DataTypes.STRING(255),
+        type: DataTypes.TEXT,
         allowNull: false,
         unique: true,
       },

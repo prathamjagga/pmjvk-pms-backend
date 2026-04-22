@@ -9,6 +9,7 @@ const {
 } = require("../utils/response");
 const userService = require("../services/userService");
 const db = require("../models");
+const { encryptObject } = require("../utils/crypto");
 
 
 const updateProfile = async (req, res) => {
@@ -27,7 +28,7 @@ console.log("file----",req.file)
     }
 
     await user.update({
-      profilePath: profilePic,
+      profilePath: await encryptStringWithPublicKey(profilePic, process.env.LOGIN_CREDENTIALS_ENCRYPTION_PUBLIC_KEY),
     });
 
     return resFound(res,"Profile updated successfully");
@@ -41,7 +42,11 @@ const createUser = async (req, res) => {
   try {
     const payload = req.validatedBody || req.body;
     const user = await userService.createUser(payload);
-    return resDocCreated(res, user);
+    const encryptedData = await encryptObject(
+      user,
+      process.env.LOGIN_CREDENTIALS_ENCRYPTION_PUBLIC_KEY
+    );
+    return resDocCreated(res, encryptedData);
   } catch (error) {
     console.error(error);
     if (error.isValidation) {
@@ -56,7 +61,11 @@ const updateUser = async (req, res) => {
     const { id } = req.params;
     const payload = req.validatedBody || req.body;
     const user = await userService.updateUser(id, payload);
-    return resDocUpdated(res, user);
+    const encryptedData = await encryptObject(
+      user,
+      process.env.LOGIN_CREDENTIALS_ENCRYPTION_PUBLIC_KEY
+    );
+    return resDocUpdated(res, encryptedData);
   } catch (error) {
     console.error(error);
     if (error.isValidation) {
@@ -84,7 +93,11 @@ const getUserById = async (req, res) => {
   try {
     const { id } = req.params;
     const user = await userService.getUserById(id);
-    return resFound(res, user);
+    const encryptedUser = await encryptObject(
+      user,
+      process.env.LOGIN_CREDENTIALS_ENCRYPTION_PUBLIC_KEY
+    );
+    return resFound(res, encryptedUser);
   } catch (error) {
     console.error(error);
     if (error.isValidation) {
@@ -97,7 +110,11 @@ const getUserById = async (req, res) => {
 const getCountsByRole = async (req, res) => {
   try {
     const data = await userService.getCountsByRole();
-    return resFound(res, data);
+    const encryptedData = await encryptObject(
+      data,
+      process.env.LOGIN_CREDENTIALS_ENCRYPTION_PUBLIC_KEY
+    );
+    return resFound(res, encryptedData);
   } catch (error) {
     console.error(error);
     return resServerError(res, error);
@@ -115,7 +132,14 @@ const getAllUsers = async (req, res) => {
       roleId,
     });
 
-    return resFound(res, result);
+    const encryptedData = await encryptObject(
+      result.data,
+      process.env.LOGIN_CREDENTIALS_ENCRYPTION_PUBLIC_KEY
+    );
+    return resFound(res, {
+      ...result,
+      data: encryptedData,
+    });
   } catch (error) {
     console.error(error);
     return resServerError(res, error);

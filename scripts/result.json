@@ -1,0 +1,30 @@
+[
+  {
+    "firstName": "Prathamm",
+    "lastName": "Jaggas",
+    "name": "Prathamm Jaggas",
+    "isActive": "true",
+    "roleName": "State Agency",
+    "email": "pratham@example.coms",
+    "state": "HIMACHAL PRADESH",
+    "district": "KURNOOL",
+    "block": "CHAGALAMARRI",
+    "createdAt": {},
+    "updatedAt": {},
+    "Id": "jt2241g55e2ih37"
+  },
+  {
+    "firstName": "Admin",
+    "lastName": "Admin",
+    "name": "Admin Admin",
+    "isActive": "true",
+    "roleName": "admin",
+    "email": "admin@admin.com",
+    "state": "HIMACHAL PRADESH",
+    "district": "KURNOOL",
+    "block": "CHAGALAMARRI",
+    "createdAt": {},
+    "updatedAt": {},
+    "Id": "b5a364f0yg6qwbo"
+  }
+]

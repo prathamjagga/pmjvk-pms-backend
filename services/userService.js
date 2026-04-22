@@ -3,6 +3,10 @@
 const db = require("../models");
 const bcrypt = require("bcryptjs");
 const {
+  encryptStringWithPublicKey,
+  decryptStringWithPrivateKey,
+} = require("../utils/crypto");
+const {
   isValidEmail,
   normalize,
 } = require("../utils/userSensitiveFields");
@@ -19,17 +23,103 @@ const makeValidationError = (message) => {
   return err;
 };
 
+const encryptUserField = async (value) => {
+  const normalized = normalize(value);
+  if (normalized === null) return null;
+
+  return encryptStringWithPublicKey(
+    normalized,
+    process.env.LOGIN_CREDENTIALS_ENCRYPTION_PUBLIC_KEY
+  );
+};
+
+const SENSITIVE_USER_FIELDS = [
+  "firstName",
+  "lastName",
+  "name",
+  "email",
+  "phoneNumber",
+  "username",
+];
+
+const decryptUserFieldsForResponse = async (userRecord) => {
+  const userData = userRecord?.toJSON ? userRecord.toJSON() : { ...userRecord };
+
+  for (const field of SENSITIVE_USER_FIELDS) {
+    const encryptedValue = userData[field];
+    if (!encryptedValue) {
+      continue;
+    }
+
+    try {
+      userData[field] = await decryptStringWithPrivateKey(
+        String(encryptedValue),
+        process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
+      );
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  return userData;
+};
+
+const decryptFieldIfEncrypted = async (value) => {
+  if (value === null || value === undefined || value === "") {
+    return value;
+  }
+
+  try {
+    return await decryptStringWithPrivateKey(
+      String(value),
+      process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
+    );
+  } catch (error) {
+    return value;
+  }
+};
+
 class UserService {
   async findUserByUniqueField(fieldName, plainValue, excludeUserId = null) {
     const normalized = normalize(plainValue);
     if (!normalized) return null;
-    const user = await db.users.findOne({
-      where: { [fieldName]: normalized },
+
+    const users = await db.users.findAll({
+      attributes: ["Id", fieldName],
+      where: {
+        [fieldName]: {
+          [db.Sequelize.Op.ne]: null,
+        },
+      },
     });
 
-    if (!user) return null;
-    if (excludeUserId && user.Id === excludeUserId) return null;
-    return user;
+    for (const user of users) {
+      if (excludeUserId && user.Id === excludeUserId) {
+        continue;
+      }
+
+      const encryptedValue = user[fieldName];
+      if (!encryptedValue) {
+        continue;
+      }
+
+      let decryptedValue = null;
+      try {
+        decryptedValue = await decryptStringWithPrivateKey(
+          String(encryptedValue),
+          process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
+        );
+      } catch (error) {
+        // Skip rows with invalid ciphertext in this field.
+        continue;
+      }
+
+      if (normalize(decryptedValue) === normalized) {
+        return user;
+      }
+    }
+
+    return null;
   }
 
   async createUser(payload) {
@@ -79,22 +169,29 @@ class UserService {
     const normalizedEmail = normalize(email);
     const normalizedPhoneNumber = normalize(phoneNumber);
     const normalizedUsername = normalize(username);
+    const encryptedFirstName = await encryptUserField(normalizedFirstName);
+    const encryptedLastName = await encryptUserField(normalizedLastName);
+    const encryptedName = await encryptUserField(fullName);
+    const encryptedEmail = await encryptUserField(normalizedEmail);
+    const encryptedPhoneNumber = await encryptUserField(normalizedPhoneNumber);
+    const encryptedUsername = await encryptUserField(normalizedUsername);
 
     const user = await db.users.create({
-      firstName: normalizedFirstName,
-      lastName: normalizedLastName,
-      name: fullName,
-      email: normalizedEmail,
-      phoneNumber: normalizedPhoneNumber,
+      firstName: encryptedFirstName,
+      lastName: encryptedLastName,
+      name: encryptedName,
+      email: encryptedEmail,
+      phoneNumber: encryptedPhoneNumber,
       passwordHash,
       roleId,
       stateId,
       districtId,
       blockId,
-      username: normalizedUsername,
+      username: encryptedUsername,
     });
 
-    return user;
+    const dec = decryptUserFieldsForResponse(user);
+    return dec;
   }
 
   async updateUser(id, payload) {
@@ -157,23 +254,24 @@ class UserService {
     }
 
     const fullName = `${firstName || ""} ${lastName || ""}`.trim() || null;
-    user.firstName = normalize(firstName);
-    user.lastName = normalize(lastName);
-    user.name = fullName;
-    user.email = normalize(email);
-    user.phoneNumber = normalize(phoneNumber);
+    user.firstName = await encryptUserField(firstName);
+    user.lastName = await encryptUserField(lastName);
+    user.name = await encryptUserField(fullName);
+    user.email = await encryptUserField(email);
+    user.phoneNumber = await encryptUserField(phoneNumber);
     user.roleId = roleId;
     user.stateId = stateId;
     user.districtId = districtId;
     user.blockId = blockId;
-    user.username = normalize(username);
+    user.username = await encryptUserField(username);
 
     if (password) {
       user.passwordHash = await hashPassword(password);
     }
 
     await user.save();
-    return user;
+    const dec = await decryptUserFieldsForResponse(user);
+    return dec;
   }
 
   async changeUserActiveStatus(userId, isActive) {
@@ -207,11 +305,13 @@ class UserService {
       group: ["users.roleId", "role.Id", "role.name"],
     });
 
-    return rows.map((row) => ({
-      roleId: row.roleId,
-      roleName: row.role ? row.role.name : null,
-      count: Number(row.get("count")),
-    }));
+    return Promise.all(
+      rows.map(async (row) => ({
+        roleId: row.roleId,
+        roleName: await decryptFieldIfEncrypted(row.role ? row.role.name : null),
+        count: Number(row.get("count")),
+      }))
+    );
   }
 
   async getAllUsers({ page = 1, size = 10, search, roleId }) {
@@ -266,20 +366,22 @@ class UserService {
       offset,
     });
 
-    const data = rows.map((user) => ({
-      firstName: user.firstName,
-      lastName: user.lastName,
-      name: user.name,
-      isActive: user.isActive,
-      roleName: user.role ? user.role.name : null,
-      email: user.email,
-      state: user.state ? user.state.name : null,
-      district: user.district ? user.district.name : null,
-      block: user.block ? user.block.name : null,
-      createdAt: user.createdAt,
-      updatedAt: user.updatedAt,
-      Id: user.Id
-    }));
+    const data = await Promise.all(
+      rows.map(async (user) => ({
+        firstName: await decryptFieldIfEncrypted(user.firstName),
+        lastName: await decryptFieldIfEncrypted(user.lastName),
+        name: await decryptFieldIfEncrypted(user.name),
+        isActive: user.isActive,
+        roleName: await decryptFieldIfEncrypted(user.role ? user.role.name : null),
+        email: await decryptFieldIfEncrypted(user.email),
+        state: await decryptFieldIfEncrypted(user.state ? user.state.name : null),
+        district: await decryptFieldIfEncrypted(user.district ? user.district.name : null),
+        block: await decryptFieldIfEncrypted(user.block ? user.block.name : null),
+        createdAt: user.createdAt,
+        updatedAt: user.updatedAt,
+        Id: user.Id
+      }))
+    );
 
     return {
       data,
@@ -319,7 +421,7 @@ class UserService {
       throw makeValidationError("User not found");
     }
 
-    return {
+    return decryptUserFieldsForResponse({
       Id: user.Id,
       firstName: user.firstName,
       lastName: user.lastName,
@@ -338,7 +440,7 @@ class UserService {
       block: user.block || null,
       createdAt: user.createdAt,
       updatedAt: user.updatedAt,
-    };
+    });
   }
 }
 

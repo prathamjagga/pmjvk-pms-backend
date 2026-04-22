@@ -2,6 +2,7 @@ const userController = require("../controllers/userController");
 const routes = require("express").Router();
 const authMiddleware = require("../middlewares/authMiddleware");
 const checkPermission = require("../middlewares/permissionMiddleware");
+const { decryptObjectMiddleware } = require("../middlewares/crypto");
 const { getProfileUpload } = require("../middlewares/uploadFiles");
 const { validate } = require("../validations");
 const {
@@ -10,13 +11,10 @@ const {
   changeUserActiveStatusSchema,
 } = require("../validations/users");
 
-// Global auth for user routes
-routes.use(authMiddleware);
-
-routes.post("/updateProfile", getProfileUpload(), userController.updateProfile);
-
 routes.post(
   "/",
+  decryptObjectMiddleware,
+  authMiddleware,
   checkPermission("user-management", "create_user"),
   validate(createUserSchema),
   userController.createUser
@@ -24,10 +22,17 @@ routes.post(
 
 routes.put(
   "/:id",
+  decryptObjectMiddleware,
+  authMiddleware,
   checkPermission("user-management", "edit_user"),
   validate(updateUserSchema),
   userController.updateUser
 );
+
+// Global auth for remaining user routes
+routes.use(authMiddleware);
+
+routes.post("/updateProfile", getProfileUpload(), userController.updateProfile);
 
 routes.post(
   "/changeActiveStatus",

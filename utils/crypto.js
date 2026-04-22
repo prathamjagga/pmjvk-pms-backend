@@ -46,8 +46,80 @@ async function decryptStringWithPrivateKey(encryptedJwe, privateKeySingleLine) {
   return new TextDecoder().decode(plaintext);
 }
 
+async function encryptObject(inputObject, publicKeySingleLine) {
+  if (
+    !inputObject ||
+    (typeof inputObject !== "object" && !Array.isArray(inputObject))
+  ) {
+    throw new Error("encryptObject expects an object or array");
+  }
+
+  const encryptValueRecursively = async (value) => {
+    if (value === null || value === undefined) {
+      return value;
+    }
+
+    if (Array.isArray(value)) {
+      const encryptedArray = [];
+      for (const item of value) {
+        encryptedArray.push(await encryptValueRecursively(item));
+      }
+      return encryptedArray;
+    }
+
+    if (typeof value === "object") {
+      const encryptedNestedObject = {};
+      for (const [nestedKey, nestedValue] of Object.entries(value)) {
+        encryptedNestedObject[nestedKey] = await encryptValueRecursively(nestedValue);
+      }
+      return encryptedNestedObject;
+    }
+
+    return encryptStringWithPublicKey(String(value), publicKeySingleLine);
+  };
+
+  return encryptValueRecursively(inputObject);
+}
+
+async function decryptObject(inputObject, privateKeySingleLine) {
+  if (
+    !inputObject ||
+    (typeof inputObject !== "object" && !Array.isArray(inputObject))
+  ) {
+    throw new Error("decryptObject expects an object or array");
+  }
+
+  const decryptValueRecursively = async (value) => {
+    if (value === null || value === undefined) {
+      return value;
+    }
+
+    if (Array.isArray(value)) {
+      const decryptedArray = [];
+      for (const item of value) {
+        decryptedArray.push(await decryptValueRecursively(item));
+      }
+      return decryptedArray;
+    }
+
+    if (typeof value === "object") {
+      const decryptedNestedObject = {};
+      for (const [nestedKey, nestedValue] of Object.entries(value)) {
+        decryptedNestedObject[nestedKey] = await decryptValueRecursively(nestedValue);
+      }
+      return decryptedNestedObject;
+    }
+
+    return decryptStringWithPrivateKey(String(value), privateKeySingleLine);
+  };
+
+  return decryptValueRecursively(inputObject);
+}
+
 module.exports = {
   generatePublicPrivateKey,
   encryptStringWithPublicKey,
   decryptStringWithPrivateKey,
+  encryptObject,
+  decryptObject,
 };

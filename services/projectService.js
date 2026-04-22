@@ -528,7 +528,9 @@ const getProjectList = async (
   search = "",
   page = 1,
   limit = 100,
-  onlyIncludeEligibleAmtProjects = "false"
+  onlyIncludeEligibleAmtProjects = "false",
+  stateName = null,
+  stateId = null
 ) => {
   const pageNum = Math.max(1, parseInt(page, 10) || 1);
   const limitNum = Math.max(1, parseInt(limit, 10) || 100);
@@ -539,9 +541,10 @@ const getProjectList = async (
   const where = {};
   const andConditions = [];
   if (searchPattern) {
-    where.projectName = {
-      [db.Sequelize.Op.iLike]: searchPattern,
-    };
+    where[db.Sequelize.Op.or] = [
+      { projectName: { [db.Sequelize.Op.iLike]: searchPattern } },
+      { projectUniqueId: { [db.Sequelize.Op.iLike]: searchPattern } }
+    ];
   } else {
     // If no search, ensure projectName is not empty
     where.projectName = {
@@ -560,6 +563,9 @@ const getProjectList = async (
   }
   if (andConditions.length > 0) {
     where[db.Sequelize.Op.and] = andConditions;
+  }
+  if (stateId) {
+    where.stateId = stateId;
   }
 
   const { count, rows } = await projects.findAndCountAll({
@@ -591,11 +597,18 @@ const getProjectList = async (
         model: db.districts,
         as: "district",
         attributes: ["name"],
+        required: !!stateName,
         include: [
           {
             model: db.states,
             as: "state",
             attributes: ["name"],
+            required: !!stateName,
+            where: stateName ? {
+              name: {
+                [db.Sequelize.Op.iLike]: `%${stateName.trim()}%`
+              }
+            } : undefined
           },
         ],
       },

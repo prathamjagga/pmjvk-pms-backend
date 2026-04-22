@@ -88,12 +88,16 @@ const getProjectList = async (req, res) => {
       page = 1,
       limit = 100,
       onlyIncludeEligibleAmtProjects = "false",
+      stateName,
+      stateId,
     } = req.query;
     const projects = await projectService.getProjectList(
       search,
       page,
       limit,
-      onlyIncludeEligibleAmtProjects
+      onlyIncludeEligibleAmtProjects,
+      stateName,
+      stateId
     );
     return resFound(res, projects);
   } catch (error) {

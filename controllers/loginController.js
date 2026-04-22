@@ -5,7 +5,7 @@ const bcrypt = require("bcryptjs");
 const svgCaptcha = require("svg-captcha");
 const { getCurrentISTTime } = require("../utils/date");
 const { decryptStringWithPrivateKey } = require("../utils/crypto");
-const { hashSensitiveValue } = require("../utils/userSensitiveFields");
+const { hashSensitiveValue, compareSensitiveValue } = require("../utils/userSensitiveFields");
 const {
   resServerError,
   resDocCreated,
@@ -105,34 +105,58 @@ const webLogin = async (req, res) => {
     let captchaText;
     let captchaId;
     try {
-      username = await decryptStringWithPrivateKey(
-        encryptedUsername,
-        process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
-      );
-      password = await decryptStringWithPrivateKey(
-        encryptedPassword,
-        process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
-      );
-      captchaText = await decryptStringWithPrivateKey(
-        encryptedCaptchaText,
-        process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
-      );
-      captchaId = await decryptStringWithPrivateKey(
-        encryptedCaptchaId,
-        process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
-      );
+      // Helper to check if string needs decryption (JWE starts with eyJ)
+      const needsDecryption = (str) => typeof str === "string" && str.startsWith("eyJ");
+
+      username = needsDecryption(encryptedUsername)
+        ? await decryptStringWithPrivateKey(encryptedUsername, process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY)
+        : encryptedUsername;
+        
+      password = needsDecryption(encryptedPassword)
+        ? await decryptStringWithPrivateKey(encryptedPassword, process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY)
+        : encryptedPassword;
+        
+      captchaText = needsDecryption(encryptedCaptchaText)
+        ? await decryptStringWithPrivateKey(encryptedCaptchaText, process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY)
+        : encryptedCaptchaText;
+        
+      captchaId = needsDecryption(encryptedCaptchaId)
+        ? await decryptStringWithPrivateKey(encryptedCaptchaId, process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY)
+        : encryptedCaptchaId;
     } catch (decryptError) {
       console.log("DECRYPTION ERROR: ", decryptError);
       return resReqError(res, "Decryption error");
     }
 
-    const user = await db.users.findOne({
+    let user = await db.users.findOne({
       where: { username },
       include: {
         model: db.roles,
         as: "role",
       },
     });
+
+    if (!user) {
+      // If not found by exact match, it might be bcrypt hashed.
+      // Fetch users and compare (Note: This is slow for large tables)
+      const allUsers = await db.users.findAll({
+        where: { isActive: true },
+        include: {
+          model: db.roles,
+          as: "role",
+        },
+      });
+      
+      for (const u of allUsers) {
+        if (u.username && u.username.startsWith("$2")) {
+          const isMatch = await compareSensitiveValue(username, u.username);
+          if (isMatch) {
+            user = u;
+            break;
+          }
+        }
+      }
+    }
 
     if (!user) {
       return resReqError(res, "wrong credentials");

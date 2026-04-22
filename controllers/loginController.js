@@ -5,7 +5,7 @@ const bcrypt = require("bcryptjs");
 const svgCaptcha = require("svg-captcha");
 const { getCurrentISTTime } = require("../utils/date");
 const { decryptStringWithPrivateKey } = require("../utils/crypto");
-const { compareSensitiveValue, hashSensitiveValue } = require("../utils/userSensitiveFields");
+const { hashSensitiveValue } = require("../utils/userSensitiveFields");
 const {
   resServerError,
   resDocCreated,
@@ -20,30 +20,13 @@ const {
 const STATIC_OTP = "1234";
 const CAPTCHA_CHARSET = "abcdefghijklmnopqrstuvwxyz0123456789";
 
-const findUserBySensitiveField = async (fieldName, plainValue) => {
-  const users = await db.users.findAll({
-    include: {
-      model: db.roles,
-      as: "role",
-    },
-  });
-
-  for (const user of users) {
-    if (await compareSensitiveValue(plainValue, user[fieldName])) {
-      return user;
-    }
-  }
-
-  return null;
-};
-
 const login = async (req, res) => {
   try {
     const { phoneNumber } = req.body;
 
     if (!phoneNumber) return resReqError(res, "Phone number is required");
 
-    const user = await findUserBySensitiveField("phoneNumber", phoneNumber);
+    const user = await db.users.findOne({ where: { phoneNumber } });
     if (!user) return resReqError(res, "User not exist");
     if (user.isActive === false) return resReqError(res, "User is inactive");
     await db.otps.create({
@@ -84,7 +67,8 @@ const verifyOtp = async (req, res) => {
     otpRecord.isUsed = true;
     await otpRecord.save();
 
-    const user = await findUserBySensitiveField("phoneNumber", phoneNumber);
+    const user = await db.users.findOne({ where: { phoneNumber } });
+    if (!user) return resReqError(res, "User not exist");
 
     const token = jwt.sign(
       { userId: user.Id, phoneNumber },
@@ -142,7 +126,13 @@ const webLogin = async (req, res) => {
       return resReqError(res, "Decryption error");
     }
 
-    const user = await findUserBySensitiveField("username", username);
+    const user = await db.users.findOne({
+      where: { username },
+      include: {
+        model: db.roles,
+        as: "role",
+      },
+    });
 
     if (!user) {
       return resReqError(res, "wrong credentials");
@@ -177,10 +167,7 @@ const webLogin = async (req, res) => {
       return resReqError(res, "Captcha expired, please refresh captcha and try again.");
     }
 
-    const isCaptchaValid = await compareSensitiveValue(
-      captchaText,
-      captchaEntry.captchaText
-    );
+    const isCaptchaValid = await bcrypt.compare(captchaText, captchaEntry.captchaText);
     if (!isCaptchaValid) {
       return resReqError(res, "Invalid captcha");
     }

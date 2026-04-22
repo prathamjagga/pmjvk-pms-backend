@@ -3,8 +3,6 @@
 const db = require("../models");
 const bcrypt = require("bcryptjs");
 const {
-  hashSensitiveValue,
-  compareSensitiveValue,
   isValidEmail,
   normalize,
 } = require("../utils/userSensitiveFields");
@@ -22,17 +20,16 @@ const makeValidationError = (message) => {
 };
 
 class UserService {
-  async findUserBySensitiveField(fieldName, plainValue, excludeUserId = null) {
+  async findUserByUniqueField(fieldName, plainValue, excludeUserId = null) {
     const normalized = normalize(plainValue);
     if (!normalized) return null;
-    const users = await db.users.findAll();
-    for (const user of users) {
-      if (excludeUserId && user.Id === excludeUserId) continue;
-      if (await compareSensitiveValue(normalized, user[fieldName])) {
-        return user;
-      }
-    }
-    return null;
+    const user = await db.users.findOne({
+      where: { [fieldName]: normalized },
+    });
+
+    if (!user) return null;
+    if (excludeUserId && user.Id === excludeUserId) return null;
+    return user;
   }
 
   async createUser(payload) {
@@ -54,7 +51,7 @@ class UserService {
     }
 
     // Uniqueness checks
-    const existingUsername = await this.findUserBySensitiveField(
+    const existingUsername = await this.findUserByUniqueField(
       "username",
       username
     );
@@ -62,12 +59,12 @@ class UserService {
       throw makeValidationError("Username already exists");
     }
 
-    const existingEmail = await this.findUserBySensitiveField("email", email);
+    const existingEmail = await this.findUserByUniqueField("email", email);
     if (existingEmail) {
       throw makeValidationError("Email already exists");
     }
 
-    const existingPhone = await this.findUserBySensitiveField(
+    const existingPhone = await this.findUserByUniqueField(
       "phoneNumber",
       phoneNumber
     );
@@ -76,26 +73,25 @@ class UserService {
     }
 
     const passwordHash = await hashPassword(password);
-    const hashedFirstName = await hashSensitiveValue(firstName);
-    const hashedLastName = await hashSensitiveValue(lastName);
-    const hashedEmail = await hashSensitiveValue(email);
-    const hashedPhoneNumber = await hashSensitiveValue(phoneNumber);
-    const hashedUsername = await hashSensitiveValue(username);
     const fullName = `${firstName || ""} ${lastName || ""}`.trim() || null;
-    const hashedName = await hashSensitiveValue(fullName);
+    const normalizedFirstName = normalize(firstName);
+    const normalizedLastName = normalize(lastName);
+    const normalizedEmail = normalize(email);
+    const normalizedPhoneNumber = normalize(phoneNumber);
+    const normalizedUsername = normalize(username);
 
     const user = await db.users.create({
-      firstName: hashedFirstName,
-      lastName: hashedLastName,
-      name: hashedName,
-      email: hashedEmail,
-      phoneNumber: hashedPhoneNumber,
+      firstName: normalizedFirstName,
+      lastName: normalizedLastName,
+      name: fullName,
+      email: normalizedEmail,
+      phoneNumber: normalizedPhoneNumber,
       passwordHash,
       roleId,
       stateId,
       districtId,
       blockId,
-      username: hashedUsername,
+      username: normalizedUsername,
     });
 
     return user;
@@ -126,7 +122,7 @@ class UserService {
 
     // If username is being changed, check uniqueness
     if (username) {
-      const existingUsername = await this.findUserBySensitiveField(
+      const existingUsername = await this.findUserByUniqueField(
         "username",
         username,
         user.Id
@@ -138,7 +134,7 @@ class UserService {
 
     // If email is being changed, check uniqueness
     if (email) {
-      const existingEmail = await this.findUserBySensitiveField(
+      const existingEmail = await this.findUserByUniqueField(
         "email",
         email,
         user.Id
@@ -150,7 +146,7 @@ class UserService {
 
     // If phone is being changed, check uniqueness
     if (phoneNumber) {
-      const existingPhone = await this.findUserBySensitiveField(
+      const existingPhone = await this.findUserByUniqueField(
         "phoneNumber",
         phoneNumber,
         user.Id
@@ -161,16 +157,16 @@ class UserService {
     }
 
     const fullName = `${firstName || ""} ${lastName || ""}`.trim() || null;
-    user.firstName = await hashSensitiveValue(firstName);
-    user.lastName = await hashSensitiveValue(lastName);
-    user.name = await hashSensitiveValue(fullName);
-    user.email = await hashSensitiveValue(email);
-    user.phoneNumber = await hashSensitiveValue(phoneNumber);
+    user.firstName = normalize(firstName);
+    user.lastName = normalize(lastName);
+    user.name = fullName;
+    user.email = normalize(email);
+    user.phoneNumber = normalize(phoneNumber);
     user.roleId = roleId;
     user.stateId = stateId;
     user.districtId = districtId;
     user.blockId = blockId;
-    user.username = await hashSensitiveValue(username);
+    user.username = normalize(username);
 
     if (password) {
       user.passwordHash = await hashPassword(password);

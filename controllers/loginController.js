@@ -4,6 +4,7 @@ const jwt = require("jsonwebtoken");
 const bcrypt = require("bcryptjs");
 const svgCaptcha = require("svg-captcha");
 const { getCurrentISTTime } = require("../utils/date");
+const { decryptStringWithPrivateKey } = require("../utils/crypto");
 const { compareSensitiveValue, hashSensitiveValue } = require("../utils/userSensitiveFields");
 const {
   resServerError,
@@ -104,10 +105,41 @@ const verifyOtp = async (req, res) => {
 
 const webLogin = async (req, res) => {
   try {
-    const { username, password, captchaText, captchaId } = req.body;
+    const {
+      username: encryptedUsername,
+      password: encryptedPassword,
+      captchaText: encryptedCaptchaText,
+      captchaId: encryptedCaptchaId,
+    } = req.body;
 
-    if (!username || !password || !captchaText || !captchaId) {
+    if (!encryptedUsername || !encryptedPassword || !encryptedCaptchaText || !encryptedCaptchaId) {
       return resReqError(res, "username, password, captchaText and captchaId are required");
+    }
+
+    let username;
+    let password;
+    let captchaText;
+    let captchaId;
+    try {
+      username = await decryptStringWithPrivateKey(
+        encryptedUsername,
+        process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
+      );
+      password = await decryptStringWithPrivateKey(
+        encryptedPassword,
+        process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
+      );
+      captchaText = await decryptStringWithPrivateKey(
+        encryptedCaptchaText,
+        process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
+      );
+      captchaId = await decryptStringWithPrivateKey(
+        encryptedCaptchaId,
+        process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
+      );
+    } catch (decryptError) {
+      console.log("DECRYPTION ERROR: ", decryptError);
+      return resReqError(res, "Decryption error");
     }
 
     const user = await findUserBySensitiveField("username", username);

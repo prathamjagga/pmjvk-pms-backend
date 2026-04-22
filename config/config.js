@@ -3,6 +3,7 @@ const fs = require("fs");
 let fixture = path.join(__dirname, "../.env");
 let dotenv = require("dotenv").config({ path: fixture });
 let config = dotenv.parsed;
+const isQueryLoggingDisabled = process.env.DISABLE_QUERY_LOGGING === "true";
 module.exports = {
   local: {
     username: process.env.DBUSERNAME
@@ -15,6 +16,7 @@ module.exports = {
     host: process.env.DBHOST ? process.env.DBHOST : config?.DBHOST,
     port: process.env.DBPORT ? process.env.DBPORT : config?.DBPORT,
     dialect: process.env.DBDIALECT ? process.env.DBDIALECT : config?.DBDIALECT,
+    logging: isQueryLoggingDisabled ? false : undefined,
     timezone: "+05:30",
     dialectOptions: {
       timezone: "+05:30",
@@ -38,6 +40,7 @@ module.exports = {
     host: process.env.DBHOST ? process.env.DBHOST : config?.DBHOST,
     port: process.env.DBPORT ? process.env.DBPORT : config?.DBPORT,
     dialect: process.env.DBDIALECT ? process.env.DBDIALECT : config?.DBDIALECT,
+    logging: isQueryLoggingDisabled ? false : undefined,
     ssl: true,
     timezone: "+05:30",
     dialectOptions: {
@@ -63,6 +66,7 @@ module.exports = {
     host: process.env.DBHOST ? process.env.DBHOST : config?.DBHOST,
     port: process.env.DBPORT ? process.env.DBPORT : config?.DBPORT,
     dialect: process.env.DBDIALECT ? process.env.DBDIALECT : config?.DBDIALECT,
+    logging: isQueryLoggingDisabled ? false : undefined,
     ssl: true,
     timezone: "+05:30",
     dialectOptions: {
@@ -88,6 +92,7 @@ module.exports = {
     host: process.env.DBHOST ? process.env.DBHOST : config?.DBHOST,
     port: process.env.DBPORT ? process.env.DBPORT : config?.DBPORT,
     dialect: process.env.DBDIALECT ? process.env.DBDIALECT : config?.DBDIALECT,
+    logging: isQueryLoggingDisabled ? false : undefined,
     ssl: true,
     dialectOptions: {
       bigNumberStrings: true,

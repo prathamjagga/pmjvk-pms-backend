@@ -193,10 +193,13 @@ const webLogin = async (req, res) => {
       { expiresIn: process.env.JWT_EXPIRES_IN || "7d" }
     );
 
+    const userData = user.toJSON ? user.toJSON() : user;
+    delete userData.passwordHash;
+
     return resFound(res, {
       message: "Login successful",
       token,
-      user,
+      user: userData,
     });
   } catch (error) {
     console.error(error);

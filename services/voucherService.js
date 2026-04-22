@@ -867,7 +867,7 @@ class VoucherService {
       return {
         Id: pfms.Id,
         createdAt: pfms.createdAt,
-        projectId: project.Id || null,
+        projectId: project.projectUniqueId || pfms.projectId || null,
         projectName: project.projectName || null,
         projectUniqueId: project.projectUniqueId || null,
         stateId: project.stateId || null,

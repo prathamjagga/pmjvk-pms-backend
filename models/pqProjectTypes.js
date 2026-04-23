@@ -5,9 +5,13 @@ const utils = require("../utils/generateUniqueId");
 module.exports = (sequelize, DataTypes) => {
     class pqProjectTypes extends Model {
         static associate(models) {
-            pqProjectTypes.belongsTo(models.projectTypes, {
-                foreignKey: "projectTypeId",
-                as: "projectType"
+            pqProjectTypes.belongsTo(models.sectors, {
+                foreignKey: "sectorId",
+                as: "sector"
+            });
+            pqProjectTypes.hasMany(models.projectTypes, {
+                foreignKey: "pqProjectTypeId",
+                as: "projectTypes"
             });
         }
     }
@@ -30,7 +34,7 @@ module.exports = (sequelize, DataTypes) => {
                 allowNull: false,
                 unique: true,
             },
-            projectTypeId: {
+            sectorId: {
                 type: DataTypes.STRING(15),
                 allowNull: true,
             },

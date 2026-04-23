@@ -13,7 +13,7 @@ const config = {
   ...baseConfig,
   username: process.env.DB2USERNAME || baseConfig.username,
   password: process.env.DB2PASSWORD || baseConfig.password,
-  database: "pmjvk1",
+  database: "pmjvk",
   host: process.env.DB2HOST || baseConfig.host,
   port: process.env.DB2PORT || baseConfig.port,
   dialect: process.env.DB2DIALECT || baseConfig.dialect,

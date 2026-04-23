@@ -39,7 +39,7 @@ const SENSITIVE_USER_FIELDS = [
   "name",
   "email",
   "phoneNumber",
-  "username",
+  "username"
 ];
 
 const decryptUserFieldsForResponse = async (userRecord) => {

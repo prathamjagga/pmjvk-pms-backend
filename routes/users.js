@@ -13,7 +13,7 @@ const {
 
 routes.post(
   "/",
-  decryptObjectMiddleware,
+  // decryptObjectMiddleware,
   authMiddleware,
   checkPermission("user-management", "create_user"),
   validate(createUserSchema),
@@ -22,7 +22,7 @@ routes.post(
 
 routes.put(
   "/:id",
-  decryptObjectMiddleware,
+  // decryptObjectMiddleware,
   authMiddleware,
   checkPermission("user-management", "edit_user"),
   validate(updateUserSchema),

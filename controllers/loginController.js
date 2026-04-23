@@ -5,7 +5,7 @@ const bcrypt = require("bcryptjs");
 const svgCaptcha = require("svg-captcha");
 const { getCurrentISTTime } = require("../utils/date");
 const { decryptStringWithPrivateKey } = require("../utils/crypto");
-const { hashSensitiveValue, compareSensitiveValue } = require("../utils/userSensitiveFields");
+const { hashSensitiveValue } = require("../utils/userSensitiveFields");
 const {
   resServerError,
   resDocCreated,
@@ -128,33 +128,29 @@ const webLogin = async (req, res) => {
       return resReqError(res, "Decryption error");
     }
 
-    let user = await db.users.findOne({
-      where: { username },
+    let user = null;
+    const allUsers = await db.users.findAll({
+      where: { isActive: true },
       include: {
         model: db.roles,
         as: "role",
       },
     });
 
-    if (!user) {
-      // If not found by exact match, it might be bcrypt hashed.
-      // Fetch users and compare (Note: This is slow for large tables)
-      const allUsers = await db.users.findAll({
-        where: { isActive: true },
-        include: {
-          model: db.roles,
-          as: "role",
-        },
-      });
-      
-      for (const u of allUsers) {
-        if (u.username && u.username.startsWith("$2")) {
-          const isMatch = await compareSensitiveValue(username, u.username);
-          if (isMatch) {
-            user = u;
-            break;
-          }
+    for (const u of allUsers) {
+      if (!u.username) continue;
+      try {
+        const decryptedUsername = await decryptStringWithPrivateKey(
+          String(u.username),
+          process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
+        );
+        if (decryptedUsername === username) {
+          user = u;
+          break;
         }
+      } catch (error) {
+        // Skip users where username is not decryptable with current key.
+        continue;
       }
     }
 

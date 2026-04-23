@@ -28,7 +28,7 @@ console.log("file----",req.file)
     }
 
     await user.update({
-      profilePath: await encryptStringWithPublicKey(profilePic, process.env.LOGIN_CREDENTIALS_ENCRYPTION_PUBLIC_KEY),
+      profilePath: profilePic
     });
 
     return resFound(res,"Profile updated successfully");
@@ -42,11 +42,11 @@ const createUser = async (req, res) => {
   try {
     const payload = req.validatedBody || req.body;
     const user = await userService.createUser(payload);
-    const encryptedData = await encryptObject(
-      user,
-      process.env.LOGIN_CREDENTIALS_ENCRYPTION_PUBLIC_KEY
-    );
-    return resDocCreated(res, encryptedData);
+    // const encryptedData = await encryptObject(
+    //   user,
+    //   process.env.LOGIN_CREDENTIALS_ENCRYPTION_PUBLIC_KEY
+    // );
+    return resDocCreated(res, user);
   } catch (error) {
     console.error(error);
     if (error.isValidation) {
@@ -61,11 +61,11 @@ const updateUser = async (req, res) => {
     const { id } = req.params;
     const payload = req.validatedBody || req.body;
     const user = await userService.updateUser(id, payload);
-    const encryptedData = await encryptObject(
-      user,
-      process.env.LOGIN_CREDENTIALS_ENCRYPTION_PUBLIC_KEY
-    );
-    return resDocUpdated(res, encryptedData);
+    // const encryptedData = await encryptObject(
+    //   user,
+    //   process.env.LOGIN_CREDENTIALS_ENCRYPTION_PUBLIC_KEY
+    // );
+    return resDocUpdated(res, user);
   } catch (error) {
     console.error(error);
     if (error.isValidation) {
@@ -93,11 +93,11 @@ const getUserById = async (req, res) => {
   try {
     const { id } = req.params;
     const user = await userService.getUserById(id);
-    const encryptedUser = await encryptObject(
-      user,
-      process.env.LOGIN_CREDENTIALS_ENCRYPTION_PUBLIC_KEY
-    );
-    return resFound(res, encryptedUser);
+    // const encryptedUser = await encryptObject(
+    //   user,
+    //   process.env.LOGIN_CREDENTIALS_ENCRYPTION_PUBLIC_KEY
+    // );
+    return resFound(res, user);
   } catch (error) {
     console.error(error);
     if (error.isValidation) {
@@ -110,11 +110,11 @@ const getUserById = async (req, res) => {
 const getCountsByRole = async (req, res) => {
   try {
     const data = await userService.getCountsByRole();
-    const encryptedData = await encryptObject(
-      data,
-      process.env.LOGIN_CREDENTIALS_ENCRYPTION_PUBLIC_KEY
-    );
-    return resFound(res, encryptedData);
+    // const encryptedData = await encryptObject(
+    //   data,
+    //   process.env.LOGIN_CREDENTIALS_ENCRYPTION_PUBLIC_KEY
+    // );
+    return resFound(res, data);
   } catch (error) {
     console.error(error);
     return resServerError(res, error);
@@ -132,13 +132,13 @@ const getAllUsers = async (req, res) => {
       roleId,
     });
 
-    const encryptedData = await encryptObject(
-      result.data,
-      process.env.LOGIN_CREDENTIALS_ENCRYPTION_PUBLIC_KEY
-    );
+    // const encryptedData = await encryptObject(
+    //   result.data,
+    //   process.env.LOGIN_CREDENTIALS_ENCRYPTION_PUBLIC_KEY
+    // );
     return resFound(res, {
       ...result,
-      data: encryptedData,
+      data: result.data,
     });
   } catch (error) {
     console.error(error);

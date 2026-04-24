@@ -2,6 +2,17 @@
 
 const rolePermissionService = require("../services/rolePermissionService");
 const { resServerError, resFound, resDocUpdated } = require("../utils/response");
+const notificationService = require("../services/notificationService");
+
+const resolveActorId = (req) => req?.user?.userId || req?.user?.id || null;
+
+const safeBroadcast = async (payload) => {
+    try {
+        await notificationService.notifyAllActiveUsers(payload);
+    } catch (notificationError) {
+        console.error("Failed to create role/permission notifications:", notificationError);
+    }
+};
 
 /**
  * Fetch the master list of modules and permissions for the UI matrix.
@@ -63,6 +74,16 @@ const updateRolePermissions = async (req, res) => {
         }
 
         const result = await rolePermissionService.updateRolePermissions(roleId, finalData);
+        await safeBroadcast({
+            title: "Role Permissions Updated",
+            message: `Permissions were updated for role ${roleId}.`,
+            type: "ROLE_PERMISSIONS_UPDATED",
+            entityType: "ROLE",
+            entityId: roleId,
+            meta: { totalModules: finalData.length },
+            createdBy: resolveActorId(req),
+            updatedBy: resolveActorId(req),
+        });
         return resDocUpdated(res, result);
     } catch (error) {
         console.error(error);
@@ -79,6 +100,16 @@ const createRole = async (req, res) => {
         const { name, label, description } = req.body;
         const roleLabel = label || name;
         const result = await db.roles.create({ name, label: roleLabel, description });
+        await safeBroadcast({
+            title: "Role Created",
+            message: `Role "${result?.name || name}" was created.`,
+            type: "ROLE_CREATED",
+            entityType: "ROLE",
+            entityId: result?.Id,
+            meta: { name: result?.name || name || null, label: result?.label || roleLabel || null },
+            createdBy: resolveActorId(req),
+            updatedBy: resolveActorId(req),
+        });
         return resDocUpdated(res, result);
     } catch (error) {
         console.error(error);
@@ -92,6 +123,15 @@ const createRole = async (req, res) => {
 const createModule = async (req, res) => {
     try {
         const result = await rolePermissionService.createModule(req.body);
+        await safeBroadcast({
+            title: "Module Created",
+            message: `Module "${result?.name || req.body?.name || ""}" was created.`,
+            type: "MODULE_CREATED",
+            entityType: "MODULE",
+            entityId: result?.Id,
+            createdBy: resolveActorId(req),
+            updatedBy: resolveActorId(req),
+        });
         return resDocUpdated(res, result);
     } catch (error) {
         console.error(error);
@@ -105,6 +145,15 @@ const createModule = async (req, res) => {
 const createPermission = async (req, res) => {
     try {
         const result = await rolePermissionService.createPermission(req.body);
+        await safeBroadcast({
+            title: "Permission Created",
+            message: `Permission "${result?.name || req.body?.name || ""}" was created.`,
+            type: "PERMISSION_CREATED",
+            entityType: "PERMISSION",
+            entityId: result?.Id,
+            createdBy: resolveActorId(req),
+            updatedBy: resolveActorId(req),
+        });
         return resDocUpdated(res, result);
     } catch (error) {
         console.error(error);
@@ -177,6 +226,15 @@ const updateRole = async (req, res) => {
         if (!roleId) return res.status(400).json({ status: "error", message: "roleId is required" });
 
         const result = await rolePermissionService.updateRole(roleId, req.body);
+        await safeBroadcast({
+            title: "Role Updated",
+            message: `Role ${roleId} was updated.`,
+            type: "ROLE_UPDATED",
+            entityType: "ROLE",
+            entityId: roleId,
+            createdBy: resolveActorId(req),
+            updatedBy: resolveActorId(req),
+        });
         return resDocUpdated(res, result);
     } catch (error) {
         console.error(error);
@@ -193,6 +251,15 @@ const deleteRole = async (req, res) => {
         if (!roleId) return res.status(400).json({ status: "error", message: "roleId is required" });
 
         const result = await rolePermissionService.deleteRole(roleId);
+        await safeBroadcast({
+            title: "Role Deleted",
+            message: `Role ${roleId} was deleted.`,
+            type: "ROLE_DELETED",
+            entityType: "ROLE",
+            entityId: roleId,
+            createdBy: resolveActorId(req),
+            updatedBy: resolveActorId(req),
+        });
         return resDocUpdated(res, result);
     } catch (error) {
         console.error(error);
@@ -209,6 +276,15 @@ const updateModule = async (req, res) => {
         if (!moduleId) return res.status(400).json({ status: "error", message: "moduleId is required" });
 
         const result = await rolePermissionService.updateModule(moduleId, req.body);
+        await safeBroadcast({
+            title: "Module Updated",
+            message: `Module ${moduleId} was updated.`,
+            type: "MODULE_UPDATED",
+            entityType: "MODULE",
+            entityId: moduleId,
+            createdBy: resolveActorId(req),
+            updatedBy: resolveActorId(req),
+        });
         return resDocUpdated(res, result);
     } catch (error) {
         console.error(error);
@@ -225,6 +301,15 @@ const deleteModule = async (req, res) => {
         if (!moduleId) return res.status(400).json({ status: "error", message: "moduleId is required" });
 
         const result = await rolePermissionService.deleteModule(moduleId);
+        await safeBroadcast({
+            title: "Module Deleted",
+            message: `Module ${moduleId} was deleted.`,
+            type: "MODULE_DELETED",
+            entityType: "MODULE",
+            entityId: moduleId,
+            createdBy: resolveActorId(req),
+            updatedBy: resolveActorId(req),
+        });
         return resDocUpdated(res, result);
     } catch (error) {
         console.error(error);
@@ -241,6 +326,15 @@ const deletePermission = async (req, res) => {
         if (!permissionId) return res.status(400).json({ status: "error", message: "permissionId is required" });
 
         const result = await rolePermissionService.deletePermission(permissionId);
+        await safeBroadcast({
+            title: "Permission Deleted",
+            message: `Permission ${permissionId} was deleted.`,
+            type: "PERMISSION_DELETED",
+            entityType: "PERMISSION",
+            entityId: permissionId,
+            createdBy: resolveActorId(req),
+            updatedBy: resolveActorId(req),
+        });
         return resDocUpdated(res, result);
     } catch (error) {
         console.error(error);
@@ -257,6 +351,15 @@ const updatePermission = async (req, res) => {
         if (!permissionId) return res.status(400).json({ status: "error", message: "permissionId is required" });
 
         const result = await rolePermissionService.updatePermission(permissionId, req.body);
+        await safeBroadcast({
+            title: "Permission Updated",
+            message: `Permission ${permissionId} was updated.`,
+            type: "PERMISSION_UPDATED",
+            entityType: "PERMISSION",
+            entityId: permissionId,
+            createdBy: resolveActorId(req),
+            updatedBy: resolveActorId(req),
+        });
         return resDocUpdated(res, result);
     } catch (error) {
         console.error(error);

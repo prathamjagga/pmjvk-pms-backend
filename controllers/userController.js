@@ -10,6 +10,7 @@ const {
 const userService = require("../services/userService");
 const db = require("../models");
 const { encryptObject } = require("../utils/crypto");
+const notificationService = require("../services/notificationService");
 
 
 const updateProfile = async (req, res) => {
@@ -40,8 +41,23 @@ console.log("file----",req.file)
 
 const createUser = async (req, res) => {
   try {
+    const actorId = req?.user?.userId || req?.user?.id || null;
     const payload = req.validatedBody || req.body;
     const user = await userService.createUser(payload);
+    try {
+      await notificationService.notifyAllActiveUsers({
+        title: "User Created",
+        message: `A new user "${user?.name || user?.username || user?.Id}" was created.`,
+        type: "USER_CREATED",
+        entityType: "USER",
+        entityId: user?.Id,
+        meta: { username: user?.username || null },
+        createdBy: actorId,
+        updatedBy: actorId,
+      });
+    } catch (notificationError) {
+      console.error("Failed to create user creation notifications:", notificationError);
+    }
     // const encryptedData = await encryptObject(
     //   user,
     //   process.env.LOGIN_CREDENTIALS_ENCRYPTION_PUBLIC_KEY
@@ -58,9 +74,24 @@ const createUser = async (req, res) => {
 
 const updateUser = async (req, res) => {
   try {
+    const actorId = req?.user?.userId || req?.user?.id || null;
     const { id } = req.params;
     const payload = req.validatedBody || req.body;
     const user = await userService.updateUser(id, payload);
+    try {
+      await notificationService.notifyAllActiveUsers({
+        title: "User Updated",
+        message: `User "${user?.name || user?.username || id}" was updated.`,
+        type: "USER_UPDATED",
+        entityType: "USER",
+        entityId: id,
+        meta: { username: user?.username || null },
+        createdBy: actorId,
+        updatedBy: actorId,
+      });
+    } catch (notificationError) {
+      console.error("Failed to create user update notifications:", notificationError);
+    }
     // const encryptedData = await encryptObject(
     //   user,
     //   process.env.LOGIN_CREDENTIALS_ENCRYPTION_PUBLIC_KEY
@@ -77,8 +108,23 @@ const updateUser = async (req, res) => {
 
 const changeUserActiveStatus = async (req, res) => {
   try {
+    const actorId = req?.user?.userId || req?.user?.id || null;
     const { userId, isActive } = req.validatedBody || req.body;
     const result = await userService.changeUserActiveStatus(userId, isActive);
+    try {
+      await notificationService.notifyAllActiveUsers({
+        title: isActive ? "User Activated" : "User Deactivated",
+        message: `User ${userId} has been ${isActive ? "activated" : "deactivated"}.`,
+        type: isActive ? "USER_ACTIVATED" : "USER_DEACTIVATED",
+        entityType: "USER",
+        entityId: userId,
+        meta: { isActive: !!isActive },
+        createdBy: actorId,
+        updatedBy: actorId,
+      });
+    } catch (notificationError) {
+      console.error("Failed to create user status notifications:", notificationError);
+    }
     return resFound(res, result);
   } catch (error) {
     console.error(error);

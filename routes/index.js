@@ -15,5 +15,6 @@ router.pfms = require("./pfms");
 router.roles = require("./roles");
 router.contractors = require("./contractors");
 router.headDeductions = require("./headDeductions");
+router.notifications = require("./notifications");
 
 module.exports = router;

@@ -391,7 +391,7 @@ class PfmsController {
             res.status(500).json({ status: 500, message: 'Internal server error', error: error.message });
         }
     }
-    async updateProjectId(req, res) {
+    updateProjectId = async (req, res) => {
         try {
             const id = req.query.id;
             const projectUniqueId = req.body.projectUniqueId || req.body.projectId;
@@ -420,7 +420,7 @@ class PfmsController {
         }
     }
 
-    async saveFinancialDetails(req, res) {
+    saveFinancialDetails = async (req, res) => {
         try {
             const { rowId, data, projectId, amount } = req.body;
             
@@ -454,7 +454,7 @@ class PfmsController {
         }
     }
 
-    async updateStatus(req, res) {
+    updateStatus = async (req, res) => {
         try {
             const { id, status, remarks } = req.body;
             if (!id || !status) {
@@ -481,7 +481,7 @@ class PfmsController {
         }
     }
 
-    async updateFinancialDetailByRowId(req, res) {
+    updateFinancialDetailByRowId = async (req, res) => {
         try {
             const { rowId, data, projectId, amount } = req.body;
             const linkData = data || { projectId, amount };

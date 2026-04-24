@@ -3,6 +3,7 @@ const vouchers = db.vouchers;
 const voucherApprovals = db.voucherApprovals;
 const attachments = db.attachments;
 const { parseYyyyMmDd } = require("../utils/date");
+const { decryptStringWithPrivateKey } = require("../utils/crypto");
 
 class VoucherService {
 
@@ -294,8 +295,46 @@ class VoucherService {
       offset: parseInt(offset)
     });
 
+    const decryptedRows = await Promise.all(
+      rows.map(async (row) => {
+        const rowJson = row.toJSON();
+
+        if (rowJson.creator?.name) {
+          try {
+            rowJson.creator.name = await decryptStringWithPrivateKey(
+              String(rowJson.creator.name),
+              process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
+            );
+          } catch (error) {}
+        }
+
+        if (Array.isArray(rowJson.approvals)) {
+          for (const approval of rowJson.approvals) {
+            if (approval?.approver?.name) {
+              try {
+                approval.approver.name = await decryptStringWithPrivateKey(
+                  String(approval.approver.name),
+                  process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
+                );
+              } catch (error) {}
+            }
+            if (approval?.approver?.phoneNumber) {
+              try {
+                approval.approver.phoneNumber = await decryptStringWithPrivateKey(
+                  String(approval.approver.phoneNumber),
+                  process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
+                );
+              } catch (error) {}
+            }
+          }
+        }
+
+        return rowJson;
+      })
+    );
+
     return {
-      data: rows,
+      data: decryptedRows,
       total: count,
       page: parseInt(page)
     };
@@ -314,7 +353,7 @@ class VoucherService {
     if (projectId) where.projectId = projectId;
     if (search) where.voucherNumber = { [db.Sequelize.Op.like]: `%${search}%` };
 
-    return await vouchers.findAll({
+    const rows = await vouchers.findAll({
       where,
       include: [
         {
@@ -361,6 +400,44 @@ class VoucherService {
       ],
       order: [['createdAt', 'DESC']]
     });
+
+    return Promise.all(
+      rows.map(async (row) => {
+        const rowJson = row.toJSON();
+
+        if (rowJson.creator?.name) {
+          try {
+            rowJson.creator.name = await decryptStringWithPrivateKey(
+              String(rowJson.creator.name),
+              process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
+            );
+          } catch (error) {}
+        }
+
+        if (Array.isArray(rowJson.approvals)) {
+          for (const approval of rowJson.approvals) {
+            if (approval?.approver?.name) {
+              try {
+                approval.approver.name = await decryptStringWithPrivateKey(
+                  String(approval.approver.name),
+                  process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
+                );
+              } catch (error) {}
+            }
+            if (approval?.approver?.phoneNumber) {
+              try {
+                approval.approver.phoneNumber = await decryptStringWithPrivateKey(
+                  String(approval.approver.phoneNumber),
+                  process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
+                );
+              } catch (error) {}
+            }
+          }
+        }
+
+        return rowJson;
+      })
+    );
   }
 
   /**
@@ -418,7 +495,39 @@ class VoucherService {
     if (!voucher) {
       throw new Error('Voucher not found');
     }
-    return voucher;
+    const voucherJson = voucher.toJSON();
+
+    if (voucherJson.creator?.name) {
+      try {
+        voucherJson.creator.name = await decryptStringWithPrivateKey(
+          String(voucherJson.creator.name),
+          process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
+        );
+      } catch (error) {}
+    }
+
+    if (Array.isArray(voucherJson.approvals)) {
+      for (const approval of voucherJson.approvals) {
+        if (approval?.approver?.name) {
+          try {
+            approval.approver.name = await decryptStringWithPrivateKey(
+              String(approval.approver.name),
+              process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
+            );
+          } catch (error) {}
+        }
+        if (approval?.approver?.phoneNumber) {
+          try {
+            approval.approver.phoneNumber = await decryptStringWithPrivateKey(
+              String(approval.approver.phoneNumber),
+              process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
+            );
+          } catch (error) {}
+        }
+      }
+    }
+
+    return voucherJson;
   }
 
   /**

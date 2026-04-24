@@ -1,5 +1,6 @@
 const db = require('../models');
 const { Sequelize } = require('sequelize');
+const { decryptStringWithPrivateKey } = require("../utils/crypto");
 
 class PfmsService {
     async processCsvData(rows, userId) {
@@ -177,11 +178,25 @@ class PfmsService {
             }
         }).filter(Boolean);
 
+        const decryptedFinalRows = await Promise.all(
+            finalRows.map(async (row) => {
+                if (row?.uploader?.name) {
+                    try {
+                        row.uploader.name = await decryptStringWithPrivateKey(
+                            String(row.uploader.name),
+                            process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
+                        );
+                    } catch (error) {}
+                }
+                return row;
+            })
+        );
+
         console.log(`PFMS List Trace: Successfully mapped ${finalRows.length} rows.`);
         return {
             total: count,
             page: parseInt(page, 10),
-            data: finalRows
+            data: decryptedFinalRows
         };
     }
 
@@ -328,9 +343,23 @@ class PfmsService {
             };
         });
 
+        const decryptedFinalRows = await Promise.all(
+            finalRows.map(async (row) => {
+                if (row?.uploader?.name) {
+                    try {
+                        row.uploader.name = await decryptStringWithPrivateKey(
+                            String(row.uploader.name),
+                            process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
+                        );
+                    } catch (error) {}
+                }
+                return row;
+            })
+        );
+
         const groupedMap = new Map();
 
-        finalRows.forEach(row => {
+        decryptedFinalRows.forEach(row => {
             const stateName = row.stateName || 'Unknown';
             const paymentFileName = row.payment_file_name || 'Unknown';
 
@@ -436,10 +465,25 @@ class PfmsService {
             order: [['createdAt', 'DESC'], ['Id', 'ASC']]
         });
 
+        const decryptedRows = await Promise.all(
+            rows.map(async (row) => {
+                const rowJson = row.toJSON();
+                if (rowJson?.uploader?.name) {
+                    try {
+                        rowJson.uploader.name = await decryptStringWithPrivateKey(
+                            String(rowJson.uploader.name),
+                            process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
+                        );
+                    } catch (error) {}
+                }
+                return rowJson;
+            })
+        );
+
         return {
             total: count,
             page: parseInt(page, 10),
-            data: rows
+            data: decryptedRows
         };
     }
 
@@ -455,7 +499,7 @@ class PfmsService {
             ];
         }
 
-        return await db.pfmsSummary.findAll({
+        const rows = await db.pfmsSummary.findAll({
             where: whereClause,
             include: [
                 {
@@ -466,6 +510,21 @@ class PfmsService {
             ],
             order: [['createdAt', 'DESC'], ['Id', 'ASC']]
         });
+
+        return Promise.all(
+            rows.map(async (row) => {
+                const rowJson = row.toJSON();
+                if (rowJson?.uploader?.name) {
+                    try {
+                        rowJson.uploader.name = await decryptStringWithPrivateKey(
+                            String(rowJson.uploader.name),
+                            process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
+                        );
+                    } catch (error) {}
+                }
+                return rowJson;
+            })
+        );
     }
     async updateProjectId(id, identifier) {
         const record = await db.pfmsData.findByPk(id);

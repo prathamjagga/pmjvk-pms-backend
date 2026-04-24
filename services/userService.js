@@ -374,6 +374,7 @@ class UserService {
         isActive: user.isActive,
         roleName: await decryptFieldIfEncrypted(user.role ? user.role.name : null),
         email: await decryptFieldIfEncrypted(user.email),
+        phoneNumber: await decryptFieldIfEncrypted(user.phoneNumber),
         state: await decryptFieldIfEncrypted(user.state ? user.state.name : null),
         district: await decryptFieldIfEncrypted(user.district ? user.district.name : null),
         block: await decryptFieldIfEncrypted(user.block ? user.block.name : null),

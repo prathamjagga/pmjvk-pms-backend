@@ -141,37 +141,97 @@ console.log("projects------>",JSON.stringify(projects,null,4))
     // -----------------------------
     // Optimize Attachment Mapping
     // -----------------------------
-    projects.forEach((userProject) => {
-      const project = userProject.project;
-      if (!project?.projectMilestones?.length) return;
+    // projects.forEach((userProject) => {
+    //   const project = userProject.project;
+    //   if (!project?.projectMilestones?.length) return;
 
-      project.projectMilestones.forEach((milestone) => {
-        const imageAtt = [];
-        let audioAtt = null;
-        let videoAtt = null;
+    //   project.projectMilestones.forEach((milestone) => {
+    //     const imageAtt = [];
+    //     let audioAtt = null;
+    //     let videoAtt = null;
 
-        milestone.attachments?.forEach((att) => {
-          if (!att?.path) return;
+    //     milestone.attachments?.forEach((att) => {
+    //       if (!att?.path) return;
 
-          const uploadIndex = att.path.indexOf("uploads");
-          if (uploadIndex === -1) return;
+    //       const uploadIndex = att.path.indexOf("uploads");
+    //       if (uploadIndex === -1) return;
 
-          const publicUrl = `${BASE_URL}/${att.path
-            .substring(uploadIndex)
-            .replace(/\\/g, "/")}`;
+    //       const publicUrl = `${BASE_URL}/${att.path
+    //         .substring(uploadIndex)
+    //         .replace(/\\/g, "/")}`;
 
-          if (att.attachmentType === "image") imageAtt.push(publicUrl);
-          if (att.attachmentType === "audio" && !audioAtt) audioAtt = publicUrl;
-          if (att.attachmentType === "video" && !videoAtt) videoAtt = publicUrl;
-        });
+    //       if (att.attachmentType === "image") imageAtt.push(publicUrl);
+    //       if (att.attachmentType === "audio" && !audioAtt) audioAtt = publicUrl;
+    //       if (att.attachmentType === "video" && !videoAtt) videoAtt = publicUrl;
+    //     });
 
-        milestone.setDataValue("imageAtt", imageAtt);
-        milestone.setDataValue("audioAtt", audioAtt);
-        milestone.setDataValue("videoAtt", videoAtt);
+    //     milestone.setDataValue("imageAtt", imageAtt);
+    //     milestone.setDataValue("audioAtt", audioAtt);
+    //     milestone.setDataValue("videoAtt", videoAtt);
 
-        delete milestone.dataValues.attachments;
-      });
+    //     delete milestone.dataValues.attachments;
+    //   });
+    // });
+projects.forEach((userProject) => {
+  const project = userProject.project;
+  if (!project?.projectMilestones?.length) return;
+
+  project.projectMilestones.forEach((milestone) => {
+    const imageMap = {};
+    const audioMap = {};
+    let videoAtt = null; // keep simple (NOT grouped)
+
+    milestone.attachments?.forEach((att) => {
+      if (!att?.path) return;
+
+      const uploadIndex = att.path.indexOf("uploads");
+      if (uploadIndex === -1) return;
+
+      const publicUrl = `${BASE_URL}/${att.path
+        .substring(uploadIndex)
+        .replace(/\\/g, "/")}`;
+
+      // 👉 format date
+      const date = new Date(att.createdAt)
+        .toLocaleDateString("en-GB")
+        .replace(/\//g, "-");
+
+      // ---------------- IMAGE (GROUPED) ----------------
+      if (att.attachmentType === "image") {
+        if (!imageMap[date]) imageMap[date] = [];
+        imageMap[date].push(publicUrl);
+      }
+
+      // ---------------- AUDIO (GROUPED) ----------------
+      if (att.attachmentType === "audio") {
+        if (!audioMap[date]) audioMap[date] = [];
+        audioMap[date].push(publicUrl);
+      }
+
+      // ---------------- VIDEO (SIMPLE) ----------------
+      if (att.attachmentType === "video" && !videoAtt) {
+        videoAtt = publicUrl; // only first video
+      }
     });
+
+    // 👉 convert maps to array format
+    const imageAtt = Object.keys(imageMap).map((date) => ({
+      date,
+      images: imageMap[date],
+    }));
+
+    const audioAtt = Object.keys(audioMap).map((date) => ({
+      date,
+      audios: audioMap[date],
+    }));
+
+    milestone.setDataValue("imageAtt", imageAtt);
+    milestone.setDataValue("audioAtt", audioAtt);
+    milestone.setDataValue("videoAtt", videoAtt);
+
+    delete milestone.dataValues.attachments;
+  });
+});
 
     return  {
       geoTagged:

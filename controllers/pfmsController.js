@@ -1,9 +1,25 @@
 const csv = require('csv-parser');
 const fs = require('fs');
 const pfmsService = require('../services/pfmsService');
+const notificationService = require("../services/notificationService");
 const { Parser } = require('json2csv');
 
 class PfmsController {
+    _getActorId = (req) => (req?.user ? (req.user.userId || req.user.Id) : null);
+
+    _broadcastPfmsNotification = async (req, payload) => {
+        try {
+            const actorId = this._getActorId(req);
+            await notificationService.notifyAllActiveUsers({
+                ...payload,
+                createdBy: actorId,
+                updatedBy: actorId,
+            });
+        } catch (notificationError) {
+            console.error("Failed to create PFMS notifications:", notificationError);
+        }
+    };
+
     uploadFiles = async (req, res) => {
         try {
             if (!req.files || req.files.length === 0) {
@@ -35,6 +51,17 @@ class PfmsController {
             }
 
             const overallSuccess = resultsSummary.every(r => r.status === 'success');
+            if (resultsSummary.length > 0) {
+                const successCount = resultsSummary.filter((r) => r.status === "success").length;
+                const errorCount = resultsSummary.filter((r) => r.status === "error").length;
+                await this._broadcastPfmsNotification(req, {
+                    title: "PFMS File Upload Processed",
+                    message: `PFMS upload completed. Success: ${successCount}, Failed: ${errorCount}.`,
+                    type: "PFMS_UPLOAD_PROCESSED",
+                    entityType: "PFMS",
+                    meta: { successCount, errorCount, details: resultsSummary },
+                });
+            }
             res.status(overallSuccess ? 200 : 207).json({
                 status: overallSuccess ? 200 : 207,
                 message: overallSuccess ? 'All files processed successfully.' : 'Some files failed to process.',
@@ -374,6 +401,14 @@ class PfmsController {
             }
 
             const updated = await pfmsService.updateProjectId(id, projectUniqueId);
+            await this._broadcastPfmsNotification(req, {
+                title: "PFMS Project Linked",
+                message: `PFMS row ${id} linked to project ${projectUniqueId}.`,
+                type: "PFMS_PROJECT_LINKED",
+                entityType: "PFMS",
+                entityId: String(id),
+                meta: { projectUniqueId },
+            });
             res.status(200).json({
                 status: 200,
                 message: 'Project ID updated successfully for PFMS row',
@@ -398,6 +433,14 @@ class PfmsController {
 
             const userId = req.user ? (req.user.userId || req.user.Id) : null;
             const savedResult = await pfmsService.saveFinancialDetails(rowId, linkData, userId);
+            await this._broadcastPfmsNotification(req, {
+                title: "PFMS Financial Details Saved",
+                message: `PFMS financial details saved for row ${rowId}.`,
+                type: "PFMS_FINANCIAL_DETAILS_SAVED",
+                entityType: "PFMS",
+                entityId: String(rowId),
+                meta: { projectId: linkData?.projectId || null, amount: linkData?.amount || null },
+            });
 
             res.status(200).json({
                 status: 200,
@@ -419,6 +462,14 @@ class PfmsController {
             }
 
             const updated = await pfmsService.updateStatus(id, status, remarks);
+            await this._broadcastPfmsNotification(req, {
+                title: "PFMS Status Updated",
+                message: `PFMS row ${id} marked as ${updated?.billStatus || status}.`,
+                type: "PFMS_STATUS_UPDATED",
+                entityType: "PFMS",
+                entityId: String(id),
+                meta: { status: updated?.billStatus || status, remarks: remarks || null },
+            });
             res.status(200).json({
                 status: 200,
                 message: `Record ${status} successfully`,
@@ -441,6 +492,14 @@ class PfmsController {
 
             const userId = req.user ? (req.user.userId || req.user.Id) : null;
             const savedResult = await pfmsService.saveFinancialDetails(rowId, linkData, userId);
+            await this._broadcastPfmsNotification(req, {
+                title: "PFMS Financial Details Updated",
+                message: `PFMS financial details updated for row ${rowId}.`,
+                type: "PFMS_FINANCIAL_DETAILS_UPDATED",
+                entityType: "PFMS",
+                entityId: String(rowId),
+                meta: { projectId: linkData?.projectId || null, amount: linkData?.amount || null },
+            });
 
             res.status(200).json({
                 status: 200,

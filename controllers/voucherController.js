@@ -2,6 +2,7 @@ const db = require("../models");
 const vouchers = db.vouchers;
 const voucherService = require("../services/voucherService");
 const voucherExport = require("../utils/voucherExport");
+const notificationService = require("../services/notificationService");
 
 const {
   resServerError,
@@ -88,6 +89,35 @@ const raiseVoucher = async (req, res) => {
     const result = await voucherService.createVoucher(payload);
     const resultData = result.toJSON();
     const { stateShare, centralShare, utilizationPercentage, totalCost, remainingFund, ...filteredResult } = resultData;
+
+    try {
+      await notificationService.createNotification({
+        userId,
+        title: "Voucher Created",
+        message: `Voucher ${resultData.voucherNumber} has been created successfully.`,
+        type: "VOUCHER_CREATED",
+        entityType: "VOUCHER",
+        entityId: resultData.Id,
+        meta: { voucherNumber: resultData.voucherNumber, projectId },
+        createdBy: userId,
+        updatedBy: userId,
+      });
+
+      await notificationService.notifyAllActiveUsers({
+        title: "Voucher Created",
+        message: `Voucher ${resultData.voucherNumber} has been created.`,
+        type: "VOUCHER_CREATED",
+        entityType: "VOUCHER",
+        entityId: resultData.Id,
+        meta: { voucherNumber: resultData.voucherNumber, projectId },
+        createdBy: userId,
+        updatedBy: userId,
+        excludeUserIds: [userId],
+      });
+    } catch (notificationError) {
+      console.error("Failed to create voucher notification:", notificationError);
+    }
+
     return resFound(res, filteredResult);
   } catch (error) {
     console.error(error);
@@ -244,6 +274,39 @@ const updateApprovalStatus = async (req, res) => {
       remarks,
       approverId
     );
+
+    try {
+      const voucher = await db.vouchers.findByPk(id, {
+        attributes: ["Id", "voucherNumber", "createdBy"],
+      });
+      if (voucher?.createdBy && voucher.createdBy !== approverId) {
+        await notificationService.createNotification({
+          userId: voucher.createdBy,
+          title: "Voucher Approval Update",
+          message: `Voucher ${voucher.voucherNumber} has been ${status.toLowerCase()} at ${level}.`,
+          type: "VOUCHER_APPROVAL_UPDATED",
+          entityType: "VOUCHER",
+          entityId: voucher.Id,
+          meta: { level, status, remarks: remarks || null },
+          createdBy: approverId,
+          updatedBy: approverId,
+        });
+      }
+      await notificationService.notifyAllActiveUsers({
+        title: "Voucher Approval Update",
+        message: `Voucher ${voucher?.voucherNumber || id} has been ${status.toLowerCase()} at ${level}.`,
+        type: "VOUCHER_APPROVAL_UPDATED",
+        entityType: "VOUCHER",
+        entityId: voucher?.Id || id,
+        meta: { level, status, remarks: remarks || null },
+        createdBy: approverId,
+        updatedBy: approverId,
+        excludeUserIds: [voucher?.createdBy].filter(Boolean),
+      });
+    } catch (notificationError) {
+      console.error("Failed to create approval notification:", notificationError);
+    }
+
     return resDocUpdated(res, result);
   } catch (error) {
     console.error(error);

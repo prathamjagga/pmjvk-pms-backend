@@ -26,6 +26,7 @@ app.use("/api/v1/pfms", routes.pfms);
 app.use("/api/v1/roles", routes.roles);
 app.use("/api/v1/contractor", routes.contractors);
 app.use("/api/v1/head-deduction", routes.headDeductions);
+app.use("/api/v1/notification", routes.notifications);
 const PORT = '3000';
 const HOST = '0.0.0.0';
 process.on('uncaughtException', (err) => {

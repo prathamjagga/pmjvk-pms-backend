@@ -1,5 +1,6 @@
 const projectService = require("../services/projectService");
 const db = require("../models");
+const notificationService = require("../services/notificationService");
 
 const {
   resServerError,
@@ -10,6 +11,8 @@ const {
   resReqError,
   resPaginationDoc,
 } = require("../utils/response");
+
+const resolveActorId = (req) => req?.user?.userId || req?.user?.id || null;
 
 const getAllProjects = async (req, res) => {
   try {
@@ -43,11 +46,27 @@ const getProject = async (req, res) => {
 
 const createProject = async (req, res) => {
   try {
-    const userId = req?.user?.id ?? 1;
+    const userId = resolveActorId(req);
     const src = req.validatedBody || req.body || {};
     const { createdAt, updatedAt, createdBy, updatedBy, ...rest } = src;
     const body = { ...rest, createdBy: userId, updatedBy: userId };
     const createdProject = await projectService.createProject(body);
+
+    try {
+      await notificationService.notifyAllActiveUsers({
+        title: "Project Created",
+        message: `A new project "${createdProject?.projectName || "Unnamed"}" was created.`,
+        type: "PROJECT_CREATED",
+        entityType: "PROJECT",
+        entityId: createdProject?.Id,
+        meta: { projectName: createdProject?.projectName || null },
+        createdBy: userId,
+        updatedBy: userId,
+      });
+    } catch (notificationError) {
+      console.error("Failed to create project notifications:", notificationError);
+    }
+
     return resDocCreated(res, createdProject);
   } catch (error) {
     return resServerError(res, error);
@@ -62,7 +81,7 @@ const updateProject = async (req, res) => {
       return resReqError(res, "Project ID is required");
     }
 
-    const userId = req?.user?.id ?? 1;
+    const userId = resolveActorId(req);
     const src = req.validatedBody || req.body || {};
     const { createdAt, updatedAt, createdBy, updatedBy, ...rest } = src;
     const body = { ...rest, updatedBy: userId };
@@ -70,6 +89,21 @@ const updateProject = async (req, res) => {
 
     if (!updatedProject) {
       return resNotFound(res, "Project not found");
+    }
+
+    try {
+      await notificationService.notifyAllActiveUsers({
+        title: "Project Updated",
+        message: `Project "${updatedProject?.projectName || id}" was updated.`,
+        type: "PROJECT_UPDATED",
+        entityType: "PROJECT",
+        entityId: updatedProject?.Id || id,
+        meta: { projectName: updatedProject?.projectName || null },
+        createdBy: userId,
+        updatedBy: userId,
+      });
+    } catch (notificationError) {
+      console.error("Failed to create project update notifications:", notificationError);
     }
 
     return resDocUpdated(res, updatedProject);

@@ -26,7 +26,24 @@ const login = async (req, res) => {
 
     if (!phoneNumber) return resReqError(res, "Phone number is required");
 
-    const user = await db.users.findOne({ where: { phoneNumber } });
+    let user = null;
+    const allUsers = await db.users.findAll({ where: { isActive: true } });
+    for (const u of allUsers) {
+      if (!u.phoneNumber) continue;
+      try {
+        const decryptedPhone = await decryptStringWithPrivateKey(
+          String(u.phoneNumber),
+          process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
+        );
+        if (decryptedPhone === phoneNumber) {
+          user = u;
+          break;
+        }
+      } catch (error) {
+        continue;
+      }
+    }
+
     if (!user) return resReqError(res, "User not exist");
     if (user.isActive === false) return resReqError(res, "User is inactive");
     await db.otps.create({
@@ -67,7 +84,24 @@ const verifyOtp = async (req, res) => {
     otpRecord.isUsed = true;
     await otpRecord.save();
 
-    const user = await db.users.findOne({ where: { phoneNumber } });
+    let user = null;
+    const allUsers = await db.users.findAll({ where: { isActive: true } });
+    for (const u of allUsers) {
+      if (!u.phoneNumber) continue;
+      try {
+        const decryptedPhone = await decryptStringWithPrivateKey(
+          String(u.phoneNumber),
+          process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
+        );
+        if (decryptedPhone === phoneNumber) {
+          user = u;
+          break;
+        }
+      } catch (error) {
+        continue;
+      }
+    }
+
     if (!user) return resReqError(res, "User not exist");
 
     const token = jwt.sign(

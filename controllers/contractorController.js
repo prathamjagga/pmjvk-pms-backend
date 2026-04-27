@@ -19,7 +19,8 @@ const createContractor = async (req, res) => {
     }
     const contractor = await contractorService.createContractor({ name, accountNumber, ifscCode, bankName, panNumber });
     try {
-      await notificationService.notifyAllActiveUsers({
+      await notificationService.notifyUsers({
+        userIds: [actorId],
         title: "Contractor Created",
         message: `Contractor "${contractor?.name || name}" was created.`,
         type: "CONTRACTOR_CREATED",
@@ -66,7 +67,8 @@ const updateContractor = async (req, res) => {
     const actorId = req?.user?.userId || req?.user?.id || null;
     const contractor = await contractorService.updateContractor(req.params.id, req.body);
     try {
-      await notificationService.notifyAllActiveUsers({
+      await notificationService.notifyUsers({
+        userIds: [actorId],
         title: "Contractor Updated",
         message: `Contractor "${contractor?.name || req.params.id}" was updated.`,
         type: "CONTRACTOR_UPDATED",
@@ -94,7 +96,8 @@ const deleteContractor = async (req, res) => {
     if (!id) return resReqError(res, "Contractor ID is required in query parameters");
     const result = await contractorService.deleteContractor(id);
     try {
-      await notificationService.notifyAllActiveUsers({
+      await notificationService.notifyUsers({
+        userIds: [actorId],
         title: "Contractor Deleted",
         message: `Contractor ${id} was deleted.`,
         type: "CONTRACTOR_DELETED",

@@ -45,7 +45,8 @@ const createUser = async (req, res) => {
     const payload = req.validatedBody || req.body;
     const user = await userService.createUser(payload);
     try {
-      await notificationService.notifyAllActiveUsers({
+      await notificationService.notifyUsers({
+        userIds: [actorId],
         title: "User Created",
         message: `A new user "${user?.name || user?.username || user?.Id}" was created.`,
         type: "USER_CREATED",
@@ -79,7 +80,8 @@ const updateUser = async (req, res) => {
     const payload = req.validatedBody || req.body;
     const user = await userService.updateUser(id, payload);
     try {
-      await notificationService.notifyAllActiveUsers({
+      await notificationService.notifyUsers({
+        userIds: [actorId],
         title: "User Updated",
         message: `User "${user?.name || user?.username || id}" was updated.`,
         type: "USER_UPDATED",
@@ -112,7 +114,8 @@ const changeUserActiveStatus = async (req, res) => {
     const { userId, isActive } = req.validatedBody || req.body;
     const result = await userService.changeUserActiveStatus(userId, isActive);
     try {
-      await notificationService.notifyAllActiveUsers({
+      await notificationService.notifyUsers({
+        userIds: [actorId],
         title: isActive ? "User Activated" : "User Deactivated",
         message: `User ${userId} has been ${isActive ? "activated" : "deactivated"}.`,
         type: isActive ? "USER_ACTIVATED" : "USER_DEACTIVATED",

@@ -53,7 +53,8 @@ const createProject = async (req, res) => {
     const createdProject = await projectService.createProject(body);
 
     try {
-      await notificationService.notifyAllActiveUsers({
+      await notificationService.notifyUsers({
+        userIds: [userId],
         title: "Project Created",
         message: `A new project "${createdProject?.projectName || "Unnamed"}" was created.`,
         type: "PROJECT_CREATED",
@@ -92,7 +93,8 @@ const updateProject = async (req, res) => {
     }
 
     try {
-      await notificationService.notifyAllActiveUsers({
+      await notificationService.notifyUsers({
+        userIds: [userId],
         title: "Project Updated",
         message: `Project "${updatedProject?.projectName || id}" was updated.`,
         type: "PROJECT_UPDATED",

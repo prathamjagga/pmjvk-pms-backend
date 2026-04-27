@@ -10,8 +10,9 @@ class PfmsController {
     _broadcastPfmsNotification = async (req, payload) => {
         try {
             const actorId = this._getActorId(req);
-            await notificationService.notifyAllActiveUsers({
+            await notificationService.notifyUsers({
                 ...payload,
+                userIds: [actorId],
                 createdBy: actorId,
                 updatedBy: actorId,
             });

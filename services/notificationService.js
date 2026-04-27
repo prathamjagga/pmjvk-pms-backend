@@ -90,6 +90,40 @@ class NotificationService {
     return db.notifications.bulkCreate(payloads);
   }
 
+  async notifyUsers({
+    userIds = [],
+    title,
+    message,
+    type,
+    entityType,
+    entityId,
+    meta,
+    createdBy,
+    updatedBy,
+  }) {
+    const uniqueUserIds = Array.from(
+      new Set((userIds || []).filter((id) => !!id))
+    );
+
+    if (uniqueUserIds.length === 0) {
+      return [];
+    }
+
+    const payloads = uniqueUserIds.map((userId) => ({
+      userId,
+      title,
+      message,
+      type,
+      entityType,
+      entityId,
+      meta: meta || null,
+      createdBy: createdBy || null,
+      updatedBy: updatedBy || null,
+    }));
+
+    return this.createManyNotifications(payloads);
+  }
+
   async notifyAllActiveUsers({
     title,
     message,

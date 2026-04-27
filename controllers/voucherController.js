@@ -103,17 +103,6 @@ const raiseVoucher = async (req, res) => {
         updatedBy: userId,
       });
 
-      await notificationService.notifyAllActiveUsers({
-        title: "Voucher Created",
-        message: `Voucher ${resultData.voucherNumber} has been created.`,
-        type: "VOUCHER_CREATED",
-        entityType: "VOUCHER",
-        entityId: resultData.Id,
-        meta: { voucherNumber: resultData.voucherNumber, projectId },
-        createdBy: userId,
-        updatedBy: userId,
-        excludeUserIds: [userId],
-      });
     } catch (notificationError) {
       console.error("Failed to create voucher notification:", notificationError);
     }
@@ -292,17 +281,6 @@ const updateApprovalStatus = async (req, res) => {
           updatedBy: approverId,
         });
       }
-      await notificationService.notifyAllActiveUsers({
-        title: "Voucher Approval Update",
-        message: `Voucher ${voucher?.voucherNumber || id} has been ${status.toLowerCase()} at ${level}.`,
-        type: "VOUCHER_APPROVAL_UPDATED",
-        entityType: "VOUCHER",
-        entityId: voucher?.Id || id,
-        meta: { level, status, remarks: remarks || null },
-        createdBy: approverId,
-        updatedBy: approverId,
-        excludeUserIds: [voucher?.createdBy].filter(Boolean),
-      });
     } catch (notificationError) {
       console.error("Failed to create approval notification:", notificationError);
     }

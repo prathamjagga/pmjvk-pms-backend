@@ -22,7 +22,8 @@ const createHeadDeduction = async (req, res) => {
     }
     const hd = await headDeductionService.createHeadDeduction({ name, type, rate: rate || null });
     try {
-      await notificationService.notifyAllActiveUsers({
+      await notificationService.notifyUsers({
+        userIds: [actorId],
         title: "Head Deduction Created",
         message: `Head deduction "${hd?.name || name}" was created.`,
         type: "HEAD_DEDUCTION_CREATED",
@@ -69,7 +70,8 @@ const updateHeadDeduction = async (req, res) => {
     const actorId = req?.user?.userId || req?.user?.id || null;
     const hd = await headDeductionService.updateHeadDeduction(req.params.id, req.body);
     try {
-      await notificationService.notifyAllActiveUsers({
+      await notificationService.notifyUsers({
+        userIds: [actorId],
         title: "Head Deduction Updated",
         message: `Head deduction "${hd?.name || req.params.id}" was updated.`,
         type: "HEAD_DEDUCTION_UPDATED",
@@ -97,7 +99,8 @@ const deleteHeadDeduction = async (req, res) => {
     if (!id) return resReqError(res, "Head Deduction ID is required in query parameters");
     const result = await headDeductionService.deleteHeadDeduction(id);
     try {
-      await notificationService.notifyAllActiveUsers({
+      await notificationService.notifyUsers({
+        userIds: [actorId],
         title: "Head Deduction Deleted",
         message: `Head deduction ${id} was deleted.`,
         type: "HEAD_DEDUCTION_DELETED",

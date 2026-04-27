@@ -8,7 +8,10 @@ const resolveActorId = (req) => req?.user?.userId || req?.user?.id || null;
 
 const safeBroadcast = async (payload) => {
     try {
-        await notificationService.notifyAllActiveUsers(payload);
+        await notificationService.notifyUsers({
+            ...payload,
+            userIds: [payload.createdBy],
+        });
     } catch (notificationError) {
         console.error("Failed to create role/permission notifications:", notificationError);
     }

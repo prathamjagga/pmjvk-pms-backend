@@ -20,7 +20,8 @@ const submit = async (req, res) => {
     });
 
     try {
-      await notificationService.notifyAllActiveUsers({
+      await notificationService.notifyUsers({
+        userIds: [userId],
         title: "Administrative Sanction Submitted",
         message: `Administrative sanction submitted for project ${projectId}.`,
         type: "ADMINISTRATIVE_SANCTION_SUBMITTED",

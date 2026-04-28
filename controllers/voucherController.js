@@ -88,7 +88,23 @@ const raiseVoucher = async (req, res) => {
     // Use service to create voucher with approval workflow
     const result = await voucherService.createVoucher(payload);
     const resultData = result.toJSON();
-    const { stateShare, centralShare, utilizationPercentage, totalCost, remainingFund, ...filteredResult } = resultData;
+    const { 
+      stateShare, 
+      centralShare, 
+      utilizationPercentage, 
+      totalCost, 
+      remainingFund, 
+      pfmsId, 
+      pfmsBillSubmnDate, 
+      pfmsBillSubmnDate: _drop1, // for safety if both exist
+      ...filteredResult 
+    } = resultData;
+
+    const responseData = {
+      ...filteredResult,
+      amount: Number(filteredResult.amount),
+      netPayment: Number(filteredResult.netPayment),
+    };
 
     try {
       await notificationService.createNotification({
@@ -107,7 +123,7 @@ const raiseVoucher = async (req, res) => {
       console.error("Failed to create voucher notification:", notificationError);
     }
 
-    return resFound(res, filteredResult);
+    return resFound(res, responseData);
   } catch (error) {
     console.error(error);
     return resServerError(res, error);
@@ -152,7 +168,7 @@ const getAllVouchers = async (req, res) => {
         voucherNumber: voucher.voucherNumber,
         projectId: voucher.projectId,
         project: voucher.project ? { name: voucher.project.projectName } : null,
-        amount: voucher.amount,
+        amount: Number(voucher.amount),
         expenseType: voucher.expenseType,
         createdBy: voucher.creator ? voucher.creator.name : null,
         createdById: voucher.createdBy,
@@ -160,7 +176,7 @@ const getAllVouchers = async (req, res) => {
         districtName: voucher.project?.district?.name || null,
         blockName: voucher.project?.unitDetails?.[0]?.block?.name || null,
         yearOfApproval: voucher.project?.approvalFinancialYear?.value || null,
-        pfmsId: voucher.pfmsId,
+        // pfmsId removed
         totalCentralUcReceived: voucher.project?.financialDetails?.totalCentralUcReceived || 0,
         totalStateUcReceived: voucher.project?.financialDetails?.totalStateUcReceived || 0,
         createdDate: voucher.createdAt,
@@ -206,7 +222,7 @@ const getVoucherById = async (req, res) => {
       number: voucher.voucherNumber,
       projectId: voucher.projectId,
       project: voucher.project ? voucher.project.projectName : null,
-      amount: voucher.amount,
+      amount: Number(voucher.amount),
       expenseType: voucher.expenseType, // Added expenseType
       description: voucher.description,
       createdBy: voucher.creator ? voucher.creator.name : null,
@@ -215,7 +231,7 @@ const getVoucherById = async (req, res) => {
       districtName: voucher.project?.district?.name || null,
       blockName: voucher.project?.unitDetails?.[0]?.block?.name || null,
       yearOfApproval: voucher.project?.approvalFinancialYear?.value || null,
-      pfmsId: voucher.pfmsId,
+      // pfmsId removed
       totalCentralUcReceived: voucher.project?.financialDetails?.totalCentralUcReceived || 0,
       totalStateUcReceived: voucher.project?.financialDetails?.totalStateUcReceived || 0,
       updatedDate: voucher.updatedAt,
@@ -377,7 +393,14 @@ const editVoucher = async (req, res) => {
     }
 
     const result = await voucherService.editVoucher(id, voucherData, userId);
-    return resDocUpdated(res, result);
+    const resultData = result.toJSON ? result.toJSON() : result;
+    const { pfmsId, pfmsBillSubmnDate, ...filteredResult } = resultData;
+    const responseData = {
+      ...filteredResult,
+      amount: Number(filteredResult.amount),
+      netPayment: Number(filteredResult.netPayment),
+    };
+    return resDocUpdated(res, responseData);
   } catch (error) {
     console.error(error);
     if (error.message === "Voucher not found") {

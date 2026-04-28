@@ -13,20 +13,53 @@ const {
 const createContractor = async (req, res) => {
   try {
     const actorId = req?.user?.userId || req?.user?.id || null;
-    const { name, accountNumber, ifscCode, bankName, panNumber } = req.body;
-    if (!name || !accountNumber || !ifscCode) {
-      return resReqError(res, "name, accountNumber and ifscCode are required");
+    const {
+      contractorName,
+      contractorType,
+      contractorCategory,
+      mobile,
+      email,
+      address,
+      panNumber,
+      gstNumber,
+      tinNumber,
+      accountNumber,
+      accountHolderName,
+      ifscCode,
+      bankName,
+    } = req.body;
+
+    if (!contractorName || !accountNumber || !ifscCode) {
+      return resReqError(res, "contractorName, accountNumber and ifscCode are required");
     }
-    const contractor = await contractorService.createContractor({ name, accountNumber, ifscCode, bankName, panNumber });
+
+    const contractor = await contractorService.createContractor({
+      contractorName,
+      contractorType,
+      contractorCategory,
+      mobile,
+      email,
+      address,
+      panNumber,
+      gstNumber,
+      tinNumber,
+      accountNumber,
+      accountHolderName,
+      ifscCode,
+      bankName,
+      createdBy: actorId,
+      updatedBy: actorId,
+    });
+
     try {
       await notificationService.notifyUsers({
         userIds: [actorId],
         title: "Contractor Created",
-        message: `Contractor "${contractor?.name || name}" was created.`,
+        message: `Contractor "${contractor?.contractorName || contractorName}" was created.`,
         type: "CONTRACTOR_CREATED",
         entityType: "CONTRACTOR",
         entityId: contractor?.Id,
-        meta: { name: contractor?.name || name || null },
+        meta: { name: contractor?.contractorName || contractorName || null },
         createdBy: actorId,
         updatedBy: actorId,
       });
@@ -65,16 +98,17 @@ const getContractorById = async (req, res) => {
 const updateContractor = async (req, res) => {
   try {
     const actorId = req?.user?.userId || req?.user?.id || null;
-    const contractor = await contractorService.updateContractor(req.params.id, req.body);
+    const updateData = { ...req.body, updatedBy: actorId };
+    const contractor = await contractorService.updateContractor(req.params.id, updateData);
     try {
       await notificationService.notifyUsers({
         userIds: [actorId],
         title: "Contractor Updated",
-        message: `Contractor "${contractor?.name || req.params.id}" was updated.`,
+        message: `Contractor "${contractor?.contractorName || req.params.id}" was updated.`,
         type: "CONTRACTOR_UPDATED",
         entityType: "CONTRACTOR",
         entityId: req.params.id,
-        meta: { name: contractor?.name || null },
+        meta: { name: contractor?.contractorName || null },
         createdBy: actorId,
         updatedBy: actorId,
       });

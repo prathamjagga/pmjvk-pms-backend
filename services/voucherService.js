@@ -67,7 +67,7 @@ class VoucherService {
 
     // Helper for Indian Currency Formatting with decimals
     const formatCurrency = (amount) => {
-      const parts = Number(amount).toFixed(4).split(".");
+      const parts = Number(amount).toFixed(2).split(".");
       const whole = parts[0];
       const decimal = parts[1];
 

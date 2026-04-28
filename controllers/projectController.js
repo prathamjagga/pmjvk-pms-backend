@@ -207,6 +207,19 @@ const getProjectFinancialInfo = async (req, res) => {
     const yearOfApproval = project.approvalFinancialYear?.value || null;
     const blockName = project.unitDetails?.[0]?.block?.name || null;
 
+    // Sharing Ratio logic
+    let sharingRatioStr = null;
+    if (project.sharingRatio) {
+      sharingRatioStr = `${project.sharingRatio.central_share}:${project.sharingRatio.state_share}`;
+    } else if (project.stateId) {
+      const stateSR = await db.sharingRatios.findOne({
+        where: { state_id: project.stateId }
+      });
+      if (stateSR) {
+        sharingRatioStr = `${stateSR.central_share}:${stateSR.state_share}`;
+      }
+    }
+
     const data = {
       stateShare,
       centralShare,
@@ -220,7 +233,8 @@ const getProjectFinancialInfo = async (req, res) => {
       stateName,
       districtName,
       yearOfApproval,
-      blockName
+      blockName,
+      sharingRatio: sharingRatioStr
     };
 
     return resFound(res, data);

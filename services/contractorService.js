@@ -10,14 +10,14 @@ class ContractorService {
     const where = {};
     if (search) {
       where[db.Sequelize.Op.or] = [
-        { name: { [db.Sequelize.Op.iLike]: `%${search}%` } },
+        { contractorName: { [db.Sequelize.Op.iLike]: `%${search}%` } },
         { accountNumber: { [db.Sequelize.Op.iLike]: `%${search}%` } },
         { ifscCode: { [db.Sequelize.Op.iLike]: `%${search}%` } },
       ];
     }
     const { count, rows } = await db.contractors.findAndCountAll({
       where,
-      order: [["createdAt", "DESC"]],
+      order: [["contractorName", "ASC"]],
       limit: parseInt(limit),
       offset: parseInt(offset),
     });
@@ -40,7 +40,7 @@ class ContractorService {
   async deleteContractor(id) {
     const contractor = await db.contractors.findByPk(id);
     if (!contractor) throw new Error("Contractor not found");
-    await contractor.update({ isActive: false });
+    await contractor.update({ status: "Inactive" });
     return contractor;
   }
 }

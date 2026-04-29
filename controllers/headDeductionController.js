@@ -13,14 +13,14 @@ const {
 const createHeadDeduction = async (req, res) => {
   try {
     const actorId = req?.user?.userId || req?.user?.id || null;
-    const { name, type, rate } = req.body;
+    const { name, type, rate, category } = req.body;
     if (!name || !type) {
       return resReqError(res, "name and type are required. type must be PERCENTAGE or FIXED");
     }
     if (type === "PERCENTAGE" && (rate === undefined || rate === null)) {
       return resReqError(res, "rate is required when type is PERCENTAGE");
     }
-    const hd = await headDeductionService.createHeadDeduction({ name, type, rate: rate || null });
+    const hd = await headDeductionService.createHeadDeduction({ name, type, rate: rate || null, category });
     try {
       await notificationService.notifyUsers({
         userIds: [actorId],
@@ -29,7 +29,7 @@ const createHeadDeduction = async (req, res) => {
         type: "HEAD_DEDUCTION_CREATED",
         entityType: "HEAD_DEDUCTION",
         entityId: hd?.Id,
-        meta: { name: hd?.name || name || null, type: hd?.type || type || null },
+        meta: { name: hd?.name || name || null, type: hd?.type || type || null, category: hd?.category || category || null },
         createdBy: actorId,
         updatedBy: actorId,
       });
@@ -77,7 +77,7 @@ const updateHeadDeduction = async (req, res) => {
         type: "HEAD_DEDUCTION_UPDATED",
         entityType: "HEAD_DEDUCTION",
         entityId: req.params.id,
-        meta: { name: hd?.name || null, type: hd?.type || null },
+        meta: { name: hd?.name || null, type: hd?.type || null, category: hd?.category || null },
         createdBy: actorId,
         updatedBy: actorId,
       });

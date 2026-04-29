@@ -322,11 +322,18 @@ class PfmsService {
                 }
                 : rowJson.project;
 
+            const isEligible =
+                !!projectId &&
+                computedMaxEligibleAmt != null &&
+                netAmount != null &&
+                netAmount <= computedMaxEligibleAmt;
+
             const isClosedFromSummary =
                 rowJson.summaryFile?.SanctionStatus === 'Closed';
             const finalStatus = rowJson.billStatus
                 ? rowJson.billStatus
-                : (isClosedFromSummary ? 'Closed' : (isApproved ? 'Approved' : 'Pending'));
+                : (isClosedFromSummary ? 'Closed' : 'Pending');
+
             return {
                 ...rowJson,
                 project: overriddenProject,
@@ -339,7 +346,8 @@ class PfmsService {
                 centralShare,
                 totalCentralUcReceived,
                 maxEligibleAmt: computedMaxEligibleAmt,
-                status: finalStatus
+                status: finalStatus,
+                isEligible: isEligible
             };
         });
 
@@ -694,6 +702,111 @@ class PfmsService {
 
         await record.save();
         return record;
+    }
+
+    async bulkUpdateStatusByFile(paymentFileName, status, remarks) {
+        if(status === 'Approve') status = 'Approved';
+        if(status === 'Reject') status = 'Rejected';
+        if(!["Approved", "Rejected"].includes(status)) {
+            throw new Error("Status must be either 'Approve', 'Reject', 'Approved' or 'Rejected'");
+        }
+
+        const records = await db.pfmsData.findAll({
+            where: { payment_file_name: paymentFileName },
+            include: [
+                {
+                    model: db.projects,
+                    as: 'project',
+                    required: false,
+                    include: [
+                        {
+                            model: db.projectFinancialDetails,
+                            as: 'financialDetails',
+                            required: false
+                        }
+                    ]
+                }
+            ]
+        });
+
+        if (records.length === 0) {
+            throw new Error(`No records found for Payment File: ${paymentFileName}`);
+        }
+
+        if (status === 'Rejected' && (!remarks || remarks.trim() === '')) {
+            throw new Error('Remarks are required when rejecting records');
+        }
+
+        const results = {
+            total: records.length,
+            updated: 0,
+            failed: 0,
+            errors: []
+        };
+
+        const transaction = await db.sequelize.transaction();
+        try {
+            for (const record of records) {
+                try {
+                    if (status === 'Approved') {
+                        // Check eligibility
+                        if (!record.project) {
+                            throw new Error('Project is not linked');
+                        }
+
+                        const centralSupport = record.project?.financialDetails?.centralSupport;
+                        const totalCentralUcReceived = record.project?.financialDetails?.totalCentralUcReceived;
+                        const totalBilledAmount = record.project?.financialDetails?.total_billed_amount;
+                        const netAmount = record.net_amount;
+
+                        const hasAllInputs =
+                            centralSupport !== null &&
+                            centralSupport !== undefined &&
+                            totalCentralUcReceived !== null &&
+                            totalCentralUcReceived !== undefined &&
+                            totalBilledAmount !== null &&
+                            totalBilledAmount !== undefined &&
+                            !Number.isNaN(Number(centralSupport)) &&
+                            !Number.isNaN(Number(totalCentralUcReceived)) &&
+                            !Number.isNaN(Number(totalBilledAmount));
+
+                        const maxEligibleAmt = hasAllInputs
+                            ? (Number(centralSupport)) -
+                              ((Number(totalCentralUcReceived)) + Number(totalBilledAmount))
+                            : null;
+
+                        if (
+                            maxEligibleAmt === null ||
+                            maxEligibleAmt === undefined ||
+                            netAmount === null ||
+                            netAmount === undefined ||
+                            Number.isNaN(Number(maxEligibleAmt)) ||
+                            Number.isNaN(Number(netAmount)) ||
+                            Number(maxEligibleAmt) < Number(netAmount)
+                        ) {
+                            throw new Error('Maximum Eligible Amount for the project must be greater than or equal to Net Amount');
+                        }
+                    }
+
+                    record.billStatus = status;
+                    if (remarks !== undefined) {
+                        record.remarks = remarks;
+                    }
+
+                    await record.save({ transaction });
+                    results.updated++;
+                } catch (err) {
+                    results.failed++;
+                    results.errors.push({ id: record.Id, error: err.message });
+                }
+            }
+            await transaction.commit();
+        } catch (error) {
+            await transaction.rollback();
+            throw error;
+        }
+
+        return results;
     }
 
     async isFileAlreadyUploaded(paymentFileName, type) {

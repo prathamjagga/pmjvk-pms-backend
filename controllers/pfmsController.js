@@ -457,25 +457,44 @@ class PfmsController {
 
     updateStatus = async (req, res) => {
         try {
-            const { id, status, remarks } = req.body;
-            if (!id || !status) {
-                return res.status(400).json({ status: 400, message: 'Row ID and status (Approve/Reject) are required' });
+            const { id, paymentFileName, status, remarks } = req.body;
+            if (!id && !paymentFileName) {
+                return res.status(400).json({ status: 400, message: 'Either Row ID or paymentFileName is required' });
+            }
+            if (!status) {
+                return res.status(400).json({ status: 400, message: 'Status (Approve/Reject) is required' });
             }
 
-            const updated = await pfmsService.updateStatus(id, status, remarks);
-            await this._broadcastPfmsNotification(req, {
-                title: "PFMS Status Updated",
-                message: `PFMS row ${id} marked as ${updated?.billStatus || status}.`,
-                type: "PFMS_STATUS_UPDATED",
-                entityType: "PFMS",
-                entityId: String(id),
-                meta: { status: updated?.billStatus || status, remarks: remarks || null },
-            });
-            res.status(200).json({
-                status: 200,
-                message: `Record ${status} successfully`,
-                data: updated
-            });
+            if (paymentFileName) {
+                const results = await pfmsService.bulkUpdateStatusByFile(paymentFileName, status, remarks);
+                await this._broadcastPfmsNotification(req, {
+                    title: "PFMS Bulk Status Updated",
+                    message: `Bulk update for file ${paymentFileName} marked as ${status}. Success: ${results.updated}, Failed: ${results.failed}.`,
+                    type: "PFMS_BULK_STATUS_UPDATED",
+                    entityType: "PFMS",
+                    meta: { paymentFileName, status, results },
+                });
+                return res.status(200).json({
+                    status: 200,
+                    message: `Bulk update completed for file ${paymentFileName}`,
+                    data: results
+                });
+            } else {
+                const updated = await pfmsService.updateStatus(id, status, remarks);
+                await this._broadcastPfmsNotification(req, {
+                    title: "PFMS Status Updated",
+                    message: `PFMS row ${id} marked as ${updated?.billStatus || status}.`,
+                    type: "PFMS_STATUS_UPDATED",
+                    entityType: "PFMS",
+                    entityId: String(id),
+                    meta: { status: updated?.billStatus || status, remarks: remarks || null },
+                });
+                res.status(200).json({
+                    status: 200,
+                    message: `Record ${status} successfully`,
+                    data: updated
+                });
+            }
         } catch (error) {
             console.error('Error updating PFMS status:', error);
             res.status(500).json({ status: 500, message: error.message || 'Internal server error' });

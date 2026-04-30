@@ -104,6 +104,7 @@ const raiseVoucher = async (req, res) => {
       ...filteredResult,
       amount: Number(filteredResult.amount),
       netPayment: Number(filteredResult.netPayment),
+      netAmount: Number(filteredResult.netPayment || 0),
     };
 
     try {
@@ -183,6 +184,7 @@ const getAllVouchers = async (req, res) => {
         updatedDate: voucher.updatedAt,
         status: voucher.status,
         attachment_url: attachment_url,
+        netAmount: Number(voucher.netPayment || 0),
         approvals: approvalsMap,
       };
     });
@@ -236,6 +238,7 @@ const getVoucherById = async (req, res) => {
       totalStateUcReceived: voucher.project?.financialDetails?.totalStateUcReceived || 0,
       updatedDate: voucher.updatedAt,
       attachment_url: attachment_url,
+      netAmount: Number(voucher.netPayment || 0),
       timeline: voucher.approvals.map((approval) => ({
         level: approval.level,
         status: approval.status,
@@ -399,6 +402,7 @@ const editVoucher = async (req, res) => {
       ...filteredResult,
       amount: Number(filteredResult.amount),
       netPayment: Number(filteredResult.netPayment),
+      netAmount: Number(filteredResult.netPayment || 0),
     };
     return resDocUpdated(res, responseData);
   } catch (error) {

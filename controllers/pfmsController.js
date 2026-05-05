@@ -457,15 +457,29 @@ class PfmsController {
 
     updateStatus = async (req, res) => {
         try {
-            const { id, paymentFileName, status, remarks } = req.body;
-            if (!id && !paymentFileName) {
-                return res.status(400).json({ status: 400, message: 'Either Row ID or paymentFileName is required' });
+            const { id, ids, paymentFileName, status, remarks } = req.body;
+            if (!id && !paymentFileName && (!ids || !Array.isArray(ids) || ids.length === 0)) {
+                return res.status(400).json({ status: 400, message: 'Either Row ID, IDs array, or paymentFileName is required' });
             }
             if (!status) {
                 return res.status(400).json({ status: 400, message: 'Status (Approve/Reject) is required' });
             }
 
-            if (paymentFileName) {
+            if (ids && Array.isArray(ids) && ids.length > 0) {
+                const results = await pfmsService.bulkUpdateStatusByIds(ids, status, remarks);
+                await this._broadcastPfmsNotification(req, {
+                    title: "PFMS Bulk Status Updated",
+                    message: `Bulk update for selected records marked as ${status}. Success: ${results.updated}, Failed: ${results.failed}.`,
+                    type: "PFMS_BULK_STATUS_UPDATED",
+                    entityType: "PFMS",
+                    meta: { ids, status, results },
+                });
+                return res.status(200).json({
+                    status: 200,
+                    message: `Bulk update completed for selected records`,
+                    data: results
+                });
+            } else if (paymentFileName) {
                 const results = await pfmsService.bulkUpdateStatusByFile(paymentFileName, status, remarks);
                 await this._broadcastPfmsNotification(req, {
                     title: "PFMS Bulk Status Updated",

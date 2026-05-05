@@ -733,6 +733,42 @@ class PfmsService {
             throw new Error(`No records found for Payment File: ${paymentFileName}`);
         }
 
+        return await this._processBulkStatusUpdate(records, status, remarks);
+    }
+
+    async bulkUpdateStatusByIds(ids, status, remarks) {
+        if(status === 'Approve') status = 'Approved';
+        if(status === 'Reject') status = 'Rejected';
+        if(!["Approved", "Rejected"].includes(status)) {
+            throw new Error("Status must be either 'Approve', 'Reject', 'Approved' or 'Rejected'");
+        }
+
+        const records = await db.pfmsData.findAll({
+            where: { Id: { [Sequelize.Op.in]: ids } },
+            include: [
+                {
+                    model: db.projects,
+                    as: 'project',
+                    required: false,
+                    include: [
+                        {
+                            model: db.projectFinancialDetails,
+                            as: 'financialDetails',
+                            required: false
+                        }
+                    ]
+                }
+            ]
+        });
+
+        if (records.length === 0) {
+            throw new Error(`No records found for the provided IDs`);
+        }
+
+        return await this._processBulkStatusUpdate(records, status, remarks);
+    }
+
+    async _processBulkStatusUpdate(records, status, remarks) {
         if (status === 'Rejected' && (!remarks || remarks.trim() === '')) {
             throw new Error('Remarks are required when rejecting records');
         }
@@ -808,6 +844,7 @@ class PfmsService {
 
         return results;
     }
+
 
     async isFileAlreadyUploaded(paymentFileName, type) {
         if (!paymentFileName) return false;

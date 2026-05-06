@@ -49,6 +49,7 @@ async function generateVoucherExcel(vouchers) {
     { header: "District Status", key: "districtStatus", width: 15, style: { alignment: { horizontal: "center" } } },
     { header: "State Status", key: "stateStatus", width: 15, style: { alignment: { horizontal: "center" } } },
     { header: "Ministry Status", key: "ministryStatus", width: 15, style: { alignment: { horizontal: "center" } } },
+    { header: "Remarks", key: "remarks", width: 30 },
     { header: "Created At", key: "createdAt", width: 22, style: { alignment: { horizontal: "center" } } },
     { header: "Updated At", key: "updatedAt", width: 22, style: { alignment: { horizontal: "center" } } },
   ];
@@ -77,6 +78,7 @@ async function generateVoucherExcel(vouchers) {
       districtStatus: districtStatus,
       stateStatus: stateStatus,
       ministryStatus: ministryStatus,
+      remarks: voucher.status === 'Rejected' ? (approvals.find(a => a.status === 'Rejected' && a.remarks && !a.remarks.includes("Process terminated"))?.remarks || approvals.find(a => a.status === 'Rejected')?.remarks || "") : "",
       createdAt: voucher.createdAt
         ? new Date(voucher.createdAt).toLocaleString()
         : "N/A",
@@ -288,18 +290,32 @@ async function generateVoucherPdf(vouchers) {
           color: "#ffffff",
           align: "center",
         },
+        {
+          label: "Remarks",
+          property: "remarks",
+          width: 100,
+          headerColor: "#2c3e50",
+          headerOpacity: 1,
+          color: "#ffffff",
+        },
       ],
-      datas: vouchers.map((v) => ({
-        voucherNumber: v.voucherNumber || "",
-        projectName: v.project?.projectName || "",
-        amount: formatINR(v.amount, true),
-        pfmsId: v.pfmsId || "N/A",
-        centralUc: formatINR(v.project?.financialDetails?.totalCentralUcReceived || 0, true),
-        stateUc: formatINR(v.project?.financialDetails?.totalStateUcReceived || 0, true),
-        createdBy: v.creator ? v.creator.name : "N/A",
-        state: v.project?.district?.state?.name || "N/A",
-        status: v.approvals?.find((a) => a.level === "L3")?.status || "N/A",
-      })),
+      datas: vouchers.map((v) => {
+        const approvals = v.approvals || [];
+        const remarks = v.status === 'Rejected' ? (approvals.find(a => a.status === 'Rejected' && a.remarks && !a.remarks.includes("Process terminated"))?.remarks || approvals.find(a => a.status === 'Rejected')?.remarks || "") : "";
+        
+        return {
+          voucherNumber: v.voucherNumber || "",
+          projectName: v.project?.projectName || "",
+          amount: formatINR(v.amount, true),
+          pfmsId: v.pfmsId || "N/A",
+          centralUc: formatINR(v.project?.financialDetails?.totalCentralUcReceived || 0, true),
+          stateUc: formatINR(v.project?.financialDetails?.totalStateUcReceived || 0, true),
+          createdBy: v.creator ? v.creator.name : "N/A",
+          state: v.project?.district?.state?.name || "N/A",
+          status: approvals?.find((a) => a.level === "L3")?.status || "N/A",
+          remarks: remarks,
+        };
+      }),
     };
 
     doc.table(table, {

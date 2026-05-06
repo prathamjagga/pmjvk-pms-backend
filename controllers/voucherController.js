@@ -145,10 +145,22 @@ const getAllVouchers = async (req, res) => {
     // Transform the data to match frontend requirements
     const transformedData = result.data.map((voucher) => {
       const approvalsMap = {};
+      let remarks = null;
       if (voucher.approvals) {
         voucher.approvals.forEach((app) => {
           approvalsMap[app.level] = app.status;
+          // Extract remarks if the voucher is rejected. 
+          // We look for the first rejection that isn't a system-generated "Process terminated" message.
+          if (voucher.status === 'Rejected' && app.status === 'Rejected' && !remarks && app.remarks && !app.remarks.includes("Process terminated")) {
+            remarks = app.remarks;
+          }
         });
+        
+        // Fallback: if it is rejected but we didn't find a non-system remark, just pick the first available rejection remark
+        if (voucher.status === 'Rejected' && !remarks) {
+          const rejectedStep = voucher.approvals.find(app => app.status === 'Rejected' && app.remarks);
+          if (rejectedStep) remarks = rejectedStep.remarks;
+        }
       }
 
       const protocol = req.protocol;
@@ -183,6 +195,7 @@ const getAllVouchers = async (req, res) => {
         createdDate: voucher.createdAt,
         updatedDate: voucher.updatedAt,
         status: voucher.status,
+        remarks: voucher.status === 'Rejected' ? remarks : null,
         attachment_url: attachment_url,
         netAmount: Number(voucher.netPayment || 0),
         approvals: approvalsMap,
@@ -237,6 +250,8 @@ const getVoucherById = async (req, res) => {
       totalCentralUcReceived: voucher.project?.financialDetails?.totalCentralUcReceived || 0,
       totalStateUcReceived: voucher.project?.financialDetails?.totalStateUcReceived || 0,
       updatedDate: voucher.updatedAt,
+      status: voucher.status,
+      remarks: voucher.status === 'Rejected' ? (voucher.approvals.find(a => a.status === 'Rejected' && a.remarks && !a.remarks.includes("Process terminated"))?.remarks || voucher.approvals.find(a => a.status === 'Rejected')?.remarks || null) : null,
       attachment_url: attachment_url,
       netAmount: Number(voucher.netPayment || 0),
       timeline: voucher.approvals.map((approval) => ({
@@ -261,7 +276,7 @@ const getVoucherById = async (req, res) => {
 const updateApprovalStatus = async (req, res) => {
   try {
     const { id } = req.params; // Voucher ID
-    const { level, action, remarks } = req.body;
+    let { level, action, remarks } = req.body;
     const approverId = req?.user?.userId; // Updated to use userId from token
 
     if (!approverId) {
@@ -271,8 +286,16 @@ const updateApprovalStatus = async (req, res) => {
 
     // Map action to status
     let status;
-    if (action === "APPROVE") status = "Approved";
-    else if (action === "REJECT") status = "Rejected";
+    if (action === "APPROVE") {
+      status = "Approved";
+      if (!remarks) remarks = "Approved";
+    }
+    else if (action === "REJECT") {
+      status = "Rejected";
+      if (!remarks) {
+        return resReqError(res, "Remarks are required for rejection");
+      }
+    }
     else return resReqError(res, "Invalid action");
 
     const result = await voucherService.processApproval(

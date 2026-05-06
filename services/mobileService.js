@@ -9,6 +9,10 @@ const getDashboardData = async (userId) => {
         where: { userId },
     });
 
+    const totalAssignedProposals = await db.userProjects.count({
+        where: { userId,isProposal:true },
+    });
+
     const inProgress = await db.userProjects.count({
         where: { userId, status: "In Progress" },
     });
@@ -57,6 +61,7 @@ const getDashboardData = async (userId) => {
     return {
         user,
         totalAssigned,
+        totalAssignedProposals,
         inProgress,
         notStarted,
         totalCompleted,

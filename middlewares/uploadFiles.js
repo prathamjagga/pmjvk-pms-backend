@@ -2,6 +2,7 @@ const multer = require("multer");
 const path = require("path");
 const fs = require("fs");
 const db = require("../models");
+const db2 = require("../db/index2"); 
 
 function getMulterUpload() {
   const storage = multer.diskStorage({
@@ -14,7 +15,7 @@ function getMulterUpload() {
           return cb(new Error("projectId is required"));
         }
 
-        const project = await db.projects.findByPk(projectId);
+        const project = await db2.projects.findByPk(projectId);
         if (!project) {
           return cb(new Error("Project not found"));
         }

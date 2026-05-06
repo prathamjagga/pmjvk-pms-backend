@@ -163,11 +163,11 @@ class VoucherService {
           { level: 'L3', status: 'Pending', remarks: 'Awaiting action', voucherId: newVoucher.Id }
         ];
       } else if (isDistrictCreator) {
-        // District created — District (L1) NA, State (L2) Pending, Ministry (L3) Pending
+        // District created — District (L1) NA, State (L2) Pending, Ministry (L3) Waiting
         approvalSteps = [
           { level: 'L1', status: 'NA', remarks: 'Not applicable: created by District', voucherId: newVoucher.Id },
           { level: 'L2', status: 'Pending', remarks: 'Awaiting action', voucherId: newVoucher.Id },
-          { level: 'L3', status: 'Pending', remarks: 'Awaiting action', voucherId: newVoucher.Id }
+          { level: 'L3', status: 'Waiting', remarks: 'Awaiting previous approval', voucherId: newVoucher.Id }
         ];
       } else {
         // Default Logic (e.g. IA)
@@ -565,6 +565,11 @@ class VoucherService {
     } else if (status === 'Rejected') {
       // If rejected, the entire voucher is rejected
       await vouchers.update({ status: 'Rejected', currentStage: 'Rejected' }, { where: { Id: voucherId } });
+      // Mark all other non-completed steps as Rejected
+      await voucherApprovals.update(
+        { status: 'Rejected', remarks: `Process terminated due to rejection at ${level}` },
+        { where: { voucherId, status: ['Pending', 'Waiting'] } }
+      );
     }
 
     return approvalStep;
@@ -667,7 +672,7 @@ class VoucherService {
         isActive: true
       }, { transaction: t });
 
-      // Reset or set approval levels
+      // Reset or set approval levels based on the creator role logic
       await voucherApprovals.update(
         {
           status: (isStateCreator || isDistrictCreator) ? 'NA' : 'Pending',
@@ -679,8 +684,8 @@ class VoucherService {
       );
       await voucherApprovals.update(
         {
-          status: isStateCreator ? 'NA' : 'Pending',
-          remarks: isStateCreator ? 'Not applicable: created by State' : 'Awaiting action',
+          status: isStateCreator ? 'NA' : (isDistrictCreator ? 'Pending' : 'Waiting'),
+          remarks: isStateCreator ? 'Not applicable: created by State' : (isDistrictCreator ? 'Awaiting action' : 'Awaiting previous approval'),
           approvedBy: null,
           actionDate: null
         },
@@ -688,8 +693,8 @@ class VoucherService {
       );
       await voucherApprovals.update(
         {
-          status: 'Pending',
-          remarks: 'Awaiting action',
+          status: (isStateCreator) ? 'Pending' : 'Waiting',
+          remarks: (isStateCreator) ? 'Awaiting action' : 'Awaiting previous approval',
           approvedBy: null,
           actionDate: null
         },

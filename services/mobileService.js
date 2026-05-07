@@ -224,7 +224,7 @@ projects.forEach((userProject) => {
 
     milestone.setDataValue("imageAtt", imageAtt);
     milestone.setDataValue("audioAtt", audioAtt);
-    milestone.setDataValue("videoAtt", videoAtt);
+    //milestone.setDataValue("videoAtt", videoAtt);
 
     delete milestone.dataValues.attachments;
   });

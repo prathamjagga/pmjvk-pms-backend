@@ -1,7 +1,7 @@
 // const db = require("../models");
 const db = require("../db/index2");
 const { Op } = require("sequelize");
-const { resFound, resNotFound } = require("../utils/response");
+const { resFound, resNotFound, resErrorOccured } = require("../utils/response");
 
 const getDashboardData = async (userId) => {
     // Total Assigned (All records of user)
@@ -396,7 +396,7 @@ const getAllAssignedProjects = async (userId, query, protocol, host) => {
     };
 };
 
-const uploadMilestoneFiles = async (files, body) => {
+const uploadMilestoneFiles = async (files, body,res) => {
     const { projectId, milestoneId, milestoneStatus, lat, lng, progress } = body;
 
     if (!projectId)
@@ -496,9 +496,24 @@ const uploadMilestoneFiles = async (files, body) => {
     return savedAttachments;
 }
 
+const updateProposalLatLng = async (body, res) => {
+  const { projectId, lat, lng } = body;
+
+  if (!projectId) return resErrorOccured(res, { message: "Project ID is required" });
+  if (!lat) return resErrorOccured(res, { message: "Latitude is required" });
+  if (!lng) return resErrorOccured(res, { message: "Longitude is required" });
+
+  const project = await db.projects.findOne({ where: { id: projectId } });
+  if (!project) return resErrorOccured(res, { message: "Project not found" });
+
+  await project.update({ lat, lng });
+
+  return { success: true }; // ← flag
+};
 module.exports = {
     getDashboardData,
     getProjectsByStatus,
     getAllAssignedProjects,
-    uploadMilestoneFiles
+    uploadMilestoneFiles,
+    updateProposalLatLng
 };

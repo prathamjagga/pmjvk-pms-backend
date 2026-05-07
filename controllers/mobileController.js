@@ -70,7 +70,7 @@ const uploadMilestoneFiles = async (req, res) => {
     console.log("files------------", files)
 
     // Service handles the logic, controller handles response
-    const savedAttachments = await mobileService.uploadMilestoneFiles(files, req.body);
+    const savedAttachments = await mobileService.uploadMilestoneFiles(files, req.body, res);
 
     return resDocCreated(res, {
       message: "Files uploaded successfully",
@@ -86,4 +86,18 @@ const uploadMilestoneFiles = async (req, res) => {
   }
 };
 
-module.exports = { getDashboard, getProjectsByStatus, getAllAssignedProjects, uploadMilestoneFiles };
+const updateLatLng = async (req, res) => {
+  try {
+    const result = await mobileService.updateProposalLatLng(req.body, res);
+
+    if (result?.success) {
+      return resDocCreated(res, "Lat Lng updated successfully");
+    }
+    // if no success, service already sent the error response
+  } catch (error) {
+    console.error(error);
+    return resServerError(res, "Server Error");
+  }
+};
+
+module.exports = { getDashboard, getProjectsByStatus, getAllAssignedProjects, uploadMilestoneFiles,updateLatLng };

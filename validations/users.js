@@ -7,7 +7,7 @@ const baseUserSchema = z
     firstName: z.string().max(20),
     lastName: z.string().max(20),
     email: z.string().email(),
-    phoneNumber: z.string().min(10).max(15),
+    phoneNumber: z.string().min(10, "Please enter a valid mobile number.").max(15, "Please enter a valid mobile number."),
     roleId: z.string().min(1),
     stateId: z.string().min(1),
     districtId: z.string().min(1),

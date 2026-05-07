@@ -92,7 +92,11 @@ const getProjectsByStatus = async (userId, query, protocol, host) => {
     // Status Filter
     // -----------------------------
     if (status && status.toLowerCase() !== "all") {
-      userProjectWhere.status = status;
+      if (status.toLowerCase() === "proposal") {
+        projectWhere.isProposal = true; // filter on project, not userProject
+      } else {
+        userProjectWhere.status = status;
+      }
     }
 
     // -----------------------------

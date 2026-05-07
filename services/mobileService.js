@@ -144,54 +144,39 @@ const getProjectsByStatus = async (userId, query, protocol, host) => {
                 },
               ],
             },
+            {
+              model:db.attachments,
+              as:"attachment"
+            }
           ],
         },
       ],
       order: [["createdAt", "DESC"]],
     });
 console.log("projects------>",JSON.stringify(projects,null,4))
-    // -----------------------------
-    // Optimize Attachment Mapping
-    // -----------------------------
-    // projects.forEach((userProject) => {
-    //   const project = userProject.project;
-    //   if (!project?.projectMilestones?.length) return;
-
-    //   project.projectMilestones.forEach((milestone) => {
-    //     const imageAtt = [];
-    //     let audioAtt = null;
-    //     let videoAtt = null;
-
-    //     milestone.attachments?.forEach((att) => {
-    //       if (!att?.path) return;
-
-    //       const uploadIndex = att.path.indexOf("uploads");
-    //       if (uploadIndex === -1) return;
-
-    //       const publicUrl = `${BASE_URL}/${att.path
-    //         .substring(uploadIndex)
-    //         .replace(/\\/g, "/")}`;
-
-    //       if (att.attachmentType === "image") imageAtt.push(publicUrl);
-    //       if (att.attachmentType === "audio" && !audioAtt) audioAtt = publicUrl;
-    //       if (att.attachmentType === "video" && !videoAtt) videoAtt = publicUrl;
-    //     });
-
-    //     milestone.setDataValue("imageAtt", imageAtt);
-    //     milestone.setDataValue("audioAtt", audioAtt);
-    //     milestone.setDataValue("videoAtt", videoAtt);
-
-    //     delete milestone.dataValues.attachments;
-    //   });
-    // });
+  
 projects.forEach((userProject) => {
   const project = userProject.project;
+   if (project?.attachment?.path) {
+    const uploadIndex = project.attachment.path.indexOf("uploads");
+    if (uploadIndex !== -1) {
+      const publicUrl = `${BASE_URL}/${project.attachment.path
+        .substring(uploadIndex)
+        .replace(/\\/g, "/")}`;
+
+      project.setDataValue("videoAtt", publicUrl);
+    }
+  } else {
+    project.setDataValue("videoAtt", null);
+  }
+
+  delete project.dataValues.attachment;
   if (!project?.projectMilestones?.length) return;
 
   project.projectMilestones.forEach((milestone) => {
     const imageMap = {};
     const audioMap = {};
-    let videoAtt = null; // keep simple (NOT grouped)
+    //let videoAtt = null; // keep simple (NOT grouped)
 
     milestone.attachments?.forEach((att) => {
       if (!att?.path) return;
@@ -221,9 +206,9 @@ projects.forEach((userProject) => {
       }
 
       // ---------------- VIDEO (SIMPLE) ----------------
-      if (att.attachmentType === "video" && !videoAtt) {
-        videoAtt = publicUrl; // only first video
-      }
+      // if (att.attachmentType === "video" && !videoAtt) {
+      //   videoAtt = publicUrl; // only first video
+      // }
     });
 
     // 👉 convert maps to array format
@@ -410,8 +395,8 @@ const getAllAssignedProjects = async (userId, query, protocol, host) => {
 const uploadMilestoneFiles = async (files, body) => {
     const { projectId, milestoneId, milestoneStatus, lat, lng, progress } = body;
 
-    if (!projectId || !milestoneId)
-      return resNotFound(res, { message: "projectId and milestoneId are required" });
+    if (!projectId)
+      return resNotFound(res, { message: "projectId is required" });
 
     if (!files || Object.keys(files).length === 0)
       return resNotFound(res, { message: "No files uploaded" });
@@ -422,6 +407,8 @@ const uploadMilestoneFiles = async (files, body) => {
     // Prepare Attachments
     // -----------------------------
     if (files.image) {
+      if (!milestoneId)
+      return resNotFound(res, { message: "MilestoneId is required" });
       files.image.forEach((file) => {
         attachments.push({
           entityId:milestoneId,
@@ -435,6 +422,8 @@ const uploadMilestoneFiles = async (files, body) => {
     }
 
     if (files.audio?.[0]) {
+      if (!milestoneId)
+      return resNotFound(res, { message: "MilestoneId is required" });
       attachments.push({
           entityId:milestoneId,
           entityType: "audio",
@@ -447,7 +436,7 @@ const uploadMilestoneFiles = async (files, body) => {
 
     if (files.video?.[0]) {
       attachments.push({
-          entityId:milestoneId,
+          entityId:projectId,
           entityType: "video",
           attachmentType: "video",
           path: files.video?.[0].path,

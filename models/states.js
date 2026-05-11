@@ -25,6 +25,7 @@ module.exports = (sequelize, DataTypes) => {
                 allowNull: false,
                 unique: true
             },
+            stateCode: DataTypes.CHAR(2),
         },
         {
             sequelize,

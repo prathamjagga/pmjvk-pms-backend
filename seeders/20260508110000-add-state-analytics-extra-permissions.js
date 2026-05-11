@@ -29,6 +29,7 @@ module.exports = {
       { name: "Block Wise Project", slug: "block_wise_project_analytics" },
       { name: "Critical Projects", slug: "critical_projects_analytics" },
       { name: "Export Vouchers", slug: "export_vouchers_analytics" },
+      { name: "View Projects", slug: "view_projects_analytics" },
     ];
 
     const targetSlugs = targetPermissions.map(p => p.slug);
@@ -107,7 +108,7 @@ module.exports = {
 
     if (rolePermRecords.length > 0) {
       await queryInterface.bulkInsert("rolePermissions", rolePermRecords);
-      console.log(`Granted all 9 permissions to ${coreRoles.length} core roles.`);
+      console.log(`Granted all 10 permissions to ${coreRoles.length} core roles.`);
     }
   },
 
@@ -124,6 +125,7 @@ module.exports = {
       "block_wise_project_analytics",
       "critical_projects_analytics",
       "export_vouchers_analytics",
+      "view_projects_analytics",
     ];
 
     const [permRows] = await queryInterface.sequelize.query(
@@ -138,7 +140,7 @@ module.exports = {
       await queryInterface.sequelize.query(
         `DELETE FROM "appPermissions" WHERE "Id" IN ('${permIds.join("','")}')`
       );
-      console.log(`Removed the 9 state-analytics permissions.`);
+      console.log(`Removed the 10 state-analytics permissions.`);
     }
   },
 };

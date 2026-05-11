@@ -39,7 +39,7 @@ module.exports = (sequelize, DataTypes) => {
                     key: "Id",
                 },
             },
-            blockCode: DataTypes.INTEGER,
+            blockCode: DataTypes.CHAR(4),
             abpCode: DataTypes.STRING(10),
             totalMinorityPopulation: DataTypes.FLOAT,
             totalMinorityPercentage: DataTypes.FLOAT,

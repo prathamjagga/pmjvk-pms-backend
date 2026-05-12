@@ -21,14 +21,11 @@ module.exports = {
     // 2. Define new set of permissions (the only ones that should exist)
     const targetPermissions = [
       { name: "MileStones", slug: "milestones_analytics" },
-      { name: "Raised Vouchers", slug: "raised_vouchers_analytics" },
-      { name: "Add Vouchers", slug: "add_vouchers_analytics" },
       { name: "Project Cards", slug: "project_cards_analytics" },
       { name: "Unit Completion", slug: "unit_completion_analytics" },
       { name: "F&P Progress", slug: "fp_progress_analytics" },
       { name: "Block Wise Project", slug: "block_wise_project_analytics" },
       { name: "Critical Projects", slug: "critical_projects_analytics" },
-      { name: "Export Vouchers", slug: "export_vouchers_analytics" },
       { name: "View Projects", slug: "view_projects_analytics" },
     ];
 
@@ -108,7 +105,66 @@ module.exports = {
 
     if (rolePermRecords.length > 0) {
       await queryInterface.bulkInsert("rolePermissions", rolePermRecords);
-      console.log(`Granted all 10 permissions to ${coreRoles.length} core roles.`);
+      console.log(`Granted permissions to ${coreRoles.length} core roles.`);
+    }
+
+    // 6. Add Export Vouchers to Vouchers module
+    const [voucherModRows] = await queryInterface.sequelize.query(
+      `SELECT "Id" FROM "appModules" WHERE slug = 'vouchers' LIMIT 1`
+    );
+    if (voucherModRows.length > 0) {
+      const voucherModuleId = voucherModRows[0].Id;
+      const exportVoucherPerm = { name: "Export Vouchers", slug: "export_vouchers" };
+      
+      const [exVoucherPerm] = await queryInterface.sequelize.query(
+        `SELECT "Id" FROM "appPermissions" WHERE slug = '${exportVoucherPerm.slug}' LIMIT 1`
+      );
+
+      let voucherPermId;
+      if (exVoucherPerm.length > 0) {
+        voucherPermId = exVoucherPerm[0].Id;
+        console.log(`Permission "${exportVoucherPerm.slug}" already exists in vouchers.`);
+      } else {
+        voucherPermId = randomId();
+        await queryInterface.bulkInsert("appPermissions", [
+          {
+            Id: voucherPermId,
+            moduleId: voucherModuleId,
+            name: exportVoucherPerm.name,
+            slug: exportVoucherPerm.slug,
+            isActive: true,
+            createdAt: now,
+            updatedAt: now,
+          },
+        ]);
+        console.log(`Inserted permission "${exportVoucherPerm.slug}" into vouchers module.`);
+      }
+
+      // Grant to core roles
+      const voucherRolePermRecords = [];
+      for (const role of coreRoles) {
+        const [ex] = await queryInterface.sequelize.query(
+          `SELECT "Id" FROM "rolePermissions" 
+           WHERE "roleId" = '${role.Id}' AND "moduleId" = '${voucherModuleId}' AND "permissionId" = '${voucherPermId}'`
+        );
+        if (ex.length === 0) {
+          voucherRolePermRecords.push({
+            Id: randomId(),
+            roleId: role.Id,
+            moduleId: voucherModuleId,
+            permissionId: voucherPermId,
+            createdAt: now,
+            updatedAt: now,
+          });
+        }
+      }
+
+      if (voucherRolePermRecords.length > 0) {
+        await queryInterface.bulkInsert("rolePermissions", voucherRolePermRecords);
+        console.log(`Granted Export Vouchers permission to ${coreRoles.length} core roles.`);
+      }
+    } else {
+      console.warn('Module "vouchers" not found; skipping Export Vouchers permission.');
     }
   },
 
@@ -126,6 +182,7 @@ module.exports = {
       "critical_projects_analytics",
       "export_vouchers_analytics",
       "view_projects_analytics",
+      "export_vouchers",
     ];
 
     const [permRows] = await queryInterface.sequelize.query(

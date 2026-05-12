@@ -59,11 +59,23 @@ routes.get("/download/excel", authMiddleware, checkPermission("vouchers", "view_
 // Download vouchers in PDF format
 routes.get("/download/pdf", authMiddleware, checkPermission("vouchers", "view_vouchers"), voucherController.downloadVouchersPdf);
 
+// Submit multiple Draft vouchers in one call (must be before /:id routes)
+routes.post("/submit", authMiddleware, checkPermission("vouchers", "add_voucher"), voucherController.bulkSubmitVouchers);
+
 // Get a single voucher by ID
 routes.get("/:id", authMiddleware, checkPermission("vouchers", "view_vouchers"), voucherController.getVoucherById);
 
-// Update approval status
+// Submit a Draft voucher for approval (Draft → Submitted)
+routes.post("/:id/submit", authMiddleware, checkPermission("vouchers", "add_voucher"), voucherController.submitVoucher);
+
+// Update approval status (APPROVE / REJECT / QUERY)
 routes.put("/:id/action", authMiddleware, checkPermission("vouchers", "approve_reject_voucher"), voucherController.updateApprovalStatus);
+
+// Respond to a query raised by Ministry
+routes.post("/:id/query-response", authMiddleware, checkPermission("vouchers", "add_voucher"), voucherController.respondToQuery);
+
+// Full audit trail for a voucher
+routes.get("/:id/audit-trail", authMiddleware, checkPermission("vouchers", "view_vouchers"), voucherController.getAuditTrail);
 
 // Send to IFMIS
 routes.post("/send-to-ifmis", authMiddleware, checkPermission("vouchers", "send_to_ifmis"), voucherController.sendToIfmis);

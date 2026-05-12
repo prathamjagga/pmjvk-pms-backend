@@ -503,7 +503,7 @@ const updateProposalLatLng = async (body, res) => {
   if (!lat) return resErrorOccured(res, { message: "Latitude is required" });
   if (!lng) return resErrorOccured(res, { message: "Longitude is required" });
 
-  const project = await db.projects.findOne({ where: { id: projectId } });
+  const project = await db.projects.findOne({ where: { Id: projectId } });
   if (!project) return resErrorOccured(res, { message: "Project not found" });
 
   await project.update({ lat, lng });

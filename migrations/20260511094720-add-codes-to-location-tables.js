@@ -3,15 +3,21 @@
 /** @type {import('sequelize-cli').Migration} */
 module.exports = {
   async up(queryInterface, Sequelize) {
-    await queryInterface.addColumn('states', 'stateCode', {
-      type: Sequelize.CHAR(2),
-      allowNull: true,
-    });
+    const statesInfo = await queryInterface.describeTable('states');
+    if (!statesInfo.stateCode) {
+      await queryInterface.addColumn('states', 'stateCode', {
+        type: Sequelize.CHAR(2),
+        allowNull: true,
+      });
+    }
     
-    await queryInterface.addColumn('districts', 'districtCode', {
-      type: Sequelize.CHAR(3),
-      allowNull: true,
-    });
+    const districtsInfo = await queryInterface.describeTable('districts');
+    if (!districtsInfo.districtCode) {
+      await queryInterface.addColumn('districts', 'districtCode', {
+        type: Sequelize.CHAR(3),
+        allowNull: true,
+      });
+    }
 
     const tableInfo = await queryInterface.describeTable('blocks');
     if (tableInfo.blockCode) {
@@ -28,8 +34,15 @@ module.exports = {
   },
 
   async down(queryInterface, Sequelize) {
-    await queryInterface.removeColumn('states', 'stateCode');
-    await queryInterface.removeColumn('districts', 'districtCode');
+    const statesInfo = await queryInterface.describeTable('states');
+    if (statesInfo.stateCode) {
+      await queryInterface.removeColumn('states', 'stateCode');
+    }
+
+    const districtsInfo = await queryInterface.describeTable('districts');
+    if (districtsInfo.districtCode) {
+      await queryInterface.removeColumn('districts', 'districtCode');
+    }
     
     const tableInfo = await queryInterface.describeTable('blocks');
     if (tableInfo.blockCode) {

@@ -273,30 +273,180 @@ const getVoucherById = async (req, res) => {
   }
 };
 
+const bulkSubmitVouchers = async (req, res) => {
+  try {
+    const { voucherIds } = req.body;
+    const actorId = req?.user?.userId;
+
+    if (!voucherIds || !Array.isArray(voucherIds) || voucherIds.length === 0) {
+      return resReqError(res, "voucherIds must be a non-empty array");
+    }
+
+    const result = await voucherService.bulkSubmitVouchers(voucherIds, actorId);
+
+    // Fire notifications for every successfully submitted voucher (non-blocking)
+    for (const v of result.submitted) {
+      notificationService.createNotification({
+        userId: actorId,
+        title: "Voucher Submitted",
+        message: `Voucher ${v.voucherNumber} submitted for approval.`,
+        type: "VOUCHER_SUBMITTED",
+        entityType: "VOUCHER",
+        entityId: v.id,
+        meta: { currentStage: v.currentStage },
+        createdBy: actorId,
+        updatedBy: actorId,
+      }).catch((e) => console.error("Notification failed:", e));
+    }
+
+    return resFound(res, {
+      totalRequested: voucherIds.length,
+      totalSubmitted: result.submitted.length,
+      totalSkipped:   result.skipped.length,
+      totalFailed:    result.failed.length,
+      submitted: result.submitted,
+      skipped:   result.skipped,
+      failed:    result.failed,
+    });
+  } catch (error) {
+    console.error(error);
+    return resServerError(res, error);
+  }
+};
+
+const submitVoucher = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const actorId = req?.user?.userId;
+
+    const result = await voucherService.submitVoucher(id, actorId);
+    return resDocUpdated(res, { voucherId: id, status: result.status, currentStage: result.currentStage });
+  } catch (error) {
+    console.error(error);
+    const msg = error?.message || "";
+    if (msg === "Voucher not found")                   return resNotFound(res, msg);
+    if (msg.startsWith("Voucher cannot be submitted")) return resReqError(res, msg);
+    return resServerError(res, error);
+  }
+};
+
+const respondToQuery = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { level, response } = req.body;
+    const actorId = req?.user?.userId;
+
+    if (!level)    return resReqError(res, "level is required");
+    if (!response) return resReqError(res, "response text is required");
+
+    const result = await voucherService.respondToQuery(id, level, response, actorId);
+
+    const voucher = await db.vouchers.findByPk(id, {
+      attributes: ["voucherNumber", "status", "currentStage"],
+    });
+
+    try {
+      const notifyTargets = await db.users.findAll({
+        include: [{ model: db.roles, as: "role", where: { label: "Ministry" }, required: true }],
+        attributes: ["Id"],
+      });
+      for (const u of notifyTargets) {
+        await notificationService.createNotification({
+          userId: u.Id,
+          title: "Query Response Received",
+          message: `Response submitted for the query on voucher ${voucher?.voucherNumber} (${level}).`,
+          type: "QUERY_RESPONDED",
+          entityType: "VOUCHER",
+          entityId: id,
+          meta: { level, response: response.trim() },
+          createdBy: actorId,
+          updatedBy: actorId,
+        });
+      }
+    } catch (notificationError) {
+      console.error("Failed to send query-response notification:", notificationError);
+    }
+
+    return resReqProcessed(
+      res,
+      `Query response submitted for voucher ${voucher?.voucherNumber}. The voucher is now back under Ministry review at ${level}.`,
+      {
+        voucherId: id,
+        voucherNumber: voucher?.voucherNumber,
+        level,
+        approvalStatus: result.status,
+        voucherStatus: voucher?.status,
+        currentStage: voucher?.currentStage,
+        response: response.trim(),
+        respondedAt: result.queryRespondedAt,
+      }
+    );
+  } catch (error) {
+    console.error(error);
+    const msg = error?.message || "";
+    if (msg === "Voucher not found")        return resNotFound(res, msg);
+    if (msg === "Approval step not found")  return resNotFound(res, msg);
+    if (msg.startsWith("Cannot respond"))   return resReqError(res, msg);
+    if (msg.startsWith("Response text"))    return resReqError(res, msg);
+    return resServerError(res, error);
+  }
+};
+
+const getAuditTrail = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const logs = await db.ifmsAuditLogs.findAll({
+      where: { entityType: "VOUCHER", entityId: id },
+      include: [{ model: db.users, as: "actor", attributes: ["name"] }],
+      order: [["createdAt", "ASC"]],
+    });
+    // Also include approval-level events for this voucher's approval records
+    const approvalIds = (
+      await db.voucherApprovals.findAll({
+        where: { voucherId: id },
+        attributes: ["Id"],
+      })
+    ).map((a) => a.Id);
+
+    const approvalLogs = approvalIds.length
+      ? await db.ifmsAuditLogs.findAll({
+          where: { entityType: "APPROVAL", entityId: approvalIds },
+          include: [{ model: db.users, as: "actor", attributes: ["name"] }],
+          order: [["createdAt", "ASC"]],
+        })
+      : [];
+
+    const combined = [...logs, ...approvalLogs].sort(
+      (a, b) => new Date(a.createdAt) - new Date(b.createdAt)
+    );
+
+    return resFound(res, combined);
+  } catch (error) {
+    console.error(error);
+    return resServerError(res, error);
+  }
+};
+
 const updateApprovalStatus = async (req, res) => {
   try {
-    const { id } = req.params; // Voucher ID
+    const { id } = req.params;
     let { level, action, remarks } = req.body;
-    const approverId = req?.user?.userId; // Updated to use userId from token
-
-    if (!approverId) {
-      // Fallback for testing if auth middleware isn't fully set up yet, though ideally this should be enforced
-      // return resReqError(res, "User not authenticated");
-    }
+    const approverId = req?.user?.userId;
 
     // Map action to status
     let status;
     if (action === "APPROVE") {
       status = "Approved";
       if (!remarks) remarks = "Approved";
-    }
-    else if (action === "REJECT") {
+    } else if (action === "REJECT") {
       status = "Rejected";
-      if (!remarks) {
-        return resReqError(res, "Remarks are required for rejection");
-      }
+      if (!remarks) return resReqError(res, "Remarks are required for rejection");
+    } else if (action === "QUERY") {
+      status = "Query Raised";
+      if (!remarks) return resReqError(res, "Remarks (query text) are required when raising a query");
+    } else {
+      return resReqError(res, "Invalid action. Use APPROVE, REJECT, or QUERY");
     }
-    else return resReqError(res, "Invalid action");
 
     const result = await voucherService.processApproval(
       id,
@@ -548,7 +698,11 @@ module.exports = {
   getAllVouchers,
   raiseVoucher,
   getVoucherById,
+  bulkSubmitVouchers,
+  submitVoucher,
   updateApprovalStatus,
+  respondToQuery,
+  getAuditTrail,
   sendToIfmis,
   editVoucher,
   downloadVouchersExcel,

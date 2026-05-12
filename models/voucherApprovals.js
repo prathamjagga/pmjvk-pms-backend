@@ -30,6 +30,10 @@ module.exports = (sequelize, DataTypes) => {
       approvedBy: { type: DataTypes.STRING(15), allowNull: true },
       remarks: { type: DataTypes.TEXT, allowNull: true },
       actionDate: { type: DataTypes.DATEONLY, allowNull: true },
+      queryRaisedAt: { type: DataTypes.DATE, allowNull: true },
+      queriedBy: { type: DataTypes.STRING(15), allowNull: true },
+      queryResponse: { type: DataTypes.TEXT, allowNull: true },
+      queryRespondedAt: { type: DataTypes.DATE, allowNull: true },
     },
     {
       sequelize,

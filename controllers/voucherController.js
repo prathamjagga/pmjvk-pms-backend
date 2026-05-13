@@ -202,27 +202,28 @@ const getAllVouchers = async (req, res) => {
       };
     });
 
-    const countsWithData = result.counts.map(c => {
-      let filteredData = [];
-      if (c.name === 'Drafts') {
-        filteredData = transformedData.filter(v => v.status === 'Draft');
-      } else if (c.name === 'Submitted' || c.name === 'Received for Approval') {
-        filteredData = transformedData.filter(v => v.status === 'Submitted' || v.status === 'Pending');
-      } else if (c.name === 'Queries') {
-        filteredData = transformedData.filter(v => v.status === 'Query Raised');
-      }
-
-      return {
-        ...c,
-        data: filteredData
-      };
-    });
-
-    return resFound(res, {
-      data: countsWithData,
+    const responseData = {
+      drafts: {
+        count: result.counts.find(c => c.name === 'Drafts')?.count || 0,
+        data: transformedData.filter(v => v.status === 'Draft')
+      },
+      submitted: {
+        count: result.counts.find(c => c.name === 'Submitted')?.count || 0,
+        data: transformedData.filter(v => v.status === 'Submitted' || v.status === 'Pending')
+      },
+      requestedForApproval: {
+        count: result.counts.find(c => c.name === 'Received for Approval')?.count || 0,
+        data: transformedData.filter(v => v.status === 'Submitted' || v.status === 'Pending')
+      },
+      queries: {
+        count: result.counts.find(c => c.name === 'Queries')?.count || 0,
+        data: transformedData.filter(v => v.status === 'Query Raised')
+      },
       total: result.total,
-      page: result.page,
-    });
+      page: result.page
+    };
+
+    return resFound(res, responseData);
   } catch (error) {
     console.error(error);
     return resServerError(res, error);

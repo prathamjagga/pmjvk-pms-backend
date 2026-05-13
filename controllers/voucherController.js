@@ -219,10 +219,9 @@ const getAllVouchers = async (req, res) => {
     });
 
     return resFound(res, {
-      data: transformedData,
+      data: countsWithData,
       total: result.total,
       page: result.page,
-      counts: countsWithData,
     });
   } catch (error) {
     console.error(error);

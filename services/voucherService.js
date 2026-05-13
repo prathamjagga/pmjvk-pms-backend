@@ -524,10 +524,40 @@ class VoucherService {
       })
     );
 
+    const countsWhere = {};
+    if (projectId) countsWhere.projectId = projectId;
+    if (search) countsWhere.voucherNumber = { [db.Sequelize.Op.like]: `%${search}%` };
+
+    const statusCounts = await vouchers.findAll({
+      where: countsWhere,
+      attributes: ['status', [db.Sequelize.fn('COUNT', db.Sequelize.col('Id')), 'count']],
+      group: ['status']
+    });
+
+    const countsMap = {
+      Draft: 0,
+      Submitted: 0,
+      'Query Raised': 0
+    };
+
+    statusCounts.forEach(c => {
+      countsMap[c.status] = parseInt(c.get('count'), 10) || 0;
+    });
+
+    const submittedCount = (countsMap['Submitted'] || 0) + (countsMap['Pending'] || 0);
+
+    const dashboardCounts = [
+      { name: 'Drafts', count: countsMap['Draft'] || 0 },
+      { name: 'Submitted', count: submittedCount },
+      { name: 'Received for Approval', count: submittedCount }, 
+      { name: 'Queries', count: countsMap['Query Raised'] || 0 }
+    ];
+
     return {
       data: decryptedRows,
       total: count,
-      page: parseInt(page)
+      page: parseInt(page),
+      counts: dashboardCounts
     };
   }
 

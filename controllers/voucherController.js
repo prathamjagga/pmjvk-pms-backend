@@ -202,10 +202,27 @@ const getAllVouchers = async (req, res) => {
       };
     });
 
+    const countsWithData = result.counts.map(c => {
+      let filteredData = [];
+      if (c.name === 'Drafts') {
+        filteredData = transformedData.filter(v => v.status === 'Draft');
+      } else if (c.name === 'Submitted' || c.name === 'Received for Approval') {
+        filteredData = transformedData.filter(v => v.status === 'Submitted' || v.status === 'Pending');
+      } else if (c.name === 'Queries') {
+        filteredData = transformedData.filter(v => v.status === 'Query Raised');
+      }
+
+      return {
+        ...c,
+        data: filteredData
+      };
+    });
+
     return resFound(res, {
       data: transformedData,
       total: result.total,
       page: result.page,
+      counts: countsWithData,
     });
   } catch (error) {
     console.error(error);

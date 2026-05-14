@@ -172,20 +172,21 @@ const getAllVouchers = async (req, res) => {
     const transformedData = result.data.map((voucher) => {
       const approvalsMap = {};
       let remarks = null;
-      if (voucher.approvals) {
-        voucher.approvals.forEach((app) => {
-          approvalsMap[app.level] = app.status;
-          // Extract remarks if the voucher is rejected. 
-          // We look for the first rejection that isn't a system-generated "Process terminated" message.
-          if (voucher.status === 'Rejected' && app.status === 'Rejected' && !remarks && app.remarks && !app.remarks.includes("Process terminated")) {
-            remarks = app.remarks;
-          }
-        });
+        if (voucher.approvals) {
+          voucher.approvals.forEach((app) => {
+            approvalsMap[app.level] = app.status;
+            // Extract remarks if the voucher is rejected or query is raised.
+            if ((voucher.status === 'Rejected' || voucher.status === 'Query Raised') && 
+                (app.status === 'Rejected' || app.status === 'Query Raised') && 
+                !remarks && app.remarks && !app.remarks.includes("Process terminated")) {
+              remarks = app.remarks;
+            }
+          });
         
-        // Fallback: if it is rejected but we didn't find a non-system remark, just pick the first available rejection remark
-        if (voucher.status === 'Rejected' && !remarks) {
-          const rejectedStep = voucher.approvals.find(app => app.status === 'Rejected' && app.remarks);
-          if (rejectedStep) remarks = rejectedStep.remarks;
+        // Fallback: pick the first available remark for the active status
+        if ((voucher.status === 'Rejected' || voucher.status === 'Query Raised') && !remarks) {
+          const relevantStep = voucher.approvals.find(app => (app.status === 'Rejected' || app.status === 'Query Raised') && app.remarks);
+          if (relevantStep) remarks = relevantStep.remarks;
         }
       }
 
@@ -221,7 +222,7 @@ const getAllVouchers = async (req, res) => {
         createdDate: voucher.createdAt,
         updatedDate: voucher.updatedAt,
         status: voucher.status,
-        remarks: voucher.status === 'Rejected' ? remarks : null,
+        remarks: (voucher.status === 'Rejected' || voucher.status === 'Query Raised') ? remarks : null,
         attachment_url: attachment_url,
         netAmount: Number(voucher.netPayment || 0),
         approvals: approvalsMap,

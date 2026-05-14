@@ -225,6 +225,7 @@ const getAllVouchers = async (req, res) => {
         attachment_url: attachment_url,
         netAmount: Number(voucher.netPayment || 0),
         approvals: approvalsMap,
+        currentStage: voucher.currentStage,
       };
     });
 

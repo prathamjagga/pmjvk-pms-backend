@@ -436,14 +436,18 @@ class VoucherService {
     if (projectId) where.projectId = projectId;
     if (search) where.voucherNumber = { [db.Sequelize.Op.like]: `%${search}%` };
 
+    const andConditions = [];
+
     if (userId) {
       if (status === 'Draft') {
         where.createdBy = userId;
       } else if (!status) {
-        where[db.Sequelize.Op.or] = [
-          { status: { [db.Sequelize.Op.ne]: 'Draft' } },
-          { status: 'Draft', createdBy: userId }
-        ];
+        andConditions.push({
+          [db.Sequelize.Op.or]: [
+            { status: { [db.Sequelize.Op.ne]: 'Draft' } },
+            { status: 'Draft', createdBy: userId }
+          ]
+        });
       }
       
       const isIA = ['IA', 'Implementing Agency'].includes(userRole);
@@ -453,10 +457,24 @@ class VoucherService {
       if (isIA) {
         where.createdBy = userId;
       } else if (isDistrict && districtId) {
-        where['$project.districtId$'] = districtId;
+        andConditions.push({
+          [db.Sequelize.Op.or]: [
+            { '$project.districtId$': districtId },
+            { createdBy: userId }
+          ]
+        });
       } else if (isState && stateId) {
-        where['$project.stateId$'] = stateId;
+        andConditions.push({
+          [db.Sequelize.Op.or]: [
+            { '$project.stateId$': stateId },
+            { createdBy: userId }
+          ]
+        });
       }
+    }
+
+    if (andConditions.length > 0) {
+      where[db.Sequelize.Op.and] = andConditions;
     }
 
     const { count, rows } = await vouchers.findAndCountAll({
@@ -465,6 +483,7 @@ class VoucherService {
         {
           model: voucherApprovals,
           as: 'approvals',
+          separate: true,
           include: [{
             model: db.users,
             as: 'approver',
@@ -474,7 +493,7 @@ class VoucherService {
         {
           model: db.projects,
           as: 'project',
-          attributes: ['Id', 'projectName'],
+          attributes: ['Id', 'projectName', 'districtId', 'stateId', 'yearApproval'],
           include: [
             {
               model: db.districts,
@@ -501,7 +520,8 @@ class VoucherService {
         },
         {
           model: attachments,
-          as: 'attachments'
+          as: 'attachments',
+          separate: true
         }
       ],
       order: [['createdAt', 'DESC']],
@@ -551,6 +571,7 @@ class VoucherService {
     if (projectId) countsWhere.projectId = projectId;
     if (search) countsWhere.voucherNumber = { [db.Sequelize.Op.like]: `%${search}%` };
 
+    const countsAndConditions = [];
     if (userId) {
       const isIA = ['IA', 'Implementing Agency'].includes(userRole);
       const isState = ['State', 'Test Admin', 'SA', 'State Agency'].includes(userRole);
@@ -559,17 +580,33 @@ class VoucherService {
       if (isIA) {
         countsWhere.createdBy = userId;
       } else {
-        countsWhere[db.Sequelize.Op.or] = [
-          { status: { [db.Sequelize.Op.ne]: 'Draft' } },
-          { status: 'Draft', createdBy: userId }
-        ];
+        countsAndConditions.push({
+          [db.Sequelize.Op.or]: [
+            { status: { [db.Sequelize.Op.ne]: 'Draft' } },
+            { status: 'Draft', createdBy: userId }
+          ]
+        });
 
         if (isDistrict && districtId) {
-          countsWhere['$project.districtId$'] = districtId;
+          countsAndConditions.push({
+            [db.Sequelize.Op.or]: [
+              { '$project.districtId$': districtId },
+              { createdBy: userId }
+            ]
+          });
         } else if (isState && stateId) {
-          countsWhere['$project.stateId$'] = stateId;
+          countsAndConditions.push({
+            [db.Sequelize.Op.or]: [
+              { '$project.stateId$': stateId },
+              { createdBy: userId }
+            ]
+          });
         }
       }
+    }
+
+    if (countsAndConditions.length > 0) {
+      countsWhere[db.Sequelize.Op.and] = countsAndConditions;
     }
 
     const statusCounts = await vouchers.findAll({
@@ -599,7 +636,7 @@ class VoucherService {
       data: decryptedRows,
       total: count,
       page: parseInt(page),
-      counts: dashboardCounts
+      counts: countsList
     };
   }
 

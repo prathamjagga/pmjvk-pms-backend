@@ -133,6 +133,16 @@ const raiseVoucher = async (req, res) => {
 
 const getAllVouchers = async (req, res) => {
   try {
+    const userId = req?.user?.userId;
+    let userRole = "";
+    if (userId) {
+      const user = await db.users.findOne({
+        where: { Id: userId },
+        include: [{ model: db.roles, as: "role" }],
+      });
+      userRole = user?.role?.label || user?.role?.name || "";
+    }
+
     const { page, limit, search, status, projectId } = req.query;
     const result = await voucherService.getAllVouchers({
       page,
@@ -140,6 +150,8 @@ const getAllVouchers = async (req, res) => {
       search,
       status,
       projectId,
+      userId,
+      userRole,
     });
 
     // Transform the data to match frontend requirements

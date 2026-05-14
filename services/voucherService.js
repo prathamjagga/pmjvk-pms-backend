@@ -428,13 +428,29 @@ class VoucherService {
    * @returns {Promise<Array<vouchers>>} List of vouchers
    */
   async getAllVouchers(query) {
-    const { page = 1, limit = 10, search, status, projectId } = query;
+    const { page = 1, limit = 10, search, status, projectId, userId, userRole } = query;
     const offset = (page - 1) * limit;
 
     const where = {};
     if (status) where.status = status;
     if (projectId) where.projectId = projectId;
     if (search) where.voucherNumber = { [db.Sequelize.Op.like]: `%${search}%` };
+
+    if (userId) {
+      if (status === 'Draft') {
+        where.createdBy = userId;
+      } else if (!status) {
+        where[db.Sequelize.Op.or] = [
+          { status: { [db.Sequelize.Op.ne]: 'Draft' } },
+          { status: 'Draft', createdBy: userId }
+        ];
+      }
+      
+      const isIA = ['IA', 'Implementing Agency'].includes(userRole);
+      if (isIA) {
+        where.createdBy = userId;
+      }
+    }
 
     const { count, rows } = await vouchers.findAndCountAll({
       where,
@@ -527,6 +543,18 @@ class VoucherService {
     const countsWhere = {};
     if (projectId) countsWhere.projectId = projectId;
     if (search) countsWhere.voucherNumber = { [db.Sequelize.Op.like]: `%${search}%` };
+
+    if (userId) {
+      const isIA = ['IA', 'Implementing Agency'].includes(userRole);
+      if (isIA) {
+        countsWhere.createdBy = userId;
+      } else {
+        countsWhere[db.Sequelize.Op.or] = [
+          { status: { [db.Sequelize.Op.ne]: 'Draft' } },
+          { status: 'Draft', createdBy: userId }
+        ];
+      }
+    }
 
     const statusCounts = await vouchers.findAll({
       where: countsWhere,

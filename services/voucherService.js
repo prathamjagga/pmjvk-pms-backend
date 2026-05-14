@@ -428,7 +428,7 @@ class VoucherService {
    * @returns {Promise<Array<vouchers>>} List of vouchers
    */
   async getAllVouchers(query) {
-    const { page = 1, limit = 10, search, status, projectId, userId, userRole } = query;
+    const { page = 1, limit = 10, search, status, projectId, userId, userRole, districtId, stateId } = query;
     const offset = (page - 1) * limit;
 
     const where = {};
@@ -447,8 +447,15 @@ class VoucherService {
       }
       
       const isIA = ['IA', 'Implementing Agency'].includes(userRole);
+      const isState = ['State', 'Test Admin', 'SA', 'State Agency'].includes(userRole);
+      const isDistrict = ['District', 'DA', 'District Agency'].includes(userRole);
+
       if (isIA) {
         where.createdBy = userId;
+      } else if (isDistrict && districtId) {
+        where['$project.districtId$'] = districtId;
+      } else if (isState && stateId) {
+        where['$project.stateId$'] = stateId;
       }
     }
 
@@ -546,6 +553,9 @@ class VoucherService {
 
     if (userId) {
       const isIA = ['IA', 'Implementing Agency'].includes(userRole);
+      const isState = ['State', 'Test Admin', 'SA', 'State Agency'].includes(userRole);
+      const isDistrict = ['District', 'DA', 'District Agency'].includes(userRole);
+
       if (isIA) {
         countsWhere.createdBy = userId;
       } else {
@@ -553,33 +563,37 @@ class VoucherService {
           { status: { [db.Sequelize.Op.ne]: 'Draft' } },
           { status: 'Draft', createdBy: userId }
         ];
+
+        if (isDistrict && districtId) {
+          countsWhere['$project.districtId$'] = districtId;
+        } else if (isState && stateId) {
+          countsWhere['$project.stateId$'] = stateId;
+        }
       }
     }
 
     const statusCounts = await vouchers.findAll({
       where: countsWhere,
-      attributes: ['status', [db.Sequelize.fn('COUNT', db.Sequelize.col('Id')), 'count']],
-      group: ['status']
+      include: [
+        {
+          model: db.projects,
+          as: 'project',
+          attributes: []
+        }
+      ],
+      attributes: [
+        'status', 
+        'currentStage', 
+        [db.Sequelize.fn('COUNT', db.Sequelize.col('vouchers.Id')), 'count']
+      ],
+      group: ['vouchers.status', 'vouchers.currentStage']
     });
 
-    const countsMap = {
-      Draft: 0,
-      Submitted: 0,
-      'Query Raised': 0
-    };
-
-    statusCounts.forEach(c => {
-      countsMap[c.status] = parseInt(c.get('count'), 10) || 0;
-    });
-
-    const submittedCount = (countsMap['Submitted'] || 0) + (countsMap['Pending'] || 0);
-
-    const dashboardCounts = [
-      { name: 'Drafts', count: countsMap['Draft'] || 0 },
-      { name: 'Submitted', count: submittedCount },
-      { name: 'Received for Approval', count: submittedCount }, 
-      { name: 'Queries', count: countsMap['Query Raised'] || 0 }
-    ];
+    const countsList = statusCounts.map(c => ({
+      status: c.status,
+      currentStage: c.currentStage,
+      count: parseInt(c.get('count'), 10) || 0
+    }));
 
     return {
       data: decryptedRows,

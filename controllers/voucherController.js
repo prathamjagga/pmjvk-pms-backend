@@ -135,13 +135,25 @@ const getAllVouchers = async (req, res) => {
   try {
     const userId = req?.user?.userId;
     let userRole = "";
+    let districtId = null;
+    let stateId = null;
     if (userId) {
       const user = await db.users.findOne({
         where: { Id: userId },
         include: [{ model: db.roles, as: "role" }],
       });
       userRole = user?.role?.label || user?.role?.name || "";
+      districtId = user?.districtId || null;
+      stateId = user?.stateId || null;
     }
+
+    let myLevel = null;
+    const isState = ['State', 'Test Admin', 'SA', 'State Agency'].includes(userRole);
+    const isDistrict = ['District', 'DA', 'District Agency'].includes(userRole);
+    const isMinistry = ['Ministry', 'MA', 'Ministry Agency'].includes(userRole);
+    if (isState) myLevel = 'L2';
+    else if (isDistrict) myLevel = 'L1';
+    else if (isMinistry) myLevel = 'L3';
 
     const { page, limit, search, status, projectId } = req.query;
     const result = await voucherService.getAllVouchers({
@@ -152,6 +164,8 @@ const getAllVouchers = async (req, res) => {
       projectId,
       userId,
       userRole,
+      districtId,
+      stateId
     });
 
     // Transform the data to match frontend requirements
@@ -214,21 +228,41 @@ const getAllVouchers = async (req, res) => {
       };
     });
 
+    let draftsCount = 0;
+    let submittedCount = 0;
+    let requestedCount = 0;
+    let queriesCount = 0;
+
+    if (result.counts && Array.isArray(result.counts)) {
+      result.counts.forEach(c => {
+        const cStatus = c.status;
+        const stage = c.currentStage;
+        const count = c.count;
+
+        if (cStatus === 'Draft') draftsCount += count;
+        else if (cStatus === 'Query Raised') queriesCount += count;
+        else if (cStatus === 'Submitted' || cStatus === 'Pending') {
+          if (stage === myLevel) requestedCount += count;
+          else submittedCount += count;
+        }
+      });
+    }
+
     const responseData = {
       drafts: {
-        count: result.counts.find(c => c.name === 'Drafts')?.count || 0,
+        count: draftsCount,
         data: transformedData.filter(v => v.status === 'Draft')
       },
       submitted: {
-        count: result.counts.find(c => c.name === 'Submitted')?.count || 0,
-        data: transformedData.filter(v => v.status === 'Submitted' || v.status === 'Pending')
+        count: submittedCount,
+        data: transformedData.filter(v => (v.status === 'Submitted' || v.status === 'Pending') && v.currentStage !== myLevel)
       },
       requestedForApproval: {
-        count: result.counts.find(c => c.name === 'Received for Approval')?.count || 0,
-        data: transformedData.filter(v => v.status === 'Submitted' || v.status === 'Pending')
+        count: requestedCount,
+        data: transformedData.filter(v => (v.status === 'Submitted' || v.status === 'Pending') && v.currentStage === myLevel)
       },
       queries: {
-        count: result.counts.find(c => c.name === 'Queries')?.count || 0,
+        count: queriesCount,
         data: transformedData.filter(v => v.status === 'Query Raised')
       },
       total: result.total,

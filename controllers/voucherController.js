@@ -150,7 +150,7 @@ const getAllVouchers = async (req, res) => {
     let myLevel = null;
     const isState = ['State', 'Test Admin', 'SA', 'State Agency'].includes(userRole);
     const isDistrict = ['District', 'DA', 'District Agency'].includes(userRole);
-    const isMinistry = ['Ministry', 'MA', 'Ministry Agency'].includes(userRole);
+    const isMinistry = ['Ministry', 'MA', 'Ministry Agency', 'Ministry Admin'].includes(userRole);
     if (isState) myLevel = 'L2';
     else if (isDistrict) myLevel = 'L1';
     else if (isMinistry) myLevel = 'L3';

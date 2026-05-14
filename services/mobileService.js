@@ -242,7 +242,7 @@ projects.forEach((userProject) => {
       status: status || "All",
       sectorId: sectorId || null,
       projectUniqueId: projectUniqueId || null,
-      year: year || null,
+      // year: year || null,
       projects,
     };
 };

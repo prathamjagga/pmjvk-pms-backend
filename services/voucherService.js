@@ -456,7 +456,10 @@ class VoucherService {
 
       if (isIA) {
         where.createdBy = userId;
-      } else if (isDistrict && districtId) {
+      } 
+      // TEMPORARILY DISABLED GEOGRAPHIC SCOPING FOR DEV TESTING
+      /*
+      else if (isDistrict && districtId) {
         andConditions.push({
           [db.Sequelize.Op.or]: [
             { '$project.districtId$': districtId },
@@ -471,6 +474,7 @@ class VoucherService {
           ]
         });
       }
+      */
     }
 
     if (andConditions.length > 0) {
@@ -587,6 +591,8 @@ class VoucherService {
           ]
         });
 
+        // TEMPORARILY DISABLED GEOGRAPHIC SCOPING FOR DEV TESTING
+        /*
         if (isDistrict && districtId) {
           countsAndConditions.push({
             [db.Sequelize.Op.or]: [
@@ -602,6 +608,7 @@ class VoucherService {
             ]
           });
         }
+        */
       }
     }
 

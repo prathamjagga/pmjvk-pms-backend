@@ -79,7 +79,7 @@ const getDashboardData = async (userId) => {
 
 const getProjectsByStatus = async (userId, query, protocol, host) => {
     
-    const { status, geoTagged, sectorId, projectUniqueId, year } = query;
+    const { status, geoTagged, sectorId, projectUniqueId, yearId } = query;
 
     if (!userId) return resReqError(res, "User not authenticated");
 
@@ -115,6 +115,12 @@ const getProjectsByStatus = async (userId, query, protocol, host) => {
     if (sectorId) {
       projectWhere.sectorId = sectorId;
     }
+    // -----------------------------
+    // year Filter (ONLY FILTER, NOT INCLUDE)
+    // -----------------------------
+    if (yearId) {
+      projectWhere.yearApproval = yearId;
+    }
 
     // -----------------------------
     // Project Unique ID Filter
@@ -122,14 +128,6 @@ const getProjectsByStatus = async (userId, query, protocol, host) => {
     if (projectUniqueId) {
       projectWhere.projectUniqueId = projectUniqueId;
     }
-
-    // -----------------------------
-    // Year Filter (Direct Column)
-    // -----------------------------
-    if (year) {
-      projectWhere.year = year;
-    }
-
     const projects = await db.userProjects.findAll({
       where: userProjectWhere,
       include: [

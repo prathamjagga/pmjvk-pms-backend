@@ -3,7 +3,8 @@ const db = require("../models");
 const { Op } = require("sequelize");
 const { resFound, resNotFound, resErrorOccured } = require("../utils/response");
 
-const getDashboardData = async (userId) => {
+const 
+getDashboardData = async (userId) => {
     // Total Assigned (All records of user)
     const totalAssigned = await db.userProjects.count({
         where: { userId },
@@ -60,11 +61,25 @@ const getDashboardData = async (userId) => {
     });
 
     // Fetch user object
-    const user = await db.users.findOne({
+    const userData = await db.users.findOne({
         where: { Id: userId },
-        attributes: { exclude: ["password"] }, // optional security
+        attributes: { exclude: ["passwordHash"] }, // optional security
     });
-
+  const user = decryptUserFieldsForResponse({
+      Id: userData.Id,
+      firstName: userData.firstName,
+      lastName: userData.lastName,
+      name: userData.name,
+      username: userData.username,
+      email: userData.email,
+      phoneNumber: userData.phoneNumber,
+      isActive: userData.isActive,
+      roleId: userData.roleId,
+      stateId: userData.stateId,
+      districtId: userData.districtId,
+      blockId: userData.blockId,
+      profilePath:userData.profilePath,
+    });
     return {
         user,
         totalAssigned,

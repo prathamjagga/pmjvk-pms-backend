@@ -8,7 +8,7 @@ const {
 } = require("../utils/crypto");
 const userService = require("./userService");
 const 
-getDashboardData = async (userId) => {
+getDashboardData = async (req,userId) => {
 
   const baseUrl = `${req.protocol}://${req.get("host")}`;
     // Total Assigned (All records of user)

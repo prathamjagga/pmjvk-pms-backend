@@ -96,6 +96,15 @@ getDashboardData = async (userId) => {
     };
 };
 
+const SENSITIVE_USER_FIELDS = [
+  "firstName",
+  "lastName",
+  "name",
+  "email",
+  "phoneNumber",
+  "username"
+];
+
 const decryptUserFieldsForResponse = async (userRecord) => {
   const userData = userRecord?.toJSON ? userRecord.toJSON() : { ...userRecord };
 

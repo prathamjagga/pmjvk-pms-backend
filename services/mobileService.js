@@ -2,7 +2,11 @@ const db = require("../models");
 //const db = require("../db/index2");
 const { Op } = require("sequelize");
 const { resFound, resNotFound, resErrorOccured } = require("../utils/response");
-
+const {
+  encryptStringWithPublicKey,
+  decryptStringWithPrivateKey,
+} = require("../utils/crypto");
+const userService = require("./userService");
 const 
 getDashboardData = async (userId) => {
     // Total Assigned (All records of user)
@@ -90,6 +94,28 @@ getDashboardData = async (userId) => {
         geoTagged,
         nonGeoTagged,
     };
+};
+
+const decryptUserFieldsForResponse = async (userRecord) => {
+  const userData = userRecord?.toJSON ? userRecord.toJSON() : { ...userRecord };
+
+  for (const field of SENSITIVE_USER_FIELDS) {
+    const encryptedValue = userData[field];
+    if (!encryptedValue) {
+      continue;
+    }
+
+    try {
+      userData[field] = await decryptStringWithPrivateKey(
+        String(encryptedValue),
+        process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
+      );
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  return userData;
 };
 
 const getProjectsByStatus = async (userId, query, protocol, host) => {

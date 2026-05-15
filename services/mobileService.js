@@ -9,6 +9,8 @@ const {
 const userService = require("./userService");
 const 
 getDashboardData = async (userId) => {
+
+  const baseUrl = `${req.protocol}://${req.get("host")}`;
     // Total Assigned (All records of user)
     const totalAssigned = await db.userProjects.count({
         where: { userId },
@@ -69,21 +71,29 @@ getDashboardData = async (userId) => {
         where: { Id: userId },
         attributes: { exclude: ["passwordHash"] }, // optional security
     });
-  const user = await decryptUserFieldsForResponse({
-      Id: userData.Id,
-      firstName: userData.firstName,
-      lastName: userData.lastName,
-      name: userData.name,
-      username: userData.username,
-      email: userData.email,
-      phoneNumber: userData.phoneNumber,
-      isActive: userData.isActive,
-      roleId: userData.roleId,
-      stateId: userData.stateId,
-      districtId: userData.districtId,
-      blockId: userData.blockId,
-      profilePath:userData.profilePath,
-    });
+
+    const profilePath = userData.profilePath
+    ? userData.profilePath.replace(
+        "/home/sadmin/pmjvk-pms-backend",
+        baseUrl
+      )
+    : null;
+    
+     const user = await decryptUserFieldsForResponse({
+            Id: userData.Id,
+            firstName: userData.firstName,
+            lastName: userData.lastName,
+            name: userData.name,
+            username: userData.username,
+            email: userData.email,
+            phoneNumber: userData.phoneNumber,
+            isActive: userData.isActive,
+            roleId: userData.roleId,
+            stateId: userData.stateId,
+            districtId: userData.districtId,
+            blockId: userData.blockId,
+            profilePath,
+          });
     return {
         user,
         totalAssigned,

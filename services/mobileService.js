@@ -69,7 +69,7 @@ getDashboardData = async (userId) => {
         where: { Id: userId },
         attributes: { exclude: ["passwordHash"] }, // optional security
     });
-  const user = decryptUserFieldsForResponse({
+  const user = await decryptUserFieldsForResponse({
       Id: userData.Id,
       firstName: userData.firstName,
       lastName: userData.lastName,

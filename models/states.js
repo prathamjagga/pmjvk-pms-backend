@@ -26,6 +26,8 @@ module.exports = (sequelize, DataTypes) => {
                 unique: true
             },
             stateCode: DataTypes.CHAR(2),
+            lat: DataTypes.DECIMAL(9, 6),
+            lng: DataTypes.DECIMAL(9, 6),
         },
         {
             sequelize,

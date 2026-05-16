@@ -40,9 +40,94 @@ const getHomepageData = async (req, res) => {
   }
 };
 
+const getPmjvkDashboard = async (req, res) => {
+  try {
+    const { stateId, districtId, year, status, aspirationalBlock } = req.query;
+    const data = await dashboardService.getPmjvkDashboard({
+      stateId,
+      districtId,
+      year,
+      status,
+      aspirationalBlock,
+    });
+    return resFound(res, data);
+  } catch (error) {
+    if (error.statusCode === 400) {
+      return resReqError(res, error.message);
+    }
+    return resServerError(res, error);
+  }
+};
+
+const getPmjvkDashboardHeaderData = async (req, res) => {
+  try {
+    const { stateId, year } = req.query;
+    const data = await dashboardService.getPmjvkDashboardHeaderData({
+      stateId,
+      year,
+    });
+    return resFound(res, data);
+  } catch (error) {
+    return resServerError(res, error);
+  }
+};
+
+const getPmjvkStatewiseStatusCounts = async (req, res) => {
+  try {
+    const data = await dashboardService.getPmjvkStatewiseStatusCounts();
+    return resFound(res, data);
+  } catch (error) {
+    return resServerError(res, error);
+  }
+};
+
+const getPmjvkStatewiseAspirationalBlockCounts = async (req, res) => {
+  try {
+    const data =
+      await dashboardService.getPmjvkStatewiseAspirationalBlockCounts();
+    return resFound(res, data);
+  } catch (error) {
+    return resServerError(res, error);
+  }
+};
+
+const getPmjvkStatewiseCentralRelease = async (req, res) => {
+  try {
+    const data = await dashboardService.getPmjvkStatewiseCentralRelease();
+    return resFound(res, data);
+  } catch (error) {
+    return resServerError(res, error);
+  }
+};
+
+const getPmjvkStatewiseUtilization = async (req, res) => {
+  try {
+    const data = await dashboardService.getPmjvkStatewiseUtilization();
+    return resFound(res, data);
+  } catch (error) {
+    return resServerError(res, error);
+  }
+};
+
+const getPmjvkYearwiseStatusCounts = async (req, res) => {
+  try {
+    const data = await dashboardService.getPmjvkYearwiseStatusCounts();
+    return resFound(res, data);
+  } catch (error) {
+    return resServerError(res, error);
+  }
+};
+
 module.exports = {
   getDashboard,
   getFinancialSummary,
   getProjectTypeStateSummary,
   getHomepageData,
+  getPmjvkDashboard,
+  getPmjvkDashboardHeaderData,
+  getPmjvkStatewiseStatusCounts,
+  getPmjvkYearwiseStatusCounts,
+  getPmjvkStatewiseAspirationalBlockCounts,
+  getPmjvkStatewiseCentralRelease,
+  getPmjvkStatewiseUtilization,
 };

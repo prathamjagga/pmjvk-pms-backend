@@ -260,9 +260,514 @@ const getSectorDistribution = async () => {
   });
 };
 
+const VALID_PMJVK_STATUSES = [
+  "Completed",
+  "WIP",
+  "All",
+  "Not Started",
+  "Overdue",
+];
+
+const hasFilterValue = (value) =>
+  value !== undefined && value !== null && String(value).trim() !== "";
+
+
+const getPmjvkDashboard = async (filters = {}) => {
+  const { stateId, districtId, year, status, aspirationalBlock } = filters;
+
+  if (hasFilterValue(status) && !VALID_PMJVK_STATUSES.includes(status)) {
+    const error = new Error(
+      `Invalid status. Allowed values: ${VALID_PMJVK_STATUSES.join(", ")}`
+    );
+    error.statusCode = 400;
+    throw error;
+  }
+
+  let query = `
+    SELECT 
+      COUNT(p."Id") AS "totalProjects",
+      COALESCE(SUM(unit_counts.cnt), 0) AS "totalUnits",
+      COALESCE(SUM(CASE WHEN p."infrastructureType" = 'infra' THEN unit_counts.cnt ELSE 0 END), 0) AS "infraUnits",
+      COALESCE(SUM(CASE WHEN p."infrastructureType" = 'non-infra' THEN unit_counts.cnt ELSE 0 END), 0) AS "nonInfraUnits",
+      COALESCE(SUM(pfd."totalProjectCost"), 0) AS "totalProjectCostSum",
+      COALESCE(SUM(CASE WHEN p."infrastructureType" = 'infra' THEN pfd."totalProjectCost" ELSE 0 END), 0) AS "totalInfraProjectCostSum",
+      COALESCE(SUM(CASE WHEN p."infrastructureType" = 'non-infra' THEN pfd."totalProjectCost" ELSE 0 END), 0) AS "totalNonInfraProjectCostSum",
+      COALESCE(SUM(pfd."centralSupport"), 0) AS "totalCentralSupport",
+      COALESCE(SUM(pfd."stateSupport"), 0) AS "totalStateSupport",
+      COALESCE(SUM(pfd."total_central_release"), 0) AS "totalCentralShareReleased",
+      COALESCE(SUM(pfd."totalCentralUcReceived"), 0) AS "totalCentralUcReceived",
+      COALESCE(SUM(pfd."totalStateUcReceived"), 0) AS "totalStateUcReceived",
+      COALESCE(SUM(COALESCE(pfd."totalCentralUcReceived", 0) + COALESCE(pfd."totalStateUcReceived", 0)), 0) AS "total_uc_received"
+    FROM projects p
+    LEFT JOIN "projectFinancialDetails" pfd ON pfd."projectId" = p."Id"
+    LEFT JOIN (
+      SELECT "projectId", COUNT(*) as cnt 
+      FROM "projectUnitDetails" 
+      GROUP BY "projectId"
+    ) unit_counts ON unit_counts."projectId" = p."Id"
+  `;
+
+  const whereConditions = [];
+  const replacements = {};
+
+  let filterJoins = `
+    LEFT JOIN blocks b_join ON b_join."Id" = p."blockId"
+    LEFT JOIN districts d_join ON d_join."Id" = b_join."districtId"
+    LEFT JOIN states s_join ON s_join."Id" = d_join."stateId"
+  `;
+
+  if (aspirationalBlock === "true") {
+    filterJoins += ` INNER JOIN blocks b_asp ON b_asp."Id" = p."blockId" AND b_asp."isAspirationalBlock" = true `;
+  }
+
+  if (hasFilterValue(stateId)) {
+    whereConditions.push(`d_join."stateId" = :stateId`);
+    replacements.stateId = stateId;
+  }
+
+  if (hasFilterValue(districtId)) {
+    whereConditions.push(`p."districtId" = :districtId`);
+    replacements.districtId = districtId;
+  }
+
+  if (hasFilterValue(year)) {
+    whereConditions.push(`p."ec_meeting_date" BETWEEN :yearStart AND :yearEnd`);
+    replacements.yearStart = `${year}-01-01`;
+    replacements.yearEnd = `${year}-12-31`;
+  }
+
+  if (hasFilterValue(status) && status !== "All") {
+    if (status === "Completed") {
+      whereConditions.push(`p."status" IN ('Complete', 'Completed')`);
+    } else if (status === "WIP") {
+      whereConditions.push(`p."status" = 'In Progress'`);
+    } else {
+      whereConditions.push(`p."status" = :status`);
+      replacements.status = status;
+    }
+  }
+
+  query += filterJoins;
+  if (whereConditions.length > 0) {
+    query += ` WHERE ${whereConditions.join(" AND ")} `;
+  }
+
+  let sectorQuery = `
+    SELECT 
+      s."Id" AS "sectorId",
+      s."name" AS "sectorName",
+      COUNT(p."Id") AS "totalProjects",
+      COALESCE(SUM(pfd."centralSupport"), 0) AS "centralSupportSum",
+      COALESCE(SUM(pfd."totalCentralUcReceived"), 0) AS "totalCentralUcReceivedSum",
+      COALESCE(SUM(m.total_m), 0) AS "totalMilestones",
+      COALESCE(SUM(m.total_p), 0) AS "totalMilestoneProgress"
+    FROM sectors s
+    JOIN projects p ON p."sectorId" = s."Id"
+    LEFT JOIN "projectFinancialDetails" pfd ON pfd."projectId" = p."Id"
+    LEFT JOIN (
+      SELECT pm."projectId", COUNT(pm."Id") AS total_m, SUM(COALESCE(pm."progress", 0)) AS total_p
+      FROM "projectMilestones" pm
+      GROUP BY pm."projectId"
+    ) m ON m."projectId" = p."Id"
+    ${filterJoins}
+  `;
+
+  if (whereConditions.length > 0) {
+    sectorQuery += ` WHERE ${whereConditions.join(" AND ")} `;
+  }
+  sectorQuery += ` GROUP BY s."Id", s."name" `;
+
+  let listQuery = `
+    SELECT 
+      p."Id" AS "projectId",
+      p."projectName",
+      b_join."name" AS "projectBlockName",
+      d_join."name" AS "projectDistrictName",
+      s_join."name" AS "projectStateName",
+      pfd."totalProjectCost",
+      b_join."lat" AS "projectLat",
+      b_join."lng" AS "projectLong"
+    FROM projects p
+    LEFT JOIN "projectFinancialDetails" pfd ON pfd."projectId" = p."Id"
+    ${filterJoins}
+  `;
+
+  if (whereConditions.length > 0) {
+    listQuery += ` WHERE ${whereConditions.join(" AND ")} `;
+  }
+
+  let blocksQuery = `
+    SELECT 
+      b_join."Id" AS "blockId",
+      b_join."name" AS "blockName",
+      d_join."name" AS "districtName",
+      s_join."name" AS "stateName",
+      b_join."lat" AS "blockLat",
+      b_join."lng" AS "blockLong",
+      COUNT(p."Id") AS "totalProjects",
+      SUM(CASE WHEN p."status" IN ('Complete', 'Completed') THEN 1 ELSE 0 END) AS "totalCompletedProjects"
+    FROM projects p
+    ${filterJoins}
+  `;
+
+  if (whereConditions.length > 0) {
+    blocksQuery += ` WHERE ${whereConditions.join(" AND ")} `;
+  }
+  blocksQuery += ` GROUP BY b_join."Id", b_join."name", d_join."name", s_join."name", b_join."lat", b_join."lng" `;
+
+  const [[summary], sectorResults, listResults, blocksResults] = await Promise.all([
+    db.sequelize.query(query, {
+      replacements,
+      type: db.Sequelize.QueryTypes.SELECT,
+    }),
+    db.sequelize.query(sectorQuery, {
+      replacements,
+      type: db.Sequelize.QueryTypes.SELECT,
+    }),
+    db.sequelize.query(listQuery, {
+      replacements,
+      type: db.Sequelize.QueryTypes.SELECT,
+    }),
+    db.sequelize.query(blocksQuery, {
+      replacements,
+      type: db.Sequelize.QueryTypes.SELECT,
+    }),
+  ]);
+
+  const allProjectsCount = Number(summary?.totalProjects || 0);
+
+  const sectorWiseProgress = (sectorResults || []).map((s) => {
+    const totalProjects = Number(s.totalProjects || 0);
+    const centralSupportSum = Number(s.centralSupportSum || 0);
+    const totalCentralUcReceivedSum = Number(s.totalCentralUcReceivedSum || 0);
+    const totalMilestones = Number(s.totalMilestones || 0);
+    const totalMilestoneProgress = Number(s.totalMilestoneProgress || 0);
+
+    const financialProgressPercent =
+      centralSupportSum > 0
+        ? (totalCentralUcReceivedSum / centralSupportSum) * 100
+        : 0;
+
+    const physicalProgressPercent =
+      totalMilestones > 0
+        ? totalMilestoneProgress / (totalMilestones * 100) * 100
+        : 0;
+
+    const totalProjectsPercentage = 
+      allProjectsCount > 0
+        ? (totalProjects / allProjectsCount) * 100
+        : 0;
+
+    return {
+      sectorId: s.sectorId,
+      sectorName: s.sectorName,
+      totalProjects,
+      totalProjectsPercentage,
+      centralSupportSum,
+      totalCentralUcReceivedSum,
+      totalMilestones,
+      totalMilestoneProgress,
+      financialProgressPercent,
+      physicalProgressPercent,
+    };
+  });
+
+  const projectsList = (listResults || []).map(p => ({
+    projectId: p.projectId,
+    projectName: p.projectName,
+    projectBlockName: p.projectBlockName,
+    projectDistrictName: p.projectDistrictName,
+    projectStateName: p.projectStateName,
+    totalProjectCost: Number(p.totalProjectCost || 0),
+    projectLat: p.projectLat,
+    projectLong: p.projectLong
+  }));
+
+  const blocksList = (blocksResults || []).map(b => ({
+    blockId: b.blockId,
+    blockName: b.blockName,
+    districtName: b.districtName,
+    stateName: b.stateName,
+    totalProjects: parseInt(b.totalProjects || 0, 10),
+    totalCompletedProjects: parseInt(b.totalCompletedProjects || 0, 10),
+    blockLat: b.blockLat,
+    blockLong: b.blockLong
+  }));
+
+  return {
+    totalProjects: allProjectsCount,
+    totalUnits: Number(summary?.totalUnits || 0),
+    infraUnits: Number(summary?.infraUnits || 0),
+    nonInfraUnits: Number(summary?.nonInfraUnits || 0),
+    totalProjectCostSum: Number(summary?.totalProjectCostSum || 0),
+    totalInfraProjectCostSum: Number(summary?.totalInfraProjectCostSum || 0),
+    totalNonInfraProjectCostSum: Number(summary?.totalNonInfraProjectCostSum || 0),
+    totalCentralSupport: Number(summary?.totalCentralSupport || 0),
+    totalStateSupport: Number(summary?.totalStateSupport || 0),
+    totalCentralShareReleased: Number(summary?.totalCentralShareReleased || 0),
+    totalCentralUcReceived: Number(summary?.totalCentralUcReceived || 0),
+    totalStateUcReceived: Number(summary?.totalStateUcReceived || 0),
+    total_uc_received: Number(summary?.total_uc_received || 0),
+    sectorWiseProgress,
+    projectsList,
+    blocksList,
+  };
+};
+
+const getPmjvkDashboardHeaderData = async (filters = {}) => {
+  const { stateId, year } = filters;
+
+  // 1. Count Aspirational Blocks
+  let blockQuery = `
+    SELECT COUNT(b."Id") AS "count"
+    FROM blocks b
+    JOIN districts d ON d."Id" = b."districtId"
+    WHERE b."isAspirationalBlock" = true
+  `;
+  const blockReplacements = {};
+  if (hasFilterValue(stateId)) {
+    blockQuery += ` AND d."stateId" = :stateId `;
+    blockReplacements.stateId = stateId;
+  }
+
+  // 2. Count Projects
+  let projectQuery = `
+    SELECT 
+      COUNT(*) AS "totalProjects",
+      SUM(CASE WHEN p."status" IN ('Complete', 'Completed') THEN 1 ELSE 0 END) AS "numberOfCompletedProjects"
+    FROM projects p
+    LEFT JOIN blocks b ON b."Id" = p."blockId"
+    LEFT JOIN districts d ON d."Id" = b."districtId"
+  `;
+  const projectWhere = [];
+  const projectReplacements = {};
+  if (hasFilterValue(stateId)) {
+    projectWhere.push(`d."stateId" = :stateId`);
+    projectReplacements.stateId = stateId;
+  }
+  if (hasFilterValue(year)) {
+    projectWhere.push(`p."ec_meeting_date" BETWEEN :yearStart AND :yearEnd`);
+    projectReplacements.yearStart = `${year}-01-01`;
+    projectReplacements.yearEnd = `${year}-12-31`;
+  }
+  if (projectWhere.length > 0) {
+    projectQuery += ` WHERE ${projectWhere.join(" AND ")} `;
+  }
+
+  const [blockResult, projectResult] = await Promise.all([
+    db.sequelize.query(blockQuery, {
+      replacements: blockReplacements,
+      type: db.Sequelize.QueryTypes.SELECT,
+    }),
+    db.sequelize.query(projectQuery, {
+      replacements: projectReplacements,
+      type: db.Sequelize.QueryTypes.SELECT,
+    }),
+  ]);
+
+  return {
+    numberOfAspirationalBlocks: parseInt(blockResult[0]?.count || 0, 10),
+    numberOfCompletedProjects: parseInt(projectResult[0]?.numberOfCompletedProjects || 0, 10),
+    totalProjects: parseInt(projectResult[0]?.totalProjects || 0, 10),
+    totalBeneficiaries: null,
+  };
+};
+
+const getPmjvkStatewiseStatusCounts = async () => {
+  const query = `
+    SELECT 
+      s.name AS "stateName",
+      s."Id" AS "stateId",
+      COUNT(p."Id") AS "totalProjects",
+      SUM(CASE WHEN p."status" IN ('Complete', 'Completed') THEN 1 ELSE 0 END) AS "completedProjects",
+      SUM(CASE WHEN p."status" = 'In Progress' THEN 1 ELSE 0 END) AS "wipProjects",
+      SUM(CASE WHEN p."status" = 'Not Started' THEN 1 ELSE 0 END) AS "notStartedProjects",
+      SUM(CASE WHEN p."status" = 'Overdue' THEN 1 ELSE 0 END) AS "overdueProjects"
+    FROM states s
+    LEFT JOIN districts d ON d."stateId" = s."Id"
+    LEFT JOIN blocks b ON b."districtId" = d."Id"
+    LEFT JOIN projects p ON p."blockId" = b."Id"
+    GROUP BY s."Id", s.name
+    ORDER BY s.name ASC
+  `;
+
+  const results = await db.sequelize.query(query, {
+    type: db.Sequelize.QueryTypes.SELECT,
+  });
+
+  const stateWise = results.map(row => ({
+    stateName: row.stateName,
+    stateId: row.stateId,
+    totalProjects: parseInt(row.totalProjects || 0, 10),
+    completedProjects: parseInt(row.completedProjects || 0, 10),
+    wipProjects: parseInt(row.wipProjects || 0, 10),
+    notStartedProjects: parseInt(row.notStartedProjects || 0, 10),
+    overdueProjects: parseInt(row.overdueProjects || 0, 10)
+  }));
+
+  const overall = stateWise.reduce((acc, curr) => ({
+    totalProjects: acc.totalProjects + curr.totalProjects,
+    completedProjects: acc.completedProjects + curr.completedProjects,
+    wipProjects: acc.wipProjects + curr.wipProjects,
+    notStartedProjects: acc.notStartedProjects + curr.notStartedProjects,
+    overdueProjects: acc.overdueProjects + curr.overdueProjects
+  }), {
+    totalProjects: 0,
+    completedProjects: 0,
+    wipProjects: 0,
+    notStartedProjects: 0,
+    overdueProjects: 0
+  });
+
+  return {
+    overall,
+    stateWise
+  };
+};
+
+const getPmjvkYearwiseStatusCounts = async () => {
+  const query = `
+    SELECT 
+      EXTRACT(YEAR FROM p."ec_meeting_date")::TEXT AS "year",
+      COUNT(p."Id") AS "totalProjects",
+      SUM(CASE WHEN p."status" IN ('Complete', 'Completed') THEN 1 ELSE 0 END) AS "completedProjects",
+      SUM(CASE WHEN p."status" = 'In Progress' THEN 1 ELSE 0 END) AS "wipProjects",
+      SUM(CASE WHEN p."status" = 'Not Started' THEN 1 ELSE 0 END) AS "notStartedProjects",
+      SUM(CASE WHEN p."status" = 'Overdue' THEN 1 ELSE 0 END) AS "overdueProjects"
+    FROM projects p
+    WHERE p."ec_meeting_date" IS NOT NULL
+    GROUP BY EXTRACT(YEAR FROM p."ec_meeting_date")
+    ORDER BY "year" DESC
+  `;
+
+  const results = await db.sequelize.query(query, {
+    type: db.Sequelize.QueryTypes.SELECT,
+  });
+
+  const yearWise = results.map(row => ({
+    year: row.year,
+    totalProjects: parseInt(row.totalProjects || 0, 10),
+    completedProjects: parseInt(row.completedProjects || 0, 10),
+    wipProjects: parseInt(row.wipProjects || 0, 10),
+    notStartedProjects: parseInt(row.notStartedProjects || 0, 10),
+    overdueProjects: parseInt(row.overdueProjects || 0, 10)
+  }));
+
+  const overall = yearWise.reduce((acc, curr) => ({
+    totalProjects: acc.totalProjects + curr.totalProjects,
+    completedProjects: acc.completedProjects + curr.completedProjects,
+    wipProjects: acc.wipProjects + curr.wipProjects,
+    notStartedProjects: acc.notStartedProjects + curr.notStartedProjects,
+    overdueProjects: acc.overdueProjects + curr.overdueProjects
+  }), {
+    totalProjects: 0,
+    completedProjects: 0,
+    wipProjects: 0,
+    notStartedProjects: 0,
+    overdueProjects: 0
+  });
+
+  return {
+    overall,
+    yearWise
+  };
+};
+
+const getPmjvkStatewiseAspirationalBlockCounts = async () => {
+  const query = `
+    SELECT 
+      s.name AS "stateName",
+      s."Id" AS "stateId",
+      COUNT(b."Id") AS "aspirationalBlockCount"
+    FROM states s
+    LEFT JOIN districts d ON d."stateId" = s."Id"
+    LEFT JOIN blocks b ON b."districtId" = d."Id" AND b."isAspirationalBlock" = true
+    GROUP BY s."Id", s.name
+    ORDER BY s.name ASC
+  `;
+
+  const results = await db.sequelize.query(query, {
+    type: db.Sequelize.QueryTypes.SELECT,
+  });
+
+  return results.map(row => ({
+    stateName: row.stateName,
+    stateId: row.stateId,
+    aspirationalBlockCount: parseInt(row.aspirationalBlockCount || 0, 10)
+  }));
+};
+
+const getPmjvkStatewiseCentralRelease = async () => {
+  const query = `
+    SELECT 
+      s.name AS "stateName",
+      s."Id" AS "stateId",
+      COALESCE(SUM(pfd."total_central_release"), 0) AS "totalCentralRelease"
+    FROM states s
+    LEFT JOIN districts d ON d."stateId" = s."Id"
+    LEFT JOIN blocks b ON b."districtId" = d."Id"
+    LEFT JOIN projects p ON p."blockId" = b."Id"
+    LEFT JOIN "projectFinancialDetails" pfd ON pfd."projectId" = p."Id"
+    GROUP BY s."Id", s.name
+    ORDER BY "totalCentralRelease" DESC
+  `;
+
+  const results = await db.sequelize.query(query, {
+    type: db.Sequelize.QueryTypes.SELECT,
+  });
+
+  return results.map(row => ({
+    stateName: row.stateName,
+    stateId: row.stateId,
+    totalCentralRelease: Number(row.totalCentralRelease || 0)
+  }));
+};
+
+const getPmjvkStatewiseUtilization = async () => {
+  const query = `
+    SELECT 
+      s.name AS "stateName",
+      s."Id" AS "stateId",
+      SUM(COALESCE(pfd."totalCentralUcReceived", 0)) AS "totalCentralUcReceived",
+      SUM(COALESCE(pfd."total_central_release", 0)) AS "totalCentralRelease",
+      CASE 
+        WHEN SUM(COALESCE(pfd."total_central_release", 0)) > 0 
+        THEN (SUM(COALESCE(pfd."totalCentralUcReceived", 0)) / SUM(COALESCE(pfd."total_central_release", 0))) * 100 
+        ELSE 0 
+      END AS "utilizationPercentage"
+    FROM states s
+    LEFT JOIN districts d ON d."stateId" = s."Id"
+    LEFT JOIN blocks b ON b."districtId" = d."Id"
+    LEFT JOIN projects p ON p."blockId" = b."Id"
+    LEFT JOIN "projectFinancialDetails" pfd ON pfd."projectId" = p."Id"
+    GROUP BY s."Id", s.name
+    ORDER BY s.name ASC
+  `;
+
+  const results = await db.sequelize.query(query, {
+    type: db.Sequelize.QueryTypes.SELECT,
+  });
+
+  return results.map(row => ({
+    stateName: row.stateName,
+    stateId: row.stateId,
+    totalCentralUcReceived: Number(row.totalCentralUcReceived || 0),
+    totalCentralRelease: Number(row.totalCentralRelease || 0),
+    utilizationPercentage: Number(row.utilizationPercentage || 0)
+  }));
+};
+
 module.exports = {
   getDashboard,
   getFinancialSummary,
   getProjectTypeStateSummary,
   getHomepageData,
+  getPmjvkDashboard,
+  getPmjvkDashboardHeaderData,
+  getPmjvkStatewiseStatusCounts,
+  getPmjvkYearwiseStatusCounts,
+  getPmjvkStatewiseAspirationalBlockCounts,
+  getPmjvkStatewiseCentralRelease,
+  getPmjvkStatewiseUtilization,
+  VALID_PMJVK_STATUSES,
 };

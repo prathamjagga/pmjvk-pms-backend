@@ -11,5 +11,31 @@ routes.get(
   dashboardController.getProjectTypeStateSummary
 );
 routes.get("/homepage-data", dashboardController.getHomepageData);
+routes.get("/pmjvk-dashboard", dashboardController.getPmjvkDashboard);
+routes.get(
+  "/pmjvk-dashboard-header-data",
+  dashboardController.getPmjvkDashboardHeaderData
+);
+
+routes.get(
+  "/pmjvk-dashboard-statewise-status-counts",
+  dashboardController.getPmjvkStatewiseStatusCounts
+);
+routes.get(
+  "/pmjvk-dashboard-yearwise-status-counts",
+  dashboardController.getPmjvkYearwiseStatusCounts
+);
+routes.get(
+  "/pmjvk-dashboard-statewise-aspirational-block-counts",
+  dashboardController.getPmjvkStatewiseAspirationalBlockCounts
+);
+routes.get(
+  "/pmjvk-dashboard-statewise-central-release",
+  dashboardController.getPmjvkStatewiseCentralRelease
+);
+routes.get(
+  "/pmjvk-dashboard-statewise-utilization",
+  dashboardController.getPmjvkStatewiseUtilization
+);
 
 module.exports = routes;

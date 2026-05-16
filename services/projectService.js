@@ -95,6 +95,15 @@ const ALLOWED_INCLUDES = {
   contractor: { model: db.contractors, as: "contractor", required: false },
   fundingPartners: { model: db.projectFundingPartners, as: "fundingPartners" },
   unitDetails: { model: db.projectUnitDetails, as: "unitDetails" },
+  sector: { model: db.sectors, as: "sector" },
+  projectType: { model: db.projectTypes, as: "projectType" },
+  district: { 
+    model: db.districts, 
+    as: "district",
+    include: [{ model: db.states, as: "state" }]
+  },
+  state: { model: db.states, as: "state" },
+  block: { model: db.blocks, as: "block" },
 };
 
 const getAllProjects = async (includeParam, page = 1, limit = 50) => {
@@ -151,6 +160,11 @@ const getProjectById = async (projectId) => {
     ALLOWED_INCLUDES.contractor,
     ALLOWED_INCLUDES.fundingPartners,
     ALLOWED_INCLUDES.unitDetails,
+    ALLOWED_INCLUDES.sector,
+    ALLOWED_INCLUDES.projectType,
+    ALLOWED_INCLUDES.district,
+    ALLOWED_INCLUDES.state,
+    ALLOWED_INCLUDES.block,
   ];
 
   const result = await projects.findByPk(projectId, {

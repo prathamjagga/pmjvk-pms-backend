@@ -6,7 +6,9 @@
   "scripts": {
     "start": "nodemon --inspect app.js",
     "migration": "npx sequelize-cli db:migrate",
-    "hash:user-sensitive-fields": "node scripts/hashExistingUserSensitiveFields.js"
+    "hash:user-sensitive-fields": "node scripts/hashExistingUserSensitiveFields.js",
+    "mark:aspirational-blocks": "node scripts/markAspirationalBlocks.js",
+    "backfill:project-block-ids": "node scripts/backfillProjectBlockIds.js"
   },
   "author": "",
   "license": "ISC",

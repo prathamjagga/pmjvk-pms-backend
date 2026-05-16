@@ -48,6 +48,8 @@ module.exports = (sequelize, DataTypes) => {
             buddhistsPopulation: DataTypes.FLOAT,
             jainsPopulation: DataTypes.FLOAT,
             type: DataTypes.INTEGER,
+            lat: DataTypes.DECIMAL(9, 6),
+            lng: DataTypes.DECIMAL(9, 6),
         },
         {
             sequelize,

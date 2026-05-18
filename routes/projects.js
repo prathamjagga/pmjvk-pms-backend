@@ -9,7 +9,7 @@ const {
 } = require("../validations/projects");
 
 // All project routes should be authenticated
-// routes.use(authMiddleware);
+routes.use(authMiddleware);
 
 /** Onboarding view OR State Analytics (list / export / financial summary on analytics screen). */
 const PERMS_PROJECT_READ_OR_ANALYTICS = [
@@ -44,7 +44,7 @@ routes.get(
 );
 
 // Project milestones by projectId
-routes.get("/milestones", authMiddleware, checkPermission("project-onboarding", "view_projects_onboarding"), projectController.getProjectMilestones);
+routes.get("/milestones", checkPermission("project-onboarding", "view_projects_onboarding"), projectController.getProjectMilestones);
 
 // New route for returning incomplete projects by state
 routes.get("/getProjectByState", checkPermission("project-onboarding", "view_projects_onboarding"), projectController.getIncompleteProjectsByState);

@@ -3,6 +3,7 @@ const vouchers = db.vouchers;
 const voucherService = require("../services/voucherService");
 const voucherExport = require("../utils/voucherExport");
 const notificationService = require("../services/notificationService");
+const { VOUCHER_STATUS, ROLES } = require("../utils/voucherConstants");
 
 const {
   resServerError,
@@ -17,11 +18,21 @@ const {
 
 const raiseVoucher = async (req, res) => {
   try {
-    const { projectId, amount } = req.body;
+    const { projectId, amount, milestoneId } = req.body;
     const userId = req?.user?.userId; // Updated to use userId from token
 
     if (!projectId) {
       return resReqError(res, "Project not selected");
+    }
+
+    if (!milestoneId) {
+      return resReqError(res, "Milestone not selected");
+    }
+
+    // Validate Milestone
+    const milestoneValidation = await voucherService.validateMilestone(projectId, milestoneId);
+    if (!milestoneValidation.isValid) {
+      return resReqError(res, milestoneValidation.message);
     }
 
     // Shared amount + financial validations
@@ -88,16 +99,15 @@ const raiseVoucher = async (req, res) => {
     // Use service to create voucher with approval workflow
     const result = await voucherService.createVoucher(payload);
     const resultData = result.toJSON();
-    const { 
-      stateShare, 
-      centralShare, 
-      utilizationPercentage, 
-      totalCost, 
-      remainingFund, 
-      pfmsId, 
-      pfmsBillSubmnDate, 
-      pfmsBillSubmnDate: _drop1, // for safety if both exist
-      ...filteredResult 
+    const {
+      stateShare,
+      centralShare,
+      utilizationPercentage,
+      totalCost,
+      remainingFund,
+      pfmsId,
+      pfmsBillSubmnDate,
+      ...filteredResult
     } = resultData;
 
     const responseData = {
@@ -148,9 +158,9 @@ const getAllVouchers = async (req, res) => {
     }
 
     let myLevel = null;
-    const isState = ['State', 'Test Admin', 'SA', 'State Agency'].includes(userRole);
-    const isDistrict = ['District', 'DA', 'District Agency'].includes(userRole);
-    const isMinistry = ['Ministry', 'MA', 'Ministry Agency', 'Ministry Admin'].includes(userRole);
+    const isState = ROLES.STATE.includes(userRole);
+    const isDistrict = ROLES.DISTRICT.includes(userRole);
+    const isMinistry = ROLES.MINISTRY.includes(userRole);
     if (isState) myLevel = 'L2';
     else if (isDistrict) myLevel = 'L1';
     else if (isMinistry) myLevel = 'L3';
@@ -172,20 +182,23 @@ const getAllVouchers = async (req, res) => {
     const transformedData = result.data.map((voucher) => {
       const approvalsMap = {};
       let remarks = null;
+      let queryResponse = null;
         if (voucher.approvals) {
           voucher.approvals.forEach((app) => {
             approvalsMap[app.level] = app.status;
             // Extract remarks if the voucher is rejected or query is raised.
-            if ((voucher.status === 'Rejected' || voucher.status === 'Query Raised') && 
-                (app.status === 'Rejected' || app.status === 'Query Raised') && 
+            if ((voucher.status === VOUCHER_STATUS.REJECTED || voucher.status === VOUCHER_STATUS.QUERY_RAISED) &&
+                (app.status === VOUCHER_STATUS.REJECTED || app.status === VOUCHER_STATUS.QUERY_RAISED) &&
                 !remarks && app.remarks && !app.remarks.includes("Process terminated")) {
               remarks = app.remarks;
             }
+            if (app.queryResponse && !queryResponse) {
+              queryResponse = app.queryResponse;
+            }
           });
-        
-        // Fallback: pick the first available remark for the active status
-        if ((voucher.status === 'Rejected' || voucher.status === 'Query Raised') && !remarks) {
-          const relevantStep = voucher.approvals.find(app => (app.status === 'Rejected' || app.status === 'Query Raised') && app.remarks);
+
+        if ((voucher.status === VOUCHER_STATUS.REJECTED || voucher.status === VOUCHER_STATUS.QUERY_RAISED) && !remarks) {
+          const relevantStep = voucher.approvals.find(app => (app.status === VOUCHER_STATUS.REJECTED || app.status === VOUCHER_STATUS.QUERY_RAISED) && app.remarks);
           if (relevantStep) remarks = relevantStep.remarks;
         }
       }
@@ -222,7 +235,8 @@ const getAllVouchers = async (req, res) => {
         createdDate: voucher.createdAt,
         updatedDate: voucher.updatedAt,
         status: voucher.status,
-        remarks: (voucher.status === 'Rejected' || voucher.status === 'Query Raised') ? remarks : null,
+        remarks: (voucher.status === VOUCHER_STATUS.REJECTED || voucher.status === VOUCHER_STATUS.QUERY_RAISED) ? remarks : null,
+        queryResponse: queryResponse,
         attachment_url: attachment_url,
         netAmount: Number(voucher.netPayment || 0),
         approvals: approvalsMap,
@@ -234,6 +248,7 @@ const getAllVouchers = async (req, res) => {
     let submittedCount = 0;
     let requestedCount = 0;
     let queriesCount = 0;
+    let approvedCount = 0;
 
     if (result.counts && Array.isArray(result.counts)) {
       result.counts.forEach(c => {
@@ -241,9 +256,10 @@ const getAllVouchers = async (req, res) => {
         const stage = c.currentStage;
         const count = c.count;
 
-        if (cStatus === 'Draft') draftsCount += count;
-        else if (cStatus === 'Query Raised') queriesCount += count;
-        else if (cStatus === 'Submitted' || cStatus === 'Pending') {
+        if (cStatus === VOUCHER_STATUS.DRAFT) draftsCount += count;
+        else if (cStatus === VOUCHER_STATUS.QUERY_RAISED) queriesCount += count;
+        else if (cStatus === VOUCHER_STATUS.APPROVED || cStatus === VOUCHER_STATUS.COMPLETED) approvedCount += count;
+        else if (cStatus === VOUCHER_STATUS.SUBMITTED || cStatus === VOUCHER_STATUS.PENDING) {
           if (stage === myLevel) requestedCount += count;
           else submittedCount += count;
         }
@@ -253,19 +269,23 @@ const getAllVouchers = async (req, res) => {
     const responseData = {
       drafts: {
         count: draftsCount,
-        data: transformedData.filter(v => v.status === 'Draft')
+        data: transformedData.filter(v => v.status === VOUCHER_STATUS.DRAFT)
       },
       submitted: {
         count: submittedCount,
-        data: transformedData.filter(v => (v.status === 'Submitted' || v.status === 'Pending') && v.currentStage !== myLevel)
+        data: transformedData.filter(v => (v.status === VOUCHER_STATUS.SUBMITTED || v.status === VOUCHER_STATUS.PENDING) && v.currentStage !== myLevel)
       },
       requestedForApproval: {
         count: requestedCount,
-        data: transformedData.filter(v => (v.status === 'Submitted' || v.status === 'Pending') && v.currentStage === myLevel)
+        data: transformedData.filter(v => (v.status === VOUCHER_STATUS.SUBMITTED || v.status === VOUCHER_STATUS.PENDING) && v.currentStage === myLevel)
+      },
+      approved: {
+        count: approvedCount,
+        data: transformedData.filter(v => v.status === VOUCHER_STATUS.APPROVED || v.status === VOUCHER_STATUS.COMPLETED)
       },
       queries: {
         count: queriesCount,
-        data: transformedData.filter(v => v.status === 'Query Raised')
+        data: transformedData.filter(v => v.status === VOUCHER_STATUS.QUERY_RAISED)
       },
       total: result.total,
       page: result.page
@@ -316,15 +336,19 @@ const getVoucherById = async (req, res) => {
       totalStateUcReceived: voucher.project?.financialDetails?.totalStateUcReceived || 0,
       updatedDate: voucher.updatedAt,
       status: voucher.status,
-      remarks: voucher.status === 'Rejected' ? (voucher.approvals.find(a => a.status === 'Rejected' && a.remarks && !a.remarks.includes("Process terminated"))?.remarks || voucher.approvals.find(a => a.status === 'Rejected')?.remarks || null) : null,
+      remarks: voucher.status === VOUCHER_STATUS.REJECTED ? (voucher.approvals.find(a => a.status === VOUCHER_STATUS.REJECTED && a.remarks && !a.remarks.includes("Process terminated"))?.remarks || voucher.approvals.find(a => a.status === VOUCHER_STATUS.REJECTED)?.remarks || null) : null,
       attachment_url: attachment_url,
       netAmount: Number(voucher.netPayment || 0),
       timeline: voucher.approvals.map((approval) => ({
         level: approval.level,
         status: approval.status,
-        approver: approval.approver ? approval.approver.name : null,
-        date: approval.actionDate,
+        approver: (approval.status === VOUCHER_STATUS.QUERY_RAISED || approval.queryResponse) 
+          ? (approval.querier ? approval.querier.name : approval.approver ? approval.approver.name : null)
+          : (approval.approver ? approval.approver.name : null),
+        date: approval.actionDate || approval.queryRaisedAt,
         note: approval.remarks, // Using 'remarks' as per the updated schema
+        queryResponse: approval.queryResponse,
+        queryRespondedAt: approval.queryRespondedAt,
       })),
     };
 
@@ -501,13 +525,13 @@ const updateApprovalStatus = async (req, res) => {
     // Map action to status
     let status;
     if (action === "APPROVE") {
-      status = "Approved";
-      if (!remarks) remarks = "Approved";
+      status = VOUCHER_STATUS.APPROVED;
+      if (!remarks) remarks = VOUCHER_STATUS.APPROVED;
     } else if (action === "REJECT") {
-      status = "Rejected";
+      status = VOUCHER_STATUS.REJECTED;
       if (!remarks) return resReqError(res, "Remarks are required for rejection");
     } else if (action === "QUERY") {
-      status = "Query Raised";
+      status = VOUCHER_STATUS.QUERY_RAISED;
       if (!remarks) return resReqError(res, "Remarks (query text) are required when raising a query");
     } else {
       return resReqError(res, "Invalid action. Use APPROVE, REJECT, or QUERY");
@@ -575,7 +599,7 @@ const sendToIfmis = async (req, res) => {
     for (const voucher of vouchersToSend) {
       const creatorRole = voucher.creator?.role?.label || voucher.creator?.role?.name || "";
       const isValidStatus = voucher.status === 'STATE_APPROVED' || voucher.status === 'APPROVED';
-      const isStateCreator = creatorRole === 'State' || creatorRole === 'Test Admin' || creatorRole === 'SA' || creatorRole === 'State Agency'; // 'Test Admin' included for current DB testing
+      const isStateCreator = ROLES.STATE.includes(creatorRole);
 
       if (isValidStatus && isStateCreator) {
         validVouchers.push(voucher.Id);
@@ -619,6 +643,14 @@ const editVoucher = async (req, res) => {
         }
         : undefined, // Use undefined to avoid overwriting if no file is uploaded
     };
+
+    // If milestoneId is provided, validate it
+    if (voucherData.milestoneId) {
+      const milestoneValidation = await voucherService.validateMilestone(existingVoucher.projectId, voucherData.milestoneId);
+      if (!milestoneValidation.isValid) {
+        return resReqError(res, milestoneValidation.message);
+      }
+    }
 
     // If amount is being changed, re-validate against project financials
     if (voucherData.amount != null) {

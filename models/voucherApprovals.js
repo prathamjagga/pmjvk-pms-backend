@@ -13,6 +13,10 @@ module.exports = (sequelize, DataTypes) => {
         foreignKey: "approvedBy",
         as: "approver",
       });
+      voucherApprovals.belongsTo(models.users, {
+        foreignKey: "queriedBy",
+        as: "querier",
+      });
     }
   }
 

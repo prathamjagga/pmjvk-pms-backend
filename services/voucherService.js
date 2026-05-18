@@ -4,6 +4,7 @@ const voucherApprovals = db.voucherApprovals;
 const attachments = db.attachments;
 const { parseYyyyMmDd } = require("../utils/date");
 const { decryptStringWithPrivateKey } = require("../utils/crypto");
+const { VOUCHER_STATUS, APPROVAL_LEVELS, ROLES } = require("../utils/voucherConstants");
 
 class VoucherService {
 
@@ -115,6 +116,24 @@ class VoucherService {
     };
   }
 
+  /**
+   * Validates if a milestone exists and belongs to the given project.
+   */
+  async validateMilestone(projectId, milestoneId) {
+    const milestone = await db.projectMilestones.findOne({
+      where: { Id: milestoneId, projectId }
+    });
+
+    if (!milestone) {
+      return {
+        isValid: false,
+        message: "Invalid Milestone selected for this project."
+      };
+    }
+
+    return { isValid: true, milestone };
+  }
+
   // ─── Internal helpers ───────────────────────────────────────────────────────
 
   /**
@@ -122,9 +141,9 @@ class VoucherService {
    * State creators go straight to L3; District to L2; all others (IA) to L1.
    */
   _firstActiveLevel(creatorRole) {
-    const isState    = ['State', 'Test Admin', 'SA', 'State Agency'].includes(creatorRole);
-    const isDistrict = ['District', 'DA', 'District Agency'].includes(creatorRole);
-    return isState ? 'L3' : isDistrict ? 'L2' : 'L1';
+    const isState    = ROLES.STATE.includes(creatorRole);
+    const isDistrict = ROLES.DISTRICT.includes(creatorRole);
+    return isState ? APPROVAL_LEVELS.L3 : isDistrict ? APPROVAL_LEVELS.L2 : APPROVAL_LEVELS.L1;
   }
 
   /**
@@ -140,6 +159,42 @@ class VoucherService {
       // Audit failure must never break the main flow
       console.error("ifmsAuditLogs write failed:", err.message);
     }
+  }
+
+  /**
+   * Decrypts PII fields (creator name, approver name/phone) on a plain voucher JSON object.
+   * Decryption failures are silently ignored so a bad cipher never breaks the response.
+   */
+  async _decryptVoucherRow(rowJson) {
+    const KEY = process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY;
+
+    if (rowJson.creator?.name) {
+      try {
+        rowJson.creator.name = await decryptStringWithPrivateKey(String(rowJson.creator.name), KEY);
+      } catch { /* decryption failure — return value as-is */ }
+    }
+
+    if (Array.isArray(rowJson.approvals)) {
+      for (const approval of rowJson.approvals) {
+        if (approval?.approver?.name) {
+          try {
+            approval.approver.name = await decryptStringWithPrivateKey(String(approval.approver.name), KEY);
+          } catch { /* decryption failure — return value as-is */ }
+        }
+        if (approval?.approver?.phoneNumber) {
+          try {
+            approval.approver.phoneNumber = await decryptStringWithPrivateKey(String(approval.approver.phoneNumber), KEY);
+          } catch { /* decryption failure — return value as-is */ }
+        }
+        if (approval?.querier?.name) {
+          try {
+            approval.querier.name = await decryptStringWithPrivateKey(String(approval.querier.name), KEY);
+          } catch { /* decryption failure — return value as-is */ }
+        }
+      }
+    }
+
+    return rowJson;
   }
 
   // ────────────────────────────────────────────────────────────────────────────
@@ -160,8 +215,8 @@ class VoucherService {
 
     return await db.sequelize.transaction(async (t) => {
 
-      const isStateCreator    = ['State', 'Test Admin', 'SA', 'State Agency'].includes(creatorRole);
-      const isDistrictCreator = ['District', 'DA', 'District Agency'].includes(creatorRole);
+      const isStateCreator    = ROLES.STATE.includes(creatorRole);
+      const isDistrictCreator = ROLES.DISTRICT.includes(creatorRole);
 
       const newVoucher = await vouchers.create({
         voucherNumber,
@@ -172,8 +227,8 @@ class VoucherService {
         description,
         createdBy,
         voucherDate: voucherDate || new Date(),
-        status: 'Draft',
-        currentStage: 'Draft',
+        status: VOUCHER_STATUS.DRAFT,
+        currentStage: VOUCHER_STATUS.DRAFT,
         pfmsId,
         billNumber: billNumber || null,
         invoiceDate: invoiceDate || null,
@@ -186,21 +241,21 @@ class VoucherService {
       let approvalSteps = [];
       if (isStateCreator) {
         approvalSteps = [
-          { level: 'L1', status: 'NA',      remarks: 'Not applicable: created by State',    voucherId: newVoucher.Id },
-          { level: 'L2', status: 'NA',      remarks: 'Not applicable: created by State',    voucherId: newVoucher.Id },
-          { level: 'L3', status: 'Waiting', remarks: 'Awaiting submission',                  voucherId: newVoucher.Id },
+          { level: APPROVAL_LEVELS.L1, status: VOUCHER_STATUS.NA,      remarks: 'Not applicable: created by State',    voucherId: newVoucher.Id },
+          { level: APPROVAL_LEVELS.L2, status: VOUCHER_STATUS.NA,      remarks: 'Not applicable: created by State',    voucherId: newVoucher.Id },
+          { level: APPROVAL_LEVELS.L3, status: VOUCHER_STATUS.WAITING, remarks: 'Awaiting submission',                  voucherId: newVoucher.Id },
         ];
       } else if (isDistrictCreator) {
         approvalSteps = [
-          { level: 'L1', status: 'NA',      remarks: 'Not applicable: created by District', voucherId: newVoucher.Id },
-          { level: 'L2', status: 'Waiting', remarks: 'Awaiting submission',                  voucherId: newVoucher.Id },
-          { level: 'L3', status: 'Waiting', remarks: 'Awaiting previous approval',           voucherId: newVoucher.Id },
+          { level: APPROVAL_LEVELS.L1, status: VOUCHER_STATUS.NA,      remarks: 'Not applicable: created by District', voucherId: newVoucher.Id },
+          { level: APPROVAL_LEVELS.L2, status: VOUCHER_STATUS.WAITING, remarks: 'Awaiting submission',                  voucherId: newVoucher.Id },
+          { level: APPROVAL_LEVELS.L3, status: VOUCHER_STATUS.WAITING, remarks: 'Awaiting previous approval',           voucherId: newVoucher.Id },
         ];
       } else {
         approvalSteps = [
-          { level: 'L1', status: 'Waiting', remarks: 'Awaiting submission',        voucherId: newVoucher.Id },
-          { level: 'L2', status: 'Waiting', remarks: 'Awaiting previous approval', voucherId: newVoucher.Id },
-          { level: 'L3', status: 'Waiting', remarks: 'Awaiting previous approval', voucherId: newVoucher.Id },
+          { level: APPROVAL_LEVELS.L1, status: VOUCHER_STATUS.WAITING, remarks: 'Awaiting submission',        voucherId: newVoucher.Id },
+          { level: APPROVAL_LEVELS.L2, status: VOUCHER_STATUS.WAITING, remarks: 'Awaiting previous approval', voucherId: newVoucher.Id },
+          { level: APPROVAL_LEVELS.L3, status: VOUCHER_STATUS.WAITING, remarks: 'Awaiting previous approval', voucherId: newVoucher.Id },
         ];
       }
 
@@ -220,7 +275,7 @@ class VoucherService {
 
         const deductionRows = deductions.map((d) => {
           const master = masterMap.get(d.headDeductionId);
-          let finalAmount = parseFloat(d.deductionAmount) || 0;
+          let finalAmount = (d.deductionAmount) || 0;
           
           // Auto-calculate if amount is 0/null and master has a percentage rate
           if (finalAmount === 0 && master && master.type === 'PERCENTAGE' && master.rate) {
@@ -258,7 +313,7 @@ class VoucherService {
         entityType: 'VOUCHER', entityId: newVoucher.Id,
         action: 'VOUCHER_DRAFTED', actorId: createdBy,
         beforeState: null,
-        afterState: { status: 'Draft', currentStage: 'Draft', amount, projectId, milestoneId },
+        afterState: { status: VOUCHER_STATUS.DRAFT, currentStage: VOUCHER_STATUS.DRAFT, amount, projectId, milestoneId },
       }, t);
 
       return newVoucher;
@@ -293,7 +348,7 @@ class VoucherService {
           continue;
         }
 
-        if (voucher.status !== "Draft") {
+        if (voucher.status !== VOUCHER_STATUS.DRAFT) {
           skipped.push({ id, reason: `Already in '${voucher.status}' — only Draft vouchers can be submitted` });
           continue;
         }
@@ -303,18 +358,18 @@ class VoucherService {
 
         await db.sequelize.transaction(async (t) => {
           await voucher.update(
-            { status: "Submitted", currentStage: firstLevel },
+            { status: VOUCHER_STATUS.SUBMITTED, currentStage: firstLevel },
             { transaction: t }
           );
           await voucherApprovals.update(
-            { status: "Pending", remarks: "Awaiting action" },
+            { status: VOUCHER_STATUS.PENDING, remarks: "Awaiting action" },
             { where: { voucherId: id, level: firstLevel }, transaction: t }
           );
           await this._logAudit({
             entityType: "VOUCHER", entityId: id,
             action: "VOUCHER_SUBMITTED", actorId,
-            beforeState: { status: "Draft", currentStage: "Draft" },
-            afterState:  { status: "Submitted", currentStage: firstLevel },
+            beforeState: { status: VOUCHER_STATUS.DRAFT, currentStage: VOUCHER_STATUS.DRAFT },
+            afterState:  { status: VOUCHER_STATUS.SUBMITTED, currentStage: firstLevel },
           }, t);
         });
 
@@ -341,7 +396,7 @@ class VoucherService {
     });
 
     if (!voucher) throw new Error('Voucher not found');
-    if (voucher.status !== 'Draft') {
+    if (voucher.status !== VOUCHER_STATUS.DRAFT) {
       throw new Error(`Voucher cannot be submitted — current status is '${voucher.status}'. Only Draft vouchers can be submitted.`);
     }
 
@@ -352,13 +407,13 @@ class VoucherService {
       const before = { status: voucher.status, currentStage: voucher.currentStage };
 
       await voucher.update(
-        { status: 'Submitted', currentStage: firstLevel },
+        { status: VOUCHER_STATUS.SUBMITTED, currentStage: firstLevel },
         { transaction: t }
       );
 
       // Activate the first applicable approval step
       await voucherApprovals.update(
-        { status: 'Pending', remarks: 'Awaiting action' },
+        { status: VOUCHER_STATUS.PENDING, remarks: 'Awaiting action' },
         { where: { voucherId, level: firstLevel }, transaction: t }
       );
 
@@ -366,7 +421,7 @@ class VoucherService {
         entityType: 'VOUCHER', entityId: voucherId,
         action: 'VOUCHER_SUBMITTED', actorId,
         beforeState: before,
-        afterState: { status: 'Submitted', currentStage: firstLevel },
+        afterState: { status: VOUCHER_STATUS.SUBMITTED, currentStage: firstLevel },
       }, t);
 
       return voucher;
@@ -390,7 +445,7 @@ class VoucherService {
 
     const approvalStep = await voucherApprovals.findOne({ where: { voucherId, level } });
     if (!approvalStep) throw new Error('Approval step not found');
-    if (approvalStep.status !== 'Query Raised') {
+    if (approvalStep.status !== VOUCHER_STATUS.QUERY_RAISED) {
       throw new Error(`Cannot respond — approval step status is '${approvalStep.status}', not 'Query Raised'`);
     }
 
@@ -401,14 +456,15 @@ class VoucherService {
       const before = { approvalStatus: approvalStep.status, voucherStatus: voucher.status };
 
       await approvalStep.update({
-        status: 'Pending',
+        status: VOUCHER_STATUS.PENDING,
         queryResponse: response.trim(),
         queryRespondedAt: new Date(),
         remarks: 'Query responded — awaiting Ministry review',
+        approvedBy: null,
       }, { transaction: t });
 
       await voucher.update(
-        { status: 'Submitted', currentStage: level },
+        { status: VOUCHER_STATUS.SUBMITTED, currentStage: level },
         { transaction: t }
       );
 
@@ -416,7 +472,7 @@ class VoucherService {
         entityType: 'APPROVAL', entityId: approvalStep.Id,
         action: 'QUERY_RESPONDED', actorId,
         beforeState: before,
-        afterState: { approvalStatus: 'Pending', voucherStatus: 'Submitted', level, queryResponse: response.trim() },
+        afterState: { approvalStatus: VOUCHER_STATUS.PENDING, voucherStatus: VOUCHER_STATUS.SUBMITTED, level, queryResponse: response.trim() },
       }, t);
 
       return approvalStep;
@@ -439,20 +495,20 @@ class VoucherService {
     const andConditions = [];
 
     if (userId) {
-      if (status === 'Draft') {
+      if (status === VOUCHER_STATUS.DRAFT) {
         where.createdBy = userId;
       } else if (!status) {
         andConditions.push({
           [db.Sequelize.Op.or]: [
-            { status: { [db.Sequelize.Op.ne]: 'Draft' } },
-            { status: 'Draft', createdBy: userId }
+            { status: { [db.Sequelize.Op.ne]: VOUCHER_STATUS.DRAFT } },
+            { status: VOUCHER_STATUS.DRAFT, createdBy: userId }
           ]
         });
       }
-      
-      const isIA = ['IA', 'Implementing Agency'].includes(userRole);
-      const isState = ['State', 'Test Admin', 'SA', 'State Agency'].includes(userRole);
-      const isDistrict = ['District', 'DA', 'District Agency'].includes(userRole);
+
+      const isIA = ROLES.IA.includes(userRole);
+      const isState = ROLES.STATE.includes(userRole);
+      const isDistrict = ROLES.DISTRICT.includes(userRole);
 
       if (isIA) {
         where.createdBy = userId;
@@ -534,41 +590,7 @@ class VoucherService {
     });
 
     const decryptedRows = await Promise.all(
-      rows.map(async (row) => {
-        const rowJson = row.toJSON();
-
-        if (rowJson.creator?.name) {
-          try {
-            rowJson.creator.name = await decryptStringWithPrivateKey(
-              String(rowJson.creator.name),
-              process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
-            );
-          } catch (error) {}
-        }
-
-        if (Array.isArray(rowJson.approvals)) {
-          for (const approval of rowJson.approvals) {
-            if (approval?.approver?.name) {
-              try {
-                approval.approver.name = await decryptStringWithPrivateKey(
-                  String(approval.approver.name),
-                  process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
-                );
-              } catch (error) {}
-            }
-            if (approval?.approver?.phoneNumber) {
-              try {
-                approval.approver.phoneNumber = await decryptStringWithPrivateKey(
-                  String(approval.approver.phoneNumber),
-                  process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
-                );
-              } catch (error) {}
-            }
-          }
-        }
-
-        return rowJson;
-      })
+      rows.map((row) => this._decryptVoucherRow(row.toJSON()))
     );
 
     const countsWhere = {};
@@ -577,17 +599,17 @@ class VoucherService {
 
     const countsAndConditions = [];
     if (userId) {
-      const isIA = ['IA', 'Implementing Agency'].includes(userRole);
-      const isState = ['State', 'Test Admin', 'SA', 'State Agency'].includes(userRole);
-      const isDistrict = ['District', 'DA', 'District Agency'].includes(userRole);
+      const isIA = ROLES.IA.includes(userRole);
+      const isState = ROLES.STATE.includes(userRole);
+      const isDistrict = ROLES.DISTRICT.includes(userRole);
 
       if (isIA) {
         countsWhere.createdBy = userId;
       } else {
         countsAndConditions.push({
           [db.Sequelize.Op.or]: [
-            { status: { [db.Sequelize.Op.ne]: 'Draft' } },
-            { status: 'Draft', createdBy: userId }
+            { status: { [db.Sequelize.Op.ne]: VOUCHER_STATUS.DRAFT } },
+            { status: VOUCHER_STATUS.DRAFT, createdBy: userId }
           ]
         });
 
@@ -708,43 +730,7 @@ class VoucherService {
       order: [['createdAt', 'DESC']]
     });
 
-    return Promise.all(
-      rows.map(async (row) => {
-        const rowJson = row.toJSON();
-
-        if (rowJson.creator?.name) {
-          try {
-            rowJson.creator.name = await decryptStringWithPrivateKey(
-              String(rowJson.creator.name),
-              process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
-            );
-          } catch (error) {}
-        }
-
-        if (Array.isArray(rowJson.approvals)) {
-          for (const approval of rowJson.approvals) {
-            if (approval?.approver?.name) {
-              try {
-                approval.approver.name = await decryptStringWithPrivateKey(
-                  String(approval.approver.name),
-                  process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
-                );
-              } catch (error) {}
-            }
-            if (approval?.approver?.phoneNumber) {
-              try {
-                approval.approver.phoneNumber = await decryptStringWithPrivateKey(
-                  String(approval.approver.phoneNumber),
-                  process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
-                );
-              } catch (error) {}
-            }
-          }
-        }
-
-        return rowJson;
-      })
-    );
+    return Promise.all(rows.map((row) => this._decryptVoucherRow(row.toJSON())));
   }
 
   /**
@@ -758,11 +744,18 @@ class VoucherService {
         {
           model: voucherApprovals,
           as: 'approvals',
-          include: [{
-            model: db.users,
-            as: 'approver',
-            attributes: ['name', 'phoneNumber']
-          }]
+          include: [
+            {
+              model: db.users,
+              as: 'approver',
+              attributes: ['name', 'phoneNumber']
+            },
+            {
+              model: db.users,
+              as: 'querier',
+              attributes: ['name', 'phoneNumber']
+            }
+          ]
         },
         {
           model: db.projects,
@@ -802,39 +795,8 @@ class VoucherService {
     if (!voucher) {
       throw new Error('Voucher not found');
     }
-    const voucherJson = voucher.toJSON();
 
-    if (voucherJson.creator?.name) {
-      try {
-        voucherJson.creator.name = await decryptStringWithPrivateKey(
-          String(voucherJson.creator.name),
-          process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
-        );
-      } catch (error) {}
-    }
-
-    if (Array.isArray(voucherJson.approvals)) {
-      for (const approval of voucherJson.approvals) {
-        if (approval?.approver?.name) {
-          try {
-            approval.approver.name = await decryptStringWithPrivateKey(
-              String(approval.approver.name),
-              process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
-            );
-          } catch (error) {}
-        }
-        if (approval?.approver?.phoneNumber) {
-          try {
-            approval.approver.phoneNumber = await decryptStringWithPrivateKey(
-              String(approval.approver.phoneNumber),
-              process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
-            );
-          } catch (error) {}
-        }
-      }
-    }
-
-    return voucherJson;
+    return this._decryptVoucherRow(voucher.toJSON());
   }
 
   /**
@@ -857,10 +819,9 @@ class VoucherService {
 
     const before = { approvalStatus: approvalStep.status, voucherStatus: voucher.status, currentStage: voucher.currentStage };
 
-    if (status === 'Query Raised') {
-      // Raise a query back to the implementing agency — hold the voucher
+    if (status === VOUCHER_STATUS.QUERY_RAISED) {
       await approvalStep.update({
-        status: 'Query Raised',
+        status: VOUCHER_STATUS.QUERY_RAISED,
         remarks,
         approvedBy: approverId,
         queryRaisedAt: new Date(),
@@ -869,17 +830,16 @@ class VoucherService {
         queryRespondedAt: null,
       });
       await vouchers.update(
-        { status: 'Query Raised', currentStage: level },
+        { status: VOUCHER_STATUS.QUERY_RAISED, currentStage: level },
         { where: { Id: voucherId } }
       );
       await this._logAudit({
         entityType: 'APPROVAL', entityId: approvalStep.Id,
         action: 'APPROVAL_QUERY_RAISED', actorId: approverId,
         beforeState: before,
-        afterState: { approvalStatus: 'Query Raised', voucherStatus: 'Query Raised', level, remarks },
+        afterState: { approvalStatus: VOUCHER_STATUS.QUERY_RAISED, voucherStatus: VOUCHER_STATUS.QUERY_RAISED, level, remarks },
       });
     } else {
-      // Approved or Rejected
       await approvalStep.update({
         status,
         remarks,
@@ -887,25 +847,25 @@ class VoucherService {
         actionDate: new Date(),
       });
 
-      if (status === 'Approved') {
+      if (status === VOUCHER_STATUS.APPROVED) {
         await this._handleApprovalTransition(voucherId, level);
         await this._logAudit({
           entityType: 'APPROVAL', entityId: approvalStep.Id,
           action: `APPROVAL_APPROVED_${level}`, actorId: approverId,
           beforeState: before,
-          afterState: { approvalStatus: 'Approved', level, remarks },
+          afterState: { approvalStatus: VOUCHER_STATUS.APPROVED, level, remarks },
         });
-      } else if (status === 'Rejected') {
-        await vouchers.update({ status: 'Rejected', currentStage: 'Rejected' }, { where: { Id: voucherId } });
+      } else if (status === VOUCHER_STATUS.REJECTED) {
+        await vouchers.update({ status: VOUCHER_STATUS.REJECTED, currentStage: VOUCHER_STATUS.REJECTED }, { where: { Id: voucherId } });
         await voucherApprovals.update(
-          { status: 'Rejected', remarks: `Process terminated due to rejection at ${level}` },
-          { where: { voucherId, status: ['Pending', 'Waiting'] } }
+          { status: VOUCHER_STATUS.REJECTED, remarks: `Process terminated due to rejection at ${level}` },
+          { where: { voucherId, status: [VOUCHER_STATUS.PENDING, VOUCHER_STATUS.WAITING] } }
         );
         await this._logAudit({
           entityType: 'APPROVAL', entityId: approvalStep.Id,
           action: `APPROVAL_REJECTED_${level}`, actorId: approverId,
           beforeState: before,
-          afterState: { approvalStatus: 'Rejected', voucherStatus: 'Rejected', level, remarks },
+          afterState: { approvalStatus: VOUCHER_STATUS.REJECTED, voucherStatus: VOUCHER_STATUS.REJECTED, level, remarks },
         });
       }
     }
@@ -919,23 +879,20 @@ class VoucherService {
    */
   async _handleApprovalTransition(voucherId, currentLevel) {
     const nextLevels = {
-      'L1': 'L2',
-      'L2': 'L3'
+      [APPROVAL_LEVELS.L1]: APPROVAL_LEVELS.L2,
+      [APPROVAL_LEVELS.L2]: APPROVAL_LEVELS.L3,
     };
 
     const nextLevel = nextLevels[currentLevel];
 
     if (nextLevel) {
-      // Activate the next level
       await voucherApprovals.update(
-        { status: 'Pending' },
+        { status: VOUCHER_STATUS.PENDING },
         { where: { voucherId, level: nextLevel } }
       );
-      // Update voucher current stage
       await vouchers.update({ currentStage: nextLevel }, { where: { Id: voucherId } });
-    } else if (currentLevel === 'L3') {
-      // If L3 (Ministry) is approved, the whole voucher is approved
-      await vouchers.update({ status: 'Approved', currentStage: 'Completed' }, { where: { Id: voucherId } });
+    } else if (currentLevel === APPROVAL_LEVELS.L3) {
+      await vouchers.update({ status: VOUCHER_STATUS.APPROVED, currentStage: VOUCHER_STATUS.COMPLETED }, { where: { Id: voucherId } });
     }
   }
 
@@ -955,8 +912,8 @@ class VoucherService {
         transaction: t
       });
       const userRole = user?.role?.label || user?.role?.name || "";
-      const isStateCreator = userRole === 'State' || userRole === 'Test Admin' || userRole === 'SA' || userRole === 'State Agency';
-      const isDistrictCreator = userRole === 'District' || userRole === 'DA' || userRole === 'District Agency';
+      const isStateCreator = ROLES.STATE.includes(userRole);
+      const isDistrictCreator = ROLES.DISTRICT.includes(userRole);
 
       // Separate deductions from other data
       const { deductions, ...voucherFields } = otherData;
@@ -1005,21 +962,21 @@ class VoucherService {
         ...voucherFields,
         netPayment,
         updatedBy: userId,
-        status: 'Draft',
-        currentStage: 'Draft',
+        status: VOUCHER_STATUS.DRAFT,
+        currentStage: VOUCHER_STATUS.DRAFT,
         isActive: true
       }, { transaction: t });
 
       // Reset all non-NA approval steps to Waiting — voucher must be re-submitted
       const naRemarks = {
-        L1: isStateCreator    ? 'Not applicable: created by State'    : (isDistrictCreator ? 'Not applicable: created by District' : null),
-        L2: isStateCreator    ? 'Not applicable: created by State'    : null,
+        [APPROVAL_LEVELS.L1]: isStateCreator ? 'Not applicable: created by State' : (isDistrictCreator ? 'Not applicable: created by District' : null),
+        [APPROVAL_LEVELS.L2]: isStateCreator ? 'Not applicable: created by State' : null,
       };
-      for (const level of ['L1', 'L2', 'L3']) {
+      for (const level of [APPROVAL_LEVELS.L1, APPROVAL_LEVELS.L2, APPROVAL_LEVELS.L3]) {
         const isNA = naRemarks[level] != null;
         await voucherApprovals.update(
           {
-            status:           isNA ? 'NA'      : 'Waiting',
+            status:           isNA ? VOUCHER_STATUS.NA      : VOUCHER_STATUS.WAITING,
             remarks:          isNA ? naRemarks[level] : 'Awaiting re-submission after edit',
             approvedBy:       null,
             actionDate:       null,
@@ -1036,7 +993,7 @@ class VoucherService {
         entityType: 'VOUCHER', entityId: id,
         action: 'VOUCHER_EDITED', actorId: userId,
         beforeState: { status: voucher.status, currentStage: voucher.currentStage },
-        afterState:  { status: 'Draft', currentStage: 'Draft' },
+        afterState:  { status: VOUCHER_STATUS.DRAFT, currentStage: VOUCHER_STATUS.DRAFT },
       }, t);
 
       // If a new attachment is provided, replace the old one

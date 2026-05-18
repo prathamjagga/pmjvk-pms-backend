@@ -59,6 +59,35 @@ const getPmjvkDashboard = async (req, res) => {
   }
 };
 
+const getPmjvkDashboardProjectUnitsPaginated = async (req, res) => {
+  try {
+    const {
+      stateId,
+      districtId,
+      year,
+      status,
+      aspirationalBlock,
+      page,
+      size,
+    } = req.query;
+    const data = await dashboardService.getPmjvkDashboardProjectUnitsPaginated({
+      stateId,
+      districtId,
+      year,
+      status,
+      aspirationalBlock,
+      page,
+      size,
+    });
+    return resFound(res, data);
+  } catch (error) {
+    if (error.statusCode === 400) {
+      return resReqError(res, error.message);
+    }
+    return resServerError(res, error);
+  }
+};
+
 const getPmjvkDashboardHeaderData = async (req, res) => {
   try {
     const { stateId, year } = req.query;
@@ -75,6 +104,18 @@ const getPmjvkDashboardHeaderData = async (req, res) => {
 const getPmjvkStatewiseStatusCounts = async (req, res) => {
   try {
     const data = await dashboardService.getPmjvkStatewiseStatusCounts();
+    return resFound(res, data);
+  } catch (error) {
+    return resServerError(res, error);
+  }
+};
+
+const getPmjvkDistrictwiseStatusCounts = async (req, res) => {
+  try {
+    const { stateId } = req.query;
+    const data = await dashboardService.getPmjvkDistrictwiseStatusCounts({
+      stateId,
+    });
     return resFound(res, data);
   } catch (error) {
     return resServerError(res, error);
@@ -111,7 +152,10 @@ const getPmjvkStatewiseUtilization = async (req, res) => {
 
 const getPmjvkYearwiseStatusCounts = async (req, res) => {
   try {
-    const data = await dashboardService.getPmjvkYearwiseStatusCounts();
+    const { stateId } = req.query;
+    const data = await dashboardService.getPmjvkYearwiseStatusCounts({
+      stateId,
+    });
     return resFound(res, data);
   } catch (error) {
     return resServerError(res, error);
@@ -124,8 +168,10 @@ module.exports = {
   getProjectTypeStateSummary,
   getHomepageData,
   getPmjvkDashboard,
+  getPmjvkDashboardProjectUnitsPaginated,
   getPmjvkDashboardHeaderData,
   getPmjvkStatewiseStatusCounts,
+  getPmjvkDistrictwiseStatusCounts,
   getPmjvkYearwiseStatusCounts,
   getPmjvkStatewiseAspirationalBlockCounts,
   getPmjvkStatewiseCentralRelease,

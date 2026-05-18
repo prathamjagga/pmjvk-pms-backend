@@ -33,6 +33,7 @@ module.exports = (sequelize, DataTypes) => {
         type: DataTypes.STRING(15),
         allowNull: false,
       },
+      unitId: DataTypes.STRING,
 
       // Unit-level location / classification
       areaTypeId: DataTypes.STRING(15),
@@ -43,6 +44,8 @@ module.exports = (sequelize, DataTypes) => {
       titleOrProjectName: DataTypes.STRING(500),
       departmentName: DataTypes.STRING,
       address: DataTypes.TEXT,
+      lat: DataTypes.DECIMAL(9, 6),
+      lng: DataTypes.DECIMAL(9, 6),
 
       // Cost and duration for the unit
       unitCost: DataTypes.DECIMAL(20, 4),

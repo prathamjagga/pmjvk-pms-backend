@@ -183,6 +183,8 @@ const unitDetailsSchema = z
     titleOrProjectName: reqdString(500),
     departmentName: optString(255),
     address: reqdString(1000),
+    lat: reqdNumericString,
+    lng: reqdNumericString,
     // decimal 20,4
     unitCost: reqdNumericString,
     projectDurationMonths: z.number().int().min(0).max(1000000),
@@ -216,11 +218,6 @@ const baseProjectSchema = z
     status: optString(50),
     projectClassification: optString(50),
     howManyLocations: optString(50),
-
-    // decimal 6,3
-    lat: reqdNumericString,
-    // decimal 6,3
-    lng: reqdNumericString,
 
     address: reqdString(1000),
     // exactly 6 digits (100000–999999)

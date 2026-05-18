@@ -38,6 +38,7 @@ module.exports = (sequelize, DataTypes) => {
       queriedBy: { type: DataTypes.STRING(15), allowNull: true },
       queryResponse: { type: DataTypes.TEXT, allowNull: true },
       queryRespondedAt: { type: DataTypes.DATE, allowNull: true },
+      queryUniqueId: { type: DataTypes.STRING(50), allowNull: true },
     },
     {
       sequelize,

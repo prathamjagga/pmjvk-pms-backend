@@ -194,6 +194,21 @@ class VoucherService {
       }
     }
 
+    if (Array.isArray(rowJson.queryLogs)) {
+      for (const log of rowJson.queryLogs) {
+        if (log?.querier?.name) {
+          try {
+            log.querier.name = await decryptStringWithPrivateKey(String(log.querier.name), KEY);
+          } catch { /* decryption failure — return value as-is */ }
+        }
+        if (log?.querier?.phoneNumber) {
+          try {
+            log.querier.phoneNumber = await decryptStringWithPrivateKey(String(log.querier.phoneNumber), KEY);
+          } catch { /* decryption failure — return value as-is */ }
+        }
+      }
+    }
+
     return rowJson;
   }
 
@@ -463,6 +478,34 @@ class VoucherService {
         approvedBy: null,
       }, { transaction: t });
 
+      if (approvalStep.queryUniqueId) {
+        await db.voucherQueryLogs.update({
+          queryResponse: response.trim(),
+          queryRespondedAt: new Date(),
+          status: "Responded",
+        }, {
+          where: { queryUniqueId: approvalStep.queryUniqueId },
+          transaction: t
+        });
+      } else {
+        const latestQueryLog = await db.voucherQueryLogs.findOne({
+          where: { voucherId, level, status: "Raised" },
+          order: [["createdAt", "DESC"]],
+          transaction: t
+        });
+        if (latestQueryLog) {
+          await latestQueryLog.update({
+            queryResponse: response.trim(),
+            queryRespondedAt: new Date(),
+            status: "Responded",
+          }, { transaction: t });
+
+          await approvalStep.update({
+            queryUniqueId: latestQueryLog.queryUniqueId
+          }, { transaction: t });
+        }
+      }
+
       await voucher.update(
         { status: VOUCHER_STATUS.SUBMITTED, currentStage: level },
         { transaction: t }
@@ -638,34 +681,122 @@ class VoucherService {
       countsWhere[db.Sequelize.Op.and] = countsAndConditions;
     }
 
-    const statusCounts = await vouchers.findAll({
-      where: countsWhere,
+    let myLevel = null;
+    if (userRole) {
+      const isState = ROLES.STATE.includes(userRole);
+      const isDistrict = ROLES.DISTRICT.includes(userRole);
+      const isMinistry = ROLES.MINISTRY.includes(userRole);
+      if (isState) myLevel = APPROVAL_LEVELS.L2;
+      else if (isDistrict) myLevel = APPROVAL_LEVELS.L1;
+      else if (isMinistry) myLevel = APPROVAL_LEVELS.L3;
+    }
+
+    // 1. Drafts Count
+    const draftsCount = await vouchers.count({
+      where: { ...countsWhere, status: VOUCHER_STATUS.DRAFT },
       include: [
         {
           model: db.projects,
           as: 'project',
           attributes: []
         }
-      ],
-      attributes: [
-        'status', 
-        'currentStage', 
-        [db.Sequelize.fn('COUNT', db.Sequelize.col('vouchers.Id')), 'count']
-      ],
-      group: ['vouchers.status', 'vouchers.currentStage']
+      ]
     });
 
-    const countsList = statusCounts.map(c => ({
-      status: c.status,
-      currentStage: c.currentStage,
-      count: parseInt(c.get('count'), 10) || 0
-    }));
+    // 2. Queries Count
+    const queriesCount = await vouchers.count({
+      where: { ...countsWhere, status: VOUCHER_STATUS.QUERY_RAISED },
+      include: [
+        {
+          model: db.projects,
+          as: 'project',
+          attributes: []
+        }
+      ]
+    });
+
+    // 3. Requested for Approval Count
+    let requestedCount = 0;
+    if (myLevel) {
+      requestedCount = await vouchers.count({
+        where: countsWhere,
+        include: [
+          {
+            model: db.projects,
+            as: 'project',
+            attributes: []
+          },
+          {
+            model: voucherApprovals,
+            as: 'approvals',
+            where: {
+              level: myLevel,
+              status: { [db.Sequelize.Op.in]: [VOUCHER_STATUS.PENDING, VOUCHER_STATUS.APPROVED] }
+            },
+            attributes: []
+          }
+        ],
+        distinct: true,
+        col: 'Id'
+      });
+    }
+
+    // 4. Submitted Count
+    let submittedCount = 0;
+    if (myLevel) {
+      submittedCount = await vouchers.count({
+        where: {
+          ...countsWhere,
+          status: { [db.Sequelize.Op.in]: [VOUCHER_STATUS.SUBMITTED, VOUCHER_STATUS.PENDING] },
+          currentStage: { [db.Sequelize.Op.ne]: myLevel }
+        },
+        include: [
+          {
+            model: db.projects,
+            as: 'project',
+            attributes: []
+          },
+          {
+            model: voucherApprovals,
+            as: 'approvals',
+            where: {
+              level: myLevel,
+              status: { [db.Sequelize.Op.ne]: VOUCHER_STATUS.APPROVED }
+            },
+            attributes: []
+          }
+        ],
+        distinct: true,
+        col: 'Id'
+      });
+    } else {
+      submittedCount = await vouchers.count({
+        where: {
+          ...countsWhere,
+          status: { [db.Sequelize.Op.in]: [VOUCHER_STATUS.SUBMITTED, VOUCHER_STATUS.PENDING] }
+        },
+        include: [
+          {
+            model: db.projects,
+            as: 'project',
+            attributes: []
+          }
+        ],
+        distinct: true,
+        col: 'Id'
+      });
+    }
 
     return {
       data: decryptedRows,
       total: count,
       page: parseInt(page),
-      counts: countsList
+      counts: {
+        draftsCount,
+        queriesCount,
+        requestedCount,
+        submittedCount
+      }
     };
   }
 
@@ -788,6 +919,19 @@ class VoucherService {
         {
           model: attachments,
           as: 'attachments'
+        },
+        {
+          model: db.voucherQueryLogs,
+          as: 'queryLogs',
+          separate: true,
+          include: [
+            {
+              model: db.users,
+              as: 'querier',
+              attributes: ['name', 'phoneNumber']
+            }
+          ],
+          order: [['createdAt', 'DESC']]
         }
       ]
     });
@@ -820,24 +964,41 @@ class VoucherService {
     const before = { approvalStatus: approvalStep.status, voucherStatus: voucher.status, currentStage: voucher.currentStage };
 
     if (status === VOUCHER_STATUS.QUERY_RAISED) {
-      await approvalStep.update({
-        status: VOUCHER_STATUS.QUERY_RAISED,
-        remarks,
-        approvedBy: approverId,
-        queryRaisedAt: new Date(),
-        queriedBy: approverId,
-        queryResponse: null,
-        queryRespondedAt: null,
-      });
-      await vouchers.update(
-        { status: VOUCHER_STATUS.QUERY_RAISED, currentStage: level },
-        { where: { Id: voucherId } }
-      );
-      await this._logAudit({
-        entityType: 'APPROVAL', entityId: approvalStep.Id,
-        action: 'APPROVAL_QUERY_RAISED', actorId: approverId,
-        beforeState: before,
-        afterState: { approvalStatus: VOUCHER_STATUS.QUERY_RAISED, voucherStatus: VOUCHER_STATUS.QUERY_RAISED, level, remarks },
+      await db.sequelize.transaction(async (t) => {
+        const queryUniqueId = `QRY-${utils.genrateUUI()}`;
+
+        await db.voucherQueryLogs.create({
+          queryUniqueId,
+          voucherId,
+          level,
+          queriedBy: approverId,
+          queryText: remarks,
+          queryRaisedAt: new Date(),
+          status: "Raised",
+        }, { transaction: t });
+
+        await approvalStep.update({
+          status: VOUCHER_STATUS.QUERY_RAISED,
+          remarks,
+          approvedBy: approverId,
+          queryRaisedAt: new Date(),
+          queriedBy: approverId,
+          queryResponse: null,
+          queryRespondedAt: null,
+          queryUniqueId,
+        }, { transaction: t });
+
+        await vouchers.update(
+          { status: VOUCHER_STATUS.QUERY_RAISED, currentStage: level },
+          { where: { Id: voucherId }, transaction: t }
+        );
+
+        await this._logAudit({
+          entityType: 'APPROVAL', entityId: approvalStep.Id,
+          action: 'APPROVAL_QUERY_RAISED', actorId: approverId,
+          beforeState: before,
+          afterState: { approvalStatus: VOUCHER_STATUS.QUERY_RAISED, voucherStatus: VOUCHER_STATUS.QUERY_RAISED, level, remarks },
+        }, t);
       });
     } else {
       await approvalStep.update({
@@ -967,6 +1128,12 @@ class VoucherService {
         isActive: true
       }, { transaction: t });
 
+      // Mark any active ("Raised") query logs as "Cancelled" because voucher is being edited
+      await db.voucherQueryLogs.update(
+        { status: "Cancelled" },
+        { where: { voucherId: id, status: "Raised" }, transaction: t }
+      );
+
       // Reset all non-NA approval steps to Waiting — voucher must be re-submitted
       const naRemarks = {
         [APPROVAL_LEVELS.L1]: isStateCreator ? 'Not applicable: created by State' : (isDistrictCreator ? 'Not applicable: created by District' : null),
@@ -984,6 +1151,7 @@ class VoucherService {
             queriedBy:        null,
             queryResponse:    null,
             queryRespondedAt: null,
+            queryUniqueId:    null,
           },
           { where: { voucherId: id, level }, transaction: t }
         );
@@ -1357,6 +1525,58 @@ class VoucherService {
       totalRejectedBillsAtMinistry: Number(row?.totalRejectedBillsAtMinistry) || 0,
       totalPendingBillsAtMinistry: Number(row?.totalPendingBillsAtMinistry) || 0,
     };
+  }
+
+  /**
+   * Retrieves all query logs for a given voucher with decrypted querier name/phone.
+   * @param {string} voucherId
+   * @returns {Promise<Array>} List of formatted query logs
+   */
+  async getQueryLogsForVoucher(voucherId) {
+    const voucher = await vouchers.findByPk(voucherId);
+    if (!voucher) throw new Error("Voucher not found");
+
+    const logs = await db.voucherQueryLogs.findAll({
+      where: { voucherId },
+      include: [
+        {
+          model: db.users,
+          as: "querier",
+          attributes: ["name", "phoneNumber"],
+        },
+      ],
+      order: [["createdAt", "DESC"]],
+    });
+
+    const KEY = process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY;
+    const decryptedLogs = await Promise.all(
+      logs.map(async (log) => {
+        const logJson = log.toJSON();
+        if (logJson.querier?.name) {
+          try {
+            logJson.querier.name = await decryptStringWithPrivateKey(String(logJson.querier.name), KEY);
+          } catch { /* ignore decryption errors */ }
+        }
+        if (logJson.querier?.phoneNumber) {
+          try {
+            logJson.querier.phoneNumber = await decryptStringWithPrivateKey(String(logJson.querier.phoneNumber), KEY);
+          } catch { /* ignore decryption errors */ }
+        }
+        return logJson;
+      })
+    );
+
+    return decryptedLogs.map((log) => ({
+      id: log.Id,
+      queryUniqueId: log.queryUniqueId,
+      level: log.level,
+      queriedBy: log.querier ? log.querier.name : null,
+      queryText: log.queryText,
+      queryRaisedAt: log.queryRaisedAt,
+      queryResponse: log.queryResponse,
+      queryRespondedAt: log.queryRespondedAt,
+      status: log.status,
+    }));
   }
 }
 

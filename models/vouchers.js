@@ -33,6 +33,10 @@ module.exports = (sequelize, DataTypes) => {
         foreignKey: "voucherId",
         as: "deductions",
       });
+      vouchers.hasMany(models.voucherQueryLogs, {
+        foreignKey: "voucherId",
+        as: "queryLogs",
+      });
     }
   }
 

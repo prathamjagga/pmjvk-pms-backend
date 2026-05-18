@@ -162,7 +162,8 @@ const getProjectFinancialInfo = async (req, res) => {
           model: db.projectUnitDetails,
           as: 'unitDetails',
           include: [{ model: db.blocks, as: 'block' }]
-        }
+        },
+        { model: db.blocks, as: 'block' }
       ]
     });
 
@@ -205,7 +206,7 @@ const getProjectFinancialInfo = async (req, res) => {
     const stateName = project.district?.state?.name || null;
     const districtName = project.district?.name || null;
     const yearOfApproval = project.approvalFinancialYear?.value || null;
-    const blockName = project.unitDetails?.[0]?.block?.name || null;
+    const blockName = project.block?.name || project.unitDetails?.[0]?.block?.name || null;
 
     // Sharing Ratio logic
     let sharingRatioStr = null;
@@ -288,6 +289,34 @@ const getProjectMilestones = async (req, res) => {
   }
 };
 
+const getMilestoneList = async (req, res) => {
+  try {
+    const {
+      page = 1,
+      limit = 10,
+      search = "",
+      projectId,
+      status,
+      stateId,
+      districtId,
+    } = req.query;
+
+    const result = await projectService.getMilestoneList({
+      page,
+      limit,
+      search,
+      projectId,
+      status,
+      stateId,
+      districtId,
+    });
+
+    return resPaginationDoc(res, result.data, result.pagination);
+  } catch (error) {
+    return resServerError(res, error);
+  }
+};
+
 module.exports = {
   getAllProjects,
   getProject,
@@ -297,4 +326,5 @@ module.exports = {
   getProjectFinancialInfo,
   getIncompleteProjectsByState,
   getProjectMilestones,
+  getMilestoneList,
 };

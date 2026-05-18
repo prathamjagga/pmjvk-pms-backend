@@ -11,11 +11,13 @@ const {
 // All project routes should be authenticated
 routes.use(authMiddleware);
 
-/** Onboarding view OR State Analytics (list / export / financial summary on analytics screen). */
+/** Onboarding view OR State Analytics OR Vouchers creation/editing flows. */
 const PERMS_PROJECT_READ_OR_ANALYTICS = [
   ["project-onboarding", "view_projects_onboarding"],
   ["state-analytics", "view_projects_analytics"],
   ["state-analytics", "export_reports_analytics"],
+  ["vouchers", "add_voucher"],
+  ["vouchers", "edit_voucher"],
 ];
 
 routes.get("/findAllProjects", checkPermission("project-onboarding", "view_projects_onboarding"), projectController.getAllProjects);
@@ -43,8 +45,29 @@ routes.get(
   projectController.getProjectFinancialInfo
 );
 
-// Project milestones by projectId
-routes.get("/milestones", checkPermission("project-onboarding", "view_projects_onboarding"), projectController.getProjectMilestones);
+// Project milestones by projectId (dropdown access for onboarding, state analytics, or voucher workflows)
+const PERMS_MILESTONE_DROPDOWN = [
+  ["project-onboarding", "view_projects_onboarding"],
+  ["state-analytics", "milestones_analytics"],
+  ["vouchers", "add_voucher"],
+  ["vouchers", "edit_voucher"],
+];
+routes.get(
+  "/milestones",
+  checkPermission.any(PERMS_MILESTONE_DROPDOWN),
+  projectController.getProjectMilestones
+);
+
+// Project milestones list with pagination, search, and filters
+const PERMS_MILESTONE_READ = [
+  ["project-onboarding", "view_projects_onboarding"],
+  ["state-analytics", "milestones_analytics"],
+];
+routes.get(
+  "/milestones/list",
+  checkPermission.any(PERMS_MILESTONE_READ),
+  projectController.getMilestoneList
+);
 
 // New route for returning incomplete projects by state
 routes.get("/getProjectByState", checkPermission("project-onboarding", "view_projects_onboarding"), projectController.getIncompleteProjectsByState);

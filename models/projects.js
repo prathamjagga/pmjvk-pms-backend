@@ -140,8 +140,6 @@ module.exports = (sequelize, DataTypes) => {
       projectName: DataTypes.TEXT,
 
       // Location
-      lat: DataTypes.DECIMAL(9, 6),
-      lng: DataTypes.DECIMAL(9, 6),
       address: DataTypes.TEXT,
       pincode: DataTypes.INTEGER,
 

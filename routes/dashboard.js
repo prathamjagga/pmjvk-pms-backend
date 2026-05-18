@@ -13,6 +13,10 @@ routes.get(
 routes.get("/homepage-data", dashboardController.getHomepageData);
 routes.get("/pmjvk-dashboard", dashboardController.getPmjvkDashboard);
 routes.get(
+  "/pmjvk-dashboard-project-units-paginated",
+  dashboardController.getPmjvkDashboardProjectUnitsPaginated
+);
+routes.get(
   "/pmjvk-dashboard-header-data",
   dashboardController.getPmjvkDashboardHeaderData
 );
@@ -20,6 +24,10 @@ routes.get(
 routes.get(
   "/pmjvk-dashboard-statewise-status-counts",
   dashboardController.getPmjvkStatewiseStatusCounts
+);
+routes.get(
+  "/pmjvk-dashboard-districtwise-status-counts",
+  dashboardController.getPmjvkDistrictwiseStatusCounts
 );
 routes.get(
   "/pmjvk-dashboard-yearwise-status-counts",

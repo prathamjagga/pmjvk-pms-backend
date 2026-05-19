@@ -134,13 +134,14 @@ module.exports = (sequelize, DataTypes) => {
 
       // Core project details
       status: DataTypes.STRING(25),
+      infrastructureType: DataTypes.STRING(25),
       projectClassification: DataTypes.STRING,
       howManyLocations: DataTypes.STRING,
       projectName: DataTypes.TEXT,
 
       // Location
-      //lat: DataTypes.DECIMAL(9, 6),
-      //lng: DataTypes.DECIMAL(9, 6),
+      lat: DataTypes.DECIMAL(9, 6),
+      lng: DataTypes.DECIMAL(9, 6),
       address: DataTypes.TEXT,
       pincode: DataTypes.INTEGER,
 

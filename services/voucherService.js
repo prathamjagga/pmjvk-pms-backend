@@ -15,7 +15,7 @@ class VoucherService {
    */
   async validateVoucherAmountForProject(projectId, rawAmount) {
     const numericAmount =
-      typeof rawAmount === "string" ? parseFloat(rawAmount) : rawAmount;
+      typeof rawAmount === "string" ? Number.parseFloat(rawAmount) : rawAmount;
 
     if (
       numericAmount === undefined ||
@@ -44,7 +44,7 @@ class VoucherService {
       ],
     });
 
-    if (!project || !project.projectUniqueId) {
+    if (!project?.projectUniqueId) {
       return {
         isValid: false,
         message: "Project not found or has no unique ID",
@@ -144,7 +144,9 @@ class VoucherService {
   _firstActiveLevel(creatorRole) {
     const isState    = ROLES.STATE.includes(creatorRole);
     const isDistrict = ROLES.DISTRICT.includes(creatorRole);
-    return isState ? APPROVAL_LEVELS.L3 : isDistrict ? APPROVAL_LEVELS.L2 : APPROVAL_LEVELS.L1;
+    if (isState) return APPROVAL_LEVELS.L3;
+    if (isDistrict) return APPROVAL_LEVELS.L2;
+    return APPROVAL_LEVELS.L1;
   }
 
   /**
@@ -162,54 +164,32 @@ class VoucherService {
     }
   }
 
-  /**
-   * Decrypts PII fields (creator name, approver name/phone) on a plain voucher JSON object.
-   * Decryption failures are silently ignored so a bad cipher never breaks the response.
-   */
+  async _decryptField(obj, field) {
+    if (!obj?.[field]) return;
+    try {
+      obj[field] = await decryptStringWithPrivateKey(String(obj[field]), process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY);
+    } catch { /* decryption failure — return value as-is */ }
+  }
+
+  async _decryptApproval(approval) {
+    await this._decryptField(approval?.approver, 'name');
+    await this._decryptField(approval?.approver, 'phoneNumber');
+    await this._decryptField(approval?.querier, 'name');
+  }
+
+  async _decryptQueryLog(log) {
+    await this._decryptField(log?.querier, 'name');
+    await this._decryptField(log?.querier, 'phoneNumber');
+  }
+
   async _decryptVoucherRow(rowJson) {
-    const KEY = process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY;
-
-    if (rowJson.creator?.name) {
-      try {
-        rowJson.creator.name = await decryptStringWithPrivateKey(String(rowJson.creator.name), KEY);
-      } catch { /* decryption failure — return value as-is */ }
-    }
-
+    await this._decryptField(rowJson.creator, 'name');
     if (Array.isArray(rowJson.approvals)) {
-      for (const approval of rowJson.approvals) {
-        if (approval?.approver?.name) {
-          try {
-            approval.approver.name = await decryptStringWithPrivateKey(String(approval.approver.name), KEY);
-          } catch { /* decryption failure — return value as-is */ }
-        }
-        if (approval?.approver?.phoneNumber) {
-          try {
-            approval.approver.phoneNumber = await decryptStringWithPrivateKey(String(approval.approver.phoneNumber), KEY);
-          } catch { /* decryption failure — return value as-is */ }
-        }
-        if (approval?.querier?.name) {
-          try {
-            approval.querier.name = await decryptStringWithPrivateKey(String(approval.querier.name), KEY);
-          } catch { /* decryption failure — return value as-is */ }
-        }
-      }
+      await Promise.all(rowJson.approvals.map(a => this._decryptApproval(a)));
     }
-
     if (Array.isArray(rowJson.queryLogs)) {
-      for (const log of rowJson.queryLogs) {
-        if (log?.querier?.name) {
-          try {
-            log.querier.name = await decryptStringWithPrivateKey(String(log.querier.name), KEY);
-          } catch { /* decryption failure — return value as-is */ }
-        }
-        if (log?.querier?.phoneNumber) {
-          try {
-            log.querier.phoneNumber = await decryptStringWithPrivateKey(String(log.querier.phoneNumber), KEY);
-          } catch { /* decryption failure — return value as-is */ }
-        }
-      }
+      await Promise.all(rowJson.queryLogs.map(l => this._decryptQueryLog(l)));
     }
-
     return rowJson;
   }
 
@@ -294,10 +274,10 @@ class VoucherService {
           let finalAmount = (d.deductionAmount) || 0;
           
           // Auto-calculate if amount is 0/null and master has a percentage rate
-          if (finalAmount === 0 && master && master.type === 'PERCENTAGE' && master.rate) {
-            finalAmount = (parseFloat(amount) * parseFloat(master.rate)) / 100;
+          if (finalAmount === 0 && master?.type === 'PERCENTAGE' && master?.rate) {
+            finalAmount = (Number.parseFloat(amount) * Number.parseFloat(master.rate)) / 100;
           }
-          
+
           return {
             voucherId: newVoucher.Id,
             headDeductionId: d.headDeductionId,
@@ -310,11 +290,11 @@ class VoucherService {
       }
 
       // Update netPayment = gross amount - total deductions
-      const netPayment = parseFloat(amount) - totalDeductions;
+      const netPayment = Number.parseFloat(amount) - totalDeductions;
       await newVoucher.update({ netPayment }, { transaction: t });
 
       // If an attachment was provided, store it in the attachments table
-      if (attachment && attachment.path) {
+      if (attachment?.path) {
         await attachments.create({
           entityId: newVoucher.Id,
           entityType: 'VOUCHER',
@@ -455,7 +435,7 @@ class VoucherService {
    * @returns {Promise<voucherApprovals>}
    */
   async respondToQuery(voucherId, level, response, actorId) {
-    if (!response || !response.trim()) {
+    if (!response?.trim()) {
       throw new Error('Response text is required');
     }
 
@@ -523,20 +503,13 @@ class VoucherService {
     });
   }
 
-  /**
-   * Retrieves all vouchers with their approval history.
-   * @returns {Promise<Array<vouchers>>} List of vouchers
-   */
-  async getAllVouchers(query) {
-    const { page = 1, limit = 10, search, status, projectId, userId, userRole, districtId, stateId } = query;
-    const offset = (page - 1) * limit;
-
+  _buildMainWhere({ status, projectId, search, userId, userRole }) {
     const where = {};
+    const andConditions = [];
+
     if (status) where.status = status;
     if (projectId) where.projectId = projectId;
     if (search) where.voucherNumber = { [db.Sequelize.Op.like]: `%${search}%` };
-
-    const andConditions = [];
 
     if (userId) {
       if (status === VOUCHER_STATUS.DRAFT) {
@@ -545,41 +518,56 @@ class VoucherService {
         andConditions.push({
           [db.Sequelize.Op.or]: [
             { status: { [db.Sequelize.Op.ne]: VOUCHER_STATUS.DRAFT } },
-            { status: VOUCHER_STATUS.DRAFT, createdBy: userId }
-          ]
+            { status: VOUCHER_STATUS.DRAFT, createdBy: userId },
+          ],
         });
       }
-
-      const isIA = ROLES.IA.includes(userRole);
-      const isState = ROLES.STATE.includes(userRole);
-      const isDistrict = ROLES.DISTRICT.includes(userRole);
-
-      if (isIA) {
+      if (ROLES.IA.includes(userRole)) {
         where.createdBy = userId;
-      } 
-      // TEMPORARILY DISABLED GEOGRAPHIC SCOPING FOR DEV TESTING
-      /*
-      else if (isDistrict && districtId) {
-        andConditions.push({
-          [db.Sequelize.Op.or]: [
-            { '$project.districtId$': districtId },
-            { createdBy: userId }
-          ]
-        });
-      } else if (isState && stateId) {
-        andConditions.push({
-          [db.Sequelize.Op.or]: [
-            { '$project.stateId$': stateId },
-            { createdBy: userId }
-          ]
-        });
       }
-      */
     }
 
     if (andConditions.length > 0) {
       where[db.Sequelize.Op.and] = andConditions;
     }
+    return where;
+  }
+
+  _buildCountsWhere({ projectId, search, userId, userRole }) {
+    const countsWhere = {};
+    const countsAndConditions = [];
+
+    if (projectId) countsWhere.projectId = projectId;
+    if (search) countsWhere.voucherNumber = { [db.Sequelize.Op.like]: `%${search}%` };
+
+    if (userId) {
+      if (ROLES.IA.includes(userRole)) {
+        countsWhere.createdBy = userId;
+      } else {
+        countsAndConditions.push({
+          [db.Sequelize.Op.or]: [
+            { status: { [db.Sequelize.Op.ne]: VOUCHER_STATUS.DRAFT } },
+            { status: VOUCHER_STATUS.DRAFT, createdBy: userId },
+          ],
+        });
+      }
+    }
+
+    if (countsAndConditions.length > 0) {
+      countsWhere[db.Sequelize.Op.and] = countsAndConditions;
+    }
+    return countsWhere;
+  }
+
+  /**
+   * Retrieves all vouchers with their approval history.
+   * @returns {Promise<Array<vouchers>>} List of vouchers
+   */
+  async getAllVouchers(query) {
+    const { page = 1, limit = 10, search, status, projectId, userId, userRole } = query;
+    const offset = (page - 1) * limit;
+
+    const where = this._buildMainWhere({ status, projectId, search, userId, userRole });
 
     const { count, rows } = await vouchers.findAndCountAll({
       where,
@@ -629,58 +617,15 @@ class VoucherService {
         }
       ],
       order: [['createdAt', 'DESC']],
-      limit: parseInt(limit),
-      offset: parseInt(offset)
+      limit: Number.parseInt(limit),
+      offset: Number.parseInt(offset)
     });
 
     const decryptedRows = await Promise.all(
       rows.map((row) => this._decryptVoucherRow(row.toJSON()))
     );
 
-    const countsWhere = {};
-    if (projectId) countsWhere.projectId = projectId;
-    if (search) countsWhere.voucherNumber = { [db.Sequelize.Op.like]: `%${search}%` };
-
-    const countsAndConditions = [];
-    if (userId) {
-      const isIA = ROLES.IA.includes(userRole);
-      const isState = ROLES.STATE.includes(userRole);
-      const isDistrict = ROLES.DISTRICT.includes(userRole);
-
-      if (isIA) {
-        countsWhere.createdBy = userId;
-      } else {
-        countsAndConditions.push({
-          [db.Sequelize.Op.or]: [
-            { status: { [db.Sequelize.Op.ne]: VOUCHER_STATUS.DRAFT } },
-            { status: VOUCHER_STATUS.DRAFT, createdBy: userId }
-          ]
-        });
-
-        // TEMPORARILY DISABLED GEOGRAPHIC SCOPING FOR DEV TESTING
-        /*
-        if (isDistrict && districtId) {
-          countsAndConditions.push({
-            [db.Sequelize.Op.or]: [
-              { '$project.districtId$': districtId },
-              { createdBy: userId }
-            ]
-          });
-        } else if (isState && stateId) {
-          countsAndConditions.push({
-            [db.Sequelize.Op.or]: [
-              { '$project.stateId$': stateId },
-              { createdBy: userId }
-            ]
-          });
-        }
-        */
-      }
-    }
-
-    if (countsAndConditions.length > 0) {
-      countsWhere[db.Sequelize.Op.and] = countsAndConditions;
-    }
+    const countsWhere = this._buildCountsWhere({ projectId, search, userId, userRole });
 
     let myLevel = null;
     if (userRole) {
@@ -791,7 +736,7 @@ class VoucherService {
     return {
       data: decryptedRows,
       total: count,
-      page: parseInt(page),
+      page: Number.parseInt(page),
       counts: {
         draftsCount,
         queriesCount,
@@ -1094,15 +1039,14 @@ class VoucherService {
           });
           const masterMap = new Map(masters.map(m => [m.Id, m]));
 
-          const grossAmount = parseFloat(voucherFields.amount ?? voucher.amount) || 0;
+          const grossAmount = Number.parseFloat(voucherFields.amount ?? voucher.amount) || 0;
 
           const deductionRows = deductions.map((d) => {
             const master = masterMap.get(d.headDeductionId);
-            let finalAmount = parseFloat(d.deductionAmount) || 0;
+            let finalAmount = Number.parseFloat(d.deductionAmount) || 0;
 
-            // Auto-calculate if amount is 0/null and master has a percentage rate
-            if (finalAmount === 0 && master && master.type === 'PERCENTAGE' && master.rate) {
-              finalAmount = (grossAmount * parseFloat(master.rate)) / 100;
+            if (finalAmount === 0 && master?.type === 'PERCENTAGE' && master?.rate) {
+              finalAmount = (grossAmount * Number.parseFloat(master.rate)) / 100;
             }
 
             return {
@@ -1115,7 +1059,7 @@ class VoucherService {
           await db.voucherDeductions.bulkCreate(deductionRows, { transaction: t });
           totalDeductions = deductionRows.reduce((sum, d) => sum + d.deductionAmount, 0);
         }
-        const currentGross = parseFloat(voucherFields.amount ?? voucher.amount) || 0;
+        const currentGross = Number.parseFloat(voucherFields.amount ?? voucher.amount) || 0;
         netPayment = currentGross - totalDeductions;
       }
 
@@ -1136,8 +1080,11 @@ class VoucherService {
       );
 
       // Reset all non-NA approval steps to Waiting — voucher must be re-submitted
+      let l1Remark = null;
+      if (isStateCreator) l1Remark = 'Not applicable: created by State';
+      else if (isDistrictCreator) l1Remark = 'Not applicable: created by District';
       const naRemarks = {
-        [APPROVAL_LEVELS.L1]: isStateCreator ? 'Not applicable: created by State' : (isDistrictCreator ? 'Not applicable: created by District' : null),
+        [APPROVAL_LEVELS.L1]: l1Remark,
         [APPROVAL_LEVELS.L2]: isStateCreator ? 'Not applicable: created by State' : null,
       };
       for (const level of [APPROVAL_LEVELS.L1, APPROVAL_LEVELS.L2, APPROVAL_LEVELS.L3]) {
@@ -1218,8 +1165,8 @@ class VoucherService {
     } = query;
 
     const isExportExcel = String(query.exportExcel).toLowerCase() === "true";
-    const page = Math.max(parseInt(query.page, 10) || 1, 1);
-    const size = Math.max(parseInt(query.size, 10) || 10, 1);
+    const page = Math.max(Number.parseInt(query.page, 10) || 1, 1);
+    const size = Math.max(Number.parseInt(query.size, 10) || 10, 1);
     const offset = (page - 1) * size;
     const requestedStatus =
       ["Approved", "Rejected", "Pending", "Closed"].includes(currentBillStatus)
@@ -1381,7 +1328,7 @@ class VoucherService {
         Number(centralSupport) !== 0
       ) {
         centralUcPercent =
-          (Number(totalCentralUcReceived) * 100.0) / Number(centralSupport);
+          (Number(totalCentralUcReceived) * 100) / Number(centralSupport);
       }
 
       let totalExpenditure = null;
@@ -1399,7 +1346,7 @@ class VoucherService {
         Number(centralSupport) !== 0
       ) {
         utilization =
-          (Number(totalExpenditure) * 100.0) / Number(centralSupport);
+          (Number(totalExpenditure) * 100) / Number(centralSupport);
       }
 
       const hasProjectId =

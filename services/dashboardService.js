@@ -625,16 +625,20 @@ const listQuery = `
   SELECT
     p."Id" AS "projectId",
     p."projectName",
+
     b_join."name" AS "projectBlockName",
     d_join."name" AS "projectDistrictName",
     s_join."name" AS "projectStateName",
+
     pfd."totalProjectCost",
-    b_join."lat" AS "projectLat",
-    b_join."lng" AS "projectLong",
+
+    pud."lat" AS "projectLat",
+    pud."lng" AS "projectLong",
 
     COALESCE(
       json_agg(
         json_build_object(
+
           'Id', pud."Id",
           'titleOrProjectName', pud."titleOrProjectName",
           'lat', pud."lat",
@@ -671,13 +675,35 @@ const listQuery = `
               ELSE NULL
             END,
 
+          'attachments',
+            COALESCE(
+              (
+                SELECT json_agg(
+                  json_build_object(
+                    'Id', a."Id",
+                    'entityId', a."entityId",
+                    'name', a."name",
+                    'path', a."path"
+                  )
+                )
+                FROM attachments a
+                WHERE a."entityId" = pud."Id"
+              ),
+              '[]'::json
+            ),
+
           'departmentName', pud."departmentName",
           'address', pud."address",
           'projectDurationMonths', pud."projectDurationMonths"
+
         )
+
         ORDER BY pud."createdAt" ASC
+
       ) FILTER (WHERE pud."Id" IS NOT NULL),
+
       '[]'::json
+
     ) AS "projectUnits"
 
   FROM projects p
@@ -691,6 +717,7 @@ const listQuery = `
     ON pud."projectId" = p."Id"
    AND pud."lat" IS NOT NULL
    AND pud."lng" IS NOT NULL
+   AND pud."unitId" IS NOT NULL
 
   LEFT JOIN blocks ub
     ON ub."Id" = pud."blockId"
@@ -711,8 +738,8 @@ const listQuery = `
     d_join."name",
     s_join."name",
     pfd."totalProjectCost",
-    b_join."lat",
-    b_join."lng",
+    pud."lat",
+    pud."lng",
     p."createdAt"
 
   ORDER BY p."createdAt" DESC

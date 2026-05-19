@@ -125,6 +125,7 @@ module.exports = (sequelize, DataTypes) => {
       sectorId: DataTypes.STRING(15),
       projectTypeId: DataTypes.STRING(15),
       projectSchemeId: DataTypes.STRING(15),
+      majorInitiativeTypeIds: DataTypes.ARRAY(DataTypes.STRING(15)),
       sharingRatioId: DataTypes.STRING(15),
       projectTenureFromFYID: DataTypes.STRING(15),
       projectTenureTillFY: DataTypes.STRING(15),

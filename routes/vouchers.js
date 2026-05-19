@@ -77,6 +77,9 @@ routes.post("/:id/query-response", authMiddleware, checkPermission("vouchers", "
 // Full audit trail for a voucher
 routes.get("/:id/audit-trail", authMiddleware, checkPermission("vouchers", "view_vouchers"), voucherController.getAuditTrail);
 
+// Get query logs history for a voucher
+routes.get("/:id/query-logs", authMiddleware, checkPermission("vouchers", "view_vouchers"), voucherController.getQueryLogs);
+
 // Send to IFMIS
 routes.post("/send-to-ifmis", authMiddleware, checkPermission("vouchers", "send_to_ifmis"), voucherController.sendToIfmis);
 

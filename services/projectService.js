@@ -742,6 +742,96 @@ const getIncompleteProjectsByStateId = async (stateId) => {
   }));
 };
 
+const getMilestoneList = async ({
+  page = 1,
+  limit = 10,
+  search = "",
+  projectId,
+  status,
+  stateId,
+  districtId,
+} = {}) => {
+  const pageNum = Math.max(1, parseInt(page, 10) || 1);
+  const limitNum = Math.max(1, parseInt(limit, 10) || 10);
+  const offset = (pageNum - 1) * limitNum;
+
+  const where = {};
+  const projectWhere = {};
+
+  // Direct filters on projectMilestones
+  if (projectId) {
+    where.projectId = projectId;
+  }
+  if (status) {
+    where.status = { [db.Sequelize.Op.iLike]: `%${status.trim()}%` };
+  }
+
+  // Filters via project table
+  if (stateId) {
+    projectWhere.stateId = stateId;
+  }
+  if (districtId) {
+    projectWhere.districtId = districtId;
+  }
+
+  // Search logic
+  if (search && search.trim() !== "") {
+    const searchPattern = `%${search.trim()}%`;
+    where[db.Sequelize.Op.or] = [
+      { milestoneName: { [db.Sequelize.Op.iLike]: searchPattern } },
+      { milestoneDescription: { [db.Sequelize.Op.iLike]: searchPattern } },
+      { "$project.projectName$": { [db.Sequelize.Op.iLike]: searchPattern } },
+      { "$project.projectUniqueId$": { [db.Sequelize.Op.iLike]: searchPattern } },
+    ];
+  }
+
+  const { count, rows } = await db.projectMilestones.findAndCountAll({
+    where,
+    include: [
+      {
+        model: db.projects,
+        where: Object.keys(projectWhere).length > 0 ? projectWhere : undefined,
+        attributes: ["Id", "projectName", "projectUniqueId", "stateId", "districtId"],
+        include: [
+          {
+            model: db.districts,
+            as: "district",
+            attributes: ["name"],
+          },
+          {
+            model: db.states,
+            as: "state",
+            attributes: ["name"],
+          },
+        ],
+      },
+      {
+        model: db.attachments,
+        as: "attachments",
+        required: false,
+        where: { entityType: "PROJECT_MILESTONE" },
+      },
+    ],
+    order: [
+      ["createdAt", "DESC"],
+      ["milestoneTargetDate", "ASC"],
+    ],
+    limit: limitNum,
+    offset,
+    distinct: true,
+    subQuery: false,
+  });
+
+  return {
+    data: rows,
+    pagination: {
+      total: count,
+      page: pageNum,
+      limit: limitNum,
+      totalPages: Math.ceil(count / limitNum),
+    },
+  };
+};
 
 module.exports = {
   getAllProjects,
@@ -751,4 +841,5 @@ module.exports = {
   syncOneToManyRelation,
   getProjectList,
   getIncompleteProjectsByStateId,
+  getMilestoneList,
 };

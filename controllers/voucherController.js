@@ -244,27 +244,7 @@ const getAllVouchers = async (req, res) => {
       };
     });
 
-    let draftsCount = 0;
-    let submittedCount = 0;
-    let requestedCount = 0;
-    let queriesCount = 0;
-    let approvedCount = 0;
-
-    if (result.counts && Array.isArray(result.counts)) {
-      result.counts.forEach(c => {
-        const cStatus = c.status;
-        const stage = c.currentStage;
-        const count = c.count;
-
-        if (cStatus === VOUCHER_STATUS.DRAFT) draftsCount += count;
-        else if (cStatus === VOUCHER_STATUS.QUERY_RAISED) queriesCount += count;
-        else if (cStatus === VOUCHER_STATUS.APPROVED || cStatus === VOUCHER_STATUS.COMPLETED) approvedCount += count;
-        else if (cStatus === VOUCHER_STATUS.SUBMITTED || cStatus === VOUCHER_STATUS.PENDING) {
-          if (stage === myLevel) requestedCount += count;
-          else submittedCount += count;
-        }
-      });
-    }
+    const { draftsCount, queriesCount, requestedCount, submittedCount } = result.counts;
 
     const responseData = {
       drafts: {
@@ -273,15 +253,11 @@ const getAllVouchers = async (req, res) => {
       },
       submitted: {
         count: submittedCount,
-        data: transformedData.filter(v => (v.status === VOUCHER_STATUS.SUBMITTED || v.status === VOUCHER_STATUS.PENDING) && v.currentStage !== myLevel)
+        data: transformedData.filter(v => (v.status === VOUCHER_STATUS.SUBMITTED || v.status === VOUCHER_STATUS.PENDING) && v.currentStage !== myLevel && (!myLevel || !v.approvals || v.approvals[myLevel] !== VOUCHER_STATUS.APPROVED))
       },
       requestedForApproval: {
         count: requestedCount,
-        data: transformedData.filter(v => (v.status === VOUCHER_STATUS.SUBMITTED || v.status === VOUCHER_STATUS.PENDING) && v.currentStage === myLevel)
-      },
-      approved: {
-        count: approvedCount,
-        data: transformedData.filter(v => v.status === VOUCHER_STATUS.APPROVED || v.status === VOUCHER_STATUS.COMPLETED)
+        data: transformedData.filter(v => myLevel && v.approvals && (v.approvals[myLevel] === VOUCHER_STATUS.PENDING || v.approvals[myLevel] === VOUCHER_STATUS.APPROVED))
       },
       queries: {
         count: queriesCount,
@@ -350,6 +326,17 @@ const getVoucherById = async (req, res) => {
         queryResponse: approval.queryResponse,
         queryRespondedAt: approval.queryRespondedAt,
       })),
+      queryLogs: voucher.queryLogs ? voucher.queryLogs.map((log) => ({
+        id: log.Id,
+        queryUniqueId: log.queryUniqueId,
+        level: log.level,
+        queriedBy: log.querier ? log.querier.name : null,
+        queryText: log.queryText,
+        queryRaisedAt: log.queryRaisedAt,
+        queryResponse: log.queryResponse,
+        queryRespondedAt: log.queryRespondedAt,
+        status: log.status,
+      })) : [],
     };
 
     return resFound(res, response);
@@ -791,6 +778,20 @@ const getSparshDashboardCounts = async (req, res) => {
   }
 };
 
+const getQueryLogs = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const logs = await voucherService.getQueryLogsForVoucher(id);
+    return resFound(res, logs);
+  } catch (error) {
+    console.error(error);
+    if (error.message === "Voucher not found") {
+      return resNotFound(res, error.message);
+    }
+    return resServerError(res, error);
+  }
+};
+
 module.exports = {
   getAllVouchers,
   raiseVoucher,
@@ -807,4 +808,5 @@ module.exports = {
   deleteVoucher,
   getSparshDashboardRecords,
   getSparshDashboardCounts,
+  getQueryLogs,
 };

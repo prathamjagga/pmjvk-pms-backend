@@ -17,8 +17,38 @@ const {
 } = require("../utils/response");
 
 
+const smsService = require("../utils/smsService");
 const STATIC_OTP = "1234";
 const CAPTCHA_CHARSET = "abcdefghijklmnopqrstuvwxyz0123456789";
+
+const findUserByDecryptedField = async (fieldName, targetValue) => {
+  const allUsers = await db.users.findAll({
+    where: { isActive: true },
+    include: [
+      { model: db.roles, as: "role" },
+      { model: db.states, as: "state" },
+      { model: db.districts, as: "district" },
+      { model: db.blocks, as: "block" }
+    ]
+  });
+
+  for (const u of allUsers) {
+    const encryptedVal = u[fieldName];
+    if (!encryptedVal) continue;
+    try {
+      const decryptedVal = await decryptStringWithPrivateKey(
+        String(encryptedVal),
+        process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
+      );
+      if (decryptedVal === targetValue) {
+        return u;
+      }
+    } catch (error) {
+      continue;
+    }
+  }
+  return null;
+};
 
 const login = async (req, res) => {
   try {
@@ -26,35 +56,23 @@ const login = async (req, res) => {
 
     if (!phoneNumber) return resReqError(res, "Phone number is required");
 
-    let user = null;
-    const allUsers = await db.users.findAll({ where: { isActive: true } });
-    for (const u of allUsers) {
-      if (!u.phoneNumber) continue;
-      try {
-        const decryptedPhone = await decryptStringWithPrivateKey(
-          String(u.phoneNumber),
-          process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
-        );
-        if (decryptedPhone === phoneNumber) {
-          user = u;
-          break;
-        }
-      } catch (error) {
-        continue;
-      }
-    }
+    const user = await findUserByDecryptedField("phoneNumber", phoneNumber);
 
     if (!user) return resReqError(res, "User not exist");
     if (user.isActive === false) return resReqError(res, "User is inactive");
+
+    const generatedOtp = smsService.generateOTP();
+    await smsService.sendSMS(phoneNumber, generatedOtp);
+
     await db.otps.create({
       phoneNumber,
-      otp: STATIC_OTP,
+      otp: generatedOtp,
       expiresAt: new Date(Date.now() + 5 * 60 * 1000),
     });
 
     return resFound(res, {
       message: "OTP generated. Please enter OTP to continue.",
-      otp: STATIC_OTP,
+      otp: generatedOtp,
     });
   } catch (error) {
     console.error(error);
@@ -84,23 +102,7 @@ const verifyOtp = async (req, res) => {
     otpRecord.isUsed = true;
     await otpRecord.save();
 
-    let user = null;
-    const allUsers = await db.users.findAll({ where: { isActive: true } });
-    for (const u of allUsers) {
-      if (!u.phoneNumber) continue;
-      try {
-        const decryptedPhone = await decryptStringWithPrivateKey(
-          String(u.phoneNumber),
-          process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
-        );
-        if (decryptedPhone === phoneNumber) {
-          user = u;
-          break;
-        }
-      } catch (error) {
-        continue;
-      }
-    }
+    const user = await findUserByDecryptedField("phoneNumber", phoneNumber);
 
     if (!user) return resReqError(res, "User not exist");
 
@@ -110,10 +112,27 @@ const verifyOtp = async (req, res) => {
       { expiresIn: process.env.JWT_EXPIRES_IN || "7d" }
     );
 
+    const userData = user.toJSON ? user.toJSON() : { ...user };
+    delete userData.passwordHash;
+
+    const decryptedFields = ["firstName", "lastName", "name", "username", "email", "phoneNumber"];
+    for (const field of decryptedFields) {
+      if (userData[field] && typeof userData[field] === "string" && userData[field].startsWith("eyJ")) {
+        try {
+          userData[field] = await decryptStringWithPrivateKey(
+            userData[field],
+            process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
+          );
+        } catch (decryptError) {
+          console.log(`[DECRYPT] Failed to decrypt field ${field}:`, decryptError.message);
+        }
+      }
+    }
+
     return resFound(res, {
       message: "Login successful",
       token,
-      user,
+      user: userData,
     });
   } catch (error) {
     console.error(error);
@@ -125,30 +144,43 @@ const webLogin = async (req, res) => {
   try {
     const {
       username: encryptedUsername,
+      phoneNumber: encryptedPhoneNumber,
       password: encryptedPassword,
       captchaText: encryptedCaptchaText,
       captchaId: encryptedCaptchaId,
     } = req.body;
 
-    if (!encryptedUsername || !encryptedPassword || !encryptedCaptchaText || !encryptedCaptchaId) {
-      return resReqError(res, "username, password, captchaText and captchaId are required");
+    if ((!encryptedUsername && !encryptedPhoneNumber) || !encryptedCaptchaText || !encryptedCaptchaId) {
+      return resReqError(res, "Either username or phoneNumber, along with captchaText and captchaId are required");
     }
 
-    let username;
-    let password;
+    let username = null;
+    let phoneNumber = null;
+    let password = null;
     let captchaText;
     let captchaId;
+
     try {
       // Helper to check if string needs decryption (JWE starts with eyJ)
       const needsDecryption = (str) => typeof str === "string" && str.startsWith("eyJ");
 
-      username = needsDecryption(encryptedUsername)
-        ? await decryptStringWithPrivateKey(encryptedUsername, process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY)
-        : encryptedUsername;
+      if (encryptedUsername) {
+        username = needsDecryption(encryptedUsername)
+          ? await decryptStringWithPrivateKey(encryptedUsername, process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY)
+          : encryptedUsername;
+      }
         
-      password = needsDecryption(encryptedPassword)
-        ? await decryptStringWithPrivateKey(encryptedPassword, process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY)
-        : encryptedPassword;
+      if (encryptedPhoneNumber) {
+        phoneNumber = needsDecryption(encryptedPhoneNumber)
+          ? await decryptStringWithPrivateKey(encryptedPhoneNumber, process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY)
+          : encryptedPhoneNumber;
+      }
+
+      if (encryptedPassword) {
+        password = needsDecryption(encryptedPassword)
+          ? await decryptStringWithPrivateKey(encryptedPassword, process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY)
+          : encryptedPassword;
+      }
         
       captchaText = needsDecryption(encryptedCaptchaText)
         ? await decryptStringWithPrivateKey(encryptedCaptchaText, process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY)
@@ -163,52 +195,38 @@ const webLogin = async (req, res) => {
     }
 
     let user = null;
-    const allUsers = await db.users.findAll({
-      where: { isActive: true },
-      include: {
-        model: db.roles,
-        as: "role",
-      },
-    });
-
-    for (const u of allUsers) {
-      if (!u.username) continue;
-      try {
-        const decryptedUsername = await decryptStringWithPrivateKey(
-          String(u.username),
-          process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
-        );
-        if (decryptedUsername === username) {
-          user = u;
-          break;
-        }
-      } catch (error) {
-        // Skip users where username is not decryptable with current key.
-        continue;
-      }
+    if (username) {
+      user = await findUserByDecryptedField("username", username);
+    } else if (phoneNumber) {
+      user = await findUserByDecryptedField("phoneNumber", phoneNumber);
     }
 
     if (!user) {
       return resReqError(res, "wrong credentials");
     }
+
     if (user.isActive === false) {
       return resReqError(res, "User is inactive");
     }
 
-    const phoneNumber = user.phoneNumber;
-
-    let valid = false;
-    if (user.passwordHash) {
-      // If it's a bcrypt hash, use bcrypt.compare. Otherwise, fall back to direct compare (for legacy data).
-      if (user.passwordHash.startsWith("$2")) {
-        valid = await bcrypt.compare(password, user.passwordHash);
-      } else {
-        valid = user.passwordHash === password;
-      }
+    if (username && !password) {
+      return resReqError(res, "Password is required for username login");
     }
 
-    if (!valid) {
-      return resReqError(res, "wrong credentials");
+    if (password) {
+      let valid = false;
+      if (user.passwordHash) {
+        // If it's a bcrypt hash, use bcrypt.compare. Otherwise, fall back to direct compare (for legacy data).
+        if (user.passwordHash.startsWith("$2")) {
+          valid = await bcrypt.compare(password, user.passwordHash);
+        } else {
+          valid = user.passwordHash === password;
+        }
+      }
+
+      if (!valid) {
+        return resReqError(res, "wrong credentials");
+      }
     }
 
     const captchaEntry = await db.captchas.findByPk(captchaId);
@@ -228,19 +246,30 @@ const webLogin = async (req, res) => {
 
     await captchaEntry.destroy();
 
-    const token = jwt.sign(
-      { userId: user.Id, phoneNumber },
-      process.env.JWT_SECRET,
-      { expiresIn: process.env.JWT_EXPIRES_IN || "7d" }
+    const dbPhoneNumber = user.phoneNumber;
+    if (!dbPhoneNumber) {
+      return resReqError(res, "No phone number registered for this account");
+    }
+
+    const decryptedDbPhone = await decryptStringWithPrivateKey(
+      String(dbPhoneNumber),
+      process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
     );
 
-    const userData = user.toJSON ? user.toJSON() : user;
-    delete userData.passwordHash;
+    const generatedOtp = smsService.generateOTP();
+    await smsService.sendSMS(decryptedDbPhone, generatedOtp);
+
+    await db.otps.create({
+      phoneNumber: decryptedDbPhone,
+      otp: generatedOtp,
+      expiresAt: new Date(Date.now() + 5 * 60 * 1000),
+    });
 
     return resFound(res, {
-      message: "Login successful",
-      token,
-      user: userData,
+      message: "OTP generated and sent to registered mobile number. Please enter OTP to continue.",
+      phoneNumber: decryptedDbPhone,
+      otp: generatedOtp,
+      otpSent: true,
     });
   } catch (error) {
     console.error(error);

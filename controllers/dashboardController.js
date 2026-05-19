@@ -1,6 +1,33 @@
 const dashboardService = require("../services/dashboardService");
 const { resFound, resServerError, resReqError } = require("../utils/response");
 
+const getPmjvkQueryFilters = (query) => {
+  const {
+    stateId,
+    districtId,
+    year,
+    status,
+    aspirationalBlock,
+    isMsdp,
+    greaterThan150Cr,
+    specialStatus,
+    page,
+    size,
+  } = query;
+  return {
+    stateId,
+    districtId,
+    year,
+    status,
+    aspirationalBlock,
+    isMsdp,
+    greaterThan150Cr,
+    specialStatus,
+    page,
+    size,
+  };
+};
+
 const getDashboard = async (req, res) => {
   try {
     // const userId = req.user?.userId;
@@ -42,14 +69,9 @@ const getHomepageData = async (req, res) => {
 
 const getPmjvkDashboard = async (req, res) => {
   try {
-    const { stateId, districtId, year, status, aspirationalBlock } = req.query;
-    const data = await dashboardService.getPmjvkDashboard({
-      stateId,
-      districtId,
-      year,
-      status,
-      aspirationalBlock,
-    });
+    const data = await dashboardService.getPmjvkDashboard(
+      getPmjvkQueryFilters(req.query)
+    );
     return resFound(res, data);
   } catch (error) {
     if (error.statusCode === 400) {
@@ -61,24 +83,10 @@ const getPmjvkDashboard = async (req, res) => {
 
 const getPmjvkDashboardProjectUnitsPaginated = async (req, res) => {
   try {
-    const {
-      stateId,
-      districtId,
-      year,
-      status,
-      aspirationalBlock,
-      page,
-      size,
-    } = req.query;
-    const data = await dashboardService.getPmjvkDashboardProjectUnitsPaginated({
-      stateId,
-      districtId,
-      year,
-      status,
-      aspirationalBlock,
-      page,
-      size,
-    });
+    const data =
+      await dashboardService.getPmjvkDashboardProjectUnitsPaginated(
+        getPmjvkQueryFilters(req.query)
+      );
     return resFound(res, data);
   } catch (error) {
     if (error.statusCode === 400) {
@@ -90,10 +98,11 @@ const getPmjvkDashboardProjectUnitsPaginated = async (req, res) => {
 
 const getPmjvkDashboardHeaderData = async (req, res) => {
   try {
-    const { stateId, year } = req.query;
+    const { stateId, year, isMsdp } = req.query;
     const data = await dashboardService.getPmjvkDashboardHeaderData({
       stateId,
       year,
+      isMsdp,
     });
     return resFound(res, data);
   } catch (error) {
@@ -103,7 +112,11 @@ const getPmjvkDashboardHeaderData = async (req, res) => {
 
 const getPmjvkStatewiseStatusCounts = async (req, res) => {
   try {
-    const data = await dashboardService.getPmjvkStatewiseStatusCounts();
+    const { year, isMsdp } = req.query;
+    const data = await dashboardService.getPmjvkStatewiseStatusCounts({
+      year,
+      isMsdp,
+    });
     return resFound(res, data);
   } catch (error) {
     return resServerError(res, error);
@@ -112,9 +125,11 @@ const getPmjvkStatewiseStatusCounts = async (req, res) => {
 
 const getPmjvkDistrictwiseStatusCounts = async (req, res) => {
   try {
-    const { stateId } = req.query;
+    const { stateId, year, isMsdp } = req.query;
     const data = await dashboardService.getPmjvkDistrictwiseStatusCounts({
       stateId,
+      year,
+      isMsdp,
     });
     return resFound(res, data);
   } catch (error) {
@@ -134,7 +149,11 @@ const getPmjvkStatewiseAspirationalBlockCounts = async (req, res) => {
 
 const getPmjvkStatewiseCentralRelease = async (req, res) => {
   try {
-    const data = await dashboardService.getPmjvkStatewiseCentralRelease();
+    const { year, isMsdp } = req.query;
+    const data = await dashboardService.getPmjvkStatewiseCentralRelease({
+      year,
+      isMsdp,
+    });
     return resFound(res, data);
   } catch (error) {
     return resServerError(res, error);
@@ -143,7 +162,11 @@ const getPmjvkStatewiseCentralRelease = async (req, res) => {
 
 const getPmjvkStatewiseUtilization = async (req, res) => {
   try {
-    const data = await dashboardService.getPmjvkStatewiseUtilization();
+    const { year, isMsdp } = req.query;
+    const data = await dashboardService.getPmjvkStatewiseUtilization({
+      year,
+      isMsdp,
+    });
     return resFound(res, data);
   } catch (error) {
     return resServerError(res, error);
@@ -152,9 +175,11 @@ const getPmjvkStatewiseUtilization = async (req, res) => {
 
 const getPmjvkYearwiseStatusCounts = async (req, res) => {
   try {
-    const { stateId } = req.query;
+    const { stateId, year, isMsdp } = req.query;
     const data = await dashboardService.getPmjvkYearwiseStatusCounts({
       stateId,
+      year,
+      isMsdp,
     });
     return resFound(res, data);
   } catch (error) {

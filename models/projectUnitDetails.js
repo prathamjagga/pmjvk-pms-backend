@@ -17,6 +17,14 @@ module.exports = (sequelize, DataTypes) => {
         foreignKey: "blockId",
         as: "block",
       });
+      projectUnitDetails.belongsTo(models.districts, {
+        foreignKey: "districtId",
+        as: "district",
+      });
+      projectUnitDetails.belongsTo(models.states, {
+        foreignKey: "stateId",
+        as: "state",
+      });
     }
   }
 
@@ -38,6 +46,8 @@ module.exports = (sequelize, DataTypes) => {
       // Unit-level location / classification
       areaTypeId: DataTypes.STRING(15),
       blockId: DataTypes.STRING(15),
+      districtId: DataTypes.STRING(15),
+      stateId: DataTypes.STRING(15),
 
       // Basic unit info (mirrors some project fields at unit level)
       pincode: DataTypes.INTEGER,

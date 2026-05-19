@@ -191,6 +191,10 @@ module.exports = (sequelize, DataTypes) => {
       // New columns from Dashboard requirements
       ec_number: DataTypes.STRING,
       ec_meeting_date: DataTypes.DATEONLY,
+      numberOfUnits: DataTypes.INTEGER,
+      completedNotFunctionalUnits: DataTypes.INTEGER,
+      completedFunctionalUnits: DataTypes.INTEGER,
+      unitDropped: DataTypes.INTEGER,
 
       // Audit
       createdBy: DataTypes.STRING(15),

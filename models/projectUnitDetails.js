@@ -85,12 +85,6 @@ module.exports = (sequelize, DataTypes) => {
       refStatusId: DataTypes.INTEGER,
       submittedBy: DataTypes.INTEGER,
 
-      // New columns from Dashboard requirements
-      number_of_units: DataTypes.INTEGER,
-      completed_not_functional_units: DataTypes.INTEGER,
-      completed_functional_units: DataTypes.INTEGER,
-      unit_dropped: DataTypes.INTEGER,
-
       // Audit
       createdBy: DataTypes.STRING(15),
       updatedBy: DataTypes.STRING(15),

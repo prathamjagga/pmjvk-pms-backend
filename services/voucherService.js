@@ -5,6 +5,7 @@ const attachments = db.attachments;
 const { parseYyyyMmDd } = require("../utils/date");
 const { decryptStringWithPrivateKey } = require("../utils/crypto");
 const { VOUCHER_STATUS, APPROVAL_LEVELS, ROLES } = require("../utils/voucherConstants");
+const utils = require("../utils/generateUniqueId");
 
 class VoucherService {
 

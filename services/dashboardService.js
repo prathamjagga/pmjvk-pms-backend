@@ -637,7 +637,8 @@ const listQuery = `
 
     COALESCE(
       json_agg(
-        json_build_object(
+
+        DISTINCT jsonb_build_object(
 
           'Id', pud."Id",
           'titleOrProjectName', pud."titleOrProjectName",
@@ -648,7 +649,7 @@ const listQuery = `
           'block',
             CASE
               WHEN ub."Id" IS NOT NULL
-              THEN json_build_object(
+              THEN jsonb_build_object(
                 'Id', ub."Id",
                 'name', ub."name"
               )
@@ -658,7 +659,7 @@ const listQuery = `
           'district',
             CASE
               WHEN ud."Id" IS NOT NULL
-              THEN json_build_object(
+              THEN jsonb_build_object(
                 'Id', ud."Id",
                 'name', ud."name"
               )
@@ -668,7 +669,7 @@ const listQuery = `
           'state',
             CASE
               WHEN us."Id" IS NOT NULL
-              THEN json_build_object(
+              THEN jsonb_build_object(
                 'Id', us."Id",
                 'name', us."name"
               )
@@ -676,20 +677,20 @@ const listQuery = `
             END,
 
           'attachments',
-            COALESCE(
-              (
-                SELECT json_agg(
-                  json_build_object(
+            (
+              SELECT COALESCE(
+                json_agg(
+                  DISTINCT jsonb_build_object(
                     'Id', a."Id",
                     'entityId', a."entityId",
                     'name', a."name",
                     'path', a."path"
                   )
-                )
-                FROM attachments a
-                WHERE a."entityId" = pud."Id"
-              ),
-              '[]'::json
+                ),
+                '[]'::json
+              )
+              FROM attachments a
+              WHERE a."entityId" = pud."Id"
             ),
 
           'departmentName', pud."departmentName",

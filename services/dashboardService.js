@@ -625,21 +625,16 @@ const listQuery = `
   SELECT
     p."Id" AS "projectId",
     p."projectName",
-
     b_join."name" AS "projectBlockName",
     d_join."name" AS "projectDistrictName",
     s_join."name" AS "projectStateName",
-
     pfd."totalProjectCost",
-
-    pud."lat" AS "projectLat",
-    pud."lng" AS "projectLong",
+    b_join."lat" AS "projectLat",
+    b_join."lng" AS "projectLong",
 
     COALESCE(
       json_agg(
-
-        DISTINCT jsonb_build_object(
-
+        json_build_object(
           'Id', pud."Id",
           'titleOrProjectName', pud."titleOrProjectName",
           'lat', pud."lat",
@@ -649,7 +644,7 @@ const listQuery = `
           'block',
             CASE
               WHEN ub."Id" IS NOT NULL
-              THEN jsonb_build_object(
+              THEN json_build_object(
                 'Id', ub."Id",
                 'name', ub."name"
               )
@@ -659,7 +654,7 @@ const listQuery = `
           'district',
             CASE
               WHEN ud."Id" IS NOT NULL
-              THEN jsonb_build_object(
+              THEN json_build_object(
                 'Id', ud."Id",
                 'name', ud."name"
               )
@@ -669,45 +664,20 @@ const listQuery = `
           'state',
             CASE
               WHEN us."Id" IS NOT NULL
-              THEN jsonb_build_object(
+              THEN json_build_object(
                 'Id', us."Id",
                 'name', us."name"
               )
               ELSE NULL
             END,
 
-          'attachments',
-                COALESCE(
-                  (
-                    SELECT json_agg(
-                      json_build_object(
-                        'Id', a."Id",
-                        'entityId', a."entityId",
-                        'name', a."name",
-                        'path', a."path"
-                      )
-                    )
-                    FROM attachments a
-                    WHERE a."entityId" = pud."Id"
-                  ),
-                  '[]'::json
-                ),
-              FROM attachments a
-              WHERE a."entityId" = pud."Id"
-            ),
-
           'departmentName', pud."departmentName",
           'address', pud."address",
           'projectDurationMonths', pud."projectDurationMonths"
-
         )
-
         ORDER BY pud."createdAt" ASC
-
       ) FILTER (WHERE pud."Id" IS NOT NULL),
-
       '[]'::json
-
     ) AS "projectUnits"
 
   FROM projects p
@@ -721,7 +691,6 @@ const listQuery = `
     ON pud."projectId" = p."Id"
    AND pud."lat" IS NOT NULL
    AND pud."lng" IS NOT NULL
-   AND pud."unitId" IS NOT NULL
 
   LEFT JOIN blocks ub
     ON ub."Id" = pud."blockId"
@@ -742,8 +711,8 @@ const listQuery = `
     d_join."name",
     s_join."name",
     pfd."totalProjectCost",
-    pud."lat",
-    pud."lng",
+    b_join."lat",
+    b_join."lng",
     p."createdAt"
 
   ORDER BY p."createdAt" DESC

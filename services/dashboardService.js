@@ -677,18 +677,21 @@ const listQuery = `
             END,
 
           'attachments',
-            (
-              SELECT COALESCE(
-                json_agg(
-                  DISTINCT jsonb_build_object(
-                    'Id', a."Id",
-                    'entityId', a."entityId",
-                    'name', a."name",
-                    'path', a."path"
-                  )
+                COALESCE(
+                  (
+                    SELECT json_agg(
+                      json_build_object(
+                        'Id', a."Id",
+                        'entityId', a."entityId",
+                        'name', a."name",
+                        'path', a."path"
+                      )
+                    )
+                    FROM attachments a
+                    WHERE a."entityId" = pud."Id"
+                  ),
+                  '[]'::json
                 ),
-                '[]'::json
-              )
               FROM attachments a
               WHERE a."entityId" = pud."Id"
             ),

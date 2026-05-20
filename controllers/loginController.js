@@ -61,8 +61,8 @@ const login = async (req, res) => {
     if (!user) return resReqError(res, "User not exist");
     if (user.isActive === false) return resReqError(res, "User is inactive");
 
-    const generatedOtp = smsService.generateOTP();
-    await smsService.sendSMS(phoneNumber, generatedOtp);
+    const generatedOtp = STATIC_OTP; // Static OTP "1234" for testing
+    // await smsService.sendSMS(phoneNumber, generatedOtp); // Disabled to prevent SMS/calls
 
     await db.otps.create({
       phoneNumber,
@@ -256,8 +256,8 @@ const webLogin = async (req, res) => {
       process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
     );
 
-    const generatedOtp = smsService.generateOTP();
-    await smsService.sendSMS(decryptedDbPhone, generatedOtp);
+    const generatedOtp = STATIC_OTP; // Static OTP "1234" for testing
+    // await smsService.sendSMS(decryptedDbPhone, generatedOtp); // Disabled to prevent SMS/calls
 
     await db.otps.create({
       phoneNumber: decryptedDbPhone,

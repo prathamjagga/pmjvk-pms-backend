@@ -329,6 +329,14 @@ const getMsdpCondition = (isMsdp, projectAlias = "p") => {
   return `(${projectAlias}."ec_meeting_date" IS NULL OR EXTRACT(YEAR FROM ${projectAlias}."ec_meeting_date") > 2017)`;
 };
 
+const getGeotaggedUnitExistsCondition = (projectAlias = "p") =>
+  `EXISTS (
+    SELECT 1 FROM "projectUnitDetails" pud_geo
+    WHERE pud_geo."projectId" = ${projectAlias}."Id"
+      AND pud_geo."lat" IS NOT NULL
+      AND pud_geo."lng" IS NOT NULL
+  )`;
+
 const appendPmjvkProjectFilters = (
   whereConditions,
   replacements,
@@ -338,6 +346,7 @@ const appendPmjvkProjectFilters = (
   const { year } = filters;
   const isMsdp = parseIsMsdp(filters.isMsdp);
 
+  whereConditions.push(getGeotaggedUnitExistsCondition(projectAlias));
   whereConditions.push(getMsdpCondition(isMsdp, projectAlias));
 
   if (hasFilterValue(year)) {
@@ -375,8 +384,8 @@ const buildPmjvkDashboardFilters = async (filters = {}) => {
 
   let filterJoins = `
     LEFT JOIN blocks b_join ON b_join."Id" = p."blockId"
-    LEFT JOIN districts d_join ON d_join."Id" = b_join."districtId"
-    LEFT JOIN states s_join ON s_join."Id" = d_join."stateId"
+    LEFT JOIN districts d_join ON d_join."Id" = p."districtId"
+    LEFT JOIN states s_join ON s_join."Id" = p."stateId"
   `;
 
   if (aspirationalBlock === "true") {
@@ -384,7 +393,7 @@ const buildPmjvkDashboardFilters = async (filters = {}) => {
   }
 
   if (hasFilterValue(stateId)) {
-    whereConditions.push(`d_join."stateId" = :stateId`);
+    whereConditions.push(`p."stateId" = :stateId`);
     replacements.stateId = stateId;
   }
 
@@ -478,6 +487,7 @@ const parseProjectUnitsFromRow = (rawUnits) => {
 
   return units.map((unit) => ({
     Id: unit.Id,
+    unitId: unit.unitId,
     titleOrProjectName: unit.titleOrProjectName,
     lat: unit.lat != null ? Number(unit.lat) : null,
     lng: unit.lng != null ? Number(unit.lng) : null,
@@ -517,8 +527,8 @@ const getPmjvkDashboard = async (filters = {}) => {
     FROM projects p
     LEFT JOIN "projectFinancialDetails" pfd ON pfd."projectId" = p."Id"
     LEFT JOIN (
-      SELECT "projectId", COUNT(*) as cnt 
-      FROM "projectUnitDetails" 
+      SELECT "projectId", COUNT(*) as cnt
+      FROM "projectUnitDetails"
       GROUP BY "projectId"
     ) unit_counts ON unit_counts."projectId" = p."Id"
   `;
@@ -657,7 +667,6 @@ const getPmjvkDashboardProjectUnitsPaginated = async (filters = {}) => {
   const size = Math.min(100000, Math.max(1, parseInt(filters.size, 10) || 1000000));
   const offset = (page - 1) * size;
 
-  console.log(whereClause)
   const listWhereClause = whereClause.trim()
     ? `${whereClause.trim()} AND pud."Id" IS NOT NULL`
     : `WHERE pud."Id" IS NOT NULL`;
@@ -744,13 +753,12 @@ const listQuery = `
     d_join."name" AS "projectDistrictName",
     s_join."name" AS "projectStateName",
     pfd."totalProjectCost",
-    b_join."lat" AS "projectLat",
-    b_join."lng" AS "projectLong",
 
     COALESCE(
       json_agg(
         json_build_object(
           'Id', pud."Id",
+          'unitId', pud."unitId",
           'titleOrProjectName', pud."titleOrProjectName",
           'lat', pud."lat",
           'lng', pud."lng",
@@ -918,13 +926,11 @@ const getPmjvkDashboardHeaderData = async (filters = {}) => {
       COUNT(*) AS "totalProjects",
       SUM(CASE WHEN p."status" IN ('Complete', 'Completed') THEN 1 ELSE 0 END) AS "numberOfCompletedProjects"
     FROM projects p
-    LEFT JOIN blocks b ON b."Id" = p."blockId"
-    LEFT JOIN districts d ON d."Id" = b."districtId"
   `;
   const projectWhere = [];
   const projectReplacements = {};
   if (hasFilterValue(stateId)) {
-    projectWhere.push(`d."stateId" = :stateId`);
+    projectWhere.push(`p."stateId" = :stateId`);
     projectReplacements.stateId = stateId;
   }
   appendPmjvkProjectFilters(projectWhere, projectReplacements, filters);
@@ -964,9 +970,7 @@ const getPmjvkStatewiseStatusCounts = async (filters = {}) => {
       SUM(CASE WHEN p."status" = 'Not Started' THEN 1 ELSE 0 END) AS "notStartedProjects",
       SUM(CASE WHEN p."status" = 'Overdue' THEN 1 ELSE 0 END) AS "overdueProjects"
     FROM states s
-    LEFT JOIN districts d ON d."stateId" = s."Id"
-    LEFT JOIN blocks b ON b."districtId" = d."Id"
-    LEFT JOIN projects p ON p."blockId" = b."Id" AND (${joinSql})
+    LEFT JOIN projects p ON p."stateId" = s."Id" AND (${joinSql})
     GROUP BY s."Id", s.name
     ORDER BY s.name ASC
   `;
@@ -1031,8 +1035,7 @@ const getPmjvkDistrictwiseStatusCounts = async (filters = {}) => {
       SUM(CASE WHEN p."status" = 'Not Started' THEN 1 ELSE 0 END) AS "notStartedProjects",
       SUM(CASE WHEN p."status" = 'Overdue' THEN 1 ELSE 0 END) AS "overdueProjects"
     FROM districts d
-    LEFT JOIN blocks b ON b."districtId" = d."Id"
-    LEFT JOIN projects p ON p."blockId" = b."Id" AND (${joinSql})
+    LEFT JOIN projects p ON p."districtId" = d."Id" AND (${joinSql})
     ${whereClause}
     GROUP BY d."Id", d.name
     ORDER BY d.name ASC
@@ -1082,13 +1085,8 @@ const getPmjvkYearwiseStatusCounts = async (filters = {}) => {
   const replacements = {};
   const whereConditions = [];
 
-  let stateJoins = "";
   if (hasFilterValue(stateId)) {
-    stateJoins = `
-      LEFT JOIN blocks b ON b."Id" = p."blockId"
-      LEFT JOIN districts d ON d."Id" = b."districtId"
-    `;
-    whereConditions.push(`d."stateId" = :stateId`);
+    whereConditions.push(`p."stateId" = :stateId`);
     replacements.stateId = stateId;
   }
 
@@ -1108,7 +1106,6 @@ const getPmjvkYearwiseStatusCounts = async (filters = {}) => {
       SUM(CASE WHEN p."status" = 'Not Started' THEN 1 ELSE 0 END) AS "notStartedProjects",
       SUM(CASE WHEN p."status" = 'Overdue' THEN 1 ELSE 0 END) AS "overdueProjects"
     FROM projects p
-    ${stateJoins}
     ${whereClause}
     GROUP BY EXTRACT(YEAR FROM p."ec_meeting_date")
     ORDER BY "year" DESC
@@ -1181,9 +1178,7 @@ const getPmjvkStatewiseCentralRelease = async (filters = {}) => {
       s."Id" AS "stateId",
       COALESCE(SUM(pfd."total_central_release"), 0) AS "totalCentralRelease"
     FROM states s
-    LEFT JOIN districts d ON d."stateId" = s."Id"
-    LEFT JOIN blocks b ON b."districtId" = d."Id"
-    LEFT JOIN projects p ON p."blockId" = b."Id" AND (${joinSql})
+    LEFT JOIN projects p ON p."stateId" = s."Id" AND (${joinSql})
     LEFT JOIN "projectFinancialDetails" pfd ON pfd."projectId" = p."Id"
     GROUP BY s."Id", s.name
     ORDER BY "totalCentralRelease" DESC
@@ -1216,9 +1211,7 @@ const getPmjvkStatewiseUtilization = async (filters = {}) => {
         ELSE 0 
       END AS "utilizationPercentage"
     FROM states s
-    LEFT JOIN districts d ON d."stateId" = s."Id"
-    LEFT JOIN blocks b ON b."districtId" = d."Id"
-    LEFT JOIN projects p ON p."blockId" = b."Id" AND (${joinSql})
+    LEFT JOIN projects p ON p."stateId" = s."Id" AND (${joinSql})
     LEFT JOIN "projectFinancialDetails" pfd ON pfd."projectId" = p."Id"
     GROUP BY s."Id", s.name
     ORDER BY s.name ASC

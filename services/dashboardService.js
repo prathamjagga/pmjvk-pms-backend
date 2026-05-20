@@ -329,6 +329,14 @@ const getMsdpCondition = (isMsdp, projectAlias = "p") => {
   return `(${projectAlias}."ec_meeting_date" IS NULL OR EXTRACT(YEAR FROM ${projectAlias}."ec_meeting_date") > 2017)`;
 };
 
+const getGeotaggedUnitExistsCondition = (projectAlias = "p") =>
+  `EXISTS (
+    SELECT 1 FROM "projectUnitDetails" pud_geo
+    WHERE pud_geo."projectId" = ${projectAlias}."Id"
+      AND pud_geo."lat" IS NOT NULL
+      AND pud_geo."lng" IS NOT NULL
+  )`;
+
 const appendPmjvkProjectFilters = (
   whereConditions,
   replacements,
@@ -338,6 +346,7 @@ const appendPmjvkProjectFilters = (
   const { year } = filters;
   const isMsdp = parseIsMsdp(filters.isMsdp);
 
+  whereConditions.push(getGeotaggedUnitExistsCondition(projectAlias));
   whereConditions.push(getMsdpCondition(isMsdp, projectAlias));
 
   if (hasFilterValue(year)) {
@@ -518,8 +527,8 @@ const getPmjvkDashboard = async (filters = {}) => {
     FROM projects p
     LEFT JOIN "projectFinancialDetails" pfd ON pfd."projectId" = p."Id"
     LEFT JOIN (
-      SELECT "projectId", COUNT(*) as cnt 
-      FROM "projectUnitDetails" 
+      SELECT "projectId", COUNT(*) as cnt
+      FROM "projectUnitDetails"
       GROUP BY "projectId"
     ) unit_counts ON unit_counts."projectId" = p."Id"
   `;

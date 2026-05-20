@@ -448,6 +448,26 @@ const mapPmjvkProjectListItem = (row, projectUnits = []) => ({
   projectUnits,
 });
 
+const parseAttachmentsFromRow = (rawAttachments) => {
+  if (!rawAttachments) return [];
+
+  const attachments =
+    typeof rawAttachments === "string"
+      ? JSON.parse(rawAttachments)
+      : rawAttachments;
+
+  if (!Array.isArray(attachments)) return [];
+
+  return attachments.map((attachment) => ({
+    Id: attachment.Id,
+    entityId: attachment.entityId,
+    entityType: attachment.entityType,
+    attachmentType: attachment.attachmentType,
+    name: attachment.name,
+    path: attachment.path,
+  }));
+};
+
 const parseProjectUnitsFromRow = (rawUnits) => {
   if (!rawUnits) return [];
 
@@ -471,6 +491,7 @@ const parseProjectUnitsFromRow = (rawUnits) => {
       unit.projectDurationMonths != null
         ? Number(unit.projectDurationMonths)
         : null,
+    attachments: parseAttachmentsFromRow(unit.attachments),
   }));
 };
 
@@ -628,7 +649,6 @@ const getPmjvkDashboard = async (filters = {}) => {
   };
 };
 
-
 const getPmjvkDashboardProjectUnitsPaginated = async (filters = {}) => {
   const { filterJoins, whereClause, replacements, financialJoin } =
     await buildPmjvkDashboardFilters(filters);
@@ -637,12 +657,21 @@ const getPmjvkDashboardProjectUnitsPaginated = async (filters = {}) => {
   const size = Math.min(100000, Math.max(1, parseInt(filters.size, 10) || 1000000));
   const offset = (page - 1) * size;
 
+  console.log(whereClause)
+  const listWhereClause = whereClause.trim()
+    ? `${whereClause.trim()} AND pud."Id" IS NOT NULL`
+    : `WHERE pud."Id" IS NOT NULL`;
+
   const countQuery = `
     SELECT COUNT(DISTINCT p."Id")::int AS "total"
     FROM projects p
     ${financialJoin}
     ${filterJoins}
-    ${whereClause}
+    LEFT JOIN "projectUnitDetails" pud
+      ON pud."projectId" = p."Id"
+     AND pud."lat" IS NOT NULL
+     AND pud."lng" IS NOT NULL
+    ${listWhereClause}
   `;
 
   // const listQuery = `
@@ -715,8 +744,8 @@ const listQuery = `
     d_join."name" AS "projectDistrictName",
     s_join."name" AS "projectStateName",
     pfd."totalProjectCost",
-    pud."lat" AS "projectLat",
-    pud."lng" AS "projectLong",
+    b_join."lat" AS "projectLat",
+    b_join."lng" AS "projectLong",
 
     COALESCE(
       json_agg(
@@ -757,26 +786,29 @@ const listQuery = `
               ELSE NULL
             END,
 
-            'attachments',
-            COALESCE(
-              (
-                SELECT json_agg(
-                  json_build_object(
-                    'Id', a."Id",
-                    'entityId', a."entityId",
-                    'name', a."name",
-                    'path', a."path"
-                  )
-                )
-                FROM attachments a
-                WHERE a."entityId" = pud."Id"
-              ),
-              '[]'::json
-            ),
-
           'departmentName', pud."departmentName",
           'address', pud."address",
-          'projectDurationMonths', pud."projectDurationMonths"
+          'projectDurationMonths', pud."projectDurationMonths",
+
+          'attachments', COALESCE(
+            (
+              SELECT json_agg(
+                json_build_object(
+                  'Id', att."Id",
+                  'entityId', att."entityId",
+                  'entityType', att."entityType",
+                  'attachmentType', att."attachmentType",
+                  'name', att."name",
+                  'path', att."path"
+                )
+                ORDER BY att."createdAt" ASC, att."name" ASC
+              )
+              FROM attachments att
+              WHERE att."entityId" = pud."Id"
+                AND att."entityType" = 'PROJECT_UNIT'
+            ),
+            '[]'::json
+          )
         )
         ORDER BY pud."createdAt" ASC
       ) FILTER (WHERE pud."Id" IS NOT NULL),
@@ -794,7 +826,6 @@ const listQuery = `
     ON pud."projectId" = p."Id"
    AND pud."lat" IS NOT NULL
    AND pud."lng" IS NOT NULL
-  
 
   LEFT JOIN blocks ub
     ON ub."Id" = pud."blockId"
@@ -805,8 +836,7 @@ const listQuery = `
   LEFT JOIN states us
     ON us."Id" = ud."stateId"
 
-  ${whereClause}
-  AND pud."Id" IS NOT NULL
+  ${listWhereClause}
 
   GROUP BY
     p."Id",
@@ -815,8 +845,8 @@ const listQuery = `
     d_join."name",
     s_join."name",
     pfd."totalProjectCost",
-    pud."lat",
-    pud."lng",
+    b_join."lat",
+    b_join."lng",
     p."createdAt"
 
   ORDER BY p."createdAt" DESC
@@ -833,7 +863,6 @@ const listQuery = `
     db.sequelize.query(listQuery, {
       replacements: queryReplacements,
       type: db.Sequelize.QueryTypes.SELECT,
-      logging: true
     }),
   ]);
 

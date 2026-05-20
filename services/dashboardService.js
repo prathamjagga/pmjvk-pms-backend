@@ -563,73 +563,13 @@ const getPmjvkDashboardProjectUnitsPaginated = async (filters = {}) => {
   const countQuery = `
     SELECT COUNT(DISTINCT p."Id")::int AS "total"
     FROM projects p
+    LEFT JOIN "projectUnitDetails" pud ON pud."projectId" = p."Id"
     ${filterJoins}
     ${whereClause}
+    AND EXISTS (SELECT 1 FROM attachments a WHERE a."entityId" = pud."Id")
   `;
 
-  // const listQuery = `
-  //   SELECT
-  //     p."Id" AS "projectId",
-  //     p."projectName",
-  //     b_join."name" AS "projectBlockName",
-  //     d_join."name" AS "projectDistrictName",
-  //     s_join."name" AS "projectStateName",
-  //     pfd."totalProjectCost",
-  //     b_join."lat" AS "projectLat",
-  //     b_join."lng" AS "projectLong",
-  //     COALESCE(
-  //       json_agg(
-  //         json_build_object(
-  //           'Id', pud."Id",
-  //           'titleOrProjectName', pud."titleOrProjectName",
-  //           'lat', pud."lat",
-  //           'lng', pud."lng",
-  //           'pincode', pud."pincode",
-  //           'block',
-  //             CASE
-  //               WHEN ub."Id" IS NOT NULL THEN json_build_object('Id', ub."Id", 'name', ub."name")
-  //               ELSE NULL
-  //             END,
-  //           'district',
-  //             CASE
-  //               WHEN ud."Id" IS NOT NULL THEN json_build_object('Id', ud."Id", 'name', ud."name")
-  //               ELSE NULL
-  //             END,
-  //           'state',
-  //             CASE
-  //               WHEN us."Id" IS NOT NULL THEN json_build_object('Id', us."Id", 'name', us."name")
-  //               ELSE NULL
-  //             END,
-  //           'departmentName', pud."departmentName",
-  //           'address', pud."address",
-  //           'projectDurationMonths', pud."projectDurationMonths"
-  //         )
-  //         ORDER BY pud."createdAt" ASC
-  //       ) FILTER (WHERE pud."Id" IS NOT NULL),
-  //       '[]'::json
-  //     ) AS "projectUnits"
-  //   FROM projects p
-  //   LEFT JOIN "projectFinancialDetails" pfd ON pfd."projectId" = p."Id"
-  //   ${filterJoins}
-  //   LEFT JOIN "projectUnitDetails" pud ON pud."projectId" = p."Id"
-  //   LEFT JOIN blocks ub ON ub."Id" = pud."blockId"
-  //   LEFT JOIN districts ud ON ud."Id" = ub."districtId"
-  //   LEFT JOIN states us ON us."Id" = ud."stateId"
-  //   ${whereClause}
-  //   GROUP BY
-  //     p."Id",
-  //     p."projectName",
-  //     b_join."name",
-  //     d_join."name",
-  //     s_join."name",
-  //     pfd."totalProjectCost",
-  //     b_join."lat",
-  //     b_join."lng",
-  //     p."createdAt"
-  //   ORDER BY p."createdAt" DESC
-  //   LIMIT :limit OFFSET :offset
-  // `;
-const listQuery = `
+  const listQuery = `
   SELECT
     p."Id" AS "projectId",
     p."projectName",
@@ -680,14 +620,16 @@ const listQuery = `
           'projectDurationMonths', pud."projectDurationMonths"
         )
         ORDER BY pud."createdAt" ASC
-      ) FILTER (WHERE pud."Id" IS NOT NULL AND att."Id" IS NOT NULL),
+      ) FILTER (WHERE pud."Id" IS NOT NULL),
       '[]'::json
     ) AS "projectUnits"
   FROM projects p
   LEFT JOIN "projectFinancialDetails" pfd ON pfd."projectId" = p."Id"
   ${filterJoins}
-  LEFT JOIN "projectUnitDetails" pud ON pud."projectId" = p."Id"
-  LEFT JOIN attachments att ON att."entityId" = pud."Id"   
+  LEFT JOIN "projectUnitDetails" pud
+    ON pud."projectId" = p."Id"
+    AND pud."lat" IS NOT NULL
+    AND pud."lng" IS NOT NULL
   LEFT JOIN blocks ub ON ub."Id" = pud."blockId"
   LEFT JOIN districts ud ON ud."Id" = ub."districtId"
   LEFT JOIN states us ON us."Id" = ud."stateId"
@@ -702,11 +644,11 @@ const listQuery = `
     b_join."lat",
     b_join."lng",
     p."createdAt"
-  HAVING COUNT(att."Id") > 0                            
+  HAVING COUNT(pud."Id") > 0
   ORDER BY p."createdAt" DESC
   LIMIT :limit OFFSET :offset
 `;
- 
+
   const queryReplacements = { ...replacements, limit: size, offset };
 
   const [countRows, listResults] = await Promise.all([

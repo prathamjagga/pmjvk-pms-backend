@@ -8,7 +8,8 @@
     "migration": "npx sequelize-cli db:migrate",
     "hash:user-sensitive-fields": "node scripts/hashExistingUserSensitiveFields.js",
     "mark:aspirational-blocks": "node scripts/markAspirationalBlocks.js",
-    "backfill:project-block-ids": "node scripts/backfillProjectBlockIds.js"
+    "backfill:project-block-ids": "node scripts/backfillProjectBlockIds.js",
+    "load-lat-lng-photos-from-csv": "node scripts/loadLatLngFromCsv.js"
   },
   "author": "",
   "license": "ISC",

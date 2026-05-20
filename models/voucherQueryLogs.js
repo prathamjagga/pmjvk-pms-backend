@@ -13,6 +13,11 @@ module.exports = (sequelize, DataTypes) => {
         foreignKey: "queriedBy",
         as: "querier",
       });
+      voucherQueryLogs.hasMany(models.voucherQueryMessages, {
+        foreignKey: "queryUniqueId",
+        sourceKey: "queryUniqueId",
+        as: "messages",
+      });
     }
   }
 

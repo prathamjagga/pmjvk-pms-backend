@@ -326,17 +326,50 @@ const getVoucherById = async (req, res) => {
         queryResponse: approval.queryResponse,
         queryRespondedAt: approval.queryRespondedAt,
       })),
-      queryLogs: voucher.queryLogs ? voucher.queryLogs.map((log) => ({
-        id: log.Id,
-        queryUniqueId: log.queryUniqueId,
-        level: log.level,
-        queriedBy: log.querier ? log.querier.name : null,
-        queryText: log.queryText,
-        queryRaisedAt: log.queryRaisedAt,
-        queryResponse: log.queryResponse,
-        queryRespondedAt: log.queryRespondedAt,
-        status: log.status,
-      })) : [],
+      queryLogs: voucher.queryLogs ? voucher.queryLogs.map((log) => {
+        let chatMessages = [];
+        if (log.messages && log.messages.length > 0) {
+          chatMessages = log.messages.sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt)).map((msg) => ({
+            id: msg.Id,
+            senderId: msg.senderId,
+            senderName: msg.sender ? msg.sender.name : null,
+            senderRole: msg.senderRole,
+            message: msg.message,
+            createdAt: msg.createdAt,
+          }));
+        } else {
+          chatMessages.push({
+            id: `${log.Id}-q`,
+            senderId: log.queriedBy,
+            senderName: log.querier ? log.querier.name : null,
+            senderRole: log.level,
+            message: log.queryText,
+            createdAt: log.queryRaisedAt,
+          });
+          if (log.queryResponse) {
+            chatMessages.push({
+              id: `${log.Id}-r`,
+              senderId: null,
+              senderName: "Implementing Agency/District/State",
+              senderRole: "Creator",
+              message: log.queryResponse,
+              createdAt: log.queryRespondedAt,
+            });
+          }
+        }
+        return {
+          id: log.Id,
+          queryUniqueId: log.queryUniqueId,
+          level: log.level,
+          queriedBy: log.querier ? log.querier.name : null,
+          queryText: log.queryText,
+          queryRaisedAt: log.queryRaisedAt,
+          queryResponse: log.queryResponse,
+          queryRespondedAt: log.queryRespondedAt,
+          status: log.status,
+          messages: chatMessages,
+        };
+      }) : [],
     };
 
     return resFound(res, response);

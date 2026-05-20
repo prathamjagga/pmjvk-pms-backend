@@ -180,6 +180,12 @@ class VoucherService {
   async _decryptQueryLog(log) {
     await this._decryptField(log?.querier, 'name');
     await this._decryptField(log?.querier, 'phoneNumber');
+    if (Array.isArray(log?.messages)) {
+      for (const msg of log.messages) {
+        await this._decryptField(msg?.sender, 'name');
+        await this._decryptField(msg?.sender, 'phoneNumber');
+      }
+    }
   }
 
   async _decryptVoucherRow(rowJson) {
@@ -459,13 +465,14 @@ class VoucherService {
         approvedBy: null,
       }, { transaction: t });
 
-      if (approvalStep.queryUniqueId) {
+      let queryUniqueId = approvalStep.queryUniqueId;
+      if (queryUniqueId) {
         await db.voucherQueryLogs.update({
           queryResponse: response.trim(),
           queryRespondedAt: new Date(),
           status: "Responded",
         }, {
-          where: { queryUniqueId: approvalStep.queryUniqueId },
+          where: { queryUniqueId },
           transaction: t
         });
       } else {
@@ -475,6 +482,7 @@ class VoucherService {
           transaction: t
         });
         if (latestQueryLog) {
+          queryUniqueId = latestQueryLog.queryUniqueId;
           await latestQueryLog.update({
             queryResponse: response.trim(),
             queryRespondedAt: new Date(),
@@ -482,9 +490,26 @@ class VoucherService {
           }, { transaction: t });
 
           await approvalStep.update({
-            queryUniqueId: latestQueryLog.queryUniqueId
+            queryUniqueId
           }, { transaction: t });
         }
+      }
+
+      if (queryUniqueId) {
+        const responderUser = await db.users.findOne({
+          where: { Id: actorId },
+          include: [{ model: db.roles, as: 'role' }],
+          transaction: t
+        });
+        const senderRole = responderUser?.role?.label || responderUser?.role?.name || "Responder";
+
+        await db.voucherQueryMessages.create({
+          queryUniqueId,
+          voucherId,
+          senderId: actorId,
+          senderRole,
+          message: response.trim(),
+        }, { transaction: t });
       }
 
       await voucher.update(
@@ -507,7 +532,13 @@ class VoucherService {
     const where = {};
     const andConditions = [];
 
-    if (status) where.status = status;
+    if (status) {
+      if (status === VOUCHER_STATUS.SUBMITTED || status === VOUCHER_STATUS.PENDING) {
+        where.status = { [db.Sequelize.Op.in]: [VOUCHER_STATUS.SUBMITTED, VOUCHER_STATUS.PENDING, VOUCHER_STATUS.APPROVED] };
+      } else {
+        where.status = status;
+      }
+    }
     if (projectId) where.projectId = projectId;
     if (search) where.voucherNumber = { [db.Sequelize.Op.like]: `%${search}%` };
 
@@ -875,6 +906,11 @@ class VoucherService {
               model: db.users,
               as: 'querier',
               attributes: ['name', 'phoneNumber']
+            },
+            {
+              model: db.voucherQueryMessages,
+              as: 'messages',
+              include: [{ model: db.users, as: 'sender', attributes: ['name', 'phoneNumber'] }]
             }
           ],
           order: [['createdAt', 'DESC']]
@@ -911,16 +947,49 @@ class VoucherService {
 
     if (status === VOUCHER_STATUS.QUERY_RAISED) {
       await db.sequelize.transaction(async (t) => {
-        const queryUniqueId = `QRY-${utils.genrateUUI()}`;
+        let queryLog = await db.voucherQueryLogs.findOne({
+          where: {
+            voucherId,
+            level,
+            status: { [db.Sequelize.Op.in]: ["Raised", "Responded"] }
+          },
+          transaction: t
+        });
 
-        await db.voucherQueryLogs.create({
+        let queryUniqueId;
+        if (queryLog) {
+          queryUniqueId = queryLog.queryUniqueId;
+          await queryLog.update({
+            status: "Raised",
+            queryText: remarks,
+            queryRaisedAt: new Date(),
+          }, { transaction: t });
+        } else {
+          queryUniqueId = `QRY-${utils.genrateUUI()}`;
+          queryLog = await db.voucherQueryLogs.create({
+            queryUniqueId,
+            voucherId,
+            level,
+            queriedBy: approverId,
+            queryText: remarks,
+            queryRaisedAt: new Date(),
+            status: "Raised",
+          }, { transaction: t });
+        }
+
+        const approverUser = await db.users.findOne({
+          where: { Id: approverId },
+          include: [{ model: db.roles, as: 'role' }],
+          transaction: t
+        });
+        const senderRole = approverUser?.role?.label || approverUser?.role?.name || "Approver";
+
+        await db.voucherQueryMessages.create({
           queryUniqueId,
           voucherId,
-          level,
-          queriedBy: approverId,
-          queryText: remarks,
-          queryRaisedAt: new Date(),
-          status: "Raised",
+          senderId: approverId,
+          senderRole,
+          message: remarks,
         }, { transaction: t });
 
         await approvalStep.update({
@@ -956,6 +1025,10 @@ class VoucherService {
 
       if (status === VOUCHER_STATUS.APPROVED) {
         await this._handleApprovalTransition(voucherId, level);
+        await db.voucherQueryLogs.update(
+          { status: "Closed" },
+          { where: { voucherId, status: { [db.Sequelize.Op.in]: ["Raised", "Responded"] } } }
+        );
         await this._logAudit({
           entityType: 'APPROVAL', entityId: approvalStep.Id,
           action: `APPROVAL_APPROVED_${level}`, actorId: approverId,
@@ -964,6 +1037,10 @@ class VoucherService {
         });
       } else if (status === VOUCHER_STATUS.REJECTED) {
         await vouchers.update({ status: VOUCHER_STATUS.REJECTED, currentStage: VOUCHER_STATUS.REJECTED }, { where: { Id: voucherId } });
+        await db.voucherQueryLogs.update(
+          { status: "Closed" },
+          { where: { voucherId, status: { [db.Sequelize.Op.in]: ["Raised", "Responded"] } } }
+        );
         await voucherApprovals.update(
           { status: VOUCHER_STATUS.REJECTED, remarks: `Process terminated due to rejection at ${level}` },
           { where: { voucherId, status: [VOUCHER_STATUS.PENDING, VOUCHER_STATUS.WAITING] } }
@@ -1492,6 +1569,11 @@ class VoucherService {
           as: "querier",
           attributes: ["name", "phoneNumber"],
         },
+        {
+          model: db.voucherQueryMessages,
+          as: "messages",
+          include: [{ model: db.users, as: "sender", attributes: ["name", "phoneNumber"] }]
+        }
       ],
       order: [["createdAt", "DESC"]],
     });
@@ -1510,21 +1592,69 @@ class VoucherService {
             logJson.querier.phoneNumber = await decryptStringWithPrivateKey(String(logJson.querier.phoneNumber), KEY);
           } catch { /* ignore decryption errors */ }
         }
+        if (Array.isArray(logJson.messages)) {
+          for (const msg of logJson.messages) {
+            if (msg.sender?.name) {
+              try {
+                msg.sender.name = await decryptStringWithPrivateKey(String(msg.sender.name), KEY);
+              } catch { /* ignore decryption errors */ }
+            }
+            if (msg.sender?.phoneNumber) {
+              try {
+                msg.sender.phoneNumber = await decryptStringWithPrivateKey(String(msg.sender.phoneNumber), KEY);
+              } catch { /* ignore decryption errors */ }
+            }
+          }
+        }
         return logJson;
       })
     );
 
-    return decryptedLogs.map((log) => ({
-      id: log.Id,
-      queryUniqueId: log.queryUniqueId,
-      level: log.level,
-      queriedBy: log.querier ? log.querier.name : null,
-      queryText: log.queryText,
-      queryRaisedAt: log.queryRaisedAt,
-      queryResponse: log.queryResponse,
-      queryRespondedAt: log.queryRespondedAt,
-      status: log.status,
-    }));
+    return decryptedLogs.map((log) => {
+      let chatMessages = [];
+      if (log.messages && log.messages.length > 0) {
+        chatMessages = log.messages.sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt)).map((msg) => ({
+          id: msg.Id,
+          senderId: msg.senderId,
+          senderName: msg.sender ? msg.sender.name : null,
+          senderRole: msg.senderRole,
+          message: msg.message,
+          createdAt: msg.createdAt,
+        }));
+      } else {
+        chatMessages.push({
+          id: `${log.Id}-q`,
+          senderId: log.queriedBy,
+          senderName: log.querier ? log.querier.name : null,
+          senderRole: log.level,
+          message: log.queryText,
+          createdAt: log.queryRaisedAt,
+        });
+        if (log.queryResponse) {
+          chatMessages.push({
+            id: `${log.Id}-r`,
+            senderId: null,
+            senderName: "Implementing Agency/District/State",
+            senderRole: "Creator",
+            message: log.queryResponse,
+            createdAt: log.queryRespondedAt,
+          });
+        }
+      }
+
+      return {
+        id: log.Id,
+        queryUniqueId: log.queryUniqueId,
+        level: log.level,
+        queriedBy: log.querier ? log.querier.name : null,
+        queryText: log.queryText,
+        queryRaisedAt: log.queryRaisedAt,
+        queryResponse: log.queryResponse,
+        queryRespondedAt: log.queryRespondedAt,
+        status: log.status,
+        messages: chatMessages,
+      };
+    });
   }
 }
 

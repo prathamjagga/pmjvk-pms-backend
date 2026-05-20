@@ -359,8 +359,8 @@ const buildPmjvkProjectJoinFilter = (filters = {}, projectAlias = "p") => {
   };
 };
 
-const buildPmjvkDashboardFilters = async (filters = {}) => {
-  const { stateId, districtId, status, aspirationalBlock } = filters;
+const buildPmjvkDashboardFilters = (filters = {}) => {
+  const { stateId, districtId, year, status, aspirationalBlock } = filters;
 
   if (hasFilterValue(status) && !VALID_PMJVK_STATUSES.includes(status)) {
     const error = new Error(
@@ -393,26 +393,10 @@ const buildPmjvkDashboardFilters = async (filters = {}) => {
     replacements.districtId = districtId;
   }
 
-  appendPmjvkProjectFilters(whereConditions, replacements, filters);
-
-  const resolvedSpecialStatus = await resolveSpecialStatusFilter(
-    filters.specialStatus
-  );
-
-  let requiresFinancialJoin = parseGreaterThan150Cr(filters.greaterThan150Cr);
-
-  if (resolvedSpecialStatus?.type === "greaterThan150Cr") {
-    requiresFinancialJoin = true;
-    whereConditions.push(`pfd."totalProjectCost" > 150`);
-  } else if (resolvedSpecialStatus?.type === "majorInitiative") {
-    whereConditions.push(`p."majorInitiativeTypeIds" IS NOT NULL`);
-    whereConditions.push(
-      `:majorInitiativeTypeId = ANY(p."majorInitiativeTypeIds")`
-    );
-    replacements.majorInitiativeTypeId =
-      resolvedSpecialStatus.majorInitiativeTypeId;
-  } else if (requiresFinancialJoin) {
-    whereConditions.push(`pfd."totalProjectCost" > 150`);
+  if (hasFilterValue(year)) {
+    whereConditions.push(`p."ec_meeting_date" BETWEEN :yearStart AND :yearEnd`);
+    replacements.yearStart = `${year}-01-01`;
+    replacements.yearEnd = `${year}-12-31`;
   }
 
   if (hasFilterValue(status) && status !== "All") {
@@ -431,11 +415,7 @@ const buildPmjvkDashboardFilters = async (filters = {}) => {
       ? ` WHERE ${whereConditions.join(" AND ")} `
       : "";
 
-  const financialJoin = requiresFinancialJoin
-    ? `LEFT JOIN "projectFinancialDetails" pfd ON pfd."projectId" = p."Id"`
-    : "";
-
-  return { filterJoins, whereClause, replacements, financialJoin };
+  return { filterJoins, whereClause, replacements };
 };
 
 const mapPmjvkProjectListItem = (row, projectUnits = []) => ({
@@ -445,6 +425,8 @@ const mapPmjvkProjectListItem = (row, projectUnits = []) => ({
   projectDistrictName: row.projectDistrictName,
   projectStateName: row.projectStateName,
   totalProjectCost: Number(row.totalProjectCost || 0),
+  projectLat: row.projectLat,
+  projectLong: row.projectLong,
   projectUnits,
 });
 

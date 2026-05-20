@@ -241,6 +241,7 @@ const getAllVouchers = async (req, res) => {
         netAmount: Number(voucher.netPayment || 0),
         approvals: approvalsMap,
         currentStage: voucher.currentStage,
+        hasActiveQuery: voucher.hasActiveQuery || false,
       };
     });
 
@@ -261,8 +262,9 @@ const getAllVouchers = async (req, res) => {
       },
       queries: {
         count: queriesCount,
-        data: transformedData.filter(v => v.status === VOUCHER_STATUS.QUERY_RAISED)
+        data: transformedData.filter(v => v.status === VOUCHER_STATUS.QUERY_RAISED || v.hasActiveQuery)
       },
+
       total: result.total,
       page: result.page
     };

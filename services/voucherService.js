@@ -196,8 +196,10 @@ class VoucherService {
     if (Array.isArray(rowJson.queryLogs)) {
       await Promise.all(rowJson.queryLogs.map(l => this._decryptQueryLog(l)));
     }
+    rowJson.hasActiveQuery = Array.isArray(rowJson.queryLogs) && rowJson.queryLogs.some(l => l.status === "Raised" || l.status === "Responded");
     return rowJson;
   }
+
 
   // ────────────────────────────────────────────────────────────────────────────
 
@@ -535,10 +537,13 @@ class VoucherService {
     if (status) {
       if (status === VOUCHER_STATUS.SUBMITTED || status === VOUCHER_STATUS.PENDING) {
         where.status = { [db.Sequelize.Op.in]: [VOUCHER_STATUS.SUBMITTED, VOUCHER_STATUS.PENDING, VOUCHER_STATUS.APPROVED] };
+      } else if (status === VOUCHER_STATUS.QUERY_RAISED) {
+        where.status = { [db.Sequelize.Op.in]: [VOUCHER_STATUS.QUERY_RAISED, VOUCHER_STATUS.SUBMITTED, VOUCHER_STATUS.PENDING] };
       } else {
         where.status = status;
       }
     }
+
     if (projectId) where.projectId = projectId;
     if (search) where.voucherNumber = { [db.Sequelize.Op.like]: `%${search}%` };
 
@@ -645,7 +650,18 @@ class VoucherService {
           model: attachments,
           as: 'attachments',
           separate: true
+        },
+        {
+          model: db.voucherQueryLogs,
+          as: 'queryLogs',
+          where: status === VOUCHER_STATUS.QUERY_RAISED ? {
+            status: { [db.Sequelize.Op.in]: ["Raised", "Responded"] }
+          } : undefined,
+          required: status === VOUCHER_STATUS.QUERY_RAISED,
+          separate: status !== VOUCHER_STATUS.QUERY_RAISED,
+          attributes: ['Id', 'status', 'level']
         }
+
       ],
       order: [['createdAt', 'DESC']],
       limit: Number.parseInt(limit),
@@ -682,15 +698,26 @@ class VoucherService {
 
     // 2. Queries Count
     const queriesCount = await vouchers.count({
-      where: { ...countsWhere, status: VOUCHER_STATUS.QUERY_RAISED },
+      where: countsWhere,
       include: [
         {
           model: db.projects,
           as: 'project',
           attributes: []
+        },
+        {
+          model: db.voucherQueryLogs,
+          as: 'queryLogs',
+          where: {
+            status: { [db.Sequelize.Op.in]: ["Raised", "Responded"] }
+          },
+          attributes: []
         }
-      ]
+      ],
+      distinct: true,
+      col: 'Id'
     });
+
 
     // 3. Requested for Approval Count
     let requestedCount = 0;

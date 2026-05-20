@@ -637,8 +637,8 @@ const getPmjvkDashboard = async (filters = {}) => {
 };
 
 const getPmjvkDashboardProjectUnitsPaginated = async (filters = {}) => {
-  const { filterJoins, whereClause, replacements, financialJoin } =
-    await buildPmjvkDashboardFilters(filters);
+  const { filterJoins, whereClause, replacements } =
+    buildPmjvkDashboardFilters(filters);
 
   const page = Math.max(1, parseInt(filters.page, 10) || 1);
   const size = Math.min(100000, Math.max(1, parseInt(filters.size, 10) || 1000000));

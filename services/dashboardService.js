@@ -648,15 +648,14 @@ const getPmjvkDashboardProjectUnitsPaginated = async (filters = {}) => {
   SELECT COUNT(DISTINCT p."Id")::int AS "total"
   FROM projects p
   ${filterJoins}
-  LEFT JOIN "projectUnitDetails" pud
+  INNER JOIN "projectUnitDetails" pud 
     ON pud."projectId" = p."Id"
-    AND pud."lat" IS NOT NULL
+    AND pud."lat" IS NOT NULL 
     AND pud."lng" IS NOT NULL
   ${whereClause}
-  AND pud."Id" IS NOT NULL
 `;
 
-  const listQuery = `
+const listQuery = `
   SELECT
     p."Id" AS "projectId",
     p."projectName",
@@ -674,46 +673,26 @@ const getPmjvkDashboardProjectUnitsPaginated = async (filters = {}) => {
           'lat', pud."lat",
           'lng', pud."lng",
           'pincode', pud."pincode",
-          'block',
-            CASE
-              WHEN ub."Id" IS NOT NULL THEN json_build_object('Id', ub."Id", 'name', ub."name")
-              ELSE NULL
-            END,
-          'district',
-            CASE
-              WHEN ud."Id" IS NOT NULL THEN json_build_object('Id', ud."Id", 'name', ud."name")
-              ELSE NULL
-            END,
-          'state',
-            CASE
-              WHEN us."Id" IS NOT NULL THEN json_build_object('Id', us."Id", 'name', us."name")
-              ELSE NULL
-            END,
-          'attachments',
-            (
-              SELECT json_agg(
-                json_build_object(
-                  'Id',       a."Id",
-                  'entityId', a."entityId",
-                  'name',     a."name",
-                  'path',     a."path"
-                )
-              )
-              FROM attachments a
-              WHERE a."entityId" = pud."Id"
-            ),
+          'block', CASE WHEN ub."Id" IS NOT NULL THEN json_build_object('Id', ub."Id", 'name', ub."name") ELSE NULL END,
+          'district', CASE WHEN ud."Id" IS NOT NULL THEN json_build_object('Id', ud."Id", 'name', ud."name") ELSE NULL END,
+          'state', CASE WHEN us."Id" IS NOT NULL THEN json_build_object('Id', us."Id", 'name', us."name") ELSE NULL END,
+          'attachments', (
+              SELECT json_agg(json_build_object('Id', a."Id", 'entityId', a."entityId", 'name', a."name", 'path', a."path"))
+              FROM attachments a WHERE a."entityId" = pud."Id"
+          ),
           'departmentName', pud."departmentName",
           'address', pud."address",
           'projectDurationMonths', pud."projectDurationMonths"
         )
         ORDER BY pud."createdAt" ASC
-      ) FILTER (WHERE pud."Id" IS NOT NULL),
+      ),
       '[]'::json
     ) AS "projectUnits"
   FROM projects p
   LEFT JOIN "projectFinancialDetails" pfd ON pfd."projectId" = p."Id"
   ${filterJoins}
-  LEFT JOIN "projectUnitDetails" pud
+  /* Changed to INNER JOIN because you only want projects with geo-units */
+  INNER JOIN "projectUnitDetails" pud
     ON pud."projectId" = p."Id"
     AND pud."lat" IS NOT NULL
     AND pud."lng" IS NOT NULL
@@ -731,7 +710,7 @@ const getPmjvkDashboardProjectUnitsPaginated = async (filters = {}) => {
     b_join."lat",
     b_join."lng",
     p."createdAt"
-  HAVING COUNT(pud."Id") > 0
+  /* Removed the HAVING COUNT loop completely since INNER JOIN guarantees matches */
   ORDER BY p."createdAt" DESC
   LIMIT :limit OFFSET :offset
 `;

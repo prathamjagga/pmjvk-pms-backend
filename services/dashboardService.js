@@ -561,13 +561,16 @@ const getPmjvkDashboardProjectUnitsPaginated = async (filters = {}) => {
   const offset = (page - 1) * size;
 
   const countQuery = `
-    SELECT COUNT(DISTINCT p."Id")::int AS "total"
-    FROM projects p
-    LEFT JOIN "projectUnitDetails" pud ON pud."projectId" = p."Id"
-    ${filterJoins}
-    ${whereClause}
-    AND EXISTS (SELECT 1 FROM attachments a WHERE a."entityId" = pud."Id")
-  `;
+  SELECT COUNT(DISTINCT p."Id")::int AS "total"
+  FROM projects p
+  ${filterJoins}
+  LEFT JOIN "projectUnitDetails" pud
+    ON pud."projectId" = p."Id"
+    AND pud."lat" IS NOT NULL
+    AND pud."lng" IS NOT NULL
+  ${whereClause}
+  AND pud."Id" IS NOT NULL
+`;
 
   const listQuery = `
   SELECT

@@ -359,8 +359,8 @@ const buildPmjvkProjectJoinFilter = (filters = {}, projectAlias = "p") => {
   };
 };
 
-const buildPmjvkDashboardFilters = (filters = {}) => {
-  const { stateId, districtId, year, status, aspirationalBlock } = filters;
+const buildPmjvkDashboardFilters = async (filters = {}) => {
+  const { stateId, districtId, status, aspirationalBlock } = filters;
 
   if (hasFilterValue(status) && !VALID_PMJVK_STATUSES.includes(status)) {
     const error = new Error(
@@ -393,10 +393,26 @@ const buildPmjvkDashboardFilters = (filters = {}) => {
     replacements.districtId = districtId;
   }
 
-  if (hasFilterValue(year)) {
-    whereConditions.push(`p."ec_meeting_date" BETWEEN :yearStart AND :yearEnd`);
-    replacements.yearStart = `${year}-01-01`;
-    replacements.yearEnd = `${year}-12-31`;
+  appendPmjvkProjectFilters(whereConditions, replacements, filters);
+
+  const resolvedSpecialStatus = await resolveSpecialStatusFilter(
+    filters.specialStatus
+  );
+
+  let requiresFinancialJoin = parseGreaterThan150Cr(filters.greaterThan150Cr);
+
+  if (resolvedSpecialStatus?.type === "greaterThan150Cr") {
+    requiresFinancialJoin = true;
+    whereConditions.push(`pfd."totalProjectCost" > 150`);
+  } else if (resolvedSpecialStatus?.type === "majorInitiative") {
+    whereConditions.push(`p."majorInitiativeTypeIds" IS NOT NULL`);
+    whereConditions.push(
+      `:majorInitiativeTypeId = ANY(p."majorInitiativeTypeIds")`
+    );
+    replacements.majorInitiativeTypeId =
+      resolvedSpecialStatus.majorInitiativeTypeId;
+  } else if (requiresFinancialJoin) {
+    whereConditions.push(`pfd."totalProjectCost" > 150`);
   }
 
   if (hasFilterValue(status) && status !== "All") {
@@ -415,7 +431,11 @@ const buildPmjvkDashboardFilters = (filters = {}) => {
       ? ` WHERE ${whereConditions.join(" AND ")} `
       : "";
 
-  return { filterJoins, whereClause, replacements };
+  const financialJoin = requiresFinancialJoin
+    ? `LEFT JOIN "projectFinancialDetails" pfd ON pfd."projectId" = p."Id"`
+    : "";
+
+  return { filterJoins, whereClause, replacements, financialJoin };
 };
 
 const mapPmjvkProjectListItem = (row, projectUnits = []) => ({
@@ -425,8 +445,6 @@ const mapPmjvkProjectListItem = (row, projectUnits = []) => ({
   projectDistrictName: row.projectDistrictName,
   projectStateName: row.projectStateName,
   totalProjectCost: Number(row.totalProjectCost || 0),
-  projectLat: row.projectLat,
-  projectLong: row.projectLong,
   projectUnits,
 });
 
@@ -447,14 +465,6 @@ const parseProjectUnitsFromRow = (rawUnits) => {
     block: unit.block?.Id ? unit.block : null,
     district: unit.district?.Id ? unit.district : null,
     state: unit.state?.Id ? unit.state : null,
-    attachments: Array.isArray(unit.attachments)
-      ? unit.attachments.map((a) => ({
-          Id: a.Id,
-          entityId: a.entityId,
-          name: a.name,
-          path: a.path,
-        }))
-      : [],
     departmentName: unit.departmentName,
     address: unit.address,
     projectDurationMonths:
@@ -619,24 +629,83 @@ const getPmjvkDashboard = async (filters = {}) => {
 };
 
 const getPmjvkDashboardProjectUnitsPaginated = async (filters = {}) => {
-  const { filterJoins, whereClause, replacements } =
-    buildPmjvkDashboardFilters(filters);
+  const { filterJoins, whereClause, replacements, financialJoin } =
+    await buildPmjvkDashboardFilters(filters);
 
   const page = Math.max(1, parseInt(filters.page, 10) || 1);
   const size = Math.min(100000, Math.max(1, parseInt(filters.size, 10) || 1000000));
   const offset = (page - 1) * size;
 
   const countQuery = `
-  SELECT COUNT(DISTINCT p."Id")::int AS "total"
-  FROM projects p
-  ${filterJoins}
-  INNER JOIN "projectUnitDetails" pud 
-    ON pud."projectId" = p."Id"
-    AND pud."lat" IS NOT NULL 
-    AND pud."lng" IS NOT NULL
-  ${whereClause}
-`;
+    SELECT COUNT(DISTINCT p."Id")::int AS "total"
+    FROM projects p
+    ${financialJoin}
+    ${filterJoins}
+    ${whereClause}
+  `;
 
+  // const listQuery = `
+  //   SELECT
+  //     p."Id" AS "projectId",
+  //     p."projectName",
+  //     b_join."name" AS "projectBlockName",
+  //     d_join."name" AS "projectDistrictName",
+  //     s_join."name" AS "projectStateName",
+  //     pfd."totalProjectCost",
+  //     b_join."lat" AS "projectLat",
+  //     b_join."lng" AS "projectLong",
+  //     COALESCE(
+  //       json_agg(
+  //         json_build_object(
+  //           'Id', pud."Id",
+  //           'titleOrProjectName', pud."titleOrProjectName",
+  //           'lat', pud."lat",
+  //           'lng', pud."lng",
+  //           'pincode', pud."pincode",
+  //           'block',
+  //             CASE
+  //               WHEN ub."Id" IS NOT NULL THEN json_build_object('Id', ub."Id", 'name', ub."name")
+  //               ELSE NULL
+  //             END,
+  //           'district',
+  //             CASE
+  //               WHEN ud."Id" IS NOT NULL THEN json_build_object('Id', ud."Id", 'name', ud."name")
+  //               ELSE NULL
+  //             END,
+  //           'state',
+  //             CASE
+  //               WHEN us."Id" IS NOT NULL THEN json_build_object('Id', us."Id", 'name', us."name")
+  //               ELSE NULL
+  //             END,
+  //           'departmentName', pud."departmentName",
+  //           'address', pud."address",
+  //           'projectDurationMonths', pud."projectDurationMonths"
+  //         )
+  //         ORDER BY pud."createdAt" ASC
+  //       ) FILTER (WHERE pud."Id" IS NOT NULL),
+  //       '[]'::json
+  //     ) AS "projectUnits"
+  //   FROM projects p
+  //   LEFT JOIN "projectFinancialDetails" pfd ON pfd."projectId" = p."Id"
+  //   ${filterJoins}
+  //   LEFT JOIN "projectUnitDetails" pud ON pud."projectId" = p."Id"
+  //   LEFT JOIN blocks ub ON ub."Id" = pud."blockId"
+  //   LEFT JOIN districts ud ON ud."Id" = ub."districtId"
+  //   LEFT JOIN states us ON us."Id" = ud."stateId"
+  //   ${whereClause}
+  //   GROUP BY
+  //     p."Id",
+  //     p."projectName",
+  //     b_join."name",
+  //     d_join."name",
+  //     s_join."name",
+  //     pfd."totalProjectCost",
+  //     b_join."lat",
+  //     b_join."lng",
+  //     p."createdAt"
+  //   ORDER BY p."createdAt" DESC
+  //   LIMIT :limit OFFSET :offset
+  // `;
 const listQuery = `
   SELECT
     p."Id" AS "projectId",
@@ -645,8 +714,9 @@ const listQuery = `
     d_join."name" AS "projectDistrictName",
     s_join."name" AS "projectStateName",
     pfd."totalProjectCost",
-    b_join."lat" AS "projectLat",
-    b_join."lng" AS "projectLong",
+    pud."lat" AS "projectLat",
+    pud."lng" AS "projectLong",
+
     COALESCE(
       json_agg(
         json_build_object(
@@ -655,33 +725,88 @@ const listQuery = `
           'lat', pud."lat",
           'lng', pud."lng",
           'pincode', pud."pincode",
-          'block', CASE WHEN ub."Id" IS NOT NULL THEN json_build_object('Id', ub."Id", 'name', ub."name") ELSE NULL END,
-          'district', CASE WHEN ud."Id" IS NOT NULL THEN json_build_object('Id', ud."Id", 'name', ud."name") ELSE NULL END,
-          'state', CASE WHEN us."Id" IS NOT NULL THEN json_build_object('Id', us."Id", 'name', us."name") ELSE NULL END,
-          'attachments', (
-              SELECT json_agg(json_build_object('Id', a."Id", 'entityId', a."entityId", 'name', a."name", 'path', a."path"))
-              FROM attachments a WHERE a."entityId" = pud."Id"
-          ),
+
+          'block',
+            CASE
+              WHEN ub."Id" IS NOT NULL
+              THEN json_build_object(
+                'Id', ub."Id",
+                'name', ub."name"
+              )
+              ELSE NULL
+            END,
+
+          'district',
+            CASE
+              WHEN ud."Id" IS NOT NULL
+              THEN json_build_object(
+                'Id', ud."Id",
+                'name', ud."name"
+              )
+              ELSE NULL
+            END,
+
+          'state',
+            CASE
+              WHEN us."Id" IS NOT NULL
+              THEN json_build_object(
+                'Id', us."Id",
+                'name', us."name"
+              )
+              ELSE NULL
+            END,
+
+            'attachments',
+            COALESCE(
+              (
+                SELECT json_agg(
+                  json_build_object(
+                    'Id', a."Id",
+                    'entityId', a."entityId",
+                    'name', a."name",
+                    'path', a."path"
+                  )
+                )
+                FROM attachments a
+                WHERE a."entityId" = pud."Id"
+              ),
+              '[]'::json
+            ),
+
           'departmentName', pud."departmentName",
           'address', pud."address",
           'projectDurationMonths', pud."projectDurationMonths"
         )
         ORDER BY pud."createdAt" ASC
-      ),
+      ) FILTER (WHERE pud."Id" IS NOT NULL),
       '[]'::json
     ) AS "projectUnits"
+
   FROM projects p
-  LEFT JOIN "projectFinancialDetails" pfd ON pfd."projectId" = p."Id"
+
+  LEFT JOIN "projectFinancialDetails" pfd
+    ON pfd."projectId" = p."Id"
+
   ${filterJoins}
-  /* Changed to INNER JOIN because you only want projects with geo-units */
-  INNER JOIN "projectUnitDetails" pud
+
+  LEFT JOIN "projectUnitDetails" pud
     ON pud."projectId" = p."Id"
-    AND pud."lat" IS NOT NULL
-    AND pud."lng" IS NOT NULL
-  LEFT JOIN blocks ub ON ub."Id" = pud."blockId"
-  LEFT JOIN districts ud ON ud."Id" = ub."districtId"
-  LEFT JOIN states us ON us."Id" = ud."stateId"
+   AND pud."lat" IS NOT NULL
+   AND pud."lng" IS NOT NULL
+  
+
+  LEFT JOIN blocks ub
+    ON ub."Id" = pud."blockId"
+
+  LEFT JOIN districts ud
+    ON ud."Id" = ub."districtId"
+
+  LEFT JOIN states us
+    ON us."Id" = ud."stateId"
+
   ${whereClause}
+  AND pud."Id" IS NOT NULL
+
   GROUP BY
     p."Id",
     p."projectName",
@@ -689,14 +814,14 @@ const listQuery = `
     d_join."name",
     s_join."name",
     pfd."totalProjectCost",
-    b_join."lat",
-    b_join."lng",
+    pud."lat",
+    pud."lng",
     p."createdAt"
-  /* Removed the HAVING COUNT loop completely since INNER JOIN guarantees matches */
+
   ORDER BY p."createdAt" DESC
+
   LIMIT :limit OFFSET :offset
 `;
-
   const queryReplacements = { ...replacements, limit: size, offset };
 
   const [countRows, listResults] = await Promise.all([
@@ -707,6 +832,7 @@ const listQuery = `
     db.sequelize.query(listQuery, {
       replacements: queryReplacements,
       type: db.Sequelize.QueryTypes.SELECT,
+      logging: true
     }),
   ]);
 

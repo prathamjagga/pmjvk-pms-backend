@@ -449,82 +449,106 @@ class VoucherService {
 
     const approvalStep = await voucherApprovals.findOne({ where: { voucherId, level } });
     if (!approvalStep) throw new Error('Approval step not found');
-    if (approvalStep.status !== VOUCHER_STATUS.QUERY_RAISED) {
-      throw new Error(`Cannot respond — approval step status is '${approvalStep.status}', not 'Query Raised'`);
-    }
 
     const voucher = await vouchers.findByPk(voucherId);
     if (!voucher) throw new Error('Voucher not found');
 
+    // Check if there is an active query log (status Raised or Responded)
+    const activeQueryLog = await db.voucherQueryLogs.findOne({
+      where: {
+        voucherId,
+        level,
+        status: { [db.Sequelize.Op.in]: ["Raised", "Responded"] }
+      }
+    });
+
+    if (!activeQueryLog) {
+      throw new Error("No active query found for this voucher and level.");
+    }
+
+    // Determine actor user and role
+    const actorUser = await db.users.findOne({
+      where: { Id: actorId },
+      include: [{ model: db.roles, as: 'role' }]
+    });
+    if (!actorUser) throw new Error("Actor user not found");
+    const senderRole = actorUser?.role?.label || actorUser?.role?.name || "Responder";
+
+    // Determine if the actor is the creator/IA
+    const isCreator = (actorId === voucher.createdBy) || (ROLES.IA && ROLES.IA.includes(senderRole));
+
     return await db.sequelize.transaction(async (t) => {
       const before = { approvalStatus: approvalStep.status, voucherStatus: voucher.status };
+      const queryUniqueId = activeQueryLog.queryUniqueId;
 
-      await approvalStep.update({
-        status: VOUCHER_STATUS.PENDING,
-        queryResponse: response.trim(),
-        queryRespondedAt: new Date(),
-        remarks: 'Query responded — awaiting Ministry review',
-        approvedBy: null,
+      // 1. Create a query message in the chat thread
+      await db.voucherQueryMessages.create({
+        queryUniqueId,
+        voucherId,
+        senderId: actorId,
+        senderRole,
+        message: response.trim(),
       }, { transaction: t });
 
-      let queryUniqueId = approvalStep.queryUniqueId;
-      if (queryUniqueId) {
-        await db.voucherQueryLogs.update({
+      if (isCreator) {
+        // Creator is replying/responding to the query
+        await approvalStep.update({
+          status: VOUCHER_STATUS.PENDING,
+          queryResponse: response.trim(),
+          queryRespondedAt: new Date(),
+          remarks: 'Query responded — awaiting Ministry review',
+          approvedBy: null,
+          queryUniqueId,
+        }, { transaction: t });
+
+        await activeQueryLog.update({
           queryResponse: response.trim(),
           queryRespondedAt: new Date(),
           status: "Responded",
-        }, {
-          where: { queryUniqueId },
-          transaction: t
-        });
-      } else {
-        const latestQueryLog = await db.voucherQueryLogs.findOne({
-          where: { voucherId, level, status: "Raised" },
-          order: [["createdAt", "DESC"]],
-          transaction: t
-        });
-        if (latestQueryLog) {
-          queryUniqueId = latestQueryLog.queryUniqueId;
-          await latestQueryLog.update({
-            queryResponse: response.trim(),
-            queryRespondedAt: new Date(),
-            status: "Responded",
-          }, { transaction: t });
-
-          await approvalStep.update({
-            queryUniqueId
-          }, { transaction: t });
-        }
-      }
-
-      if (queryUniqueId) {
-        const responderUser = await db.users.findOne({
-          where: { Id: actorId },
-          include: [{ model: db.roles, as: 'role' }],
-          transaction: t
-        });
-        const senderRole = responderUser?.role?.label || responderUser?.role?.name || "Responder";
-
-        await db.voucherQueryMessages.create({
-          queryUniqueId,
-          voucherId,
-          senderId: actorId,
-          senderRole,
-          message: response.trim(),
         }, { transaction: t });
+
+        await voucher.update(
+          { status: VOUCHER_STATUS.SUBMITTED, currentStage: level },
+          { transaction: t }
+        );
+
+        await this._logAudit({
+          entityType: 'APPROVAL', entityId: approvalStep.Id,
+          action: 'QUERY_RESPONDED', actorId,
+          beforeState: before,
+          afterState: { approvalStatus: VOUCHER_STATUS.PENDING, voucherStatus: VOUCHER_STATUS.SUBMITTED, level, queryResponse: response.trim() },
+        }, t);
+      } else {
+        // Reviewer/Approver is replying/asking a follow-up
+        await approvalStep.update({
+          status: VOUCHER_STATUS.QUERY_RAISED,
+          remarks: response.trim(),
+          queryRaisedAt: new Date(),
+          queryResponse: null,
+          queryRespondedAt: null,
+          queryUniqueId,
+        }, { transaction: t });
+
+        await activeQueryLog.update({
+          queryText: response.trim(),
+          queryRaisedAt: new Date(),
+          queryResponse: null,
+          queryRespondedAt: null,
+          status: "Raised",
+        }, { transaction: t });
+
+        await voucher.update(
+          { status: VOUCHER_STATUS.QUERY_RAISED, currentStage: level },
+          { transaction: t }
+        );
+
+        await this._logAudit({
+          entityType: 'APPROVAL', entityId: approvalStep.Id,
+          action: 'APPROVAL_QUERY_RAISED', actorId,
+          beforeState: before,
+          afterState: { approvalStatus: VOUCHER_STATUS.QUERY_RAISED, voucherStatus: VOUCHER_STATUS.QUERY_RAISED, level, remarks: response.trim() },
+        }, t);
       }
-
-      await voucher.update(
-        { status: VOUCHER_STATUS.SUBMITTED, currentStage: level },
-        { transaction: t }
-      );
-
-      await this._logAudit({
-        entityType: 'APPROVAL', entityId: approvalStep.Id,
-        action: 'QUERY_RESPONDED', actorId,
-        beforeState: before,
-        afterState: { approvalStatus: VOUCHER_STATUS.PENDING, voucherStatus: VOUCHER_STATUS.SUBMITTED, level, queryResponse: response.trim() },
-      }, t);
 
       return approvalStep;
     });

@@ -453,34 +453,64 @@ const respondToQuery = async (req, res) => {
     const result = await voucherService.respondToQuery(id, level, response, actorId);
 
     const voucher = await db.vouchers.findByPk(id, {
-      attributes: ["voucherNumber", "status", "currentStage"],
+      attributes: ["voucherNumber", "status", "currentStage", "createdBy"],
     });
 
     try {
-      const notifyTargets = await db.users.findAll({
-        include: [{ model: db.roles, as: "role", where: { label: "Ministry" }, required: true }],
-        attributes: ["Id"],
-      });
-      for (const u of notifyTargets) {
-        await notificationService.createNotification({
-          userId: u.Id,
-          title: "Query Response Received",
-          message: `Response submitted for the query on voucher ${voucher?.voucherNumber} (${level}).`,
-          type: "QUERY_RESPONDED",
-          entityType: "VOUCHER",
-          entityId: id,
-          meta: { level, response: response.trim() },
-          createdBy: actorId,
-          updatedBy: actorId,
+      if (actorId === voucher?.createdBy) {
+        // Creator responded -> notify Ministry and State review users
+        const notifyTargets = await db.users.findAll({
+          include: [{ 
+            model: db.roles, 
+            as: "role", 
+            where: { label: { [db.Sequelize.Op.in]: ["Ministry", "State", "Ministry Admin", "State Agency"] } }, 
+            required: true 
+          }],
+          attributes: ["Id"],
         });
+        for (const u of notifyTargets) {
+          if (u.Id !== actorId) {
+            await notificationService.createNotification({
+              userId: u.Id,
+              title: "Query Response Received",
+              message: `Response submitted for the query on voucher ${voucher?.voucherNumber} (${level}).`,
+              type: "QUERY_RESPONDED",
+              entityType: "VOUCHER",
+              entityId: id,
+              meta: { level, response: response.trim() },
+              createdBy: actorId,
+              updatedBy: actorId,
+            });
+          }
+        }
+      } else {
+        // Reviewer/Approver responded/replied -> notify Voucher Creator
+        if (voucher?.createdBy) {
+          await notificationService.createNotification({
+            userId: voucher.createdBy,
+            title: "Query Follow-up / Reply Received",
+            message: `The reviewer has replied to the query on voucher ${voucher?.voucherNumber} (${level}).`,
+            type: "QUERY_RESPONDED",
+            entityType: "VOUCHER",
+            entityId: id,
+            meta: { level, response: response.trim() },
+            createdBy: actorId,
+            updatedBy: actorId,
+          });
+        }
       }
     } catch (notificationError) {
       console.error("Failed to send query-response notification:", notificationError);
     }
 
+    const isCreator = (actorId === voucher?.createdBy);
+    const msgPhrase = isCreator 
+      ? `Query response submitted for voucher ${voucher?.voucherNumber}. The voucher is now back under review at ${level}.`
+      : `Query follow-up submitted for voucher ${voucher?.voucherNumber}. The voucher is now under Query Raised status at ${level}.`;
+
     return resReqProcessed(
       res,
-      `Query response submitted for voucher ${voucher?.voucherNumber}. The voucher is now back under Ministry review at ${level}.`,
+      msgPhrase,
       {
         voucherId: id,
         voucherNumber: voucher?.voucherNumber,
@@ -498,6 +528,7 @@ const respondToQuery = async (req, res) => {
     if (msg === "Voucher not found")        return resNotFound(res, msg);
     if (msg === "Approval step not found")  return resNotFound(res, msg);
     if (msg.startsWith("Cannot respond"))   return resReqError(res, msg);
+    if (msg.startsWith("No active query"))  return resReqError(res, msg);
     if (msg.startsWith("Response text"))    return resReqError(res, msg);
     return resServerError(res, error);
   }

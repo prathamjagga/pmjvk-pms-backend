@@ -680,18 +680,14 @@ const listQuery = `
           'projectDurationMonths', pud."projectDurationMonths"
         )
         ORDER BY pud."createdAt" ASC
-      ) FILTER (
-        WHERE pud."Id" IS NOT NULL
-        AND EXISTS (
-          SELECT 1 FROM attachments a WHERE a."entityId" = pud."Id"
-        )
-      ),
+      ) FILTER (WHERE pud."Id" IS NOT NULL AND att."Id" IS NOT NULL),
       '[]'::json
     ) AS "projectUnits"
   FROM projects p
   LEFT JOIN "projectFinancialDetails" pfd ON pfd."projectId" = p."Id"
   ${filterJoins}
   LEFT JOIN "projectUnitDetails" pud ON pud."projectId" = p."Id"
+  LEFT JOIN attachments att ON att."entityId" = pud."Id"   
   LEFT JOIN blocks ub ON ub."Id" = pud."blockId"
   LEFT JOIN districts ud ON ud."Id" = ub."districtId"
   LEFT JOIN states us ON us."Id" = ud."stateId"
@@ -706,11 +702,7 @@ const listQuery = `
     b_join."lat",
     b_join."lng",
     p."createdAt"
-  HAVING COUNT(pud."Id") FILTER (
-    WHERE EXISTS (
-      SELECT 1 FROM attachments a WHERE a."entityId" = pud."Id"
-    )
-  ) > 0
+  HAVING COUNT(att."Id") > 0                            
   ORDER BY p."createdAt" DESC
   LIMIT :limit OFFSET :offset
 `;

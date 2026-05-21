@@ -368,10 +368,17 @@ const buildPmjvkProjectJoinFilter = (filters = {}, projectAlias = "p") => {
   };
 };
 
-const buildPmjvkDashboardFilters = async (filters = {}) => {
+const buildPmjvkDashboardFilters = async (
+  filters = {},
+  { excludeStatusFilter = false } = {}
+) => {
   const { stateId, districtId, status, aspirationalBlock } = filters;
 
-  if (hasFilterValue(status) && !VALID_PMJVK_STATUSES.includes(status)) {
+  if (
+    !excludeStatusFilter &&
+    hasFilterValue(status) &&
+    !VALID_PMJVK_STATUSES.includes(status)
+  ) {
     const error = new Error(
       `Invalid status. Allowed values: ${VALID_PMJVK_STATUSES.join(", ")}`
     );
@@ -424,7 +431,11 @@ const buildPmjvkDashboardFilters = async (filters = {}) => {
     whereConditions.push(`pfd."totalProjectCost" > 150`);
   }
 
-  if (hasFilterValue(status) && status !== "All") {
+  if (
+    !excludeStatusFilter &&
+    hasFilterValue(status) &&
+    status !== "All"
+  ) {
     if (status === "Completed") {
       whereConditions.push(`p."status" IN ('Complete', 'Completed')`);
     } else if (status === "WIP") {
@@ -505,9 +516,24 @@ const parseProjectUnitsFromRow = (rawUnits) => {
   }));
 };
 
+const mapPmjvkStatusCountsRow = (row = {}) => ({
+  totalProjects: parseInt(row.totalProjects || 0, 10),
+  Completed: parseInt(row.completed || 0, 10),
+  WIP: parseInt(row.wip || 0, 10),
+  "Not Started": parseInt(row.notStarted || 0, 10),
+  Overdue: parseInt(row.overdue || 0, 10),
+});
+
 const getPmjvkDashboard = async (filters = {}) => {
   const { filterJoins, whereClause, replacements, financialJoin } =
     await buildPmjvkDashboardFilters(filters);
+
+  const {
+    filterJoins: statusFilterJoins,
+    whereClause: statusWhereClause,
+    replacements: statusReplacements,
+    financialJoin: statusFinancialJoin,
+  } = await buildPmjvkDashboardFilters(filters, { excludeStatusFilter: true });
 
   let query = `
     SELECT 
@@ -576,7 +602,21 @@ const getPmjvkDashboard = async (filters = {}) => {
 
   blocksQuery += ` GROUP BY b_join."Id", b_join."name", d_join."name", s_join."name", b_join."lat", b_join."lng" `;
 
-  const [[summary], sectorResults, blocksResults] = await Promise.all([
+  const statusCountsQuery = `
+    SELECT
+      COUNT(p."Id") AS "totalProjects",
+      SUM(CASE WHEN p."status" IN ('Complete', 'Completed') THEN 1 ELSE 0 END) AS "completed",
+      SUM(CASE WHEN p."status" = 'In Progress' THEN 1 ELSE 0 END) AS "wip",
+      SUM(CASE WHEN p."status" = 'Not Started' THEN 1 ELSE 0 END) AS "notStarted",
+      SUM(CASE WHEN p."status" = 'Overdue' THEN 1 ELSE 0 END) AS "overdue"
+    FROM projects p
+    ${statusFinancialJoin}
+    ${statusFilterJoins}
+    ${statusWhereClause}
+  `;
+
+  const [[summary], sectorResults, blocksResults, [statusCountsRow]] =
+    await Promise.all([
     db.sequelize.query(query, {
       replacements,
       type: db.Sequelize.QueryTypes.SELECT,
@@ -587,6 +627,10 @@ const getPmjvkDashboard = async (filters = {}) => {
     }),
     db.sequelize.query(blocksQuery, {
       replacements,
+      type: db.Sequelize.QueryTypes.SELECT,
+    }),
+    db.sequelize.query(statusCountsQuery, {
+      replacements: statusReplacements,
       type: db.Sequelize.QueryTypes.SELECT,
     }),
   ]);
@@ -654,6 +698,7 @@ const getPmjvkDashboard = async (filters = {}) => {
     totalCentralUcReceived: Number(summary?.totalCentralUcReceived || 0),
     totalStateUcReceived: Number(summary?.totalStateUcReceived || 0),
     total_uc_received: Number(summary?.total_uc_received || 0),
+    statusCounts: mapPmjvkStatusCountsRow(statusCountsRow),
     sectorWiseProgress,
     blocksList,
   };
@@ -891,60 +936,47 @@ const listQuery = `
   };
 };
 
+const pmjvkWhereClauseToExistsAnd = (whereClause) => {
+  const trimmed = whereClause.trim();
+  if (!trimmed) return "";
+  return trimmed.replace(/^\s*WHERE\s+/i, " AND ");
+};
+
 const getPmjvkDashboardHeaderData = async (filters = {}) => {
-  const { stateId } = filters;
-
-  const existsConditions = [];
-  const existsReplacements = {};
-  appendPmjvkProjectFilters(existsConditions, existsReplacements, filters);
-  const existsFilterSql =
-    existsConditions.length > 0
-      ? ` AND ${existsConditions.join(" AND ")} `
-      : "";
-
-  const blockWhere = [`b."isAspirationalBlock" = true`];
-  const blockReplacements = { ...existsReplacements };
-  if (hasFilterValue(stateId)) {
-    blockWhere.push(`d."stateId" = :stateId`);
-    blockReplacements.stateId = stateId;
-  }
+  const { filterJoins, whereClause, replacements, financialJoin } =
+    await buildPmjvkDashboardFilters(filters);
+  const existsAnd = pmjvkWhereClauseToExistsAnd(whereClause);
 
   const blockQuery = `
-    SELECT COUNT(b."Id") AS "count"
+    SELECT COUNT(DISTINCT b."Id") AS "count"
     FROM blocks b
-    JOIN districts d ON d."Id" = b."districtId"
-    WHERE ${blockWhere.join(" AND ")}
+    WHERE b."isAspirationalBlock" = true
       AND EXISTS (
         SELECT 1 FROM projects p
+        ${financialJoin}
+        ${filterJoins}
         WHERE p."blockId" = b."Id"
-        ${existsFilterSql}
+        ${existsAnd}
       )
   `;
 
-  let projectQuery = `
+  const projectQuery = `
     SELECT 
       COUNT(*) AS "totalProjects",
       SUM(CASE WHEN p."status" IN ('Complete', 'Completed') THEN 1 ELSE 0 END) AS "numberOfCompletedProjects"
     FROM projects p
+    ${financialJoin}
+    ${filterJoins}
+    ${whereClause}
   `;
-  const projectWhere = [];
-  const projectReplacements = {};
-  if (hasFilterValue(stateId)) {
-    projectWhere.push(`p."stateId" = :stateId`);
-    projectReplacements.stateId = stateId;
-  }
-  appendPmjvkProjectFilters(projectWhere, projectReplacements, filters);
-  if (projectWhere.length > 0) {
-    projectQuery += ` WHERE ${projectWhere.join(" AND ")} `;
-  }
 
   const [blockResult, projectResult] = await Promise.all([
     db.sequelize.query(blockQuery, {
-      replacements: blockReplacements,
+      replacements,
       type: db.Sequelize.QueryTypes.SELECT,
     }),
     db.sequelize.query(projectQuery, {
-      replacements: projectReplacements,
+      replacements,
       type: db.Sequelize.QueryTypes.SELECT,
     }),
   ]);

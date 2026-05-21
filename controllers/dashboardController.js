@@ -98,14 +98,14 @@ const getPmjvkDashboardProjectUnitsPaginated = async (req, res) => {
 
 const getPmjvkDashboardHeaderData = async (req, res) => {
   try {
-    const { stateId, year, isMsdp } = req.query;
-    const data = await dashboardService.getPmjvkDashboardHeaderData({
-      stateId,
-      year,
-      isMsdp,
-    });
+    const data = await dashboardService.getPmjvkDashboardHeaderData(
+      getPmjvkQueryFilters(req.query)
+    );
     return resFound(res, data);
   } catch (error) {
+    if (error.statusCode === 400) {
+      return resReqError(res, error.message);
+    }
     return resServerError(res, error);
   }
 };

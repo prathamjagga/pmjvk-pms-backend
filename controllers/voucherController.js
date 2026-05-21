@@ -254,7 +254,7 @@ const getAllVouchers = async (req, res) => {
       },
       submitted: {
         count: submittedCount,
-        data: transformedData.filter(v => (v.status === VOUCHER_STATUS.SUBMITTED || v.status === VOUCHER_STATUS.PENDING) && v.currentStage !== myLevel && (!myLevel || !v.approvals || v.approvals[myLevel] !== VOUCHER_STATUS.APPROVED))
+        data: transformedData.filter(v => (v.status === VOUCHER_STATUS.SUBMITTED || v.status === VOUCHER_STATUS.PENDING || v.status === VOUCHER_STATUS.QUERY_RAISED) && v.currentStage !== myLevel && (!myLevel || !v.approvals || v.approvals[myLevel] !== VOUCHER_STATUS.APPROVED))
       },
       requestedForApproval: {
         count: requestedCount,

@@ -1626,7 +1626,7 @@ class VoucherService {
           include: [{ model: db.users, as: "sender", attributes: ["name", "phoneNumber"] }]
         }
       ],
-      order: [["createdAt", "DESC"]],
+      order: [["createdAt", "ASC"]],
     });
 
     const KEY = process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY;

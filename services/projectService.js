@@ -582,6 +582,14 @@ const getProjectList = async (
     where.stateId = stateId;
   }
 
+  // Only show projects that have at least one milestone
+  andConditions.push(
+    db.sequelize.literal(
+      `EXISTS (SELECT 1 FROM "projectMilestones" pm WHERE pm."projectId" = "projects"."Id")`
+    )
+  );
+  where[db.Sequelize.Op.and] = andConditions;
+
   const { count, rows } = await projects.findAndCountAll({
     attributes: [
       "Id",

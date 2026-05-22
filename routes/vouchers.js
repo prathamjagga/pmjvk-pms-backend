@@ -74,6 +74,9 @@ routes.put("/:id/action", authMiddleware, checkPermission("vouchers", "approve_r
 // Respond to a query raised by Ministry
 routes.post("/:id/query-response", authMiddleware, checkPermission("vouchers", "add_voucher"), voucherController.respondToQuery);
 
+// Resolve (close) an open query — only the query raiser (approver) can do this
+routes.put("/:id/query-resolve", authMiddleware, checkPermission("vouchers", "approve_reject_voucher"), voucherController.resolveQuery);
+
 // Full audit trail for a voucher
 routes.get("/:id/audit-trail", authMiddleware, checkPermission("vouchers", "view_vouchers"), voucherController.getAuditTrail);
 

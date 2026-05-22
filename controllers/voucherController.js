@@ -431,6 +431,19 @@ const submitVoucher = async (req, res) => {
     const actorId = req?.user?.userId;
 
     const result = await voucherService.submitVoucher(id, actorId);
+
+    notificationService.createNotification({
+      userId: actorId,
+      title: "Voucher Submitted",
+      message: `Voucher ${result.voucherNumber} submitted for approval.`,
+      type: "VOUCHER_SUBMITTED",
+      entityType: "VOUCHER",
+      entityId: id,
+      meta: { currentStage: result.currentStage },
+      createdBy: actorId,
+      updatedBy: actorId,
+    }).catch((e) => console.error("Notification failed:", e));
+
     return resDocUpdated(res, { voucherId: id, status: result.status, currentStage: result.currentStage });
   } catch (error) {
     console.error(error);
@@ -530,6 +543,87 @@ const respondToQuery = async (req, res) => {
     if (msg.startsWith("Cannot respond"))   return resReqError(res, msg);
     if (msg.startsWith("No active query"))  return resReqError(res, msg);
     if (msg.startsWith("Response text"))    return resReqError(res, msg);
+    return resServerError(res, error);
+  }
+};
+
+const resolveQuery = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { level } = req.body;
+    const actorId = req?.user?.userId;
+
+    if (!level) return resReqError(res, "level is required");
+
+    const voucher = await db.vouchers.findByPk(id, {
+      attributes: ["Id", "voucherNumber", "status", "currentStage", "createdBy"],
+    });
+    if (!voucher) return resNotFound(res, "Voucher not found");
+
+    // Allow resolve when status is Query Raised, Submitted, or Pending —
+    // because respondToQuery sets status back to Submitted after creator replies
+    const resolvableStatuses = [
+      VOUCHER_STATUS.QUERY_RAISED,
+      VOUCHER_STATUS.SUBMITTED,
+      VOUCHER_STATUS.PENDING,
+    ];
+    if (!resolvableStatuses.includes(voucher.status)) {
+      return resReqError(res, "Voucher does not have an open query to resolve");
+    }
+
+    // Close all open query logs for this voucher+level
+    const [updatedCount] = await db.voucherQueryLogs.update(
+      { status: "Closed" },
+      {
+        where: {
+          voucherId: id,
+          level,
+          status: { [db.Sequelize.Op.in]: ["Raised", "Responded"] },
+        },
+      }
+    );
+
+    if (updatedCount === 0) {
+      return resReqError(res, "No open query found to resolve at this level");
+    }
+
+    // Reset voucher + approval step back to Pending so it stays in approval queue
+    await db.vouchers.update(
+      { status: VOUCHER_STATUS.PENDING, currentStage: level },
+      { where: { Id: id } }
+    );
+    await db.voucherApprovals.update(
+      { status: VOUCHER_STATUS.PENDING, remarks: null },
+      { where: { voucherId: id, level } }
+    );
+
+    // Notify creator
+    if (voucher.createdBy && voucher.createdBy !== actorId) {
+      try {
+        await notificationService.createNotification({
+          userId: voucher.createdBy,
+          title: "Query Resolved",
+          message: `Query on voucher ${voucher.voucherNumber} (${level}) has been marked as resolved by the reviewer.`,
+          type: "QUERY_RESOLVED",
+          entityType: "VOUCHER",
+          entityId: id,
+          meta: { level },
+          createdBy: actorId,
+          updatedBy: actorId,
+        });
+      } catch (notificationError) {
+        console.error("Failed to send query-resolve notification:", notificationError);
+      }
+    }
+
+    return resReqProcessed(res, `Query resolved for voucher ${voucher.voucherNumber} at ${level}.`, {
+      voucherId: id,
+      voucherNumber: voucher.voucherNumber,
+      level,
+      voucherStatus: VOUCHER_STATUS.PENDING,
+    });
+  } catch (error) {
+    console.error(error);
     return resServerError(res, error);
   }
 };
@@ -866,6 +960,7 @@ module.exports = {
   submitVoucher,
   updateApprovalStatus,
   respondToQuery,
+  resolveQuery,
   getAuditTrail,
   sendToIfmis,
   editVoucher,

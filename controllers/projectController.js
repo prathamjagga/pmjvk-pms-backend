@@ -186,20 +186,20 @@ const getProjectFinancialInfo = async (req, res) => {
     const totalStateUcReceived = finDetails.totalStateUcReceived || 0;
     const stateShareReleased = finDetails.total_state_release || 0;
 
-    // Central Remaining Fund = centralSupport - totalCentralUcReceived + totalBilledAmount
-    const centralRemainingFund = centralShare - totalCentralUcReceived + totalBilledAmount;
+    // Central Remaining Fund = centralSupport - totalCentralUcReceived - totalBilledAmount
+    const centralRemainingFund = centralShare - totalCentralUcReceived - totalBilledAmount;
 
-    // State Remaining Fund = stateSupport - totalStateUcReceived + totalBilledAmount
-    const stateRemainingFund = stateShare - totalStateUcReceived + totalBilledAmount;
+    // State Remaining Fund = stateSupport - totalStateUcReceived - totalBilledAmount
+    const stateRemainingFund = stateShare - totalStateUcReceived - totalBilledAmount;
 
-    // Central Utilization Percentage
-    const centralUtilizationPercentage = centralShareReleased > 0
-      ? (totalCentralUcReceived / centralShareReleased) * 100
+    // Central Utilization Percentage — against total central share
+    const centralUtilizationPercentage = centralShare > 0
+      ? Math.min(100, (totalCentralUcReceived / centralShare) * 100)
       : 0;
 
-    // State Utilization Percentage
-    const stateUtilizationPercentage = stateShareReleased > 0
-      ? (totalStateUcReceived / stateShareReleased) * 100
+    // State Utilization Percentage — against total state share
+    const stateUtilizationPercentage = stateShare > 0
+      ? Math.min(100, (totalStateUcReceived / stateShare) * 100)
       : 0;
 
     // Extra fields

@@ -99,6 +99,14 @@ let resNotAuthorised = (res, err) => {
   });
 };
 
+let unauthenticatedResponse = (res, err, errors) => {
+  let er =
+    err !== null && err !== undefined && err !== "" ? err : "Error Occured";
+  return res
+    .status(401)
+    .send({ statusCode: "401", statusMessage: er, error: errors || er });
+};
+
 let resFound = (res, doc) => {
   return res
     .status(200)
@@ -145,5 +153,6 @@ module.exports = {
   resReqProcessed,
   resDocCreatedCustom,
   resNotAuthorised,
-  resReqError
+  resReqError,
+  unauthenticatedResponse
 };

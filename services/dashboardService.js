@@ -368,9 +368,19 @@ const buildPmjvkProjectJoinFilter = (filters = {}, projectAlias = "p") => {
   };
 };
 
+const getPmjvkMajorInitiativeTypeIdMap = async () => {
+  const records = await db.majorInitiativeTypes.findAll({
+    attributes: ["Id", "name"],
+  });
+  return records.reduce((acc, record) => {
+    acc[record.name] = record.Id;
+    return acc;
+  }, {});
+};
+
 const buildPmjvkDashboardFilters = async (
   filters = {},
-  { excludeStatusFilter = false } = {}
+  { excludeStatusFilter = false, excludeSpecialStatusFilter = false } = {}
 ) => {
   const { stateId, districtId, status, aspirationalBlock } = filters;
 
@@ -411,16 +421,19 @@ const buildPmjvkDashboardFilters = async (
 
   appendPmjvkProjectFilters(whereConditions, replacements, filters);
 
-  const resolvedSpecialStatus = await resolveSpecialStatusFilter(
-    filters.specialStatus
-  );
+  const resolvedSpecialStatus = excludeSpecialStatusFilter
+    ? null
+    : await resolveSpecialStatusFilter(filters.specialStatus);
 
   let requiresFinancialJoin = parseGreaterThan150Cr(filters.greaterThan150Cr);
 
-  if (resolvedSpecialStatus?.type === "greaterThan150Cr") {
+  if (!excludeSpecialStatusFilter && resolvedSpecialStatus?.type === "greaterThan150Cr") {
     requiresFinancialJoin = true;
     whereConditions.push(`pfd."totalProjectCost" > 150`);
-  } else if (resolvedSpecialStatus?.type === "majorInitiative") {
+  } else if (
+    !excludeSpecialStatusFilter &&
+    resolvedSpecialStatus?.type === "majorInitiative"
+  ) {
     whereConditions.push(`p."majorInitiativeTypeIds" IS NOT NULL`);
     whereConditions.push(
       `:majorInitiativeTypeId = ANY(p."majorInitiativeTypeIds")`
@@ -524,6 +537,14 @@ const mapPmjvkStatusCountsRow = (row = {}) => ({
   Overdue: parseInt(row.overdue || 0, 10),
 });
 
+const mapPmjvkSpecialStatusCountsRow = (row = {}) => ({
+  totalProjects: parseInt(row.totalProjects || 0, 10),
+  BDP: parseInt(row.bdp || 0, 10),
+  "100 Days": parseInt(row.hundredDays || 0, 10),
+  "PMO Monitored": parseInt(row.pmoMonitored || 0, 10),
+  "Greater than 150cr": parseInt(row.greaterThan150Cr || 0, 10),
+});
+
 const getPmjvkDashboard = async (filters = {}) => {
   const { filterJoins, whereClause, replacements, financialJoin } =
     await buildPmjvkDashboardFilters(filters);
@@ -534,6 +555,15 @@ const getPmjvkDashboard = async (filters = {}) => {
     replacements: statusReplacements,
     financialJoin: statusFinancialJoin,
   } = await buildPmjvkDashboardFilters(filters, { excludeStatusFilter: true });
+
+  const majorInitiativeTypeIds = await getPmjvkMajorInitiativeTypeIdMap();
+  const {
+    filterJoins: specialStatusFilterJoins,
+    whereClause: specialStatusWhereClause,
+    replacements: specialStatusReplacements,
+  } = await buildPmjvkDashboardFilters(filters, {
+    excludeSpecialStatusFilter: true,
+  });
 
   let query = `
     SELECT 
@@ -615,8 +645,56 @@ const getPmjvkDashboard = async (filters = {}) => {
     ${statusWhereClause}
   `;
 
-  const [[summary], sectorResults, blocksResults, [statusCountsRow]] =
-    await Promise.all([
+  const specialStatusCountsQuery = `
+    SELECT
+      COUNT(p."Id") AS "totalProjects",
+      SUM(
+        CASE
+          WHEN :bdpTypeId IS NOT NULL
+            AND :bdpTypeId = ANY(p."majorInitiativeTypeIds")
+          THEN 1
+          ELSE 0
+        END
+      ) AS "bdp",
+      SUM(
+        CASE
+          WHEN :hundredDaysTypeId IS NOT NULL
+            AND :hundredDaysTypeId = ANY(p."majorInitiativeTypeIds")
+          THEN 1
+          ELSE 0
+        END
+      ) AS "hundredDays",
+      SUM(
+        CASE
+          WHEN :pmoMonitoredTypeId IS NOT NULL
+            AND :pmoMonitoredTypeId = ANY(p."majorInitiativeTypeIds")
+          THEN 1
+          ELSE 0
+        END
+      ) AS "pmoMonitored",
+      SUM(
+        CASE WHEN COALESCE(pfd."totalProjectCost", 0) > 150 THEN 1 ELSE 0 END
+      ) AS "greaterThan150Cr"
+    FROM projects p
+    LEFT JOIN "projectFinancialDetails" pfd ON pfd."projectId" = p."Id"
+    ${specialStatusFilterJoins}
+    ${specialStatusWhereClause}
+  `;
+
+  const specialStatusCountsReplacements = {
+    ...specialStatusReplacements,
+    bdpTypeId: majorInitiativeTypeIds.BDP ?? null,
+    hundredDaysTypeId: majorInitiativeTypeIds["100 Days"] ?? null,
+    pmoMonitoredTypeId: majorInitiativeTypeIds["PMO Monitored"] ?? null,
+  };
+
+  const [
+    [summary],
+    sectorResults,
+    blocksResults,
+    [statusCountsRow],
+    [specialStatusCountsRow],
+  ] = await Promise.all([
     db.sequelize.query(query, {
       replacements,
       type: db.Sequelize.QueryTypes.SELECT,
@@ -631,6 +709,10 @@ const getPmjvkDashboard = async (filters = {}) => {
     }),
     db.sequelize.query(statusCountsQuery, {
       replacements: statusReplacements,
+      type: db.Sequelize.QueryTypes.SELECT,
+    }),
+    db.sequelize.query(specialStatusCountsQuery, {
+      replacements: specialStatusCountsReplacements,
       type: db.Sequelize.QueryTypes.SELECT,
     }),
   ]);
@@ -699,6 +781,7 @@ const getPmjvkDashboard = async (filters = {}) => {
     totalStateUcReceived: Number(summary?.totalStateUcReceived || 0),
     total_uc_received: Number(summary?.total_uc_received || 0),
     statusCounts: mapPmjvkStatusCountsRow(statusCountsRow),
+    specialStatusCounts: mapPmjvkSpecialStatusCountsRow(specialStatusCountsRow),
     sectorWiseProgress,
     blocksList,
   };

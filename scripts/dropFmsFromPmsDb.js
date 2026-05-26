@@ -27,6 +27,7 @@ async function purgeFmsTablesFromPms() {
     "ifmsAuditLogs",
     "pfmsData",
     "pfmsSummary",
+    "pfmsFinancialDetails"
   ];
 
   try {

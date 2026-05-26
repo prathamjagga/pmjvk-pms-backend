@@ -45,5 +45,9 @@ routes.get(
   "/pmjvk-dashboard-statewise-utilization",
   dashboardController.getPmjvkStatewiseUtilization
 );
+routes.get(
+  "/pmjvk-dashboard-block-counts",
+  dashboardController.getPmjvkBlockCounts
+);
 
 module.exports = routes;

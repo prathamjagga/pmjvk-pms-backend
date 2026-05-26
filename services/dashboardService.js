@@ -1346,6 +1346,46 @@ const getPmjvkStatewiseUtilization = async (filters = {}) => {
   }));
 };
 
+const getPmjvkBlockCounts = async (filters = {}) => {
+  const { stateId, districtId } = filters;
+  const replacements = {};
+  const whereConditions = [];
+
+  let fromClause = `FROM blocks b`;
+
+  if (hasFilterValue(districtId)) {
+    whereConditions.push(`b."districtId" = :districtId`);
+    replacements.districtId = districtId;
+  } else if (hasFilterValue(stateId)) {
+    fromClause += ` INNER JOIN districts d ON d."Id" = b."districtId"`;
+    whereConditions.push(`d."stateId" = :stateId`);
+    replacements.stateId = stateId;
+  }
+
+  const whereClause =
+    whereConditions.length > 0
+      ? ` WHERE ${whereConditions.join(" AND ")} `
+      : "";
+
+  const query = `
+    SELECT
+      COUNT(b."Id")::int AS "totalBlocks",
+      COALESCE(SUM(CASE WHEN b."isAspirationalBlock" = true THEN 1 ELSE 0 END), 0)::int AS "totalAspirationalBlocks"
+    ${fromClause}
+    ${whereClause}
+  `;
+
+  const [row] = await db.sequelize.query(query, {
+    replacements,
+    type: db.Sequelize.QueryTypes.SELECT,
+  });
+
+  return {
+    totalBlocks: parseInt(row?.totalBlocks || 0, 10),
+    totalAspirationalBlocks: parseInt(row?.totalAspirationalBlocks || 0, 10),
+  };
+};
+
 module.exports = {
   getDashboard,
   getFinancialSummary,
@@ -1360,5 +1400,6 @@ module.exports = {
   getPmjvkStatewiseAspirationalBlockCounts,
   getPmjvkStatewiseCentralRelease,
   getPmjvkStatewiseUtilization,
+  getPmjvkBlockCounts,
   VALID_PMJVK_STATUSES,
 };

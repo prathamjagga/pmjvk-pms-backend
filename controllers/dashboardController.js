@@ -187,6 +187,19 @@ const getPmjvkYearwiseStatusCounts = async (req, res) => {
   }
 };
 
+const getPmjvkBlockCounts = async (req, res) => {
+  try {
+    const { stateId, districtId } = req.query;
+    const data = await dashboardService.getPmjvkBlockCounts({
+      stateId,
+      districtId,
+    });
+    return resFound(res, data);
+  } catch (error) {
+    return resServerError(res, error);
+  }
+};
+
 module.exports = {
   getDashboard,
   getFinancialSummary,
@@ -201,4 +214,5 @@ module.exports = {
   getPmjvkStatewiseAspirationalBlockCounts,
   getPmjvkStatewiseCentralRelease,
   getPmjvkStatewiseUtilization,
+  getPmjvkBlockCounts,
 };

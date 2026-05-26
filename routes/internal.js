@@ -1,0 +1,346 @@
+"use strict";
+
+const express = require("express");
+const router = express.Router();
+const db = require("../models");
+
+// Middleware to verify the shared inter-service secret key
+const verifyServiceKey = (req, res, next) => {
+  const serviceKey = req.headers["x-service-key"];
+  const expectedKey = process.env.PMS_SERVICE_KEY || "change-me-shared-secret";
+
+  if (!serviceKey || serviceKey !== expectedKey) {
+    return res.status(401).json({
+      status: "error",
+      message: "Unauthorized: Invalid or missing inter-service key",
+    });
+  }
+  next();
+};
+
+// Route: POST /api/internal/projects/batch
+// Fetches batch of projects with district, state, block, unit, and financial details
+router.post("/projects/batch", verifyServiceKey, async (req, res) => {
+  try {
+    const { projectIds } = req.body;
+    if (!Array.isArray(projectIds) || projectIds.length === 0) {
+      return res.status(200).json({ status: "success", data: [] });
+    }
+
+    const projects = await db.projects.findAll({
+      where: {
+        [db.Sequelize.Op.or]: [
+          { Id: projectIds },
+          { projectUniqueId: projectIds }
+        ]
+      },
+      include: [
+        {
+          model: db.projectFinancialDetails,
+          as: "financialDetails",
+        },
+        {
+          model: db.sharingRatios,
+          as: "sharingRatio",
+        },
+        {
+          model: db.districts,
+          as: "district",
+          attributes: ["Id", "name"],
+          include: [{ model: db.states, as: "state", attributes: ["Id", "name"] }]
+        },
+        {
+          model: db.financialYears,
+          as: "approvalFinancialYear",
+          attributes: ["Id", "value"]
+        },
+        {
+          model: db.projectUnitDetails,
+          as: "unitDetails",
+          attributes: ["Id", "projectId", "blockId"],
+          include: [{ model: db.blocks, as: "block", attributes: ["Id", "name"] }],
+          separate: true
+        }
+      ]
+    });
+
+    return res.status(200).json({
+      status: "success",
+      data: projects,
+    });
+  } catch (error) {
+    console.error("Internal API /projects/batch Error:", error.message);
+    return res.status(500).json({
+      status: "error",
+      message: "Internal server error during batch projects fetch",
+    });
+  }
+});
+
+// Route: GET /api/internal/projects/:projectId
+// Legacy singular endpoint for FMS backwards compatibility
+router.get("/projects/:projectId", verifyServiceKey, async (req, res) => {
+  try {
+    const { projectId } = req.params;
+
+    const project = await db.projects.findOne({
+      where: { Id: projectId },
+      include: [
+        {
+          model: db.projectFinancialDetails,
+          as: "financialDetails",
+        },
+        {
+          model: db.sharingRatios,
+          as: "sharingRatio",
+        },
+      ],
+    });
+
+    if (!project) {
+      return res.status(404).json({
+        status: "error",
+        message: "Project not found",
+      });
+    }
+
+    return res.status(200).json({
+      status: "success",
+      data: project,
+    });
+  } catch (error) {
+    console.error("Internal API singular project fetch error:", error.message);
+    return res.status(500).json({
+      status: "error",
+      message: "Internal server error",
+    });
+  }
+});
+
+// Route: GET /api/internal/projects/:projectId/milestones/:milestoneId
+// Validates and returns the milestone for a project
+router.get("/projects/:projectId/milestones/:milestoneId", verifyServiceKey, async (req, res) => {
+  try {
+    const { projectId, milestoneId } = req.params;
+
+    const milestone = await db.projectMilestones.findOne({
+      where: {
+        Id: milestoneId,
+        projectId: projectId,
+      },
+    });
+
+    if (!milestone) {
+      return res.status(404).json({
+        status: "error",
+        message: "Milestone not found for this project",
+      });
+    }
+
+    return res.status(200).json({
+      status: "success",
+      data: milestone,
+    });
+  } catch (error) {
+    console.error("Internal API milestone fetch error:", error.message);
+    return res.status(500).json({
+      status: "error",
+      message: "Internal server error",
+    });
+  }
+});
+
+// Route: POST /api/internal/users/batch
+// Fetches batch of user stubs (including encrypted name/phoneNumber fields)
+router.post("/users/batch", verifyServiceKey, async (req, res) => {
+  try {
+    const { userIds } = req.body;
+    if (!Array.isArray(userIds) || userIds.length === 0) {
+      return res.status(200).json({ status: "success", data: [] });
+    }
+
+    const usersList = await db.users.findAll({
+      where: { Id: userIds },
+      attributes: ["Id", "name", "phoneNumber", "roleId"],
+      include: [{ model: db.roles, as: "role", attributes: ["Id", "name", "label"] }]
+    });
+
+    return res.status(200).json({
+      status: "success",
+      data: usersList,
+    });
+  } catch (error) {
+    console.error("Internal API /users/batch Error:", error.message);
+    return res.status(500).json({
+      status: "error",
+      message: "Internal server error during batch users fetch",
+    });
+  }
+});
+
+// Route: POST /api/internal/contractors/batch
+// Fetches batch of contractors
+router.post("/contractors/batch", verifyServiceKey, async (req, res) => {
+  try {
+    const { contractorIds } = req.body;
+    if (!Array.isArray(contractorIds) || contractorIds.length === 0) {
+      return res.status(200).json({ status: "success", data: [] });
+    }
+
+    const contractorsList = await db.contractors.findAll({
+      where: { Id: contractorIds },
+    });
+
+    return res.status(200).json({
+      status: "success",
+      data: contractorsList,
+    });
+  } catch (error) {
+    console.error("Internal API /contractors/batch Error:", error.message);
+    return res.status(500).json({
+      status: "error",
+      message: "Internal server error during batch contractors fetch",
+    });
+  }
+});
+
+// Route: POST /api/internal/permissions/check
+// Remote authorization service call
+router.post("/permissions/check", verifyServiceKey, async (req, res) => {
+  try {
+    const { userId, moduleSlug, permissionSlug } = req.body;
+    if (!userId || !moduleSlug) {
+      return res.status(400).json({ status: "error", message: "userId and moduleSlug are required" });
+    }
+
+    const user = await db.users.findByPk(userId);
+    if (!user || !user.roleId) {
+      return res.status(200).json({ status: "success", hasAccess: false, message: "User or role not found" });
+    }
+
+    const module = await db.appModules.findOne({ where: { slug: moduleSlug, isActive: true } });
+    if (!module) {
+      return res.status(200).json({ status: "success", hasAccess: false, message: "Module not found or inactive" });
+    }
+
+    const whereClause = { roleId: user.roleId, moduleId: module.Id };
+
+    if (permissionSlug) {
+      const permission = await db.appPermissions.findOne({ where: { slug: permissionSlug, moduleId: module.Id, isActive: true } });
+      if (!permission) {
+        return res.status(200).json({ status: "success", hasAccess: false, message: "Permission not found" });
+      }
+      whereClause.permissionId = permission.Id;
+    } else {
+      whereClause.permissionId = null;
+    }
+
+    const rolePermission = await db.rolePermissions.findOne({ where: whereClause });
+    return res.status(200).json({
+      status: "success",
+      hasAccess: !!rolePermission
+    });
+  } catch (error) {
+    console.error("Internal API /permissions/check Error:", error.message);
+    return res.status(500).json({
+      status: "error",
+      message: "Internal server error during permission verification",
+    });
+  }
+});
+
+// Route: POST /api/internal/permissions/check-any
+// Remote verification for any permission pairs
+router.post("/permissions/check-any", verifyServiceKey, async (req, res) => {
+  try {
+    const { userId, pairs } = req.body;
+    if (!userId || !Array.isArray(pairs) || pairs.length === 0) {
+      return res.status(400).json({ status: "error", message: "userId and non-empty pairs array are required" });
+    }
+
+    const user = await db.users.findByPk(userId);
+    if (!user || !user.roleId) {
+      return res.status(200).json({ status: "success", hasAccess: false });
+    }
+
+    const roleId = user.roleId;
+
+    for (const [moduleSlug, permissionSlug] of pairs) {
+      const module = await db.appModules.findOne({ where: { slug: moduleSlug, isActive: true } });
+      if (!module) continue;
+      const permission = await db.appPermissions.findOne({ where: { slug: permissionSlug, moduleId: module.Id, isActive: true } });
+      if (!permission) continue;
+      const rolePermission = await db.rolePermissions.findOne({ where: { roleId, moduleId: module.Id, permissionId: permission.Id } });
+      if (rolePermission) {
+        return res.status(200).json({ status: "success", hasAccess: true });
+      }
+    }
+
+    return res.status(200).json({
+      status: "success",
+      hasAccess: false
+    });
+  } catch (error) {
+    console.error("Internal API /permissions/check-any Error:", error.message);
+    return res.status(500).json({
+      status: "error",
+      message: "Internal server error during batch permissions check",
+    });
+  }
+});
+
+// Route: POST /api/internal/users/by-roles
+// Fetches user IDs matching the specified role labels
+router.post("/users/by-roles", verifyServiceKey, async (req, res) => {
+  try {
+    const { roleLabels } = req.body;
+    if (!Array.isArray(roleLabels) || roleLabels.length === 0) {
+      return res.status(200).json({ status: "success", data: [] });
+    }
+
+    const users = await db.users.findAll({
+      include: [
+        {
+          model: db.roles,
+          as: "role",
+          where: {
+            label: {
+              [db.Sequelize.Op.in]: roleLabels,
+            },
+          },
+          required: true,
+        },
+      ],
+      attributes: ["Id"],
+    });
+
+    return res.status(200).json({
+      status: "success",
+      data: users,
+    });
+  } catch (error) {
+    console.error("Internal API /users/by-roles Error:", error.message);
+    return res.status(500).json({
+      status: "error",
+      message: "Internal server error during users by roles fetch",
+    });
+  }
+});
+
+// Route: GET /api/internal/states
+// Fetches all states
+router.get("/states", verifyServiceKey, async (req, res) => {
+  try {
+    const states = await db.states.findAll({ attributes: ["Id", "name"] });
+    return res.status(200).json({ status: "success", data: states });
+  } catch (error) {
+    console.error("Internal API /states Error:", error.message);
+    return res.status(500).json({
+      status: "error",
+      message: "Internal server error during states fetch",
+    });
+  }
+});
+
+module.exports = router;
+

@@ -38,6 +38,8 @@ module.exports = (sequelize, DataTypes) => {
                 type: DataTypes.STRING(15),
                 allowNull: true,
             },
+            createdBy: DataTypes.TEXT,
+            isDeleted: DataTypes.BOOLEAN,
         },
         {
             sequelize,

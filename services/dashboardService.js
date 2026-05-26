@@ -1346,18 +1346,31 @@ const getPmjvkStatewiseUtilization = async (filters = {}) => {
   }));
 };
 
+const mapPmjvkBlockListRow = (row) => ({
+  name: row.name,
+  blockCode: row.blockCode,
+  abpCode: row.abpCode,
+  lat: row.lat != null ? Number(row.lat) : null,
+  lng: row.lng != null ? Number(row.lng) : null,
+  blockDistrictName: row.blockDistrictName,
+  blockStateName: row.blockStateName,
+});
+
 const getPmjvkBlockCounts = async (filters = {}) => {
   const { stateId, districtId } = filters;
   const replacements = {};
   const whereConditions = [];
 
-  let fromClause = `FROM blocks b`;
+  const fromClause = `
+    FROM blocks b
+    INNER JOIN districts d ON d."Id" = b."districtId"
+    INNER JOIN states s ON s."Id" = d."stateId"
+  `;
 
   if (hasFilterValue(districtId)) {
     whereConditions.push(`b."districtId" = :districtId`);
     replacements.districtId = districtId;
   } else if (hasFilterValue(stateId)) {
-    fromClause += ` INNER JOIN districts d ON d."Id" = b."districtId"`;
     whereConditions.push(`d."stateId" = :stateId`);
     replacements.stateId = stateId;
   }
@@ -1367,7 +1380,24 @@ const getPmjvkBlockCounts = async (filters = {}) => {
       ? ` WHERE ${whereConditions.join(" AND ")} `
       : "";
 
-  const query = `
+  const aspirationalWhereClause =
+    whereConditions.length > 0
+      ? ` WHERE ${whereConditions.join(" AND ")} AND b."isAspirationalBlock" = true `
+      : ` WHERE b."isAspirationalBlock" = true `;
+
+  const blockListSelect = `
+    SELECT
+      b."name",
+      b."blockCode",
+      b."abpCode",
+      b."lat",
+      b."lng",
+      d."name" AS "blockDistrictName",
+      s."name" AS "blockStateName"
+    ${fromClause}
+  `;
+
+  const countQuery = `
     SELECT
       COUNT(b."Id")::int AS "totalBlocks",
       COALESCE(SUM(CASE WHEN b."isAspirationalBlock" = true THEN 1 ELSE 0 END), 0)::int AS "totalAspirationalBlocks"
@@ -1375,14 +1405,39 @@ const getPmjvkBlockCounts = async (filters = {}) => {
     ${whereClause}
   `;
 
-  const [row] = await db.sequelize.query(query, {
+  const blocksListQuery = `
+    ${blockListSelect}
+    ${whereClause}
+    ORDER BY b."name" ASC
+  `;
+
+  const aspirationalBlocksListQuery = `
+    ${blockListSelect}
+    ${aspirationalWhereClause}
+    ORDER BY b."name" ASC
+  `;
+
+  const queryOptions = {
     replacements,
     type: db.Sequelize.QueryTypes.SELECT,
-  });
+  };
+
+  const [countRow, blocksListRows, aspirationalBlocksListRows] =
+    await Promise.all([
+      db.sequelize.query(countQuery, queryOptions),
+      db.sequelize.query(blocksListQuery, queryOptions),
+      db.sequelize.query(aspirationalBlocksListQuery, queryOptions),
+    ]);
+
+  const row = countRow[0];
 
   return {
     totalBlocks: parseInt(row?.totalBlocks || 0, 10),
     totalAspirationalBlocks: parseInt(row?.totalAspirationalBlocks || 0, 10),
+    blocksList: (blocksListRows || []).map(mapPmjvkBlockListRow),
+    aspirationalBlocksList: (aspirationalBlocksListRows || []).map(
+      mapPmjvkBlockListRow
+    ),
   };
 };
 

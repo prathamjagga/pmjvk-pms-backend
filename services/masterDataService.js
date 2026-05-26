@@ -14,11 +14,22 @@ const getAllProjectSchemes = async () => {
   return result;
 };
 
-const getAllProjectTypes = async () => {
-  const result = await db.projectTypes.findAll({
+const getAllProjectTypes = async (sectorId) => {
+  const where = {};
+  if (sectorId && String(sectorId).trim() !== "") {
+    where.sectorId = String(sectorId).trim();
+  }
+  return await db.projectTypes.findAll({
+    where,
     order: [["name", "ASC"]],
   });
-  return result;
+};
+
+const getAllProjectSubTypes = async (projectTypeId) => {
+  return await db.projectSubTypes.findAll({
+    where: { projectTypeId },
+    order: [["name", "ASC"]],
+  });
 };
 
 const getAllPromoterTypes = async () => {
@@ -100,6 +111,7 @@ module.exports = {
   getAllSectors,
   getAllProjectSchemes,
   getAllProjectTypes,
+  getAllProjectSubTypes,
   getAllPromoterTypes,
   getAllTenderTypes,
   getAllTenderStatuses,

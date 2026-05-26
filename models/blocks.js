@@ -29,7 +29,6 @@ module.exports = (sequelize, DataTypes) => {
             label: {
                 type: DataTypes.STRING(300),
                 allowNull: false,
-                unique: true
             },
             districtId: {
                 type: DataTypes.STRING(15),
@@ -39,8 +38,10 @@ module.exports = (sequelize, DataTypes) => {
                     key: "Id",
                 },
             },
-            blockCode: DataTypes.CHAR(4),
-            abpCode: DataTypes.STRING(10),
+            blockCode: DataTypes.TEXT,
+            districtCode: DataTypes.TEXT,
+            stateCode: DataTypes.TEXT,
+            abpCode: DataTypes.TEXT,
             totalMinorityPopulation: DataTypes.FLOAT,
             totalMinorityPercentage: DataTypes.FLOAT,
             muslimsPopulation: DataTypes.FLOAT,

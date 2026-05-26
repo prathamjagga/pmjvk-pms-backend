@@ -27,17 +27,16 @@ module.exports = (sequelize, DataTypes) => {
             name: {
                 type: DataTypes.STRING(300),
                 allowNull: false,
-                unique: true
             },
+            districtName: DataTypes.TEXT,
             stateId: {
-                type: DataTypes.STRING(15),
+                type: DataTypes.TEXT,
                 allowNull: false,
-                references: {
-                    model: "states",
-                    key: "Id",
-                },
             },
-            districtCode: DataTypes.CHAR(3),
+            districtCode: DataTypes.TEXT,
+            adpCode: DataTypes.TEXT,
+            stateCode: DataTypes.TEXT,
+            isDeleted: DataTypes.BOOLEAN,
             distCode: DataTypes.INTEGER,
             distCodeOld: DataTypes.INTEGER,
             totalMinorityPopulation: DataTypes.FLOAT,

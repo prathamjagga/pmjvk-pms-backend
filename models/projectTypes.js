@@ -9,6 +9,10 @@ module.exports = (sequelize, DataTypes) => {
                 foreignKey: "pqProjectTypeId",
                 as: "pqProjectType"
             });
+            projectTypes.belongsTo(models.sectors, {
+                foreignKey: "sectorId",
+                as: "sector",
+            });
             projectTypes.hasMany(models.projectSubTypes, {
                 foreignKey: "projectTypeId",
                 as: "projectSubTypes"
@@ -35,6 +39,10 @@ module.exports = (sequelize, DataTypes) => {
                 unique: true,
             },
             pqProjectTypeId: {
+                type: DataTypes.STRING(15),
+                allowNull: true,
+            },
+            sectorId: {
                 type: DataTypes.STRING(15),
                 allowNull: true,
             },

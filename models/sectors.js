@@ -30,6 +30,9 @@ module.exports = (sequelize, DataTypes) => {
         type: DataTypes.STRING(300),
         allowNull: false,
       },
+      sectorCode: DataTypes.TEXT,
+      status: DataTypes.TEXT,
+      isDeleted: DataTypes.BOOLEAN,
     },
     {
       sequelize,

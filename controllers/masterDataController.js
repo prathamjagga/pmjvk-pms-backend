@@ -3,6 +3,7 @@ const masterDataService = require("../services/masterDataService");
 const {
   resServerError,
   resFound,
+  resReqError,
 } = require("../utils/response");
 
 const getAllSectors = async (req, res) => {
@@ -25,7 +26,23 @@ const getAllProjectSchemes = async (req, res) => {
 
 const getAllProjectTypes = async (req, res) => {
   try {
-    const result = await masterDataService.getAllProjectTypes();
+    const { sectorId } = req.query;
+    const result = await masterDataService.getAllProjectTypes(sectorId);
+    return resFound(res, result);
+  } catch (error) {
+    return resServerError(res, error);
+  }
+};
+
+const getAllProjectSubTypes = async (req, res) => {
+  try {
+    const { projectTypeId } = req.query;
+    if (!projectTypeId || String(projectTypeId).trim() === "") {
+      return resReqError(res, "projectTypeId is required");
+    }
+    const result = await masterDataService.getAllProjectSubTypes(
+      String(projectTypeId).trim()
+    );
     return resFound(res, result);
   } catch (error) {
     return resServerError(res, error);
@@ -144,6 +161,7 @@ module.exports = {
   getAllSectors,
   getAllProjectSchemes,
   getAllProjectTypes,
+  getAllProjectSubTypes,
   getAllPromoterTypes,
   getAllTenderTypes,
   getAllTenderStatuses,

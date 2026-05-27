@@ -64,10 +64,18 @@ module.exports = {
     });
 
     // voucherApprovals
-    await queryInterface.changeColumn("voucherApprovals", "actionDate", {
-      type: Sequelize.DATEONLY,
-      allowNull: true,
+    const tables = await queryInterface.showAllTables();
+    const normalizedTables = tables.map((t) => {
+      const name = typeof t === "string" ? t : t.tableName || t.name;
+      return String(name).toLowerCase();
     });
+
+    if (normalizedTables.includes("voucherapprovals")) {
+      await queryInterface.changeColumn("voucherApprovals", "actionDate", {
+        type: Sequelize.DATEONLY,
+        allowNull: true,
+      });
+    }
   },
 
   async down(queryInterface, Sequelize) {
@@ -126,10 +134,18 @@ module.exports = {
       allowNull: true,
     });
 
-    await queryInterface.changeColumn("voucherApprovals", "actionDate", {
-      type: Sequelize.DATE,
-      allowNull: true,
+    // voucherApprovals
+    const tables = await queryInterface.showAllTables();
+    const normalizedTables = tables.map((t) => {
+      const name = typeof t === "string" ? t : t.tableName || t.name;
+      return String(name).toLowerCase();
     });
+
+    if (normalizedTables.includes("voucherapprovals")) {
+      await queryInterface.changeColumn("voucherApprovals", "actionDate", {
+        type: Sequelize.DATE,
+        allowNull: true,
+      });
+    }
   },
 };
-

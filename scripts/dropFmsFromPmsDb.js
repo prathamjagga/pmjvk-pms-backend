@@ -1,7 +1,7 @@
 "use strict";
 
 const { Client } = require("pg");
-const path = require("path");
+const path = require("node:path");
 require("dotenv").config({ path: path.join(__dirname, "../.env") });
 
 async function purgeFmsTablesFromPms() {
@@ -17,7 +17,7 @@ async function purgeFmsTablesFromPms() {
   const client = new Client(config);
 
   // Tables that are FMS-specific and should NOT be in the PMS database
-  const fmsTablesToDrop = [
+  const fmsTablesToDrop = new Set([
     "vouchers",
     "voucherApprovals",
     "voucherDeductions",
@@ -28,7 +28,7 @@ async function purgeFmsTablesFromPms() {
     "pfmsData",
     "pfmsSummary",
     "pfmsFinancialDetails"
-  ];
+  ]);
 
   try {
     await client.connect();
@@ -40,7 +40,7 @@ async function purgeFmsTablesFromPms() {
     );
 
     const allTables = res.rows.map(r => r.tablename);
-    const existingFmsTables = allTables.filter(t => fmsTablesToDrop.includes(t));
+    const existingFmsTables = allTables.filter(t => fmsTablesToDrop.has(t));
 
     if (existingFmsTables.length === 0) {
       console.log("No FMS-related tables found in PMS database. It is already strictly clean!");

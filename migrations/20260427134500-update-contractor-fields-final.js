@@ -2,9 +2,18 @@
 
 module.exports = {
   up: async (queryInterface, Sequelize) => {
+    const tables = await queryInterface.showAllTables();
+    const normalizedTables = tables.map((t) => {
+      const name = typeof t === "string" ? t : t.tableName || t.name;
+      return String(name).toLowerCase();
+    });
+    const hasVouchers = normalizedTables.includes("vouchers");
+
     // 1. Drop foreign keys referencing contractors
     await queryInterface.removeColumn("projects", "contractorId");
-    await queryInterface.removeColumn("vouchers", "contractorId");
+    if (hasVouchers) {
+      await queryInterface.removeColumn("vouchers", "contractorId");
+    }
 
     // 2. Drop the existing contractors table
     await queryInterface.dropTable("contractors");
@@ -110,19 +119,30 @@ module.exports = {
       onDelete: "SET NULL",
     });
 
-    await queryInterface.addColumn("vouchers", "contractorId", {
-      type: Sequelize.STRING(15),
-      allowNull: true,
-      references: { model: "contractors", key: "Id" },
-      onUpdate: "CASCADE",
-      onDelete: "SET NULL",
-    });
+    if (hasVouchers) {
+      await queryInterface.addColumn("vouchers", "contractorId", {
+        type: Sequelize.STRING(15),
+        allowNull: true,
+        references: { model: "contractors", key: "Id" },
+        onUpdate: "CASCADE",
+        onDelete: "SET NULL",
+      });
+    }
   },
 
   down: async (queryInterface, Sequelize) => {
+    const tables = await queryInterface.showAllTables();
+    const normalizedTables = tables.map((t) => {
+      const name = typeof t === "string" ? t : t.tableName || t.name;
+      return String(name).toLowerCase();
+    });
+    const hasVouchers = normalizedTables.includes("vouchers");
+
     // Reverse the process
     await queryInterface.removeColumn("projects", "contractorId");
-    await queryInterface.removeColumn("vouchers", "contractorId");
+    if (hasVouchers) {
+      await queryInterface.removeColumn("vouchers", "contractorId");
+    }
     await queryInterface.dropTable("contractors");
 
     // Recreate original table
@@ -146,12 +166,14 @@ module.exports = {
       onUpdate: "CASCADE",
       onDelete: "SET NULL",
     });
-    await queryInterface.addColumn("vouchers", "contractorId", {
-      type: Sequelize.STRING(15),
-      allowNull: true,
-      references: { model: "contractors", key: "Id" },
-      onUpdate: "CASCADE",
-      onDelete: "SET NULL",
-    });
+    if (hasVouchers) {
+      await queryInterface.addColumn("vouchers", "contractorId", {
+        type: Sequelize.STRING(15),
+        allowNull: true,
+        references: { model: "contractors", key: "Id" },
+        onUpdate: "CASCADE",
+        onDelete: "SET NULL",
+      });
+    }
   },
 };

@@ -1,11 +1,9 @@
 const projectService = require("../services/projectService");
 const db = require("../models");
-const notificationService = require("../services/notificationService");
 
 const {
   resServerError,
   resDocCreated,
-  resDocUpdated,
   resFound,
   resNotFound,
   resReqError,
@@ -14,105 +12,22 @@ const {
 
 const resolveActorId = (req) => req?.user?.userId || req?.user?.id || null;
 
+const initProject = async (req, res) => {
+  try {
+    const userId = resolveActorId(req);
+    const project = await projectService.initProject(userId);
+    return resDocCreated(res, { Id: project.Id });
+  } catch (error) {
+    return resServerError(res, error);
+  }
+};
+
 const getAllProjects = async (req, res) => {
   try {
     const { include, page = 1, limit = 50 } = req.query;
     const result = await projectService.getAllProjects(include, page, limit);
     return resPaginationDoc(res, result.data, result.pagination);
   } catch (error) {
-    return resServerError(res, error);
-  }
-};
-
-const getProject = async (req, res) => {
-  try {
-    const { id } = req.params;
-
-    if (!id) {
-      return resReqError(res, "Project ID is required");
-    }
-
-    const result = await projectService.getProjectById(id);
-
-    if (!result) {
-      return resNotFound(res, "Project not found");
-    }
-
-    return resFound(res, result);
-  } catch (error) {
-    return resServerError(res, error);
-  }
-};
-
-const createProject = async (req, res) => {
-  try {
-    const userId = resolveActorId(req);
-    const src = req.validatedBody || req.body || {};
-    const { createdAt, updatedAt, createdBy, updatedBy, ...rest } = src;
-    const body = { ...rest, createdBy: userId, updatedBy: userId };
-    const createdProject = await projectService.createProject(body);
-
-    try {
-      await notificationService.notifyUsers({
-        userIds: [userId],
-        title: "Project Created",
-        message: `A new project "${createdProject?.projectName || "Unnamed"}" was created.`,
-        type: "PROJECT_CREATED",
-        entityType: "PROJECT",
-        entityId: createdProject?.Id,
-        meta: { projectName: createdProject?.projectName || null },
-        createdBy: userId,
-        updatedBy: userId,
-      });
-    } catch (notificationError) {
-      console.error("Failed to create project notifications:", notificationError);
-    }
-
-    return resDocCreated(res, createdProject);
-  } catch (error) {
-    return resServerError(res, error);
-  }
-};
-
-const updateProject = async (req, res) => {
-  try {
-    const { id } = req.params;
-
-    if (!id) {
-      return resReqError(res, "Project ID is required");
-    }
-
-    const userId = resolveActorId(req);
-    const src = req.validatedBody || req.body || {};
-    const { createdAt, updatedAt, createdBy, updatedBy, ...rest } = src;
-    const body = { ...rest, updatedBy: userId };
-    const updatedProject = await projectService.updateProject(id, body);
-
-    if (!updatedProject) {
-      return resNotFound(res, "Project not found");
-    }
-
-    try {
-      await notificationService.notifyUsers({
-        userIds: [userId],
-        title: "Project Updated",
-        message: `Project "${updatedProject?.projectName || id}" was updated.`,
-        type: "PROJECT_UPDATED",
-        entityType: "PROJECT",
-        entityId: updatedProject?.Id || id,
-        meta: { projectName: updatedProject?.projectName || null },
-        createdBy: userId,
-        updatedBy: userId,
-      });
-    } catch (notificationError) {
-      console.error("Failed to create project update notifications:", notificationError);
-    }
-
-    return resDocUpdated(res, updatedProject);
-  } catch (error) {
-    if (error.message === "Project not found") {
-      return resNotFound(res, "Project not found");
-    }
     return resServerError(res, error);
   }
 };
@@ -127,6 +42,7 @@ const getProjectList = async (req, res) => {
       stateName,
       stateId,
     } = req.query;
+
     const projects = await projectService.getProjectList(
       search,
       page,
@@ -135,6 +51,7 @@ const getProjectList = async (req, res) => {
       stateName,
       stateId
     );
+
     return resFound(res, projects);
   } catch (error) {
     return resServerError(res, error);
@@ -150,21 +67,21 @@ const getProjectFinancialInfo = async (req, res) => {
 
     const project = await db.projects.findByPk(project_id, {
       include: [
-        { model: db.projectFinancialDetails, as: 'financialDetails' },
-        { model: db.sharingRatios, as: 'sharingRatio' },
+        { model: db.projectFinancialDetails, as: "financialDetails" },
+        { model: db.sharingRatios, as: "sharingRatio" },
         {
           model: db.districts,
-          as: 'district',
-          include: [{ model: db.states, as: 'state' }]
+          as: "district",
+          include: [{ model: db.states, as: "state" }],
         },
-        { model: db.financialYears, as: 'approvalFinancialYear' },
+        { model: db.financialYears, as: "approvalFinancialYear" },
         {
           model: db.projectUnitDetails,
-          as: 'unitDetails',
-          include: [{ model: db.blocks, as: 'block' }]
+          as: "unitDetails",
+          include: [{ model: db.blocks, as: "block" }],
         },
-        { model: db.blocks, as: 'block' }
-      ]
+        { model: db.blocks, as: "block" },
+      ],
     });
 
     if (!project) {
@@ -172,56 +89,47 @@ const getProjectFinancialInfo = async (req, res) => {
     }
 
     const finDetails = project.financialDetails || {};
-
     const stateShare = finDetails.stateSupport || 0;
     const centralShare = finDetails.centralSupport || 0;
     const totalCost = finDetails.totalProjectCost || 0;
 
-    // Central side
     const totalCentralUcReceived = finDetails.totalCentralUcReceived || 0;
     const totalBilledAmount = finDetails.total_billed_amount || 0;
-    const centralShareReleased = finDetails.total_central_release || 0;
-
-    // State side
     const totalStateUcReceived = finDetails.totalStateUcReceived || 0;
-    const stateShareReleased = finDetails.total_state_release || 0;
 
-    // Central Remaining Fund = centralSupport - totalCentralUcReceived - totalBilledAmount
-    const centralRemainingFund = centralShare - totalCentralUcReceived - totalBilledAmount;
+    const centralRemainingFund =
+      centralShare - totalCentralUcReceived - totalBilledAmount;
+    const stateRemainingFund =
+      stateShare - totalStateUcReceived - totalBilledAmount;
 
-    // State Remaining Fund = stateSupport - totalStateUcReceived - totalBilledAmount
-    const stateRemainingFund = stateShare - totalStateUcReceived - totalBilledAmount;
+    const centralUtilizationPercentage =
+      centralShare > 0
+        ? Math.min(100, (totalCentralUcReceived / centralShare) * 100)
+        : 0;
+    const stateUtilizationPercentage =
+      stateShare > 0
+        ? Math.min(100, (totalStateUcReceived / stateShare) * 100)
+        : 0;
 
-    // Central Utilization Percentage — against total central share
-    const centralUtilizationPercentage = centralShare > 0
-      ? Math.min(100, (totalCentralUcReceived / centralShare) * 100)
-      : 0;
-
-    // State Utilization Percentage — against total state share
-    const stateUtilizationPercentage = stateShare > 0
-      ? Math.min(100, (totalStateUcReceived / stateShare) * 100)
-      : 0;
-
-    // Extra fields
     const stateName = project.district?.state?.name || null;
     const districtName = project.district?.name || null;
     const yearOfApproval = project.approvalFinancialYear?.value || null;
-    const blockName = project.block?.name || project.unitDetails?.[0]?.block?.name || null;
+    const blockName =
+      project.block?.name || project.unitDetails?.[0]?.block?.name || null;
 
-    // Sharing Ratio logic
     let sharingRatioStr = null;
     if (project.sharingRatio) {
       sharingRatioStr = `${project.sharingRatio.central_share}:${project.sharingRatio.state_share}`;
     } else if (project.stateId) {
       const stateSR = await db.sharingRatios.findOne({
-        where: { state_id: project.stateId }
+        where: { state_id: project.stateId },
       });
       if (stateSR) {
         sharingRatioStr = `${stateSR.central_share}:${stateSR.state_share}`;
       }
     }
 
-    const data = {
+    return resFound(res, {
       stateShare,
       centralShare,
       totalCost,
@@ -235,11 +143,8 @@ const getProjectFinancialInfo = async (req, res) => {
       districtName,
       yearOfApproval,
       blockName,
-      sharingRatio: sharingRatioStr
-    };
-
-    return resFound(res, data);
-
+      sharingRatio: sharingRatioStr,
+    });
   } catch (error) {
     return resServerError(res, error);
   }
@@ -253,7 +158,6 @@ const getIncompleteProjectsByState = async (req, res) => {
     }
 
     const projects = await projectService.getIncompleteProjectsByStateId(stateId);
-    
     return resFound(res, projects);
   } catch (error) {
     return resServerError(res, error);
@@ -318,10 +222,8 @@ const getMilestoneList = async (req, res) => {
 };
 
 module.exports = {
+  initProject,
   getAllProjects,
-  getProject,
-  createProject,
-  updateProject,
   getProjectList,
   getProjectFinancialInfo,
   getIncompleteProjectsByState,

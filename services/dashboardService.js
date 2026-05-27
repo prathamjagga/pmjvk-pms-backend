@@ -1347,6 +1347,7 @@ const getPmjvkStatewiseUtilization = async (filters = {}) => {
 };
 
 const mapPmjvkBlockListRow = (row) => ({
+  blockId: row.blockId,
   name: row.name,
   blockCode: row.blockCode,
   abpCode: row.abpCode,
@@ -1354,6 +1355,8 @@ const mapPmjvkBlockListRow = (row) => ({
   lng: row.lng != null ? Number(row.lng) : null,
   blockDistrictName: row.blockDistrictName,
   blockStateName: row.blockStateName,
+  totalProjects: parseInt(row.totalProjects || 0, 10),
+  totalCompletedProjects: parseInt(row.totalCompletedProjects || 0, 10),
 });
 
 const getPmjvkBlockCounts = async (filters = {}) => {
@@ -1365,6 +1368,15 @@ const getPmjvkBlockCounts = async (filters = {}) => {
     FROM blocks b
     INNER JOIN districts d ON d."Id" = b."districtId"
     INNER JOIN states s ON s."Id" = d."stateId"
+    LEFT JOIN (
+      SELECT
+        p."blockId",
+        COUNT(p."Id")::int AS "totalProjects",
+        SUM(CASE WHEN p."status" = 'Completed' THEN 1 ELSE 0 END)::int AS "totalCompletedProjects"
+      FROM projects p
+      WHERE p."blockId" IS NOT NULL
+      GROUP BY p."blockId"
+    ) block_projects ON block_projects."blockId" = b."Id"
   `;
 
   if (hasFilterValue(districtId)) {
@@ -1387,13 +1399,16 @@ const getPmjvkBlockCounts = async (filters = {}) => {
 
   const blockListSelect = `
     SELECT
+      b."Id" AS "blockId",
       b."name",
       b."blockCode",
       b."abpCode",
       b."lat",
       b."lng",
       d."name" AS "blockDistrictName",
-      s."name" AS "blockStateName"
+      s."name" AS "blockStateName",
+      COALESCE(block_projects."totalProjects", 0) AS "totalProjects",
+      COALESCE(block_projects."totalCompletedProjects", 0) AS "totalCompletedProjects"
     ${fromClause}
   `;
 

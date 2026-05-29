@@ -4,6 +4,7 @@ const db = require("../models");
 const {
   resServerError,
   resDocCreated,
+  resDocUpdated,
   resFound,
   resNotFound,
   resReqError,
@@ -11,16 +12,6 @@ const {
 } = require("../utils/response");
 
 const resolveActorId = (req) => req?.user?.userId || req?.user?.id || null;
-
-const initProject = async (req, res) => {
-  try {
-    const userId = resolveActorId(req);
-    const project = await projectService.initProject(userId);
-    return resDocCreated(res, { Id: project.Id });
-  } catch (error) {
-    return resServerError(res, error);
-  }
-};
 
 const getAllProjects = async (req, res) => {
   try {
@@ -42,7 +33,6 @@ const getProjectList = async (req, res) => {
       stateName,
       stateId,
     } = req.query;
-
     const projects = await projectService.getProjectList(
       search,
       page,
@@ -51,9 +41,37 @@ const getProjectList = async (req, res) => {
       stateName,
       stateId
     );
-
     return resFound(res, projects);
   } catch (error) {
+    return resServerError(res, error);
+  }
+};
+
+const getProjectListV2 = async (req, res) => {
+  try {
+    const {
+      search = "",
+      page = 1,
+      limit = 100,
+      onlyIncludeEligibleAmtProjects = "false",
+      stateName,
+      stateId,
+    } = req.query;
+    const userId = resolveActorId(req);
+    const projects = await projectService.getProjectListV2(
+      userId,
+      search,
+      page,
+      limit,
+      onlyIncludeEligibleAmtProjects,
+      stateName,
+      stateId
+    );
+    return resFound(res, projects);
+  } catch (error) {
+    if (error.message === "User not found") {
+      return resNotFound(res, error.message);
+    }
     return resServerError(res, error);
   }
 };
@@ -67,21 +85,21 @@ const getProjectFinancialInfo = async (req, res) => {
 
     const project = await db.projects.findByPk(project_id, {
       include: [
-        { model: db.projectFinancialDetails, as: "financialDetails" },
-        { model: db.sharingRatios, as: "sharingRatio" },
+        { model: db.projectFinancialDetails, as: 'financialDetails' },
+        { model: db.sharingRatios, as: 'sharingRatio' },
         {
           model: db.districts,
-          as: "district",
-          include: [{ model: db.states, as: "state" }],
+          as: 'district',
+          include: [{ model: db.states, as: 'state' }]
         },
-        { model: db.financialYears, as: "approvalFinancialYear" },
+        { model: db.financialYears, as: 'approvalFinancialYear' },
         {
           model: db.projectUnitDetails,
-          as: "unitDetails",
-          include: [{ model: db.blocks, as: "block" }],
+          as: 'unitDetails',
+          include: [{ model: db.blocks, as: 'block' }]
         },
-        { model: db.blocks, as: "block" },
-      ],
+        { model: db.blocks, as: 'block' }
+      ]
     });
 
     if (!project) {
@@ -89,47 +107,56 @@ const getProjectFinancialInfo = async (req, res) => {
     }
 
     const finDetails = project.financialDetails || {};
+
     const stateShare = finDetails.stateSupport || 0;
     const centralShare = finDetails.centralSupport || 0;
     const totalCost = finDetails.totalProjectCost || 0;
 
+    // Central side
     const totalCentralUcReceived = finDetails.totalCentralUcReceived || 0;
     const totalBilledAmount = finDetails.total_billed_amount || 0;
+    const centralShareReleased = finDetails.total_central_release || 0;
+
+    // State side
     const totalStateUcReceived = finDetails.totalStateUcReceived || 0;
+    const stateShareReleased = finDetails.total_state_release || 0;
 
-    const centralRemainingFund =
-      centralShare - totalCentralUcReceived - totalBilledAmount;
-    const stateRemainingFund =
-      stateShare - totalStateUcReceived - totalBilledAmount;
+    // Central Remaining Fund = centralSupport - totalCentralUcReceived - totalBilledAmount
+    const centralRemainingFund = centralShare - totalCentralUcReceived - totalBilledAmount;
 
-    const centralUtilizationPercentage =
-      centralShare > 0
-        ? Math.min(100, (totalCentralUcReceived / centralShare) * 100)
-        : 0;
-    const stateUtilizationPercentage =
-      stateShare > 0
-        ? Math.min(100, (totalStateUcReceived / stateShare) * 100)
-        : 0;
+    // State Remaining Fund = stateSupport - totalStateUcReceived - totalBilledAmount
+    const stateRemainingFund = stateShare - totalStateUcReceived - totalBilledAmount;
 
+    // Central Utilization Percentage — against total central share
+    const centralUtilizationPercentage = centralShare > 0
+      ? Math.min(100, (totalCentralUcReceived / centralShare) * 100)
+      : 0;
+
+    // State Utilization Percentage — against total state share
+    const stateUtilizationPercentage = stateShare > 0
+      ? Math.min(100, (totalStateUcReceived / stateShare) * 100)
+      : 0;
+
+    // Extra fields
     const stateName = project.district?.state?.name || null;
     const districtName = project.district?.name || null;
     const yearOfApproval = project.approvalFinancialYear?.value || null;
-    const blockName =
-      project.block?.name || project.unitDetails?.[0]?.block?.name || null;
+    const blockName = project.block?.name || project.unitDetails?.[0]?.block?.name || null;
 
+    // Sharing Ratio logic
     let sharingRatioStr = null;
     if (project.sharingRatio) {
       sharingRatioStr = `${project.sharingRatio.central_share}:${project.sharingRatio.state_share}`;
     } else if (project.stateId) {
       const stateSR = await db.sharingRatios.findOne({
-        where: { state_id: project.stateId },
+        where: { state_id: project.stateId }
       });
       if (stateSR) {
         sharingRatioStr = `${stateSR.central_share}:${stateSR.state_share}`;
       }
     }
 
-    return resFound(res, {
+    const data = {
       stateShare,
       centralShare,
       totalCost,
@@ -143,8 +170,11 @@ const getProjectFinancialInfo = async (req, res) => {
       districtName,
       yearOfApproval,
       blockName,
-      sharingRatio: sharingRatioStr,
-    });
+      sharingRatio: sharingRatioStr
+    };
+
+    return resFound(res, data);
+
   } catch (error) {
     return resServerError(res, error);
   }
@@ -158,6 +188,7 @@ const getIncompleteProjectsByState = async (req, res) => {
     }
 
     const projects = await projectService.getIncompleteProjectsByStateId(stateId);
+    
     return resFound(res, projects);
   } catch (error) {
     return resServerError(res, error);
@@ -193,6 +224,67 @@ const getProjectMilestones = async (req, res) => {
   }
 };
 
+const saveProjectSection = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { section } = req.query;
+
+    if (!id) {
+      return resReqError(res, "Project ID is required");
+    }
+    if (!section) {
+      return resReqError(res, "section query parameter is required");
+    }
+
+    const userId = resolveActorId(req);
+    const result = await projectService.saveProjectSection(
+      id,
+      section,
+      req.body || {},
+      userId
+    );
+
+    return resDocUpdated(res, result);
+  } catch (error) {
+    if (error.message === "Project not found") {
+      return resNotFound(res, error.message);
+    }
+    if (
+      error.message?.includes("not found") ||
+      error.message?.includes("Invalid")
+    ) {
+      return resReqError(res, error.message);
+    }
+    return resServerError(res, error);
+  }
+};
+
+const createProjectDocument = async (req, res) => {
+  try {
+    const userId = resolveActorId(req);
+    const created = await projectService.createProjectDocument(req.body || {}, userId);
+    return resDocCreated(res, created);
+  } catch (error) {
+    if (error.message === "Project not found") {
+      return resNotFound(res, error.message);
+    }
+    if (error.message?.includes("required") || error.message?.includes("Invalid")) {
+      return resReqError(res, error.message);
+    }
+    return resServerError(res, error);
+  }
+};
+
+const initProject = async (req, res) => {
+  try {
+    const userId = resolveActorId(req);
+    const created = await projectService.initProject(userId);
+    return resDocCreated(res, created);
+  } catch (error) {
+    return resServerError(res, error);
+  }
+};
+
 const getMilestoneList = async (req, res) => {
   try {
     const {
@@ -221,10 +313,37 @@ const getMilestoneList = async (req, res) => {
   }
 };
 
+const getProjectDynamicFields = async (req, res) => {
+  try {
+    const { sectorId, projectTypeId, projectSubTypeId } = req.query;
+
+    if (!sectorId) {
+      return resReqError(res, "sectorId is required in query params");
+    }
+    if (!projectTypeId) {
+      return resReqError(res, "projectTypeId is required in query params");
+    }
+
+    const fields = await projectService.getProjectDynamicFields(
+      sectorId,
+      projectTypeId,
+      projectSubTypeId || null
+    );
+
+    return resFound(res, fields);
+  } catch (error) {
+    return resServerError(res, error);
+  }
+};
+
 module.exports = {
-  initProject,
   getAllProjects,
+  saveProjectSection,
+  createProjectDocument,
+  initProject,
   getProjectList,
+  getProjectListV2,
+  getProjectDynamicFields,
   getProjectFinancialInfo,
   getIncompleteProjectsByState,
   getProjectMilestones,

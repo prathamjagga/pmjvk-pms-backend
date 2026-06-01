@@ -551,7 +551,7 @@ const getProjectList = async (
   const pageNum = Math.max(1, parseInt(page, 10) || 1);
   const limitNum = Math.max(1, parseInt(limit, 10) || 100);
   const offset = (pageNum - 1) * limitNum;
-  const shouldOnlyIncludeEligible = onlyIncludeEligibleAmtProjects === "true";
+  const shouldOnlyIncludeEligible = false;
   const searchPattern = search ? `%${search.trim()}%` : null;
 
   const where = {};

@@ -126,6 +126,8 @@ const getProjectList = async (req, res) => {
       onlyIncludeEligibleAmtProjects = "false",
       stateName,
       stateId,
+      billDate,
+      amount,
     } = req.query;
     const projects = await projectService.getProjectList(
       search,
@@ -133,7 +135,9 @@ const getProjectList = async (req, res) => {
       limit,
       onlyIncludeEligibleAmtProjects,
       stateName,
-      stateId
+      stateId,
+      billDate,
+      amount
     );
     return resFound(res, projects);
   } catch (error) {

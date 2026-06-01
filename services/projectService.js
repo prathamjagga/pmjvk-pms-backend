@@ -544,7 +544,9 @@ const getProjectList = async (
   limit = 100,
   onlyIncludeEligibleAmtProjects = "false",
   stateName = null,
-  stateId = null
+  stateId = null,
+  billDate = null,
+  amount = null
 ) => {
   const pageNum = Math.max(1, parseInt(page, 10) || 1);
   const limitNum = Math.max(1, parseInt(limit, 10) || 100);
@@ -568,16 +570,60 @@ const getProjectList = async (
       ],
     };
   }
-  if (shouldOnlyIncludeEligible) {
+
+  // 1. Drop Project (no need) - Exclude dropped projects case-insensitively
+  where.status = {
+    [db.Sequelize.Op.or]: [
+      { [db.Sequelize.Op.eq]: null },
+      { [db.Sequelize.Op.notILike]: '%drop%' }
+    ]
+  };
+
+  // 2. UC 100% will not come - Exclude projects with 100% UC received
+  andConditions.push(
+    db.sequelize.literal(
+      `("financialDetails"."centralSupport" IS NULL OR "financialDetails"."centralSupport" = 0 OR COALESCE("financialDetails"."totalCentralUcReceived", 0) < "financialDetails"."centralSupport")`
+    )
+  );
+
+  // 3. If bill date 2026 or equal is before only pmjvk project else all
+  // Fall back to current year (2026) if billDate is not provided.
+  const resolvedBillDate = billDate || new Date().toISOString();
+  const dateParsed = new Date(resolvedBillDate);
+  if (!isNaN(dateParsed.getTime())) {
+    const year = dateParsed.getFullYear();
+    if (year >= 2026) {
+      // Only include PMJVK scheme projects
+      const pmjvkScheme = await db.projectSchemes.findOne({
+        where: {
+          [db.Sequelize.Op.or]: [
+            { name: 'PMJVK' },
+            { label: 'PMJVK' }
+          ]
+        }
+      });
+      if (pmjvkScheme) {
+        where.projectSchemeId = pmjvkScheme.Id;
+      }
+    }
+  }
+
+  // 4. Maximum eligibility amount / check with amount
+  if (amount && !isNaN(parseFloat(amount))) {
+    const amtNum = parseFloat(amount);
     andConditions.push(
       db.sequelize.literal(
-        `(("financialDetails"."centralSupport") - (("financialDetails"."totalCentralUcReceived") + "financialDetails"."total_billed_amount")) > 0`
+        `(("financialDetails"."centralSupport") - (COALESCE("financialDetails"."totalCentralUcReceived", 0) + COALESCE("financialDetails"."total_billed_amount", 0))) >= ${amtNum}`
+      )
+    );
+  } else if (shouldOnlyIncludeEligible) {
+    andConditions.push(
+      db.sequelize.literal(
+        `(("financialDetails"."centralSupport") - (COALESCE("financialDetails"."totalCentralUcReceived", 0) + COALESCE("financialDetails"."total_billed_amount", 0))) > 0`
       )
     );
   }
-  if (andConditions.length > 0) {
-    where[db.Sequelize.Op.and] = andConditions;
-  }
+
   if (stateId) {
     where.stateId = stateId;
   }
@@ -588,7 +634,10 @@ const getProjectList = async (
       `EXISTS (SELECT 1 FROM "projectMilestones" pm WHERE pm."projectId" = "projects"."Id")`
     )
   );
-  where[db.Sequelize.Op.and] = andConditions;
+
+  if (andConditions.length > 0) {
+    where[db.Sequelize.Op.and] = andConditions;
+  }
 
   const { count, rows } = await projects.findAndCountAll({
     attributes: [

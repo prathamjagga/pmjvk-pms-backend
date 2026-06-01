@@ -551,7 +551,7 @@ const getProjectList = async (
   const pageNum = Math.max(1, parseInt(page, 10) || 1);
   const limitNum = Math.max(1, parseInt(limit, 10) || 100);
   const offset = (pageNum - 1) * limitNum;
-  const shouldOnlyIncludeEligible = false;
+  const shouldOnlyIncludeEligible = onlyIncludeEligibleAmtProjects === "true";
   const searchPattern = search ? `%${search.trim()}%` : null;
 
   const where = {};
@@ -628,6 +628,13 @@ const getProjectList = async (
     where.stateId = stateId;
   }
 
+  // only show approved projects (upstream fix) - support NULL for local DB
+  andConditions.push(
+    db.sequelize.literal(
+      `("projects"."refStatusId" = 1 OR "projects"."refStatusId" IS NULL)`
+    )
+  );
+
   // Only show projects that have at least one milestone
   andConditions.push(
     db.sequelize.literal(
@@ -651,7 +658,7 @@ const getProjectList = async (
       ],
       [
         db.sequelize.literal(
-          `(("financialDetails"."centralSupport") - (("financialDetails"."totalCentralUcReceived") + "financialDetails"."total_billed_amount"))`
+          `(COALESCE("financialDetails"."centralSupport", 0) - (COALESCE("financialDetails"."totalCentralUcReceived", 0) + COALESCE("financialDetails"."total_billed_amount", 0)))`
         ),
         "maxEligibleAmt",
       ],
@@ -691,8 +698,8 @@ const getProjectList = async (
       {
         model: db.projectFinancialDetails,
         as: "financialDetails",
-        attributes: ["centralSupport", "totalCentralUcReceived", "total_billed_amount"],
-        required: shouldOnlyIncludeEligible,
+        attributes: ["centralSupport", "totalCentralUcReceived", "total_billed_amount", "totalProjectCost"],
+        required: false,
       },
     ],
     order: [
@@ -709,7 +716,14 @@ const getProjectList = async (
   });
 
   // Transform to flat structure for backward compatibility
-  const data = rows.map((project) => ({
+  const data = rows.map((project) => {
+    const centralShare = Number(project.financialDetails?.centralSupport || 0);
+    const totalCentralUcReceived = Number(project.financialDetails?.totalCentralUcReceived || 0);
+    const utilizationPercentage = centralShare > 0
+      ? parseFloat(Math.min(100, (totalCentralUcReceived / centralShare) * 100).toFixed(2))
+      : 0;
+
+    return {
       Id: project.Id,
       projectName: project.getDataValue("projectName"),
       stateName: project.district?.state?.name || null,
@@ -718,7 +732,10 @@ const getProjectList = async (
       blockName: project.getDataValue("blockName"),
       projectUniqueId: project.projectUniqueId,
       maxEligibleAmt: project.getDataValue("maxEligibleAmt"),
-    }));
+      totalProjectCost: project.financialDetails?.totalProjectCost || 0,
+      utilizationPercentage,
+    };
+  });
 
   return {
     data,

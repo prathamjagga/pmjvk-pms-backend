@@ -587,23 +587,23 @@ const getProjectList = async (
   );
 
   // 3. If bill date 2026 or equal is before only pmjvk project else all
-  // Fall back to current year (2026) if billDate is not provided.
-  const resolvedBillDate = billDate || new Date().toISOString();
-  const dateParsed = new Date(resolvedBillDate);
-  if (!isNaN(dateParsed.getTime())) {
-    const year = dateParsed.getFullYear();
-    if (year >= 2026) {
-      // Only include PMJVK scheme projects
-      const pmjvkScheme = await db.projectSchemes.findOne({
-        where: {
-          [db.Sequelize.Op.or]: [
-            { name: 'PMJVK' },
-            { label: 'PMJVK' }
-          ]
+  if (billDate) {
+    const dateParsed = new Date(billDate);
+    if (!isNaN(dateParsed.getTime())) {
+      const year = dateParsed.getFullYear();
+      if (year >= 2026) {
+        // Only include PMJVK scheme projects
+        const pmjvkScheme = await db.projectSchemes.findOne({
+          where: {
+            [db.Sequelize.Op.or]: [
+              { name: 'PMJVK' },
+              { label: 'PMJVK' }
+            ]
+          }
+        });
+        if (pmjvkScheme) {
+          where.projectSchemeId = pmjvkScheme.Id;
         }
-      });
-      if (pmjvkScheme) {
-        where.projectSchemeId = pmjvkScheme.Id;
       }
     }
   }

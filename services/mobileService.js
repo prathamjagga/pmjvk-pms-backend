@@ -1,13 +1,13 @@
 const db = require("../models");
 //const db = require("../db/index2");
-const { Op } = require("sequelize");
+const { Op ,QueryTypes} = require("sequelize");
 const { resFound, resNotFound, resErrorOccured } = require("../utils/response");
 const {
   encryptStringWithPublicKey,
   decryptStringWithPrivateKey,
 } = require("../utils/crypto");
 const userService = require("./userService");
-const { Op, QueryTypes } = require("sequelize");
+
 // getDashboardData = async (req,userId) => {
 
 //   const baseUrl = `${req.protocol}://${req.get("host")}`;

@@ -400,15 +400,67 @@ const PMJVK_APPROVED_REF_STATUS_ID = 1;
 const getPmjvkApprovedProjectCondition = (alias = "p") =>
   `${alias}."refStatusId" = ${PMJVK_APPROVED_REF_STATUS_ID}`;
 
+/**
+ * Temporary backend-only exclusions for pmjvk-dashboard APIs.
+ * Remove or extend when UI filters are added.
+ */
+
+const PMJVK_TEMPORARY_BACKEND_FILTERS = [
+  {
+    id: "excludeIay",
+    condition: (alias) =>
+      `NOT (COALESCE(${alias}."msdpItemsName", '') = 'IAY' OR COALESCE(${alias}."refSubItemsName", '') = 'IAY')`,
+  },
+  {
+    id: "excludeDrinkingWater",
+    condition: (alias) =>
+      `NOT (COALESCE(${alias}."pqProjectTypeId", '') = '17')`,
+  },
+  {
+    id: "excludeHandPump",
+    condition: (alias) =>
+      `NOT (COALESCE(${alias}."pqProjectTypeId", '') = '29')`,
+  },
+  {
+    id: "excludeSanitation",
+    condition: (alias) =>
+      `NOT (COALESCE(${alias}."pqProjectTypeId", '') = '20')`,
+  },
+  {
+    id: "excludeCybergram",
+    condition: (alias) =>
+      `NOT (COALESCE(${alias}."refSubItemsName", '') = 'Cybergram')`,
+  },
+];
+
+const getPmjvkTemporaryBackendFiltersSql = (projectAlias = "p") =>
+  PMJVK_TEMPORARY_BACKEND_FILTERS.map((filter) =>
+    filter.condition(projectAlias)
+  ).join(" AND ");
+
+const appendPmjvkTemporaryBackendFilters = (
+  whereConditions,
+  projectAlias = "p"
+) => {
+  const temporaryFiltersSql = getPmjvkTemporaryBackendFiltersSql(projectAlias);
+  if (temporaryFiltersSql) {
+    whereConditions.push(temporaryFiltersSql);
+  }
+};
+
 const appendPmjvkProjectFilters = (
   whereConditions,
   replacements,
   filters = {},
-  projectAlias = "p"
+  projectAlias = "p",
+  { includeTemporaryBackendFilters = false } = {}
 ) => {
   const { year } = filters;
   const isMsdp = parseIsMsdp(filters.isMsdp);
 
+  if (includeTemporaryBackendFilters) {
+    appendPmjvkTemporaryBackendFilters(whereConditions, projectAlias);
+  }
   whereConditions.push(getPmjvkApprovedProjectCondition(projectAlias));
   whereConditions.push(getMsdpCondition(isMsdp, projectAlias));
 
@@ -421,15 +473,30 @@ const appendPmjvkProjectFilters = (
   }
 };
 
-const buildPmjvkProjectJoinFilter = (filters = {}, projectAlias = "p") => {
+const buildPmjvkProjectJoinFilter = (
+  filters = {},
+  projectAlias = "p",
+  { includeTemporaryBackendFilters = false } = {}
+) => {
   const conditions = [];
   const replacements = {};
-  appendPmjvkProjectFilters(conditions, replacements, filters, projectAlias);
+  appendPmjvkProjectFilters(
+    conditions,
+    replacements,
+    filters,
+    projectAlias,
+    { includeTemporaryBackendFilters }
+  );
   return {
     joinSql: conditions.join(" AND "),
     replacements,
   };
 };
+
+const buildPmjvkAggregatedGeoProjectJoinFilter = (filters = {}, projectAlias = "p") =>
+  buildPmjvkProjectJoinFilter(filters, projectAlias, {
+    includeTemporaryBackendFilters: true,
+  });
 
 const getPmjvkMajorInitiativeTypeIdMap = async () => {
   const records = await db.majorInitiativeTypes.findAll({
@@ -482,7 +549,9 @@ const buildPmjvkDashboardFilters = async (
     replacements.districtId = districtId;
   }
 
-  appendPmjvkProjectFilters(whereConditions, replacements, filters);
+  appendPmjvkProjectFilters(whereConditions, replacements, filters, "p", {
+    includeTemporaryBackendFilters: true,
+  });
 
   const resolvedSpecialStatus = excludeSpecialStatusFilter
     ? null
@@ -758,6 +827,7 @@ const getPmjvkDashboard = async (filters = {}) => {
     db.sequelize.query(query, {
       replacements,
       type: db.Sequelize.QueryTypes.SELECT,
+      logging: console.log
     }),
     db.sequelize.query(sectorQuery, {
       replacements,
@@ -1131,7 +1201,8 @@ const getPmjvkDashboardHeaderData = async (filters = {}) => {
 };
 
 const getPmjvkStatewiseStatusCounts = async (filters = {}) => {
-  const { joinSql, replacements } = buildPmjvkProjectJoinFilter(filters);
+  const { joinSql, replacements } =
+    buildPmjvkAggregatedGeoProjectJoinFilter(filters);
   const statusCountsSql = getPmjvkStatusCountSelectSql("p");
 
   const query = `
@@ -1190,7 +1261,8 @@ const getPmjvkStatewiseStatusCounts = async (filters = {}) => {
 
 const getPmjvkDistrictwiseStatusCounts = async (filters = {}) => {
   const { stateId } = filters;
-  const { joinSql, replacements } = buildPmjvkProjectJoinFilter(filters);
+  const { joinSql, replacements } =
+    buildPmjvkAggregatedGeoProjectJoinFilter(filters);
   const statusCountsSql = getPmjvkStatusCountSelectSql("p");
 
   const whereConditions = [];
@@ -1273,7 +1345,9 @@ const getPmjvkYearwiseStatusCounts = async (filters = {}) => {
     replacements.stateId = stateId;
   }
 
-  appendPmjvkProjectFilters(whereConditions, replacements, filters);
+  appendPmjvkProjectFilters(whereConditions, replacements, filters, "p", {
+    includeTemporaryBackendFilters: true,
+  });
 
   const whereClause =
     whereConditions.length > 0
@@ -1360,7 +1434,8 @@ const getPmjvkStatewiseAspirationalBlockCounts = async () => {
 };
 
 const getPmjvkStatewiseCentralRelease = async (filters = {}) => {
-  const { joinSql, replacements } = buildPmjvkProjectJoinFilter(filters);
+  const { joinSql, replacements } =
+    buildPmjvkAggregatedGeoProjectJoinFilter(filters);
 
   const query = `
     SELECT 
@@ -1387,7 +1462,8 @@ const getPmjvkStatewiseCentralRelease = async (filters = {}) => {
 };
 
 const getPmjvkStatewiseUtilization = async (filters = {}) => {
-  const { joinSql, replacements } = buildPmjvkProjectJoinFilter(filters);
+  const { joinSql, replacements } =
+    buildPmjvkAggregatedGeoProjectJoinFilter(filters);
 
   const query = `
     SELECT 
@@ -1451,7 +1527,6 @@ const getPmjvkBlockCounts = async (filters = {}) => {
         SUM(CASE WHEN ${completedCondition} THEN 1 ELSE 0 END)::int AS "totalCompletedProjects"
       FROM projects p
       WHERE p."blockId" IS NOT NULL
-        AND ${getPmjvkApprovedProjectCondition("p")}
       GROUP BY p."blockId"
     ) block_projects ON block_projects."blockId" = b."Id"
   `;

@@ -476,38 +476,38 @@ const getAllAssignedProjects = async (userId, query, protocol, host) => {
       .map((userProject) => userProject.project && userProject.project.Id)
       .filter(Boolean);
 
-    let vouchers = [];
-    let voucherAttachments = [];
+    // let vouchers = [];
+    // let voucherAttachments = [];
 
-    if (projectIds.length > 0) {
-      vouchers = await db.vouchers.findAll({
-        where: {
-          projectId: {
-            [Op.in]: projectIds,
-          },
-        },
-      });
+    // if (projectIds.length > 0) {
+    //   vouchers = await db.vouchers.findAll({
+    //     where: {
+    //       projectId: {
+    //         [Op.in]: projectIds,
+    //       },
+    //     },
+    //   });
 
-      const voucherIds = vouchers.map((v) => v.Id);
+    //   const voucherIds = vouchers.map((v) => v.Id);
 
-      if (voucherIds.length > 0) {
-        voucherAttachments = await db.attachments.findAll({
-          where: {
-            entityId: {
-              [Op.in]: voucherIds,
-            },
-            entityType: "VOUCHER",
-          },
-        });
-      }
-    }
+    //   if (voucherIds.length > 0) {
+    //     voucherAttachments = await db.attachments.findAll({
+    //       where: {
+    //         entityId: {
+    //           [Op.in]: voucherIds,
+    //         },
+    //         entityType: "VOUCHER",
+    //       },
+    //     });
+    //   }
+    // }
 
     // Map: voucherId -> its attachments
-    const voucherAttachmentsMap = voucherAttachments.reduce((acc, att) => {
-      if (!acc[att.entityId]) acc[att.entityId] = [];
-      acc[att.entityId].push(att);
-      return acc;
-    }, {});
+    // const voucherAttachmentsMap = voucherAttachments.reduce((acc, att) => {
+    //   if (!acc[att.entityId]) acc[att.entityId] = [];
+    //   acc[att.entityId].push(att);
+    //   return acc;
+    // }, {});
 
     projects.forEach((userProject) => {
         const project = userProject.project;
@@ -543,32 +543,32 @@ const getAllAssignedProjects = async (userId, query, protocol, host) => {
         // -----------------------------
         // Map voucher attachments per project
         // -----------------------------
-        if (project) {
-          const projectVouchers = vouchers.filter(
-            (v) => v.projectId === project.Id
-          );
+        // if (project) {
+        //   const projectVouchers = vouchers.filter(
+        //     (v) => v.projectId === project.Id
+        //   );
 
-          const voucherAttUrls = [];
+        //   const voucherAttUrls = [];
 
-          projectVouchers.forEach((v) => {
-            const atts = voucherAttachmentsMap[v.Id] || [];
+        //   projectVouchers.forEach((v) => {
+        //     const atts = voucherAttachmentsMap[v.Id] || [];
 
-            atts.forEach((att) => {
-              if (!att.path) return;
+        //     atts.forEach((att) => {
+        //       if (!att.path) return;
 
-              const uploadIndex = att.path.indexOf("uploads");
-              if (uploadIndex === -1) return;
+        //       const uploadIndex = att.path.indexOf("uploads");
+        //       if (uploadIndex === -1) return;
 
-              const publicUrl = `${BASE_URL}/${att.path
-                .substring(uploadIndex)
-                .replace(/\\/g, "/")}`;
-              voucherAttUrls.push(publicUrl);
-            });
-          });
+        //       const publicUrl = `${BASE_URL}/${att.path
+        //         .substring(uploadIndex)
+        //         .replace(/\\/g, "/")}`;
+        //       voucherAttUrls.push(publicUrl);
+        //     });
+        //   });
 
-          // Expose as `voucherAttachments` array on project for mobile UI
-          project.dataValues.voucherAttachments = voucherAttUrls;
-        }
+        //   // Expose as `voucherAttachments` array on project for mobile UI
+        //   project.dataValues.voucherAttachments = voucherAttUrls;
+        // }
     });
 
     return {

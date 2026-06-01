@@ -549,7 +549,7 @@ const getProjectList = async (
   const pageNum = Math.max(1, parseInt(page, 10) || 1);
   const limitNum = Math.max(1, parseInt(limit, 10) || 100);
   const offset = (pageNum - 1) * limitNum;
-  const shouldOnlyIncludeEligible = onlyIncludeEligibleAmtProjects === "true";
+  const shouldOnlyIncludeEligible = false;
   const searchPattern = search ? `%${search.trim()}%` : null;
 
   const where = {};
@@ -582,12 +582,8 @@ const getProjectList = async (
     where.stateId = stateId;
   }
 
-  // Only show projects that have at least one milestone
-  andConditions.push(
-    db.sequelize.literal(
-      `EXISTS (SELECT 1 FROM "projectMilestones" pm WHERE pm."projectId" = "projects"."Id")`
-    )
-  );
+  // only show approved projects
+  andConditions.push(db.sequelize.literal(`"projects"."refStatusId" = 1`))
   where[db.Sequelize.Op.and] = andConditions;
 
   const { count, rows } = await projects.findAndCountAll({

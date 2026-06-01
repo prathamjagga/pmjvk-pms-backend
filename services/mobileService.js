@@ -8,235 +8,235 @@ const {
 } = require("../utils/crypto");
 const userService = require("./userService");
 
-// getDashboardData = async (req,userId) => {
+const getDashboardData = async (req,userId) => {
 
-//   const baseUrl = `${req.protocol}://${req.get("host")}`;
-//     // Total Assigned (All records of user)
-//     const totalAssigned = await db.userProjects.count({
-//         where: { userId },
-//     });
-
-//     const totalAssignedProposals = await db.userProjects.count({
-//     where: { userId },
-//     include: [
-//         {
-//             model: db.projects,
-//             required: true,
-//             where: { isProposal: true }
-//         }
-//     ]
-// });
-
-//     const inProgress = await db.userProjects.count({
-//         where: { userId, status: "In Progress" },
-//     });
-
-//     const notStarted = await db.userProjects.count({
-//         where: { userId, status: "Assigned" },
-//     });
-
-//     const totalCompleted = await db.userProjects.count({
-//         where: { userId, status: "Completed" },
-//     });
-
-//     const geoTagged = await db.userProjects.count({
-//         where: { userId },
-//         include: [
-//             {
-//                 model: db.projects,
-//                 required: true,
-//                 where: {
-//                     lat: { [Op.ne]: null },
-//                     lng: { [Op.ne]: null },
-//                 },
-//             },
-//         ],
-//     });
-
-//     const nonGeoTagged = await db.userProjects.count({
-//         where: { userId },
-//         include: [
-//             {
-//                 model: db.projects,
-//                 required: true,
-//                 where: {
-//                     [Op.or]: [{ lat: null }, { lng: null }],
-//                 },
-//             },
-//         ],
-//     });
-
-//     // Fetch user object
-//     const userData = await db.users.findOne({
-//         where: { Id: userId },
-//         attributes: { exclude: ["passwordHash"] }, // optional security
-//     });
-
-//     const profilePath = userData.profilePath
-//     ? userData.profilePath.replace(
-//         "/home/sadmin/pmjvk-pms-backend",
-//         baseUrl
-//       )
-//     : null;
-    
-//      const user = await decryptUserFieldsForResponse({
-//             Id: userData.Id,
-//             firstName: userData.firstName,
-//             lastName: userData.lastName,
-//             name: userData.name,
-//             username: userData.username,
-//             email: userData.email,
-//             phoneNumber: userData.phoneNumber,
-//             isActive: userData.isActive,
-//             roleId: userData.roleId,
-//             stateId: userData.stateId,
-//             districtId: userData.districtId,
-//             blockId: userData.blockId,
-//             profilePath,
-//           });
-//     return {
-//         user,
-//         totalAssigned,
-//         totalAssignedProposals,
-//         inProgress,
-//         notStarted,
-//         totalCompleted,
-//         geoTagged,
-//         nonGeoTagged,
-//     };
-// };
-
-
-
-getDashboardData = async (req, userId) => {
   const baseUrl = `${req.protocol}://${req.get("host")}`;
+    // Total Assigned (All records of user)
+    const totalAssigned = await db.userProjects.count({
+        where: { userId },
+    });
 
-  const totalAssigned = await db.userProjects.count({
-    where: { userId },
-  });
-
-  const totalAssignedProposals = await db.userProjects.count({
-    where: { userId },
-    include: [
-      {
-        model: db.projects,
-        required: true,
-        where: { isProposal: true },
-      },
-    ],
-  });
-
-  const inProgress = await db.userProjects.count({
-    where: { userId, status: "In Progress" },
-  });
-
-  const notStarted = await db.userProjects.count({
-    where: { userId, status: "Assigned" },
-  });
-
-  const totalCompleted = await db.userProjects.count({
-    where: { userId, status: "Completed" },
-  });
-
-  const geoTagged = await db.userProjects.count({
+    const totalAssignedProposals = await db.userProjects.count({
     where: { userId },
     include: [
-      {
-        model: db.projects,
-        required: true,
-        where: {
-          lat: { [Op.ne]: null },
-          lng: { [Op.ne]: null },
-        },
-      },
-    ],
-  });
+        {
+            model: db.projects,
+            required: true,
+            where: { isProposal: true }
+        }
+    ]
+});
 
-  const nonGeoTagged = await db.userProjects.count({
-    where: { userId },
-    include: [
-      {
-        model: db.projects,
-        required: true,
-        where: {
-          [Op.or]: [{ lat: null }, { lng: null }],
-        },
-      },
-    ],
-  });
+    const inProgress = await db.userProjects.count({
+        where: { userId, status: "In Progress" },
+    });
 
-  // Projects not visited for more than 3 months
-  const notVisitedResult = await db.sequelize.query(
-    `
-    SELECT COUNT(DISTINCT up."projectId") AS count
-    FROM "userProjects" up
-    LEFT JOIN (
-        SELECT
-            pm."projectId",
-            MAX(a."createdAt") AS "lastVisit"
-        FROM "projectMilestones" pm
-        LEFT JOIN attachments a
-               ON a."entityId" = pm."Id"
-              AND a."entityType" = 'projectMilestone'
-        GROUP BY pm."projectId"
-    ) visits
-      ON visits."projectId" = up."projectId"
-    WHERE up."userId" = :userId
-      AND (
-          visits."lastVisit" IS NULL
-          OR visits."lastVisit" < NOW() - INTERVAL '3 months'
-      )
-    `,
-    {
-      replacements: { userId },
-      type: QueryTypes.SELECT,
-    }
-  );
+    const notStarted = await db.userProjects.count({
+        where: { userId, status: "Assigned" },
+    });
 
-  const projectsNotVisitedFor3Months = Number(
-    notVisitedResult[0]?.count || 0
-  );
+    const totalCompleted = await db.userProjects.count({
+        where: { userId, status: "Completed" },
+    });
 
-  const userData = await db.users.findOne({
-    where: { Id: userId },
-    attributes: { exclude: ["passwordHash"] },
-  });
+    const geoTagged = await db.userProjects.count({
+        where: { userId },
+        include: [
+            {
+                model: db.projects,
+                required: true,
+                where: {
+                    lat: { [Op.ne]: null },
+                    lng: { [Op.ne]: null },
+                },
+            },
+        ],
+    });
 
-  const profilePath = userData.profilePath
+    const nonGeoTagged = await db.userProjects.count({
+        where: { userId },
+        include: [
+            {
+                model: db.projects,
+                required: true,
+                where: {
+                    [Op.or]: [{ lat: null }, { lng: null }],
+                },
+            },
+        ],
+    });
+
+    // Fetch user object
+    const userData = await db.users.findOne({
+        where: { Id: userId },
+        attributes: { exclude: ["passwordHash"] }, // optional security
+    });
+
+    const profilePath = userData.profilePath
     ? userData.profilePath.replace(
         "/home/sadmin/pmjvk-pms-backend",
         baseUrl
       )
     : null;
-
-  const user = await decryptUserFieldsForResponse({
-    Id: userData.Id,
-    firstName: userData.firstName,
-    lastName: userData.lastName,
-    name: userData.name,
-    username: userData.username,
-    email: userData.email,
-    phoneNumber: userData.phoneNumber,
-    isActive: userData.isActive,
-    roleId: userData.roleId,
-    stateId: userData.stateId,
-    districtId: userData.districtId,
-    blockId: userData.blockId,
-    profilePath,
-  });
-
-  return {
-    user,
-    totalAssigned,
-    totalAssignedProposals,
-    inProgress,
-    notStarted,
-    totalCompleted,
-    geoTagged,
-    nonGeoTagged,
-    projectsNotVisitedFor3Months,
-  };
+    
+     const user = await decryptUserFieldsForResponse({
+            Id: userData.Id,
+            firstName: userData.firstName,
+            lastName: userData.lastName,
+            name: userData.name,
+            username: userData.username,
+            email: userData.email,
+            phoneNumber: userData.phoneNumber,
+            isActive: userData.isActive,
+            roleId: userData.roleId,
+            stateId: userData.stateId,
+            districtId: userData.districtId,
+            blockId: userData.blockId,
+            profilePath,
+          });
+    return {
+        user,
+        totalAssigned,
+        totalAssignedProposals,
+        inProgress,
+        notStarted,
+        totalCompleted,
+        geoTagged,
+        nonGeoTagged,
+    };
 };
+
+
+
+// const getDashboardData = async (req, userId) => {
+//   const baseUrl = `${req.protocol}://${req.get("host")}`;
+
+//   const totalAssigned = await db.userProjects.count({
+//     where: { userId },
+//   });
+
+//   const totalAssignedProposals = await db.userProjects.count({
+//     where: { userId },
+//     include: [
+//       {
+//         model: db.projects,
+//         required: true,
+//         where: { isProposal: true },
+//       },
+//     ],
+//   });
+
+//   const inProgress = await db.userProjects.count({
+//     where: { userId, status: "In Progress" },
+//   });
+
+//   const notStarted = await db.userProjects.count({
+//     where: { userId, status: "Assigned" },
+//   });
+
+//   const totalCompleted = await db.userProjects.count({
+//     where: { userId, status: "Completed" },
+//   });
+
+//   const geoTagged = await db.userProjects.count({
+//     where: { userId },
+//     include: [
+//       {
+//         model: db.projects,
+//         required: true,
+//         where: {
+//           lat: { [Op.ne]: null },
+//           lng: { [Op.ne]: null },
+//         },
+//       },
+//     ],
+//   });
+
+//   const nonGeoTagged = await db.userProjects.count({
+//     where: { userId },
+//     include: [
+//       {
+//         model: db.projects,
+//         required: true,
+//         where: {
+//           [Op.or]: [{ lat: null }, { lng: null }],
+//         },
+//       },
+//     ],
+//   });
+
+//   // Projects not visited for more than 3 months
+//   const notVisitedResult = await db.sequelize.query(
+//     `
+//     SELECT COUNT(DISTINCT up."projectId") AS count
+//     FROM "userProjects" up
+//     LEFT JOIN (
+//         SELECT
+//             pm."projectId",
+//             MAX(a."createdAt") AS "lastVisit"
+//         FROM "projectMilestones" pm
+//         LEFT JOIN attachments a
+//                ON a."entityId" = pm."Id"
+//               AND a."entityType" = 'projectMilestone'
+//         GROUP BY pm."projectId"
+//     ) visits
+//       ON visits."projectId" = up."projectId"
+//     WHERE up."userId" = :userId
+//       AND (
+//           visits."lastVisit" IS NULL
+//           OR visits."lastVisit" < NOW() - INTERVAL '3 months'
+//       )
+//     `,
+//     {
+//       replacements: { userId },
+//       type: QueryTypes.SELECT,
+//     }
+//   );
+
+//   const projectsNotVisitedFor3Months = Number(
+//     notVisitedResult[0]?.count || 0
+//   );
+
+//   const userData = await db.users.findOne({
+//     where: { Id: userId },
+//     attributes: { exclude: ["passwordHash"] },
+//   });
+
+//   const profilePath = userData.profilePath
+//     ? userData.profilePath.replace(
+//         "/home/sadmin/pmjvk-pms-backend",
+//         baseUrl
+//       )
+//     : null;
+
+//   const user = await decryptUserFieldsForResponse({
+//     Id: userData.Id,
+//     firstName: userData.firstName,
+//     lastName: userData.lastName,
+//     name: userData.name,
+//     username: userData.username,
+//     email: userData.email,
+//     phoneNumber: userData.phoneNumber,
+//     isActive: userData.isActive,
+//     roleId: userData.roleId,
+//     stateId: userData.stateId,
+//     districtId: userData.districtId,
+//     blockId: userData.blockId,
+//     profilePath,
+//   });
+
+//   return {
+//     user,
+//     totalAssigned,
+//     totalAssignedProposals,
+//     inProgress,
+//     notStarted,
+//     totalCompleted,
+//     geoTagged,
+//     nonGeoTagged,
+//     projectsNotVisitedFor3Months,
+//   };
+// };
 
 const SENSITIVE_USER_FIELDS = [
   "firstName",

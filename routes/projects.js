@@ -69,6 +69,9 @@ routes.get(
   projectController.getMilestoneList
 );
 
+routes.post("/unit-officers/assign", projectController.assignProjectUnitOfficer);
+routes.get("/units-with-officers", projectController.getProjectUnitsWithOfficers);
+
 // New route for returning incomplete projects by state
 routes.get("/getProjectByState", checkPermission("project-onboarding", "view_projects_onboarding"), projectController.getIncompleteProjectsByState);
 

@@ -321,6 +321,46 @@ const getMilestoneList = async (req, res) => {
   }
 };
 
+const assignProjectUnitOfficer = async (req, res) => {
+  try {
+    const { projectUnitDetailId, officerId, officerType } = req.body || {};
+    if (!projectUnitDetailId || !officerId || !officerType) {
+      return resReqError(
+        res,
+        "projectUnitDetailId, officerId and officerType are required"
+      );
+    }
+
+    const actorId = resolveActorId(req);
+    const assignment = await projectService.assignProjectUnitOfficer({
+      projectUnitDetailId,
+      officerId,
+      officerType,
+      actorId,
+    });
+
+    return resDocCreated(res, assignment);
+  } catch (error) {
+    if (error.statusCode === 400) return resReqError(res, error.message);
+    if (error.statusCode === 404) return resNotFound(res, error.message);
+    return resServerError(res, error);
+  }
+};
+
+const getProjectUnitsWithOfficers = async (req, res) => {
+  try {
+    const { projectId } = req.query;
+    if (!projectId) {
+      return resReqError(res, "projectId is required in query params");
+    }
+
+    const units = await projectService.getProjectUnitsWithActiveOfficers(projectId);
+    return resFound(res, units);
+  } catch (error) {
+    return resServerError(res, error);
+  }
+};
+
 module.exports = {
   getAllProjects,
   getProject,
@@ -331,4 +371,6 @@ module.exports = {
   getIncompleteProjectsByState,
   getProjectMilestones,
   getMilestoneList,
+  assignProjectUnitOfficer,
+  getProjectUnitsWithOfficers,
 };

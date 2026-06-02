@@ -84,13 +84,6 @@ const syncAttachments = async (entityId, entityType, newAttachments, createdBy, 
   }
 };
 
-const PROJECT_UNIT_OFFICER_TYPES = {
-  DISTRICT_OFFICER: "DISTRICT_OFFICER",
-  FIELD_OFFICER: "FIELD_OFFICER",
-};
-
-const PROJECT_UNIT_OFFICER_TYPE_VALUES = Object.values(PROJECT_UNIT_OFFICER_TYPES);
-
 // Allowed include options for getAllProjects (?include=projectMilestones,projectFinancialDetails,...)
 const ALLOWED_INCLUDES = {
   projectMilestones: { model: db.projectMilestones, as: "projectMilestones" },
@@ -914,137 +907,6 @@ const getMilestoneList = async ({
   };
 };
 
-const assignProjectUnitOfficer = async ({
-  projectUnitDetailId,
-  officerId,
-  officerType,
-  actorId = null,
-}) => {
-  if (!PROJECT_UNIT_OFFICER_TYPE_VALUES.includes(officerType)) {
-    const error = new Error(
-      `Invalid officerType. Allowed values: ${PROJECT_UNIT_OFFICER_TYPE_VALUES.join(", ")}`
-    );
-    error.statusCode = 400;
-    throw error;
-  }
-
-  const transaction = await db.sequelize.transaction();
-  try {
-    const projectUnit = await db.projectUnitDetails.findByPk(projectUnitDetailId, {
-      transaction,
-    });
-    if (!projectUnit) {
-      const error = new Error("Project unit detail not found");
-      error.statusCode = 404;
-      throw error;
-    }
-
-    const officer = await db.users.findByPk(officerId, { transaction });
-    if (!officer) {
-      const error = new Error("Officer user not found");
-      error.statusCode = 404;
-      throw error;
-    }
-
-    await db.projectUnitOfficers.update(
-      { isActive: false, updatedBy: actorId },
-      {
-        where: {
-          projectUnitId: projectUnitDetailId,
-          officerType,
-          isActive: true,
-        },
-        transaction,
-      }
-    );
-
-    const assignment = await db.projectUnitOfficers.create(
-      {
-        projectUnitId: projectUnitDetailId,
-        officerId,
-        officerType,
-        isActive: true,
-        createdBy: actorId,
-        updatedBy: actorId,
-      },
-      { transaction }
-    );
-
-    await transaction.commit();
-    return assignment;
-  } catch (error) {
-    await transaction.rollback();
-    throw error;
-  }
-};
-
-const getProjectUnitsWithActiveOfficers = async (projectId) => {
-  return db.projectUnitDetails.findAll({
-    where: { projectId },
-    attributes: [
-      "Id",
-      "projectId",
-      "unitId",
-      ["titleOrProjectName", "unitName"],
-      "lat",
-      "lng",
-      "unitCost",
-      "noOfUnitsCompleted",
-      "noOfUnitsWorkInProgress",
-      "noOfUnitsNotStarted",
-      "noOfUnitsFunctional",
-      "noOfUnitsCompletedNotFunctional",
-      "unitCode",
-      "createdAt",
-      "updatedAt",
-    ],
-    include: [
-      {
-        model: db.projectUnitOfficers,
-        as: "officers",
-        required: false,
-        where: { isActive: true },
-        include: [
-          {
-            model: db.users,
-            as: "officer",
-            attributes: [
-              "Id",
-              "name",
-              "firstName",
-              "lastName",
-              "email",
-              "phoneNumber",
-              "designation",
-              "createdAt",
-              "updatedAt",
-              "roleId",
-              "username",
-              "stateId",
-              "districtId",
-              "alternateEmailId",
-              "isActive",
-            ],
-            required: false,
-            include: [
-              {
-                model: db.roles,
-                as: "role",
-                attributes: ["Id", "name", "label", "description"],
-                required: false,
-              },
-            ],
-          },
-        ],
-      },
-    ],
-    order: [
-      ["createdAt", "ASC"],
-      [{ model: db.projectUnitOfficers, as: "officers" }, "createdAt", "DESC"],
-    ],
-  });
-};
-
 module.exports = {
   getAllProjects,
   getProjectById,
@@ -1054,7 +916,4 @@ module.exports = {
   getProjectList,
   getIncompleteProjectsByStateId,
   getMilestoneList,
-  assignProjectUnitOfficer,
-  getProjectUnitsWithActiveOfficers,
-  PROJECT_UNIT_OFFICER_TYPES,
 };

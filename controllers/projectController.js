@@ -32,6 +32,8 @@ const getProjectList = async (req, res) => {
       onlyIncludeEligibleAmtProjects = "false",
       stateName,
       stateId,
+      billDate,
+      amount,
     } = req.query;
     const projects = await projectService.getProjectList(
       search,
@@ -39,7 +41,9 @@ const getProjectList = async (req, res) => {
       limit,
       onlyIncludeEligibleAmtProjects,
       stateName,
-      stateId
+      stateId,
+      billDate,
+      amount
     );
     return resFound(res, projects);
   } catch (error) {
@@ -336,6 +340,79 @@ const getProjectDynamicFields = async (req, res) => {
   }
 };
 
+const assignProjectUnitOfficer = async (req, res) => {
+  try {
+    const { projectUnitDetailIds, officerId, officerType, remarks } = req.body || {};
+    if (
+      !Array.isArray(projectUnitDetailIds) ||
+      projectUnitDetailIds.length === 0 ||
+      !officerId ||
+      !officerType
+    ) {
+      return resReqError(
+        res,
+        "projectUnitDetailIds (non-empty array), officerId and officerType are required"
+      );
+    }
+
+    const actorId = resolveActorId(req);
+    const assignments = await projectService.assignProjectUnitOfficer({
+      projectUnitDetailIds,
+      officerId,
+      officerType,
+      remarks,
+      actorId,
+    });
+
+    return resDocCreated(res, assignments);
+  } catch (error) {
+    if (error.statusCode === 400) return resReqError(res, error.message);
+    if (error.statusCode === 404) return resNotFound(res, error.message);
+    return resServerError(res, error);
+  }
+};
+
+const getProjectUnitsWithOfficers = async (req, res) => {
+  try {
+    const {
+      projectId,
+      page = 1,
+      limit = 10,
+      search = "",
+      assignFilter = projectService.PROJECT_UNIT_ASSIGN_FILTERS.ALL,
+    } = req.query;
+    if (!projectId) {
+      return resReqError(res, "projectId is required in query params");
+    }
+
+    const result = await projectService.getProjectUnitsWithActiveOfficers({
+      projectId,
+      page,
+      limit,
+      search,
+      assignFilter,
+    });
+    return resPaginationDoc(res, result.data, result.pagination);
+  } catch (error) {
+    if (error.statusCode === 400) return resReqError(res, error.message);
+    return resServerError(res, error);
+  }
+};
+
+const getProjectUnitsAssignmentGroups = async (req, res) => {
+  try {
+    const { projectId } = req.query;
+    if (!projectId) {
+      return resReqError(res, "projectId is required in query params");
+    }
+
+    const groups = await projectService.getProjectUnitAssignmentGroups(projectId);
+    return resFound(res, groups);
+  } catch (error) {
+    return resServerError(res, error);
+  }
+};
+
 module.exports = {
   getAllProjects,
   saveProjectSection,
@@ -348,4 +425,7 @@ module.exports = {
   getIncompleteProjectsByState,
   getProjectMilestones,
   getMilestoneList,
+  assignProjectUnitOfficer,
+  getProjectUnitsWithOfficers,
+  getProjectUnitsAssignmentGroups,
 };

@@ -412,6 +412,25 @@ const getProjectUnitsAssignmentGroups = async (req, res) => {
     return resServerError(res, error);
   }
 };
+const getProject = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    if (!id) {
+      return resReqError(res, "Project ID is required");
+    }
+
+    const result = await projectService.getProjectById(id);
+
+    if (!result) {
+      return resNotFound(res, "Project not found");
+    }
+
+    return resFound(res, result);
+  } catch (error) {
+    return resServerError(res, error);
+  }
+};
 
 module.exports = {
   getAllProjects,
@@ -428,4 +447,5 @@ module.exports = {
   assignProjectUnitOfficer,
   getProjectUnitsWithOfficers,
   getProjectUnitsAssignmentGroups,
+  getProject
 };

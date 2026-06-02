@@ -1408,6 +1408,39 @@ const getProjectUnitAssignmentGroups = async (projectId) => {
   return Array.from(grouped.values());
 };
 
+const getProjectById = async (projectId) => {
+  // Always include all relations when fetching single project
+  const include = [
+    ALLOWED_INCLUDES.projectMilestones,
+    ALLOWED_INCLUDES.financialDetails,
+    ALLOWED_INCLUDES.landDetails,
+    ALLOWED_INCLUDES.contactDetails,
+    ALLOWED_INCLUDES.tenderDetails,
+    ALLOWED_INCLUDES.contractor,
+    ALLOWED_INCLUDES.fundingPartners,
+    ALLOWED_INCLUDES.unitDetails,
+    ALLOWED_INCLUDES.sector,
+    ALLOWED_INCLUDES.projectType,
+    ALLOWED_INCLUDES.district,
+    ALLOWED_INCLUDES.state,
+    ALLOWED_INCLUDES.block,
+  ];
+
+  const result = await projects.findByPk(projectId, {
+    include,
+  });
+
+  // Fetch attachments separately (polymorphic)
+  if (result) {
+    const projectAttachments = await db.attachments.findAll({
+      where: { entityId: projectId, entityType: "Project" },
+    });
+    result.dataValues.attachments = projectAttachments;
+  }
+
+  return result;
+};
+
 module.exports = {
   getAllProjects,
   saveProjectSection,
@@ -1423,4 +1456,5 @@ module.exports = {
   getProjectUnitAssignmentGroups,
   PROJECT_UNIT_OFFICER_TYPES,
   PROJECT_UNIT_ASSIGN_FILTERS,
+  getProjectById
 };

@@ -84,6 +84,23 @@ const syncAttachments = async (entityId, entityType, newAttachments, createdBy, 
   }
 };
 
+const PROJECT_UNIT_OFFICER_TYPES = {
+  DISTRICT_OFFICER: "DISTRICT_OFFICER",
+  FIELD_OFFICER: "FIELD_OFFICER",
+};
+
+const PROJECT_UNIT_OFFICER_TYPE_VALUES = Object.values(PROJECT_UNIT_OFFICER_TYPES);
+const PROJECT_UNIT_ASSIGN_FILTERS = {
+  ALL: "ALL",
+  DISTRICT_OFFICER_UNASSIGNED: "DISTRICT_OFFICER_UNASSIGNED",
+  DISTRICT_OFFICER_ASSIGNED: "DISTRICT_OFFICER_ASSIGNED",
+  FIELD_OFFICER_ASSIGNED: "FIELD_OFFICER_ASSIGNED",
+  FIELD_OFFICER_UNASSIGNED: "FIELD_OFFICER_UNASSIGNED",
+  BOTH_OFFICER_ASSIGNED: "BOTH_OFFICER_ASSIGNED",
+  BOTH_OFFICER_UNASSIGNED: "BOTH_OFFICER_UNASSIGNED",
+};
+const PROJECT_UNIT_ASSIGN_FILTER_VALUES = Object.values(PROJECT_UNIT_ASSIGN_FILTERS);
+
 // Allowed include options for getAllProjects (?include=projectMilestones,projectFinancialDetails,...)
 const ALLOWED_INCLUDES = {
   projectMilestones: { model: db.projectMilestones, as: "projectMilestones" },
@@ -907,6 +924,286 @@ const getMilestoneList = async ({
   };
 };
 
+const assignProjectUnitOfficer = async ({
+  projectUnitDetailIds,
+  officerId,
+  officerType,
+  remarks = null,
+  actorId = null,
+}) => {
+  if (!PROJECT_UNIT_OFFICER_TYPE_VALUES.includes(officerType)) {
+    const error = new Error(
+      `Invalid officerType. Allowed values: ${PROJECT_UNIT_OFFICER_TYPE_VALUES.join(", ")}`
+    );
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const unitIds = Array.isArray(projectUnitDetailIds)
+    ? [...new Set(projectUnitDetailIds.filter(Boolean))]
+    : [];
+
+  if (unitIds.length === 0) {
+    const error = new Error("projectUnitDetailIds must be a non-empty array");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const transaction = await db.sequelize.transaction();
+  try {
+    const projectUnits = await db.projectUnitDetails.findAll({
+      where: { Id: unitIds },
+      attributes: ["Id"],
+      transaction,
+    });
+    if (projectUnits.length !== unitIds.length) {
+      const foundIds = new Set(projectUnits.map((unit) => unit.Id));
+      const missingIds = unitIds.filter((id) => !foundIds.has(id));
+      const error = new Error(
+        `Project unit detail not found for Id(s): ${missingIds.join(", ")}`
+      );
+      error.statusCode = 404;
+      throw error;
+    }
+
+    const officer = await db.users.findByPk(officerId, { transaction });
+    if (!officer) {
+      const error = new Error("Officer user not found");
+      error.statusCode = 404;
+      throw error;
+    }
+
+    await db.projectUnitOfficers.update(
+      { isActive: false, updatedBy: actorId },
+      {
+        where: {
+          projectUnitId: unitIds,
+          officerType,
+          isActive: true,
+        },
+        transaction,
+      }
+    );
+
+    const payload = unitIds.map((projectUnitDetailId) => ({
+      projectUnitId: projectUnitDetailId,
+      officerId,
+      officerType,
+      remarks,
+      isActive: true,
+      createdBy: actorId,
+      updatedBy: actorId,
+    }));
+
+    const assignments = await db.projectUnitOfficers.bulkCreate(payload, {
+      transaction,
+      returning: true,
+    });
+
+    await transaction.commit();
+    return assignments;
+  } catch (error) {
+    await transaction.rollback();
+    throw error;
+  }
+};
+
+const getProjectUnitsWithActiveOfficers = async ({
+  projectId,
+  page = 1,
+  limit = 10,
+  search = "",
+  assignFilter = PROJECT_UNIT_ASSIGN_FILTERS.ALL,
+} = {}) => {
+  if (!PROJECT_UNIT_ASSIGN_FILTER_VALUES.includes(assignFilter)) {
+    const error = new Error(
+      `Invalid assignFilter. Allowed values: ${PROJECT_UNIT_ASSIGN_FILTER_VALUES.join(", ")}`
+    );
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const pageNum = Math.max(1, parseInt(page, 10) || 1);
+  const limitNum = Math.min(100, Math.max(1, parseInt(limit, 10) || 10));
+  const offset = (pageNum - 1) * limitNum;
+  const andConditions = [{ projectId }];
+
+  if (search && String(search).trim() !== "") {
+    const searchPattern = `%${String(search).trim()}%`;
+    andConditions.push({
+      [db.Sequelize.Op.or]: [
+      { unitCode: { [db.Sequelize.Op.iLike]: searchPattern } },
+      { titleOrProjectName: { [db.Sequelize.Op.iLike]: searchPattern } },
+      ],
+    });
+  }
+
+  const districtAssignedExists = `EXISTS (
+    SELECT 1
+    FROM "projectUnitOfficers" puo_da
+    WHERE puo_da."projectUnitId" = "projectUnitDetails"."Id"
+      AND puo_da."officerType" = '${PROJECT_UNIT_OFFICER_TYPES.DISTRICT_OFFICER}'
+      AND puo_da."isActive" = true
+  )`;
+  const fieldAssignedExists = `EXISTS (
+    SELECT 1
+    FROM "projectUnitOfficers" puo_fa
+    WHERE puo_fa."projectUnitId" = "projectUnitDetails"."Id"
+      AND puo_fa."officerType" = '${PROJECT_UNIT_OFFICER_TYPES.FIELD_OFFICER}'
+      AND puo_fa."isActive" = true
+  )`;
+
+  if (assignFilter === PROJECT_UNIT_ASSIGN_FILTERS.DISTRICT_OFFICER_ASSIGNED) {
+    andConditions.push(db.sequelize.literal(districtAssignedExists));
+  } else if (assignFilter === PROJECT_UNIT_ASSIGN_FILTERS.DISTRICT_OFFICER_UNASSIGNED) {
+    andConditions.push(db.sequelize.literal(`NOT (${districtAssignedExists})`));
+  } else if (assignFilter === PROJECT_UNIT_ASSIGN_FILTERS.FIELD_OFFICER_ASSIGNED) {
+    andConditions.push(db.sequelize.literal(fieldAssignedExists));
+  } else if (assignFilter === PROJECT_UNIT_ASSIGN_FILTERS.FIELD_OFFICER_UNASSIGNED) {
+    andConditions.push(db.sequelize.literal(`NOT (${fieldAssignedExists})`));
+  } else if (assignFilter === PROJECT_UNIT_ASSIGN_FILTERS.BOTH_OFFICER_ASSIGNED) {
+    andConditions.push(
+      db.sequelize.literal(`(${districtAssignedExists}) AND (${fieldAssignedExists})`)
+    );
+  } else if (assignFilter === PROJECT_UNIT_ASSIGN_FILTERS.BOTH_OFFICER_UNASSIGNED) {
+    andConditions.push(
+      db.sequelize.literal(`NOT (${districtAssignedExists}) AND NOT (${fieldAssignedExists})`)
+    );
+  }
+
+  const { count, rows } = await db.projectUnitDetails.findAndCountAll({
+    where: {
+      [db.Sequelize.Op.and]: andConditions,
+    },
+    attributes: [
+      "Id",
+      "projectId",
+      "unitId",
+      ["titleOrProjectName", "unitName"],
+      "lat",
+      "lng",
+      "unitCost",
+      "noOfUnitsCompleted",
+      "noOfUnitsWorkInProgress",
+      "noOfUnitsNotStarted",
+      "noOfUnitsFunctional",
+      "noOfUnitsCompletedNotFunctional",
+      "unitCode",
+      "createdAt",
+      "updatedAt",
+    ],
+    include: [
+      {
+        model: db.projectUnitOfficers,
+        as: "officers",
+        required: false,
+        where: { isActive: true },
+        include: [
+          {
+            model: db.users,
+            as: "officer",
+            attributes: [
+              "Id",
+              "name",
+              "firstName",
+              "lastName",
+              "email",
+              "phoneNumber",
+              "designation",
+              "createdAt",
+              "updatedAt",
+              "roleId",
+              "username",
+              "stateId",
+              "districtId",
+              "alternateEmailId",
+              "isActive",
+            ],
+            required: false,
+            include: [
+              {
+                model: db.roles,
+                as: "role",
+                attributes: ["Id", "name", "label", "description"],
+                required: false,
+              },
+            ],
+          },
+        ],
+      },
+    ],
+    order: [
+      ["createdAt", "ASC"],
+      [{ model: db.projectUnitOfficers, as: "officers" }, "createdAt", "DESC"],
+    ],
+    limit: limitNum,
+    offset,
+    distinct: true,
+  });
+
+  return {
+    data: rows,
+    pagination: {
+      total: count,
+      page: pageNum,
+      limit: limitNum,
+      totalPages: Math.ceil(count / limitNum),
+    },
+  };
+};
+
+const getProjectUnitAssignmentGroups = async (projectId) => {
+  const assignments = await db.projectUnitOfficers.findAll({
+    where: { isActive: true },
+    include: [
+      {
+        model: db.users,
+        as: "officer",
+        required: false,
+        attributes: [
+          "Id",
+          "name",
+          "username",
+          "email",
+          "phoneNumber",
+          "firstName",
+          "lastName",
+        ],
+      },
+      {
+        model: db.projectUnitDetails,
+        as: "projectUnit",
+        required: true,
+        where: { projectId },
+        attributes: ["Id", "projectId", "unitId", "unitCode", "titleOrProjectName"],
+      },
+    ],
+    order: [
+      ["officerId", "ASC"],
+      ["officerType", "ASC"],
+      ["createdAt", "DESC"],
+    ],
+  });
+
+  const grouped = assignments.reduce((acc, assignment) => {
+    const assignmentData = assignment.get({ plain: true });
+    const key = `${assignment.officerId}__${assignment.officerType}`;
+    if (!acc.has(key)) {
+      acc.set(key, {
+        officerId: assignment.officerId,
+        officerType: assignment.officerType,
+        officer: assignmentData.officer || null,
+        assignments: [],
+      });
+    }
+    delete assignmentData.officer;
+    acc.get(key).assignments.push(assignmentData);
+    return acc;
+  }, new Map());
+
+  return Array.from(grouped.values());
+};
+
 module.exports = {
   getAllProjects,
   getProjectById,
@@ -916,4 +1213,9 @@ module.exports = {
   getProjectList,
   getIncompleteProjectsByStateId,
   getMilestoneList,
+  assignProjectUnitOfficer,
+  getProjectUnitsWithActiveOfficers,
+  getProjectUnitAssignmentGroups,
+  PROJECT_UNIT_OFFICER_TYPES,
+  PROJECT_UNIT_ASSIGN_FILTERS,
 };

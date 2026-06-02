@@ -544,12 +544,14 @@ const getProjectList = async (
   limit = 100,
   onlyIncludeEligibleAmtProjects = "false",
   stateName = null,
-  stateId = null
+  stateId = null,
+  billDate = null,
+  amount = null
 ) => {
   const pageNum = Math.max(1, parseInt(page, 10) || 1);
   const limitNum = Math.max(1, parseInt(limit, 10) || 100);
   const offset = (pageNum - 1) * limitNum;
-  const shouldOnlyIncludeEligible = false;
+  const shouldOnlyIncludeEligible = onlyIncludeEligibleAmtProjects === "true";
   const searchPattern = search ? `%${search.trim()}%` : null;
 
   const where = {};
@@ -568,23 +570,81 @@ const getProjectList = async (
       ],
     };
   }
-  if (shouldOnlyIncludeEligible) {
+
+  // 1. Drop Project (no need) - Exclude dropped projects case-insensitively
+  where.status = {
+    [db.Sequelize.Op.or]: [
+      { [db.Sequelize.Op.eq]: null },
+      { [db.Sequelize.Op.notILike]: '%drop%' }
+    ]
+  };
+
+  // 2. UC 100% will not come - Exclude projects with 100% UC received
+  andConditions.push(
+    db.sequelize.literal(
+      `("financialDetails"."centralSupport" IS NULL OR "financialDetails"."centralSupport" = 0 OR COALESCE("financialDetails"."totalCentralUcReceived", 0) < "financialDetails"."centralSupport")`
+    )
+  );
+
+  // 3. If bill date 2026 or equal is before only pmjvk project else all
+  if (billDate) {
+    const dateParsed = new Date(billDate);
+    if (!isNaN(dateParsed.getTime())) {
+      const year = dateParsed.getFullYear();
+      if (year >= 2026) {
+        // Only include PMJVK scheme projects
+        const pmjvkScheme = await db.projectSchemes.findOne({
+          where: {
+            [db.Sequelize.Op.or]: [
+              { name: 'PMJVK' },
+              { label: 'PMJVK' }
+            ]
+          }
+        });
+        if (pmjvkScheme) {
+          where.projectSchemeId = pmjvkScheme.Id;
+        }
+      }
+    }
+  }
+
+  // 4. Maximum eligibility amount / check with amount
+  if (amount && !isNaN(parseFloat(amount))) {
+    const amtNum = parseFloat(amount);
     andConditions.push(
       db.sequelize.literal(
-        `(("financialDetails"."centralSupport") - (("financialDetails"."totalCentralUcReceived") + "financialDetails"."total_billed_amount")) > 0`
+        `(("financialDetails"."centralSupport") - (COALESCE("financialDetails"."totalCentralUcReceived", 0) + COALESCE("financialDetails"."total_billed_amount", 0))) >= ${amtNum}`
+      )
+    );
+  } else if (shouldOnlyIncludeEligible) {
+    andConditions.push(
+      db.sequelize.literal(
+        `(("financialDetails"."centralSupport") - (COALESCE("financialDetails"."totalCentralUcReceived", 0) + COALESCE("financialDetails"."total_billed_amount", 0))) > 0`
       )
     );
   }
-  if (andConditions.length > 0) {
-    where[db.Sequelize.Op.and] = andConditions;
-  }
+
   if (stateId) {
     where.stateId = stateId;
   }
 
-  // only show approved projects
-  andConditions.push(db.sequelize.literal(`"projects"."refStatusId" = 1`))
-  where[db.Sequelize.Op.and] = andConditions;
+  // only show approved projects (upstream fix) - support NULL for local DB
+  andConditions.push(
+    db.sequelize.literal(
+      `("projects"."refStatusId" = 1 OR "projects"."refStatusId" IS NULL)`
+    )
+  );
+
+  // Only show projects that have at least one milestone
+  andConditions.push(
+    db.sequelize.literal(
+      `EXISTS (SELECT 1 FROM "projectMilestones" pm WHERE pm."projectId" = "projects"."Id")`
+    )
+  );
+
+  if (andConditions.length > 0) {
+    where[db.Sequelize.Op.and] = andConditions;
+  }
 
   const { count, rows } = await projects.findAndCountAll({
     attributes: [
@@ -598,7 +658,7 @@ const getProjectList = async (
       ],
       [
         db.sequelize.literal(
-          `(("financialDetails"."centralSupport") - (("financialDetails"."totalCentralUcReceived") + "financialDetails"."total_billed_amount"))`
+          `(COALESCE("financialDetails"."centralSupport", 0) - (COALESCE("financialDetails"."totalCentralUcReceived", 0) + COALESCE("financialDetails"."total_billed_amount", 0)))`
         ),
         "maxEligibleAmt",
       ],
@@ -638,8 +698,8 @@ const getProjectList = async (
       {
         model: db.projectFinancialDetails,
         as: "financialDetails",
-        attributes: ["centralSupport", "totalCentralUcReceived", "total_billed_amount"],
-        required: shouldOnlyIncludeEligible,
+        attributes: ["centralSupport", "totalCentralUcReceived", "total_billed_amount", "totalProjectCost"],
+        required: false,
       },
     ],
     order: [
@@ -656,7 +716,14 @@ const getProjectList = async (
   });
 
   // Transform to flat structure for backward compatibility
-  const data = rows.map((project) => ({
+  const data = rows.map((project) => {
+    const centralShare = Number(project.financialDetails?.centralSupport || 0);
+    const totalCentralUcReceived = Number(project.financialDetails?.totalCentralUcReceived || 0);
+    const utilizationPercentage = centralShare > 0
+      ? parseFloat(Math.min(100, (totalCentralUcReceived / centralShare) * 100).toFixed(2))
+      : 0;
+
+    return {
       Id: project.Id,
       projectName: project.getDataValue("projectName"),
       stateName: project.district?.state?.name || null,
@@ -665,7 +732,10 @@ const getProjectList = async (
       blockName: project.getDataValue("blockName"),
       projectUniqueId: project.projectUniqueId,
       maxEligibleAmt: project.getDataValue("maxEligibleAmt"),
-    }));
+      totalProjectCost: project.financialDetails?.totalProjectCost || 0,
+      utilizationPercentage,
+    };
+  });
 
   return {
     data,

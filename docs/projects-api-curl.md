@@ -963,3 +963,207 @@ The same object is also returned in response as:
   "updatedAt": "2026-04-15T00:00:00.000Z"
 }
 ```
+
+---
+
+## Init Project API
+
+Creates an empty project and returns the generated `Id`.
+
+```sh
+curl --location 'http://localhost:3000/api/v1/pms/project/init' \
+--request POST \
+--header 'Authorization: Bearer <your_token>'
+```
+
+Sample Response:
+```json
+{
+  "statusCode": "200",
+  "statusMessage": "Document created successfully",
+  "data": {
+    "Id": "proj_abc123xyz"
+  }
+}
+```
+
+---
+
+## Save Project By Section API
+
+Updates a single section of a project.
+
+- Method: `PATCH`
+- Path: `/api/v1/pms/project/:id/saveSection`
+- Query param: `section` (`PROJECT_OVERVIEW`, `FINANCIAL_AND_PLANNING`, `DOCUMENTS_AND_CONTACT`)
+- Behavior for one-to-many arrays (`unitDetails`, `milestoneDetails`, `attachments`):
+  - `Id` present and valid -> update
+  - no `Id` -> create
+  - existing DB rows missing from payload -> delete (sync behavior)
+
+### Example 1: PROJECT_OVERVIEW
+
+```sh
+curl --location 'http://localhost:3000/api/v1/pms/project/proj_abc123xyz/saveSection?section=PROJECT_OVERVIEW' \
+--request PATCH \
+--header 'Authorization: Bearer <your_token>' \
+--header 'Content-Type: application/json' \
+--data-raw '{
+  "projectName": "Urban Roads Redevelopment",
+  "districtId": "district_1",
+  "sectorId": "sector_1",
+  "projectTypeId": "ptype_1",
+  "projectSubTypeId": "psub_1",
+  "infrastructureType": "ROAD",
+  "beneficiaryDetail": "Residents across 12 wards",
+  "likelyNumberOfBeneficaries": 85000,
+  "likelyNumberOfEmployeementGenerated": 1200,
+  "unitDetails": [
+    {
+      "Id": "unit_existing_1",
+      "titleOrProjectName": "Ward 1 Road Package",
+      "areaTypeId": "area_urban",
+      "blockId": "block_1",
+      "address": "Ward 1",
+      "pincode": 110001,
+      "unitCost": 12000000,
+      "projectDurationMonths": 12,
+      "departmentName": "PWD"
+    },
+    {
+      "titleOrProjectName": "Ward 2 Road Package",
+      "areaTypeId": "area_urban",
+      "blockId": "block_2",
+      "address": "Ward 2",
+      "pincode": 110002,
+      "unitCost": 9000000,
+      "projectDurationMonths": 10,
+      "departmentName": "PWD"
+    }
+  ]
+}'
+```
+
+### Example 2: FINANCIAL_AND_PLANNING
+
+```sh
+curl --location 'http://localhost:3000/api/v1/pms/project/proj_abc123xyz/saveSection?section=FINANCIAL_AND_PLANNING' \
+--request PATCH \
+--header 'Authorization: Bearer <your_token>' \
+--header 'Content-Type: application/json' \
+--data-raw '{
+  "totalProjectCost": 250000000,
+  "baseFinancialYearId": "fy_2026_27",
+  "centralSupport": 150000000,
+  "stateSupport": 100000000,
+  "isLandAvailable": true,
+  "isLandInPossession": true,
+  "landArea": 24.5,
+  "landAreaUnitId": "area_unit_hectare",
+  "landRemAcqPercent": 0,
+  "likelyDatePendingLandAcq": null,
+  "projectStartDate": "2026-06-01",
+  "milestoneDetails": [
+    {
+      "Id": "mile_existing_1",
+      "milestoneName": "Tender Finalization",
+      "milestoneStartDate": "2026-06-10",
+      "milestoneTargetDate": "2026-07-20",
+      "cost": 2500000,
+      "milestoneDescription": "Award package tenders"
+    },
+    {
+      "milestoneName": "Execution Kickoff",
+      "milestoneStartDate": "2026-07-25",
+      "milestoneTargetDate": "2026-08-10",
+      "cost": 500000,
+      "milestoneDescription": "Mobilization and kickoff"
+    }
+  ],
+  "attachments": [
+    {
+      "Id": "att_existing_1",
+      "attachmentType": "DPR",
+      "name": "Updated DPR",
+      "path": "/uploads/dpr-v2.pdf"
+    },
+    {
+      "attachmentType": "APPROVAL_NOTE",
+      "name": "Finance Approval",
+      "path": "/uploads/finance-approval.pdf"
+    }
+  ]
+}'
+```
+
+### Example 3: DOCUMENTS_AND_CONTACT
+
+```sh
+curl --location 'http://localhost:3000/api/v1/pms/project/proj_abc123xyz/saveSection?section=DOCUMENTS_AND_CONTACT' \
+--request PATCH \
+--header 'Authorization: Bearer <your_token>' \
+--header 'Content-Type: application/json' \
+--data-raw '{
+  "contactPersonName": "Rohit Singh",
+  "contactPersonEmail": "rohit.singh@gov.in",
+  "contactPhone": "9876543210",
+  "contactPersonDesignation": "Executive Engineer"
+}'
+```
+
+Sample Response:
+```json
+{
+  "statusCode": "200",
+  "statusMessage": "Document updated successfully",
+  "data": {
+    "Id": "proj_abc123xyz",
+    "section": "PROJECT_OVERVIEW"
+  }
+}
+```
+
+---
+
+## List Projects V2 API
+
+Role-scoped project list API with pagination and optional filters.
+
+```sh
+curl --location 'http://localhost:3000/api/v1/pms/project/list-v2?page=1&limit=20&search=&onlyIncludeEligibleAmtProjects=false&stateName=&stateId=' \
+--header 'Authorization: Bearer <your_token>'
+```
+
+Supported query params:
+- `search` (optional)
+- `page` (optional, default `1`)
+- `limit` (optional, default `100`)
+- `onlyIncludeEligibleAmtProjects` (optional, `true|false`)
+- `stateName` (optional)
+- `stateId` (optional)
+
+Sample Response:
+```json
+{
+  "statusCode": "200",
+  "statusMessage": "Found",
+  "data": {
+    "data": [
+      {
+        "Id": "proj_abc123xyz",
+        "projectName": "Urban Roads Redevelopment",
+        "stateName": "Uttar Pradesh",
+        "districtName": "Lucknow",
+        "yearOfApproval": "2026-27",
+        "blockName": "Aliganj",
+        "projectUniqueId": "UP-LKO-ROAD-0001",
+        "maxEligibleAmt": "120000000"
+      }
+    ],
+    "page": 1,
+    "limit": 20,
+    "total": 1,
+    "totalPages": 1
+  }
+}
+```

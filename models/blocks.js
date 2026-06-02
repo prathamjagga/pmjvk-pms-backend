@@ -32,7 +32,7 @@ module.exports = (sequelize, DataTypes) => {
             },
             districtId: {
                 type: DataTypes.STRING(15),
-                allowNull: false,
+                allowNull: true,
                 references: {
                     model: "districts",
                     key: "Id",

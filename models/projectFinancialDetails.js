@@ -80,6 +80,9 @@ module.exports = (sequelize, DataTypes) => {
       sequelize,
       modelName: "projectFinancialDetails",
       tableName: "projectFinancialDetails",
+      indexes: [
+        { name: "project_financial_details_project_id", fields: ["projectId"] },
+      ],
     }
   );
 

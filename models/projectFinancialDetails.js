@@ -70,7 +70,7 @@ module.exports = (sequelize, DataTypes) => {
       totalCostApproved: DataTypes.DECIMAL(20, 4),
       maxEligibleAmt: DataTypes.DECIMAL(20, 4),
       totalCost: DataTypes.DECIMAL(20, 4),
-      total_uc_pending: DataTypes.SMALLINT,
+      total_uc_pending: DataTypes.NUMERIC,
 
       // Audit
       createdBy: DataTypes.STRING(15),

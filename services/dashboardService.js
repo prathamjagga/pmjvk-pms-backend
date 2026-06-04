@@ -276,7 +276,7 @@ const getPmjvkNUnitsExpr = (alias = "p") =>
   `COALESCE(${alias}."nUnits", 0)::numeric`;
 
 const getPmjvkTotalCostExpr = (alias = "pfd") =>
-  `COALESCE(${alias}."totalCost", 0)::numeric`;
+  `COALESCE(${alias}."totalProjectCost", 0)::numeric`;
 
 const getPmjvkUnitDroppedExpr = (alias = "p") =>
   `COALESCE(${alias}."unitDropped", 0)::numeric`;

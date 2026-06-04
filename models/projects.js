@@ -256,6 +256,9 @@ module.exports = (sequelize, DataTypes) => {
       // Audit
       createdBy: DataTypes.TEXT,
       updatedBy: DataTypes.TEXT,
+      createdByRole: DataTypes.STRING(15),
+      createdByDistrict: DataTypes.STRING(15),
+      createdByState: DataTypes.STRING(15),
     },
     {
       sequelize,

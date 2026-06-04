@@ -2,12 +2,6 @@ const projectController = require("../controllers/projectController");
 const routes = require("express").Router();
 const authMiddleware = require("../middlewares/authMiddleware");
 const checkPermission = require("../middlewares/permissionMiddleware");
-const { validate } = require("../validations");
-const {
-  createProjectSchema,
-  updateProjectSchema,
-} = require("../validations/projects");
-
 // All project routes should be authenticated
 routes.use(authMiddleware);
 
@@ -21,22 +15,33 @@ const PERMS_PROJECT_READ_OR_ANALYTICS = [
 ];
 
 routes.get("/findAllProjects", checkPermission("project-onboarding", "view_projects_onboarding"), projectController.getAllProjects);
-routes.get("/get/:id", projectController.getProject);
-routes.post(
-  "/create",
-  checkPermission("project-onboarding", "create_project"),
-  validate(createProjectSchema),
-  projectController.createProject
-);
-routes.put(
-  "/update/:id",
+routes.patch(
+  "/:id/saveSection",
   checkPermission("project-onboarding", "edit_project"),
-  validate(updateProjectSchema),
-  projectController.updateProject
+  projectController.saveProjectSection
 );
-
+routes.post(
+  "/documents",
+  checkPermission("project-onboarding", "edit_project"),
+  projectController.createProjectDocument
+);
+routes.post(
+  "/init",
+  checkPermission("project-onboarding", "create_project"),
+  projectController.initProject
+);
+routes.get(
+  "/dynamic-fields",
+  checkPermission("project-onboarding", "view_projects_onboarding"),
+  projectController.getProjectDynamicFields
+);
 // New route for project list dropdown (onboarding + State Analytics export uses this API)
 routes.get("/list", checkPermission.any(PERMS_PROJECT_READ_OR_ANALYTICS), projectController.getProjectList);
+routes.get(
+  "/list-v2",
+  checkPermission("project-onboarding", "view_projects_onboarding"),
+  projectController.getProjectListV2
+);
 
 // New route for project financial info (same callers as /list for analytics flows)
 routes.get(
@@ -78,5 +83,6 @@ routes.get(
 
 // New route for returning incomplete projects by state
 routes.get("/getProjectByState", checkPermission("project-onboarding", "view_projects_onboarding"), projectController.getIncompleteProjectsByState);
+routes.get("/get/:id", projectController.getProject);
 
 module.exports = routes;

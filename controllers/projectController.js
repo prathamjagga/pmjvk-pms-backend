@@ -1,6 +1,5 @@
 const projectService = require("../services/projectService");
 const db = require("../models");
-const notificationService = require("../services/notificationService");
 
 const {
   resServerError,
@@ -20,99 +19,6 @@ const getAllProjects = async (req, res) => {
     const result = await projectService.getAllProjects(include, page, limit);
     return resPaginationDoc(res, result.data, result.pagination);
   } catch (error) {
-    return resServerError(res, error);
-  }
-};
-
-const getProject = async (req, res) => {
-  try {
-    const { id } = req.params;
-
-    if (!id) {
-      return resReqError(res, "Project ID is required");
-    }
-
-    const result = await projectService.getProjectById(id);
-
-    if (!result) {
-      return resNotFound(res, "Project not found");
-    }
-
-    return resFound(res, result);
-  } catch (error) {
-    return resServerError(res, error);
-  }
-};
-
-const createProject = async (req, res) => {
-  try {
-    const userId = resolveActorId(req);
-    const src = req.validatedBody || req.body || {};
-    const { createdAt, updatedAt, createdBy, updatedBy, ...rest } = src;
-    const body = { ...rest, createdBy: userId, updatedBy: userId };
-    const createdProject = await projectService.createProject(body);
-
-    try {
-      await notificationService.notifyUsers({
-        userIds: [userId],
-        title: "Project Created",
-        message: `A new project "${createdProject?.projectName || "Unnamed"}" was created.`,
-        type: "PROJECT_CREATED",
-        entityType: "PROJECT",
-        entityId: createdProject?.Id,
-        meta: { projectName: createdProject?.projectName || null },
-        createdBy: userId,
-        updatedBy: userId,
-      });
-    } catch (notificationError) {
-      console.error("Failed to create project notifications:", notificationError);
-    }
-
-    return resDocCreated(res, createdProject);
-  } catch (error) {
-    return resServerError(res, error);
-  }
-};
-
-const updateProject = async (req, res) => {
-  try {
-    const { id } = req.params;
-
-    if (!id) {
-      return resReqError(res, "Project ID is required");
-    }
-
-    const userId = resolveActorId(req);
-    const src = req.validatedBody || req.body || {};
-    const { createdAt, updatedAt, createdBy, updatedBy, ...rest } = src;
-    const body = { ...rest, updatedBy: userId };
-    const updatedProject = await projectService.updateProject(id, body);
-
-    if (!updatedProject) {
-      return resNotFound(res, "Project not found");
-    }
-
-    try {
-      await notificationService.notifyUsers({
-        userIds: [userId],
-        title: "Project Updated",
-        message: `Project "${updatedProject?.projectName || id}" was updated.`,
-        type: "PROJECT_UPDATED",
-        entityType: "PROJECT",
-        entityId: updatedProject?.Id || id,
-        meta: { projectName: updatedProject?.projectName || null },
-        createdBy: userId,
-        updatedBy: userId,
-      });
-    } catch (notificationError) {
-      console.error("Failed to create project update notifications:", notificationError);
-    }
-
-    return resDocUpdated(res, updatedProject);
-  } catch (error) {
-    if (error.message === "Project not found") {
-      return resNotFound(res, "Project not found");
-    }
     return resServerError(res, error);
   }
 };
@@ -141,6 +47,35 @@ const getProjectList = async (req, res) => {
     );
     return resFound(res, projects);
   } catch (error) {
+    return resServerError(res, error);
+  }
+};
+
+const getProjectListV2 = async (req, res) => {
+  try {
+    const {
+      search = "",
+      page = 1,
+      limit = 100,
+      onlyIncludeEligibleAmtProjects = "false",
+      stateName,
+      stateId,
+    } = req.query;
+    const userId = resolveActorId(req);
+    const projects = await projectService.getProjectListV2(
+      userId,
+      search,
+      page,
+      limit,
+      onlyIncludeEligibleAmtProjects,
+      stateName,
+      stateId
+    );
+    return resFound(res, projects);
+  } catch (error) {
+    if (error.message === "User not found") {
+      return resNotFound(res, error.message);
+    }
     return resServerError(res, error);
   }
 };
@@ -293,6 +228,67 @@ const getProjectMilestones = async (req, res) => {
   }
 };
 
+const saveProjectSection = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { section } = req.query;
+
+    if (!id) {
+      return resReqError(res, "Project ID is required");
+    }
+    if (!section) {
+      return resReqError(res, "section query parameter is required");
+    }
+
+    const userId = resolveActorId(req);
+    const result = await projectService.saveProjectSection(
+      id,
+      section,
+      req.body || {},
+      userId
+    );
+
+    return resDocUpdated(res, result);
+  } catch (error) {
+    if (error.message === "Project not found") {
+      return resNotFound(res, error.message);
+    }
+    if (
+      error.message?.includes("not found") ||
+      error.message?.includes("Invalid")
+    ) {
+      return resReqError(res, error.message);
+    }
+    return resServerError(res, error);
+  }
+};
+
+const createProjectDocument = async (req, res) => {
+  try {
+    const userId = resolveActorId(req);
+    const created = await projectService.createProjectDocument(req.body || {}, userId);
+    return resDocCreated(res, created);
+  } catch (error) {
+    if (error.message === "Project not found") {
+      return resNotFound(res, error.message);
+    }
+    if (error.message?.includes("required") || error.message?.includes("Invalid")) {
+      return resReqError(res, error.message);
+    }
+    return resServerError(res, error);
+  }
+};
+
+const initProject = async (req, res) => {
+  try {
+    const userId = resolveActorId(req);
+    const created = await projectService.initProject(userId);
+    return resDocCreated(res, created);
+  } catch (error) {
+    return resServerError(res, error);
+  }
+};
+
 const getMilestoneList = async (req, res) => {
   try {
     const {
@@ -316,6 +312,29 @@ const getMilestoneList = async (req, res) => {
     });
 
     return resPaginationDoc(res, result.data, result.pagination);
+  } catch (error) {
+    return resServerError(res, error);
+  }
+};
+
+const getProjectDynamicFields = async (req, res) => {
+  try {
+    const { sectorId, projectTypeId, projectSubTypeId } = req.query;
+
+    if (!sectorId) {
+      return resReqError(res, "sectorId is required in query params");
+    }
+    if (!projectTypeId) {
+      return resReqError(res, "projectTypeId is required in query params");
+    }
+
+    const fields = await projectService.getProjectDynamicFields(
+      sectorId,
+      projectTypeId,
+      projectSubTypeId || null
+    );
+
+    return resFound(res, fields);
   } catch (error) {
     return resServerError(res, error);
   }
@@ -393,13 +412,34 @@ const getProjectUnitsAssignmentGroups = async (req, res) => {
     return resServerError(res, error);
   }
 };
+const getProject = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    if (!id) {
+      return resReqError(res, "Project ID is required");
+    }
+
+    const result = await projectService.getProjectById(id);
+
+    if (!result) {
+      return resNotFound(res, "Project not found");
+    }
+
+    return resFound(res, result);
+  } catch (error) {
+    return resServerError(res, error);
+  }
+};
 
 module.exports = {
   getAllProjects,
-  getProject,
-  createProject,
-  updateProject,
+  saveProjectSection,
+  createProjectDocument,
+  initProject,
   getProjectList,
+  getProjectListV2,
+  getProjectDynamicFields,
   getProjectFinancialInfo,
   getIncompleteProjectsByState,
   getProjectMilestones,
@@ -407,4 +447,5 @@ module.exports = {
   assignProjectUnitOfficer,
   getProjectUnitsWithOfficers,
   getProjectUnitsAssignmentGroups,
+  getProject
 };

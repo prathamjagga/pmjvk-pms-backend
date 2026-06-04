@@ -445,5 +445,9 @@ class UserService {
   }
 }
 
-module.exports = new UserService();
+const userService = new UserService();
+userService.decryptUserFieldsForResponse = decryptUserFieldsForResponse;
+userService.decryptFieldIfEncrypted = decryptFieldIfEncrypted;
+
+module.exports = userService;
 

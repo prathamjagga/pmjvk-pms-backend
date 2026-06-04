@@ -1,7 +1,48 @@
 const db = require("../models");
 const projects = db.projects;
 const { generateProjectUniqueId } = require("../utils/projectUniqueId");
+const userService = require("./userService");
 const { Op } = db.Sequelize;
+
+const decryptOfficerUserForResponse = async (officer) => {
+  if (!officer) return null;
+
+  const decrypted = { ...officer };
+
+  decrypted.firstName = await userService.decryptFieldIfEncrypted(
+    decrypted.firstName
+  );
+  decrypted.lastName = await userService.decryptFieldIfEncrypted(
+    decrypted.lastName
+  );
+  decrypted.name = await userService.decryptFieldIfEncrypted(decrypted.name);
+  decrypted.email = await userService.decryptFieldIfEncrypted(decrypted.email);
+  decrypted.phoneNumber = await userService.decryptFieldIfEncrypted(
+    decrypted.phoneNumber
+  );
+  decrypted.username = await userService.decryptFieldIfEncrypted(
+    decrypted.username
+  );
+  decrypted.alternateEmailId = await userService.decryptFieldIfEncrypted(
+    decrypted.alternateEmailId
+  );
+  decrypted.designation = await userService.decryptFieldIfEncrypted(
+    decrypted.designation
+  );
+
+  if (decrypted.role) {
+    decrypted.role = {
+      ...decrypted.role,
+      name: await userService.decryptFieldIfEncrypted(decrypted.role.name),
+      label: await userService.decryptFieldIfEncrypted(decrypted.role.label),
+      description: await userService.decryptFieldIfEncrypted(
+        decrypted.role.description
+      ),
+    };
+  }
+
+  return decrypted;
+};
 
 const ROLE_PROJECT_VISIBILITY = {
   "Ministry Admin": ["State Agency", "UT"],
@@ -1345,8 +1386,29 @@ const getProjectUnitsWithActiveOfficers = async ({
     distinct: true,
   });
 
+  const data = await Promise.all(
+    rows.map(async (row) => {
+      const unit = row.get({ plain: true });
+
+      if (Array.isArray(unit.officers) && unit.officers.length > 0) {
+        unit.officers = await Promise.all(
+          unit.officers.map(async (assignment) => {
+            if (assignment.officer) {
+              assignment.officer = await decryptOfficerUserForResponse(
+                assignment.officer
+              );
+            }
+            return assignment;
+          })
+        );
+      }
+
+      return unit;
+    })
+  );
+
   return {
-    data: rows,
+    data,
     pagination: {
       total: count,
       page: pageNum,
@@ -1405,7 +1467,14 @@ const getProjectUnitAssignmentGroups = async (projectId) => {
     return acc;
   }, new Map());
 
-  return Array.from(grouped.values());
+  const groups = Array.from(grouped.values());
+
+  return Promise.all(
+    groups.map(async (group) => ({
+      ...group,
+      officer: await decryptOfficerUserForResponse(group.officer),
+    }))
+  );
 };
 
 const getProjectById = async (projectId) => {

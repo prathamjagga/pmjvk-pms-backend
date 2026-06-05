@@ -62,6 +62,29 @@ const getAllAssignedProjects = async (req, res) => {
   }
 };
 
+const getProjectsNotVisitedFor3Months = async (req, res) => {
+  try {
+    const userId = req?.user?.userId;
+
+    if (!userId) {
+      return resReqError(res, "User not authenticated");
+    }
+
+    const protocol = req.protocol;
+    const host = req.get("host");
+
+    const data = await mobileService.getProjectsNotVisitedFor3Months(
+      userId,
+      protocol,
+      host
+    );
+
+    return resFound(res, data);
+  } catch (error) {
+    console.error(error);
+    return resServerError(res, error);
+  }
+};
 
 
 const uploadMilestoneFiles = async (req, res) => {

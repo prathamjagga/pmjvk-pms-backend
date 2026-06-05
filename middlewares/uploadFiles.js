@@ -2,6 +2,7 @@ const multer = require("multer");
 const path = require("path");
 const fs = require("fs");
 const db = require("../models");
+const { includes } = require("zod");
 //const db2 = require("../db/index2"); 
 
 function getMulterUpload() {
@@ -15,8 +16,16 @@ function getMulterUpload() {
           return cb(new Error("projectId is required"));
         }
 
-        const project = await db.projects.findByPk(projectId);
-        if (!project) {
+        const projectUnitDetail = await db.projectUnitDetails.findOne({
+          where:{
+            Id:projectId
+          },
+          include:{
+            model:db.projects,
+            as:"project"
+          }
+        })
+        if (!projectUnitDetail) {
           return cb(new Error("Project not found"));
         }
 
@@ -29,7 +38,7 @@ function getMulterUpload() {
           __dirname,
           "..",
           "uploads",
-          project.projectUniqueId,
+          projectUnitDetail.project.projectUniqueId,
           folder
         );
 

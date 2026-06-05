@@ -115,16 +115,37 @@ const getDashboardData = async (req, userId) => {
     where: { userId },
   });
 
+  // const totalAssignedProposals = await db.userProjects.count({
+  //   where: { userId },
+  //   include: [
+  //     {
+  //       model: db.projectUnitDetails,
+  //       required: true,
+  //       where: { isProposal: true },
+  //     },
+  //   ],
+  // });
+
   const totalAssignedProposals = await db.userProjects.count({
-    where: { userId },
-    include: [
-      {
-        model: db.projects,
-        required: true,
-        where: { isProposal: true },
-      },
-    ],
-  });
+  where: { userId },
+  include: [
+    {
+      model: db.projectUnitDetails,
+      as:"unitDetails",
+      required: true,
+      include: [
+        {
+          model: db.projects,
+          as:"project",
+          required: true,
+          where: {
+            isProposal: true,
+          },
+        },
+      ],
+    },
+  ],
+});
 
   const inProgress = await db.userProjects.count({
     where: { userId, status: "In Progress" },
@@ -142,7 +163,8 @@ const getDashboardData = async (req, userId) => {
     where: { userId },
     include: [
       {
-        model: db.projects,
+        model: db.projectUnitDetails,
+        as:"unitDetails",
         required: true,
         where: {
           lat: { [Op.ne]: null },
@@ -156,7 +178,8 @@ const getDashboardData = async (req, userId) => {
     where: { userId },
     include: [
       {
-        model: db.projects,
+       model: db.projectUnitDetails,
+        as:"unitDetails",
         required: true,
         where: {
           [Op.or]: [{ lat: null }, { lng: null }],
@@ -166,36 +189,34 @@ const getDashboardData = async (req, userId) => {
   });
 
   // Projects not visited for more than 3 months
-  const notVisitedResult = await db.sequelize.query(
-    `
-    SELECT COUNT(DISTINCT up."projectId") AS count
-    FROM "userProjects" up
-    LEFT JOIN (
-        SELECT
-            pm."projectId",
-            MAX(a."createdAt") AS "lastVisit"
-        FROM "projectMilestones" pm
-        LEFT JOIN attachments a
-               ON a."entityId" = pm."Id"
-              AND a."entityType" = 'projectMilestone'
-        GROUP BY pm."projectId"
-    ) visits
-      ON visits."projectId" = up."projectId"
-    WHERE up."userId" = :userId
-      AND (
-          visits."lastVisit" IS NULL
-          OR visits."lastVisit" < NOW() - INTERVAL '3 months'
-      )
-    `,
-    {
-      replacements: { userId },
-      type: QueryTypes.SELECT,
-    }
-  );
+ const notVisitedResult = await db.sequelize.query(
+  `
+  SELECT COUNT(DISTINCT up."projectId") AS count
+  FROM "userProjects" up
+  LEFT JOIN (
+      SELECT
+          a."entityId" AS "projectUnitDetailsId",
+          MAX(a."createdAt") AS "lastVisit"
+      FROM attachments a
+      WHERE a."entityType" = 'PROJECT_UNIT_IMAGE'
+      GROUP BY a."entityId"
+  ) visits
+    ON visits."projectUnitDetailsId" = up."projectId"
+  WHERE up."userId" = :userId
+    AND (
+      visits."lastVisit" IS NULL
+      OR visits."lastVisit" < NOW() - INTERVAL '3 months'
+    )
+  `,
+  {
+    replacements: { userId },
+    type: QueryTypes.SELECT,
+  }
+);
 
-  const projectsNotVisitedFor3Months = Number(
-    notVisitedResult[0]?.count || 0
-  );
+const projectsNotVisitedFor3Months = Number(
+  notVisitedResult[0]?.count || 0
+);
 
   const userData = await db.users.findOne({
     where: { Id: userId },
@@ -269,143 +290,304 @@ const decryptUserFieldsForResponse = async (userRecord) => {
   return userData;
 };
 
-const getProjectsByStatus = async (userId, query, protocol, host) => {
+// const getProjectsByStatus = async (userId, query, protocol, host) => {
     
-    const { status, geoTagged, sectorId, projectUniqueId, yearId } = query;
+//     const { status, geoTagged, sectorId, projectUniqueId, yearId } = query;
 
-    if (!userId) return resReqError(res, "User not authenticated");
+//     if (!userId) return resReqError(res, "User not authenticated");
 
-    const BASE_URL = `${protocol}://${host}`;
+//     const BASE_URL = `${protocol}://${host}`;
 
-    const userProjectWhere = { userId };
-    const projectWhere = {};
+//     const userProjectWhere = { userId };
+//     const projectWhere = {};
 
-    // -----------------------------
-    // Status Filter
-    // -----------------------------
-    if (status && status.toLowerCase() !== "all") {
-      if (status.toLowerCase() === "proposal") {
-        projectWhere.isProposal = true; // filter on project, not userProject
-      } else {
-        userProjectWhere.status = status;
-      }
-    }
+//     // -----------------------------
+//     // Status Filter
+//     // -----------------------------
+//     if (status && status.toLowerCase() !== "all") {
+//       if (status.toLowerCase() === "proposal") {
+//         projectWhere.isProposal = true; // filter on project, not userProject
+//       } else {
+//         userProjectWhere.status = status;
+//       }
+//     }
 
-    // -----------------------------
-    // GeoTagged Filter
-    // -----------------------------
-    if (geoTagged === "true") {
-      projectWhere.lat = { [Op.ne]: null };
-      projectWhere.lng = { [Op.ne]: null };
-    } else if (geoTagged === "false") {
-      projectWhere[Op.or] = [{ lat: null }, { lng: null }];
-    }
+//     // -----------------------------
+//     // GeoTagged Filter
+//     // -----------------------------
+//     if (geoTagged === "true") {
+//       projectWhere.lat = { [Op.ne]: null };
+//       projectWhere.lng = { [Op.ne]: null };
+//     } else if (geoTagged === "false") {
+//       projectWhere[Op.or] = [{ lat: null }, { lng: null }];
+//     }
 
-    // -----------------------------
-    // Sector Filter (ONLY FILTER, NOT INCLUDE)
-    // -----------------------------
-    if (sectorId) {
-      projectWhere.sectorId = sectorId;
-    }
-    // -----------------------------
-    // year Filter (ONLY FILTER, NOT INCLUDE)
-    // -----------------------------
-    if (yearId) {
-      projectWhere.yearApproval = yearId;
-    }
+//     // -----------------------------
+//     // Sector Filter (ONLY FILTER, NOT INCLUDE)
+//     // -----------------------------
+//     if (sectorId) {
+//       projectWhere.sectorId = sectorId;
+//     }
+//     // -----------------------------
+//     // year Filter (ONLY FILTER, NOT INCLUDE)
+//     // -----------------------------
+//     if (yearId) {
+//       projectWhere.yearApproval = yearId;
+//     }
 
-    // -----------------------------
-    // Project Unique ID Filter
-    // -----------------------------
-    if (projectUniqueId) {
-      projectWhere.projectUniqueId = projectUniqueId;
-    }
-    const projects = await db.userProjects.findAll({
-      where: userProjectWhere,
-      include: [
-        {
-          model: db.projects,
-          required: true,
-          where: projectWhere,
-          include: [
-            {
-              model: db.projectMilestones,
-              as: "projectMilestones",
-              include: [
-                {
-                  model: db.attachments,
-                  as: "attachments",
-                },
-              ],
-            },
-            {
-              model:db.attachments,
-              as:"attachment"
-            }
-          ],
-        },
-      ],
-      order: [["createdAt", "DESC"]],
-    });
-console.log("projects------>",JSON.stringify(projects,null,4))
+//     // -----------------------------
+//     // Project Unique ID Filter
+//     // -----------------------------
+//     if (projectUniqueId) {
+//       projectWhere.projectUniqueId = projectUniqueId;
+//     }
+//     const projects = await db.userProjects.findAll({
+//       where: userProjectWhere,
+//       include: [
+//         {
+//           model: db.projects,
+//           required: true,
+//           where: projectWhere,
+//           include: [
+//             {
+//               model: db.projectMilestones,
+//               as: "projectMilestones",
+//               include: [
+//                 {
+//                   model: db.attachments,
+//                   as: "attachments",
+//                 },
+//               ],
+//             },
+//             {
+//               model:db.attachments,
+//               as:"attachment"
+//             }
+//           ],
+//         },
+//       ],
+//       order: [["createdAt", "DESC"]],
+//     });
+// console.log("projects------>",JSON.stringify(projects,null,4))
   
-projects.forEach((userProject) => {
-  const project = userProject.project;
-   if (project?.attachment?.path) {
-    const uploadIndex = project.attachment.path.indexOf("uploads");
-    if (uploadIndex !== -1) {
-      const publicUrl = `${BASE_URL}/${project.attachment.path
-        .substring(uploadIndex)
-        .replace(/\\/g, "/")}`;
+// projects.forEach((userProject) => {
+//   const project = userProject.project;
+//    if (project?.attachment?.path) {
+//     const uploadIndex = project.attachment.path.indexOf("uploads");
+//     if (uploadIndex !== -1) {
+//       const publicUrl = `${BASE_URL}/${project.attachment.path
+//         .substring(uploadIndex)
+//         .replace(/\\/g, "/")}`;
 
-      project.setDataValue("videoAtt", publicUrl);
-    }
-  } else {
-    project.setDataValue("videoAtt", null);
+//       project.setDataValue("videoAtt", publicUrl);
+//     }
+//   } else {
+//     project.setDataValue("videoAtt", null);
+//   }
+
+//   delete project.dataValues.attachment;
+//   if (!project?.projectMilestones?.length) return;
+
+//   project.projectMilestones.forEach((milestone) => {
+//     const imageMap = {};
+//     const audioMap = {};
+//     //let videoAtt = null; // keep simple (NOT grouped)
+
+//     milestone.attachments?.forEach((att) => {
+//       if (!att?.path) return;
+
+//       const uploadIndex = att.path.indexOf("uploads");
+//       if (uploadIndex === -1) return;
+
+//       const publicUrl = `${BASE_URL}/${att.path
+//         .substring(uploadIndex)
+//         .replace(/\\/g, "/")}`;
+
+//       // 👉 format date
+//       const date = new Date(att.createdAt)
+//         .toLocaleDateString("en-GB")
+//         .replace(/\//g, "-");
+
+//       // ---------------- IMAGE (GROUPED) ----------------
+//       if (att.attachmentType === "image") {
+//         if (!imageMap[date]) imageMap[date] = [];
+//         imageMap[date].push(publicUrl);
+//       }
+
+//       // ---------------- AUDIO (GROUPED) ----------------
+//       if (att.attachmentType === "audio") {
+//         if (!audioMap[date]) audioMap[date] = [];
+//         audioMap[date].push(publicUrl);
+//       }
+
+//       // ---------------- VIDEO (SIMPLE) ----------------
+//       // if (att.attachmentType === "video" && !videoAtt) {
+//       //   videoAtt = publicUrl; // only first video
+//       // }
+//     });
+
+//     // 👉 convert maps to array format
+//     const imageAtt = Object.keys(imageMap).map((date) => ({
+//       date,
+//       images: imageMap[date],
+//     }));
+
+//     const audioAtt = Object.keys(audioMap).map((date) => ({
+//       date,
+//       audios: audioMap[date],
+//     }));
+
+//     milestone.setDataValue("imageAtt", imageAtt);
+//     milestone.setDataValue("audioAtt", audioAtt);
+//     //milestone.setDataValue("videoAtt", videoAtt);
+
+//     delete milestone.dataValues.attachments;
+//   });
+// });
+
+//     return  {
+//       geoTagged:
+//         geoTagged === "true"
+//           ? true
+//           : geoTagged === "false"
+//           ? false
+//           : null,
+//       status: status || "All",
+//       sectorId: sectorId || null,
+//       projectUniqueId: projectUniqueId || null,
+//       projects,
+//     };
+// };
+
+const getProjectsByStatus = async (userId, query, protocol, host) => {
+  const { status, geoTagged, sectorId, projectUniqueId, yearId } = query;
+
+  if (!userId) {
+    throw new Error("User not authenticated");
   }
 
-  delete project.dataValues.attachment;
-  if (!project?.projectMilestones?.length) return;
+  const BASE_URL = `${protocol}://${host}`;
 
-  project.projectMilestones.forEach((milestone) => {
+  const userProjectWhere = { userId };
+  const projectWhere = {};
+  const unitWhere = {};
+
+  // -----------------------------
+  // Status Filter
+  // -----------------------------
+  if (status && status.toLowerCase() !== "all") {
+    if (status.toLowerCase() === "proposal") {
+      projectWhere.isProposal = true;
+    } else {
+      userProjectWhere.status = status;
+    }
+  }
+
+  // -----------------------------
+  // GeoTagged Filter (projectUnitDetails)
+  // -----------------------------
+  if (geoTagged === "true") {
+    unitWhere.lat = { [Op.ne]: null };
+    unitWhere.lng = { [Op.ne]: null };
+  } else if (geoTagged === "false") {
+    unitWhere[Op.or] = [
+      { lat: null },
+      { lng: null },
+    ];
+  }
+
+  // -----------------------------
+  // Project Filters (projects table)
+  // -----------------------------
+  if (sectorId) {
+    projectWhere.sectorId = sectorId;
+  }
+
+  if (yearId) {
+    projectWhere.yearApproval = yearId;
+  }
+
+  if (projectUniqueId) {
+    projectWhere.projectUniqueId = projectUniqueId;
+  }
+
+  const projects = await db.userProjects.findAll({
+    where: userProjectWhere,
+    include: [
+      {
+        model: db.projectUnitDetails,
+        as: "unitDetails", // adjust alias if different
+        required: true,
+        where: unitWhere,
+        include: [
+          {
+            model: db.projects,
+            as: "project", // adjust alias if different
+            required: true,
+            where: projectWhere,
+          },
+          {
+            model: db.attachments,
+            as: "attachments", // adjust alias if different
+            where:{
+              entityType:"PROJECT_UNIT_IMAGE"
+            },
+            required: false,
+          },
+        ],
+      },
+    ],
+    order: [["createdAt", "DESC"]],
+  });
+
+  projects.forEach((userProject) => {
+    const unit = userProject.projectUnitDetail;
+
+    if (!unit) return;
+
     const imageMap = {};
     const audioMap = {};
-    //let videoAtt = null; // keep simple (NOT grouped)
+    const videoAtt = [];
 
-    milestone.attachments?.forEach((att) => {
+    unit.attachments?.forEach((att) => {
       if (!att?.path) return;
 
       const uploadIndex = att.path.indexOf("uploads");
+
       if (uploadIndex === -1) return;
 
       const publicUrl = `${BASE_URL}/${att.path
         .substring(uploadIndex)
         .replace(/\\/g, "/")}`;
 
-      // 👉 format date
       const date = new Date(att.createdAt)
         .toLocaleDateString("en-GB")
         .replace(/\//g, "-");
 
-      // ---------------- IMAGE (GROUPED) ----------------
+      // ---------------- IMAGE ----------------
       if (att.attachmentType === "image") {
-        if (!imageMap[date]) imageMap[date] = [];
+        if (!imageMap[date]) {
+          imageMap[date] = [];
+        }
+
         imageMap[date].push(publicUrl);
       }
 
-      // ---------------- AUDIO (GROUPED) ----------------
+      // ---------------- AUDIO ----------------
       if (att.attachmentType === "audio") {
-        if (!audioMap[date]) audioMap[date] = [];
+        if (!audioMap[date]) {
+          audioMap[date] = [];
+        }
+
         audioMap[date].push(publicUrl);
       }
 
-      // ---------------- VIDEO (SIMPLE) ----------------
-      // if (att.attachmentType === "video" && !videoAtt) {
-      //   videoAtt = publicUrl; // only first video
-      // }
+      // ---------------- VIDEO ----------------
+      if (att.attachmentType === "video") {
+        videoAtt.push(publicUrl);
+      }
     });
 
-    // 👉 convert maps to array format
     const imageAtt = Object.keys(imageMap).map((date) => ({
       date,
       images: imageMap[date],
@@ -416,177 +598,232 @@ projects.forEach((userProject) => {
       audios: audioMap[date],
     }));
 
-    milestone.setDataValue("imageAtt", imageAtt);
-    milestone.setDataValue("audioAtt", audioAtt);
-    //milestone.setDataValue("videoAtt", videoAtt);
+    unit.setDataValue("imageAtt", imageAtt);
+    unit.setDataValue("audioAtt", audioAtt);
+    unit.setDataValue("videoAtt", videoAtt);
 
-    delete milestone.dataValues.attachments;
+    delete unit.dataValues.attachments;
   });
-});
 
-    return  {
-      geoTagged:
-        geoTagged === "true"
-          ? true
-          : geoTagged === "false"
-          ? false
-          : null,
-      status: status || "All",
-      sectorId: sectorId || null,
-      projectUniqueId: projectUniqueId || null,
-      projects,
-    };
+  return {
+    geoTagged:
+      geoTagged === "true"
+        ? true
+        : geoTagged === "false"
+        ? false
+        : null,
+    status: status || "All",
+    sectorId: sectorId || null,
+    projectUniqueId: projectUniqueId || null,
+    yearId: yearId || null,
+    projects,
+  };
 };
 
-const getAllAssignedProjects = async (userId, query, protocol, host) => {
-    const { geoTagged, status, sectorId } = query;
+const getAllAssignedProjects = async (
+  userId,
+  query,
+  protocol,
+  host
+) => {
+  const { geoTagged, status, sectorId } = query;
 
-    const projects = await db.userProjects.findAll({
-        where: {
-            userId,
-            status: {
-                [Op.ne]: "Completed",
-            },
-        },
+  const projects = await db.userProjects.findAll({
+    where: {
+      userId,
+      status: {
+        [Op.ne]: "Completed",
+      },
+    },
+    include: [
+      {
+        model: db.projectUnitDetails,
+        as: "unitDetails", // update alias if needed
+        required: true,
         include: [
-            {
-                model: db.projects,
-                required: true,
-                include: [
-                    {
-                        model: db.projectMilestones,
-                        as: "projectMilestones",
-                        include: {
-                            model: db.attachments,
-                            as: "attachments",
-                        },
-                    },
-                ],
+          {
+            model: db.attachments,
+            as: "attachments",
+            where:{
+            entityType:"PROJECT_UNIT_IMAGE"
             },
+            required: false,
+          },
+          {
+            model: db.projects,
+            as: "project", // update alias if needed
+            required: false,
+          },
         ],
-        order: [["createdAt", "DESC"]],
+      },
+    ],
+    order: [["createdAt", "DESC"]],
+  });
+
+  const BASE_URL = `${protocol}://${host}`;
+
+  projects.forEach((userProject) => {
+    const unit = userProject.projectUnitDetail;
+
+    if (!unit) return;
+
+    const imageAtt = [];
+    const audioAtt = [];
+    const videoAtt = [];
+
+    unit.attachments?.forEach((att) => {
+      if (!att?.path) return;
+
+      const uploadIndex = att.path.indexOf("uploads");
+
+      if (uploadIndex === -1) return;
+
+      const publicUrl = `${BASE_URL}/${att.path
+        .substring(uploadIndex)
+        .replace(/\\/g, "/")}`;
+
+      if (att.attachmentType === "image") {
+        imageAtt.push(publicUrl);
+      }
+
+      if (att.attachmentType === "audio") {
+        audioAtt.push(publicUrl);
+      }
+
+      if (att.attachmentType === "video") {
+        videoAtt.push(publicUrl);
+      }
     });
 
-    const BASE_URL = `${protocol}://${host}`;
+    unit.setDataValue("imageAtt", imageAtt);
+    unit.setDataValue("audioAtt", audioAtt);
+    unit.setDataValue("videoAtt", videoAtt);
 
-    // -----------------------------
-    // Fetch vouchers & their attachments for these projects
-    // -----------------------------
-    const projectIds = projects
-      .map((userProject) => userProject.project && userProject.project.Id)
-      .filter(Boolean);
+    delete unit.dataValues.attachments;
+  });
 
-    // let vouchers = [];
-    // let voucherAttachments = [];
+  return {
+    geoTagged:
+      geoTagged === "true"
+        ? true
+        : geoTagged === "false"
+        ? false
+        : null,
 
-    // if (projectIds.length > 0) {
-    //   vouchers = await db.vouchers.findAll({
-    //     where: {
-    //       projectId: {
-    //         [Op.in]: projectIds,
-    //       },
-    //     },
-    //   });
-
-    //   const voucherIds = vouchers.map((v) => v.Id);
-
-    //   if (voucherIds.length > 0) {
-    //     voucherAttachments = await db.attachments.findAll({
-    //       where: {
-    //         entityId: {
-    //           [Op.in]: voucherIds,
-    //         },
-    //         entityType: "VOUCHER",
-    //       },
-    //     });
-    //   }
-    // }
-
-    // Map: voucherId -> its attachments
-    // const voucherAttachmentsMap = voucherAttachments.reduce((acc, att) => {
-    //   if (!acc[att.entityId]) acc[att.entityId] = [];
-    //   acc[att.entityId].push(att);
-    //   return acc;
-    // }, {});
-
-    projects.forEach((userProject) => {
-        const project = userProject.project;
-
-        // -----------------------------
-        // Map milestone attachments (existing logic)
-        // -----------------------------
-        userProject.project.projectMilestones.forEach((milestone) => {
-            const imageAtt = [];
-            let audioAtt = null;
-            let videoAtt = null;
-
-            if (milestone.attachments?.length) {
-                milestone.attachments.forEach((att) => {
-                    if (!att.path) return;
-
-                    const relativePath = att.path.split("uploads")[1];
-                    const publicUrl = `${BASE_URL}/uploads${relativePath}`;
-
-                    if (att.attachmentType === "image") imageAtt.push(publicUrl);
-                    if (att.attachmentType === "audio" && !audioAtt) audioAtt = publicUrl;
-                    if (att.attachmentType === "video" && !videoAtt) videoAtt = publicUrl;
-                });
-            }
-
-            milestone.dataValues.imageAtt = imageAtt;
-            milestone.dataValues.audioAtt = audioAtt;
-            milestone.dataValues.videoAtt = videoAtt;
-
-            delete milestone.dataValues.attachments;
-        });
-
-        // -----------------------------
-        // Map voucher attachments per project
-        // -----------------------------
-        // if (project) {
-        //   const projectVouchers = vouchers.filter(
-        //     (v) => v.projectId === project.Id
-        //   );
-
-        //   const voucherAttUrls = [];
-
-        //   projectVouchers.forEach((v) => {
-        //     const atts = voucherAttachmentsMap[v.Id] || [];
-
-        //     atts.forEach((att) => {
-        //       if (!att.path) return;
-
-        //       const uploadIndex = att.path.indexOf("uploads");
-        //       if (uploadIndex === -1) return;
-
-        //       const publicUrl = `${BASE_URL}/${att.path
-        //         .substring(uploadIndex)
-        //         .replace(/\\/g, "/")}`;
-        //       voucherAttUrls.push(publicUrl);
-        //     });
-        //   });
-
-        //   // Expose as `voucherAttachments` array on project for mobile UI
-        //   project.dataValues.voucherAttachments = voucherAttUrls;
-        // }
-    });
-
-    return {
-        geoTagged:
-            geoTagged === "true"
-                ? true
-                : geoTagged === "false"
-                    ? false
-                    : null,
-
-        status: status || null,
-        sectorId: sectorId || null,
-        projects: projects || [],
-    };
+    status: status || null,
+    sectorId: sectorId || null,
+    projects: projects || [],
+  };
 };
+
+// const uploadMilestoneFiles = async (files, body,res) => {
+//     const { projectId,milestoneStatus, lat, lng, progress /* milestoneId */ } = body;
+
+//     if (!projectId)
+//       return resNotFound(res, { message: "projectId is required" });
+
+//     if (!files || Object.keys(files).length === 0)
+//       return resNotFound(res, { message: "No files uploaded" });
+
+//     const milestone = await db.projectMilestones.findOne({
+//       where:{
+//       projectId:projectId,
+//       status: "In Progress"
+//       }
+//     })
+//     const attachments = [];
+
+//     // -----------------------------
+//     // Prepare Attachments
+//     // -----------------------------
+//     if (files.image) {
+//       if (!milestone.Id)
+//       return resNotFound(res, { message: "MilestoneId is required" });
+//       files.image.forEach((file) => {
+//         attachments.push({
+//           entityId:milestoneId,
+//           entityType: "image",
+//           attachmentType: "image",
+//           path: file.path,
+//           createdAt: new Date(),
+//           updatedAt: new Date(),
+//         });
+//       });
+//     }
+
+//     if (files.audio?.[0]) {
+//       if (!milestone.Id)
+//       return resNotFound(res, { message: "MilestoneId is required" });
+//       attachments.push({
+//           entityId:milestoneId,
+//           entityType: "audio",
+//           attachmentType: "audio",
+//           path: files.audio?.[0].path,
+//           createdAt: new Date(),
+//           updatedAt: new Date(),
+//       });
+//     }
+
+//     if (files.video?.[0]) {
+//       attachments.push({
+//           entityId:projectId,
+//           entityType: "video",
+//           attachmentType: "video",
+//           path: files.video?.[0].path,
+//           createdAt: new Date(),
+//           updatedAt: new Date(),
+//       });
+//     }
+
+//     // -----------------------------
+//     // Save Attachments
+//     // -----------------------------
+//     let savedAttachments = [];
+
+//     if (attachments.length > 0) {
+//       savedAttachments = await db.attachments.bulkCreate(attachments, {
+//         returning: true,
+//       });
+//     }
+
+//     // -----------------------------
+//     // Update Project (status, lat, lng)
+//     // -----------------------------
+//     const projectUpdateData = {};
+
+//     if (lat) projectUpdateData.lat = lat;
+//     if (lng) projectUpdateData.lng = lng;
+//     // if (projectStatus) projectUpdateData.status = projectStatus;
+
+//     if (Object.keys(projectUpdateData).length > 0) {
+//       await db.projects.update(projectUpdateData, {
+//         where: { Id: projectId },
+//       });
+//     }
+
+//     // -----------------------------
+//     // Update Milestone Progress
+//     // -----------------------------
+//     if (progress !== undefined || milestoneStatus !== undefined) {
+//       await db.projectMilestones.update(
+//         { progress , status:milestoneStatus },
+//         { where: { Id: milestone.Id, projectId } }
+//       );
+//     }
+
+//     // -----------------------------
+//     // Increment Project Visit Count
+//     // -----------------------------
+//     await db.projects.increment("visitCount", {
+//       by: 1,
+//       where: { Id: projectId },
+//     });
+
+//     return savedAttachments;
+// }
 
 const uploadMilestoneFiles = async (files, body,res) => {
-    const { projectId,milestoneStatus, lat, lng, progress /* milestoneId */ } = body;
+    const { projectId,milestoneStatus, lat, lng, progress } = body;
 
     if (!projectId)
       return resNotFound(res, { message: "projectId is required" });
@@ -594,24 +831,16 @@ const uploadMilestoneFiles = async (files, body,res) => {
     if (!files || Object.keys(files).length === 0)
       return resNotFound(res, { message: "No files uploaded" });
 
-    const milestone = await db.projectMilestones.findOne({
-      where:{
-      projectId:projectId,
-      status: "In Progress"
-      }
-    })
     const attachments = [];
 
     // -----------------------------
     // Prepare Attachments
     // -----------------------------
     if (files.image) {
-      if (!milestone.Id)
-      return resNotFound(res, { message: "MilestoneId is required" });
       files.image.forEach((file) => {
         attachments.push({
-          entityId:milestoneId,
-          entityType: "image",
+          entityId:projectId,
+          entityType: "PROJECT_UNIT_IMAGE",
           attachmentType: "image",
           path: file.path,
           createdAt: new Date(),
@@ -621,11 +850,9 @@ const uploadMilestoneFiles = async (files, body,res) => {
     }
 
     if (files.audio?.[0]) {
-      if (!milestone.Id)
-      return resNotFound(res, { message: "MilestoneId is required" });
       attachments.push({
-          entityId:milestoneId,
-          entityType: "audio",
+          entityId:projectId,
+          entityType: "PROJECT_UNIT_AUDIO",
           attachmentType: "audio",
           path: files.audio?.[0].path,
           createdAt: new Date(),
@@ -636,7 +863,7 @@ const uploadMilestoneFiles = async (files, body,res) => {
     if (files.video?.[0]) {
       attachments.push({
           entityId:projectId,
-          entityType: "video",
+          entityType: "PROJECT_UNIT_VIDEO",
           attachmentType: "video",
           path: files.video?.[0].path,
           createdAt: new Date(),
@@ -665,28 +892,18 @@ const uploadMilestoneFiles = async (files, body,res) => {
     // if (projectStatus) projectUpdateData.status = projectStatus;
 
     if (Object.keys(projectUpdateData).length > 0) {
-      await db.projects.update(projectUpdateData, {
+      await db.projectUnitDetails.update(projectUpdateData, {
         where: { Id: projectId },
       });
     }
 
     // -----------------------------
-    // Update Milestone Progress
-    // -----------------------------
-    if (progress !== undefined || milestoneStatus !== undefined) {
-      await db.projectMilestones.update(
-        { progress , status:milestoneStatus },
-        { where: { Id: milestone.Id, projectId } }
-      );
-    }
-
-    // -----------------------------
     // Increment Project Visit Count
     // -----------------------------
-    await db.projects.increment("visitCount", {
-      by: 1,
-      where: { Id: projectId },
-    });
+    // await db.projectUnitDetails.increment("visitCount", {
+    //   by: 1,
+    //   where: { Id: projectId },
+    // });
 
     return savedAttachments;
 }
@@ -698,7 +915,7 @@ const updateProposalLatLng = async (body, res) => {
   if (!lat) return resErrorOccured(res, { message: "Latitude is required" });
   if (!lng) return resErrorOccured(res, { message: "Longitude is required" });
 
-  const project = await db.projects.findOne({ where: { Id: projectId } });
+  const project = await db.projectUnitDetails.findOne({ where: { Id: projectId } });
   if (!project) return resErrorOccured(res, { message: "Project not found" });
 
   await project.update({ lat, lng });

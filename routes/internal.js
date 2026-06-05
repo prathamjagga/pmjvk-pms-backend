@@ -58,7 +58,23 @@ router.post("/projects/batch", verifyServiceKey, async (req, res) => {
           model: db.projectUnitDetails,
           as: "unitDetails",
           attributes: ["Id", "projectId", "blockId"],
-          include: [{ model: db.blocks, as: "block", attributes: ["Id", "name"] }],
+          include: [
+            { model: db.blocks, as: "block", attributes: ["Id", "name"] },
+            {
+              model: db.projectUnitOfficers,
+              as: "officers",
+              required: false,
+              where: { isActive: true },
+              attributes: ["Id", "officerId", "officerType", "isActive"]
+            },
+            {
+              model: db.attachments,
+              as: "attachments",
+              required: false,
+              where: { entityType: "PROJECT_UNIT_IMAGE" },
+              attributes: ["Id", "entityId", "entityType", "attachmentType", "path", "name"]
+            }
+          ],
           separate: true
         }
       ]

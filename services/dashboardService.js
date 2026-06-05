@@ -1,6 +1,19 @@
 "use strict";
 const db = require("../models");
 const { Sequelize } = require("sequelize");
+const redisService = require("../utils/redisService");
+
+const getCacheKey = (prefix, params = {}) => {
+  if (!params || Object.keys(params).length === 0) {
+    return `pms:dashboard:${prefix}:all`;
+  }
+  const sortedParams = Object.keys(params)
+    .sort()
+    .map(key => `${key}:${params[key] ?? ""}`)
+    .join(":");
+  return `pms:dashboard:${prefix}:${sortedParams}`;
+};
+
 
 /**
  * Single dashboard query — runs 3 parallel DB calls:
@@ -1784,20 +1797,33 @@ const getPmjvkBlockCounts = async (filters = {}) => {
   };
 };
 
+const withCaching = (fn, name, ttl = 600) => {
+  return async (...args) => {
+    const params = args[0] || {};
+    const cacheKey = getCacheKey(name, params);
+    const cached = await redisService.get(cacheKey);
+    if (cached) return cached;
+
+    const result = await fn(...args);
+    await redisService.set(cacheKey, result, ttl);
+    return result;
+  };
+};
+
 module.exports = {
-  getDashboard,
-  getFinancialSummary,
-  getProjectTypeStateSummary,
-  getHomepageData,
-  getPmjvkDashboard,
-  getPmjvkDashboardProjectUnitsPaginated,
-  getPmjvkDashboardHeaderData,
-  getPmjvkStatewiseStatusCounts,
-  getPmjvkDistrictwiseStatusCounts,
-  getPmjvkYearwiseStatusCounts,
-  getPmjvkStatewiseAspirationalBlockCounts,
-  getPmjvkStatewiseCentralRelease,
-  getPmjvkStatewiseUtilization,
-  getPmjvkBlockCounts,
+  getDashboard: withCaching(getDashboard, "getDashboard"),
+  getFinancialSummary: withCaching(getFinancialSummary, "getFinancialSummary"),
+  getProjectTypeStateSummary: withCaching(getProjectTypeStateSummary, "getProjectTypeStateSummary"),
+  getHomepageData: withCaching(getHomepageData, "getHomepageData"),
+  getPmjvkDashboard: withCaching(getPmjvkDashboard, "getPmjvkDashboard"),
+  getPmjvkDashboardProjectUnitsPaginated: withCaching(getPmjvkDashboardProjectUnitsPaginated, "getPmjvkDashboardProjectUnitsPaginated"),
+  getPmjvkDashboardHeaderData: withCaching(getPmjvkDashboardHeaderData, "getPmjvkDashboardHeaderData"),
+  getPmjvkStatewiseStatusCounts: withCaching(getPmjvkStatewiseStatusCounts, "getPmjvkStatewiseStatusCounts"),
+  getPmjvkDistrictwiseStatusCounts: withCaching(getPmjvkDistrictwiseStatusCounts, "getPmjvkDistrictwiseStatusCounts"),
+  getPmjvkYearwiseStatusCounts: withCaching(getPmjvkYearwiseStatusCounts, "getPmjvkYearwiseStatusCounts"),
+  getPmjvkStatewiseAspirationalBlockCounts: withCaching(getPmjvkStatewiseAspirationalBlockCounts, "getPmjvkStatewiseAspirationalBlockCounts"),
+  getPmjvkStatewiseCentralRelease: withCaching(getPmjvkStatewiseCentralRelease, "getPmjvkStatewiseCentralRelease"),
+  getPmjvkStatewiseUtilization: withCaching(getPmjvkStatewiseUtilization, "getPmjvkStatewiseUtilization"),
+  getPmjvkBlockCounts: withCaching(getPmjvkBlockCounts, "getPmjvkBlockCounts"),
   VALID_PMJVK_STATUSES,
 };

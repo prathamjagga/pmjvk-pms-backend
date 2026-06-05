@@ -7,6 +7,7 @@ const {
   decryptStringWithPrivateKey,
 } = require("../utils/crypto");
 const userService = require("./userService");
+const path = require("path");
 
 // const getDashboardData = async (req,userId) => {
 
@@ -822,91 +823,100 @@ const getAllAssignedProjects = async (
 //     return savedAttachments;
 // }
 
-const uploadMilestoneFiles = async (files, body,res) => {
-    const { projectId,milestoneStatus, lat, lng, progress } = body;
+const uploadMilestoneFiles = async (files, body, res) => {
+  const { projectId, milestoneStatus, lat, lng, progress } = body;
 
-    if (!projectId)
-      return resNotFound(res, { message: "projectId is required" });
+  if (!projectId)
+    return resNotFound(res, { message: "projectId is required" });
 
-    if (!files || Object.keys(files).length === 0)
-      return resNotFound(res, { message: "No files uploaded" });
+  if (!files || Object.keys(files).length === 0)
+    return resNotFound(res, { message: "No files uploaded" });
 
-    const attachments = [];
+  const attachments = [];
 
-    // -----------------------------
-    // Prepare Attachments
-    // -----------------------------
-    if (files.image) {
-      files.image.forEach((file) => {
-        attachments.push({
-          entityId:projectId,
-          entityType: "PROJECT_UNIT_IMAGE",
-          attachmentType: "image",
-          path: file.path,
-          createdAt: new Date(),
-          updatedAt: new Date(),
-        });
-      });
-    }
+  // Helper to convert absolute path to relative path
+  const getRelativePath = (filePath) => {
+    const normalizedPath = filePath.replace(/\\/g, "/");
+    const uploadsIndex = normalizedPath.indexOf("/uploads");
 
-    if (files.audio?.[0]) {
+    return uploadsIndex !== -1
+      ? normalizedPath.substring(uploadsIndex)
+      : normalizedPath;
+  };
+
+  // -----------------------------
+  // Prepare Image Attachments
+  // -----------------------------
+  if (files.image) {
+    files.image.forEach((file) => {
       attachments.push({
-          entityId:projectId,
-          entityType: "PROJECT_UNIT_AUDIO",
-          attachmentType: "audio",
-          path: files.audio?.[0].path,
-          createdAt: new Date(),
-          updatedAt: new Date(),
+        entityId: projectId,
+        entityType: "PROJECT_UNIT_IMAGE",
+        attachmentType: "image",
+        path: getRelativePath(file.path),
+        createdAt: new Date(),
+        updatedAt: new Date(),
       });
-    }
+    });
+  }
 
-    if (files.video?.[0]) {
-      attachments.push({
-          entityId:projectId,
-          entityType: "PROJECT_UNIT_VIDEO",
-          attachmentType: "video",
-          path: files.video?.[0].path,
-          createdAt: new Date(),
-          updatedAt: new Date(),
-      });
-    }
+  // -----------------------------
+  // Prepare Audio Attachment
+  // -----------------------------
+  if (files.audio?.[0]) {
+    attachments.push({
+      entityId: projectId,
+      entityType: "PROJECT_UNIT_AUDIO",
+      attachmentType: "audio",
+      path: getRelativePath(files.audio[0].path),
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+  }
 
-    // -----------------------------
-    // Save Attachments
-    // -----------------------------
-    let savedAttachments = [];
+  // -----------------------------
+  // Prepare Video Attachment
+  // -----------------------------
+  if (files.video?.[0]) {
+    attachments.push({
+      entityId: projectId,
+      entityType: "PROJECT_UNIT_VIDEO",
+      attachmentType: "video",
+      path: getRelativePath(files.video[0].path),
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+  }
 
-    if (attachments.length > 0) {
-      savedAttachments = await db.attachments.bulkCreate(attachments, {
-        returning: true,
-      });
-    }
+  // -----------------------------
+  // Save Attachments
+  // -----------------------------
+  let savedAttachments = [];
 
-    // -----------------------------
-    // Update Project (status, lat, lng)
-    // -----------------------------
-    const projectUpdateData = {};
+  if (attachments.length > 0) {
+    savedAttachments = await db.attachments.bulkCreate(attachments, {
+      returning: true,
+    });
+  }
 
-    if (lat) projectUpdateData.lat = lat;
-    if (lng) projectUpdateData.lng = lng;
-    // if (projectStatus) projectUpdateData.status = projectStatus;
+  // -----------------------------
+  // Update Project Details
+  // -----------------------------
+  const projectUpdateData = {};
 
-    if (Object.keys(projectUpdateData).length > 0) {
-      await db.projectUnitDetails.update(projectUpdateData, {
-        where: { Id: projectId },
-      });
-    }
+  if (lat) projectUpdateData.lat = lat;
+  if (lng) projectUpdateData.lng = lng;
+  if (milestoneStatus) projectUpdateData.milestoneStatus = milestoneStatus;
+  if (progress) projectUpdateData.progress = progress;
 
-    // -----------------------------
-    // Increment Project Visit Count
-    // -----------------------------
-    // await db.projectUnitDetails.increment("visitCount", {
-    //   by: 1,
-    //   where: { Id: projectId },
-    // });
+  if (Object.keys(projectUpdateData).length > 0) {
+    await db.projectUnitDetails.update(projectUpdateData, {
+      where: { Id: projectId }, // Use 'Id' if that's your actual column name
+    });
+  }
 
-    return savedAttachments;
-}
+  return savedAttachments;
+};
 
 const updateProposalLatLng = async (body, res) => {
   const { projectId, lat, lng } = body;

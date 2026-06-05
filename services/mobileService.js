@@ -835,14 +835,27 @@ const uploadMilestoneFiles = async (files, body, res) => {
   const attachments = [];
 
   // Helper to convert absolute path to relative path
-  const getRelativePath = (filePath) => {
-    const normalizedPath = filePath.replace(/\\/g, "/");
-    const uploadsIndex = normalizedPath.indexOf("/uploads/pms");
+ const getRelativePath = (filePath) => {
+  const normalizedPath = filePath.replace(/\\/g, "/");
 
-    return uploadsIndex !== -1
-      ? normalizedPath.substring(uploadsIndex)
-      : normalizedPath;
-  };
+  const uploadsIndex = normalizedPath.indexOf("/uploads");
+
+  if (uploadsIndex === -1) {
+    return normalizedPath;
+  }
+
+  let relativePath = normalizedPath.substring(uploadsIndex);
+
+  // Ensure path starts with /uploads/pms
+  if (!relativePath.startsWith("/uploads/pms")) {
+    relativePath = relativePath.replace(
+      "/uploads",
+      "/uploads/pms"
+    );
+  }
+
+  return relativePath;
+};
 
   // -----------------------------
   // Prepare Image Attachments

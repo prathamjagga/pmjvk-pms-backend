@@ -1,6 +1,23 @@
 const db = require("../models");
 const projects = db.projects;
 const { generateProjectUniqueId } = require("../utils/projectUniqueId");
+const redisService = require("../utils/redisService");
+
+async function invalidateProjectCache(projectId) {
+  try {
+    if (projectId) {
+      await redisService.del(`pms:project:detail:${projectId}`);
+      await redisService.del(`fms:project:${projectId}`);
+      await redisService.delPattern(`fms:project_voucher:${projectId}`);
+    }
+    await redisService.delPattern("pms:project:list:*");
+    await redisService.delPattern("pms:project:incomplete:*");
+    await redisService.delPattern("fms:project:*");
+    await redisService.delPattern("fms:project_voucher:*");
+  } catch (err) {
+    console.error("Failed to invalidate project cache:", err.message);
+  }
+}
 const userService = require("./userService");
 const { Op } = db.Sequelize;
 
@@ -152,8 +169,15 @@ const getProjectList = async (
   stateName = null,
   stateId = null,
   billDate = null,
-  amount = null
+  amount = null,
+  bypassCache = "false"
 ) => {
+  const cacheKey = `pms:project:list:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${billDate || ""}:${amount || ""}`;
+  let cached = null;
+  if (bypassCache !== "true") {
+    cached = await redisService.get(cacheKey);
+  }
+  if (cached) return cached;
   const pageNum = Math.max(1, parseInt(page, 10) || 1);
   const limitNum = Math.max(1, parseInt(limit, 10) || 100);
   const offset = (pageNum - 1) * limitNum;
@@ -337,13 +361,15 @@ const getProjectList = async (
     };
   });
 
-  return {
+  const result = {
     data,
     page: pageNum,
     limit: limitNum,
     total: count,
     totalPages: Math.ceil(count / limitNum),
   };
+  await redisService.set(cacheKey, result, 600);
+  return result;
 };
 
 const getProjectListV2 = async (
@@ -524,6 +550,9 @@ const getProjectListV2 = async (
 };
 
 const getIncompleteProjectsByStateId = async (stateId) => {
+  const cacheKey = `pms:project:incomplete:${stateId || "all"}`;
+  const cached = await redisService.get(cacheKey);
+  if (cached) return cached;
   const where = {
     status: {
       [db.Sequelize.Op.notIn]: ['Complete', 'Completed']
@@ -582,7 +611,7 @@ const getIncompleteProjectsByStateId = async (stateId) => {
   });
 
   // Transform to match the requested output format
-  return rows.map((project) => ({
+  const result = rows.map((project) => ({
     Id: project.Id,
     projectName: project.getDataValue("projectName"),
     stateName: project.district?.state?.name || null,
@@ -591,6 +620,8 @@ const getIncompleteProjectsByStateId = async (stateId) => {
     blockName: project.getDataValue("blockName"),
     projectUniqueId: project.projectUniqueId,
   }));
+  await redisService.set(cacheKey, result, 600);
+  return result;
 };
 
 const getMilestoneList = async ({
@@ -1067,6 +1098,7 @@ const saveProjectSection = async (projectId, section, payload, actorId) => {
     }
 
     await transaction.commit();
+    await invalidateProjectCache(projectId);
     return { Id: projectId, section };
   } catch (error) {
     await transaction.rollback();
@@ -1112,6 +1144,7 @@ const createProjectDocument = async (payload, actorId) => {
     );
 
     await transaction.commit();
+    await invalidateProjectCache(projectId);
     return createdDocument;
   } catch (error) {
     await transaction.rollback();
@@ -1140,6 +1173,7 @@ const initProject = async (actorId) => {
     );
 
     await transaction.commit();
+    await invalidateProjectCache(project.Id);
     return { Id: project.Id };
   } catch (error) {
     await transaction.rollback();
@@ -1224,6 +1258,7 @@ const assignProjectUnitOfficer = async ({
     });
 
     await transaction.commit();
+    await invalidateProjectCache();
     return assignments;
   } catch (error) {
     await transaction.rollback();
@@ -1478,6 +1513,10 @@ const getProjectUnitAssignmentGroups = async (projectId) => {
 };
 
 const getProjectById = async (projectId) => {
+  const cacheKey = `pms:project:detail:${projectId}`;
+  const cached = await redisService.get(cacheKey);
+  if (cached) return cached;
+
   // Always include all relations when fetching single project
   const include = [
     ALLOWED_INCLUDES.projectMilestones,
@@ -1507,7 +1546,9 @@ const getProjectById = async (projectId) => {
     result.dataValues.attachments = projectAttachments;
   }
 
-  return result;
+  const plainResult = result ? (result.get ? result.get({ plain: true }) : result) : null;
+  await redisService.set(cacheKey, plainResult, 600);
+  return plainResult;
 };
 
 module.exports = {

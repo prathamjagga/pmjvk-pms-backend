@@ -34,6 +34,7 @@ const getProjectList = async (req, res) => {
       stateId,
       billDate,
       amount,
+      bypassCache = "false",
     } = req.query;
     const projects = await projectService.getProjectList(
       search,
@@ -43,7 +44,8 @@ const getProjectList = async (req, res) => {
       stateName,
       stateId,
       billDate,
-      amount
+      amount,
+      bypassCache
     );
     return resFound(res, projects);
   } catch (error) {

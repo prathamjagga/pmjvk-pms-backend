@@ -22,6 +22,27 @@ async function invalidateProjectCache(projectId) {
     console.error("Failed to invalidate project cache:", err.message);
   }
 }
+
+async function getSimilarStateIds(stateId) {
+  if (!stateId) return [];
+  const state = await db.states.findByPk(stateId);
+  if (!state) return [stateId];
+  
+  const originalName = state.name.toLowerCase().trim();
+  const words = originalName.replace(/&/g, 'and').split(/[\s_-]+/).filter(w => w.length > 2 && w !== 'and' && w !== 'the' && w !== 'islands');
+  
+  if (words.length === 0) return [stateId];
+  
+  const allStates = await db.states.findAll({ attributes: ['Id', 'name'], raw: true });
+  
+  const matchedIds = allStates.filter(s => {
+    const sName = s.name.toLowerCase();
+    return words.some(word => sName.includes(word));
+  }).map(s => s.Id);
+  
+  return matchedIds.length > 0 ? matchedIds : [stateId];
+}
+
 const userService = require("./userService");
 const { Op } = db.Sequelize;
 
@@ -265,7 +286,8 @@ const getProjectList = async (
   }
 
   if (stateId) {
-    where.stateId = stateId;
+    const similarStateIds = await getSimilarStateIds(stateId);
+    where.stateId = { [db.Sequelize.Op.in]: similarStateIds };
   }
 
   // only show approved projects (upstream fix) - support NULL for local DB
@@ -452,7 +474,8 @@ const getProjectListV2 = async (
     where[db.Sequelize.Op.and] = andConditions;
   }
   if (stateId) {
-    where.stateId = stateId;
+    const similarStateIds = await getSimilarStateIds(stateId);
+    where.stateId = { [db.Sequelize.Op.in]: similarStateIds };
   }
 
   if (allowedCreatorRoleIds.length > 0) {
@@ -576,7 +599,8 @@ const getIncompleteProjectsByStateId = async (stateId) => {
   };
 
   if (stateId) {
-    where.stateId = stateId;
+    const similarStateIds = await getSimilarStateIds(stateId);
+    where.stateId = { [db.Sequelize.Op.in]: similarStateIds };
   }
 
   const rows = await projects.findAll({
@@ -666,7 +690,8 @@ const getMilestoneList = async ({
 
   // Filters via project table
   if (stateId) {
-    projectWhere.stateId = stateId;
+    const similarStateIds = await getSimilarStateIds(stateId);
+    projectWhere.stateId = { [db.Sequelize.Op.in]: similarStateIds };
   }
   if (districtId) {
     projectWhere.districtId = districtId;

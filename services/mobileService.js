@@ -945,10 +945,65 @@ const updateProposalLatLng = async (body, res) => {
 
   return { success: true }; // ← flag
 };
+
+const projectsNotVisited = async (userId) => {
+  const query = `
+  SELECT DISTINCT pud."Id"
+  FROM "userProjects" up
+  INNER JOIN "projectUnitDetails" pud
+    ON pud."Id" = up."projectId"
+  LEFT JOIN (
+      SELECT
+          a."entityId" AS "projectUnitDetailsId",
+          MAX(a."createdAt") AS "lastVisit"
+      FROM attachments a
+      WHERE a."entityType" = 'PROJECT_UNIT_IMAGE'
+      GROUP BY a."entityId"
+  ) visits
+      ON visits."projectUnitDetailsId" = up."projectId"
+  WHERE up."userId" = :userId
+    AND (
+        visits."lastVisit" IS NULL
+        OR visits."lastVisit" < NOW() - INTERVAL '3 months'
+    )
+`;
+
+const projectIds = await db.sequelize.query(query, {
+  replacements: { userId },
+  type: db.Sequelize.QueryTypes.SELECT,
+});
+
+const projects = await db.projectUnitDetails.findAll({
+  where: {
+    Id: projectIds.map((p) => p.Id),
+  },
+  include: [
+    {
+      model: db.projects,
+      as:"project"
+    },
+    {
+      model: db.attachments,
+      as:"attachments",
+      required: false,
+      where: {
+        entityType: "PROJECT_UNIT_IMAGE",
+      },
+    },
+  ],
+});
+
+return {
+  count: projects.length,
+  projects,
+};
+};
+
 module.exports = {
     getDashboardData,
     getProjectsByStatus,
     getAllAssignedProjects,
     uploadMilestoneFiles,
-    updateProposalLatLng
+    updateProposalLatLng,
+    projectsNotVisited
 };

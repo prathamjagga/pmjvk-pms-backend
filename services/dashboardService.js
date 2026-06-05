@@ -1280,7 +1280,7 @@ const listQuery = `
               )
               FROM attachments att
               WHERE att."entityId" = pud."Id"
-                AND att."entityType" = 'PROJECT_UNIT'
+                AND att."entityType" = 'PROJECT_UNIT_IMAGE'
             ),
             '[]'::json
           )

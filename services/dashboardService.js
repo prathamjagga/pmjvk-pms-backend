@@ -275,6 +275,9 @@ const getPmjvkOverdueCondition = (alias = "p") =>
 const getPmjvkNUnitsExpr = (alias = "p") =>
   `COALESCE(${alias}."nUnits", 0)::numeric`;
 
+const getPmjvkDroppedUnitsExpr = (alias = "p") =>
+  `COALESCE(${alias}."droppedUnitsNumber", 0)::numeric`;
+
 const getPmjvkTotalCostExpr = (alias = "pfd") =>
   `COALESCE(${alias}."totalProjectCost", 0)::numeric`;
 
@@ -901,12 +904,14 @@ const getPmjvkDashboard = async (filters = {}) => {
   });
 
   const nUnitsExpr = getPmjvkNUnitsExpr("p");
+  const droppedUnitsExpr = getPmjvkDroppedUnitsExpr("p");
   const totalCostExpr = getPmjvkTotalCostExpr("pfd");
 
   let query = `
     SELECT 
       COUNT(p."Id") AS "totalProjects",
       COALESCE(SUM(${nUnitsExpr}), 0) AS "totalUnits",
+      COALESCE(SUM(${droppedUnitsExpr}), 0) AS "totalDroppedUnits",
       COALESCE(SUM(CASE WHEN p."pqProjectTypeId" IS NOT NULL AND p."pqProjectTypeId" <> '22' THEN ${nUnitsExpr} ELSE 0 END), 0) AS "infraUnits",
       COALESCE(SUM(CASE WHEN p."pqProjectTypeId" = '22' THEN ${nUnitsExpr} ELSE 0 END), 0) AS "nonInfraUnits",
       COALESCE(SUM(${totalCostExpr}), 0) AS "totalProjectCostSum",
@@ -1094,6 +1099,7 @@ const getPmjvkDashboard = async (filters = {}) => {
   return {
     totalProjects: allProjectsCount,
     totalUnits: Number(summary?.totalUnits || 0),
+    totalDroppedUnits: Number(summary?.totalDroppedUnits || 0),
     infraUnits: Number(summary?.infraUnits || 0),
     nonInfraUnits: Number(summary?.nonInfraUnits || 0),
     totalProjectCostSum: Number(summary?.totalProjectCostSum || 0),

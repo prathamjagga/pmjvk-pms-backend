@@ -131,10 +131,12 @@ const getDashboardData = async (req, userId) => {
   include: [
     {
       model: db.projectUnitDetails,
+      as:"unitDetails",
       required: true,
       include: [
         {
           model: db.projects,
+          as:"project",
           required: true,
           where: {
             isProposal: true,
@@ -162,6 +164,7 @@ const getDashboardData = async (req, userId) => {
     include: [
       {
         model: db.projectUnitDetails,
+        as:"unitDetails",
         required: true,
         where: {
           lat: { [Op.ne]: null },
@@ -175,7 +178,8 @@ const getDashboardData = async (req, userId) => {
     where: { userId },
     include: [
       {
-        model: db.projectUnitDetails,
+       model: db.projectUnitDetails,
+        as:"unitDetails",
         required: true,
         where: {
           [Op.or]: [{ lat: null }, { lng: null }],
@@ -194,6 +198,7 @@ const getDashboardData = async (req, userId) => {
           a."entityId" AS "projectUnitDetailsId",
           MAX(a."createdAt") AS "lastVisit"
       FROM attachments a
+      WHERE a."entityType" = 'PROJECT_UNIT_IMAGE'
       GROUP BY a."entityId"
   ) visits
     ON visits."projectUnitDetailsId" = up."projectId"
@@ -511,7 +516,7 @@ const getProjectsByStatus = async (userId, query, protocol, host) => {
     include: [
       {
         model: db.projectUnitDetails,
-        as: "projectUnitDetail", // adjust alias if different
+        as: "unitDetails", // adjust alias if different
         required: true,
         where: unitWhere,
         include: [
@@ -524,6 +529,9 @@ const getProjectsByStatus = async (userId, query, protocol, host) => {
           {
             model: db.attachments,
             as: "attachments", // adjust alias if different
+            where:{
+              entityType:"PROJECT_UNIT_IMAGE"
+            },
             required: false,
           },
         ],
@@ -630,12 +638,15 @@ const getAllAssignedProjects = async (
     include: [
       {
         model: db.projectUnitDetails,
-        as: "projectUnitDetail", // update alias if needed
+        as: "unitDetails", // update alias if needed
         required: true,
         include: [
           {
             model: db.attachments,
             as: "attachments",
+            where:{
+            entityType:"PROJECT_UNIT_IMAGE"
+            },
             required: false,
           },
           {
@@ -829,7 +840,7 @@ const uploadMilestoneFiles = async (files, body,res) => {
       files.image.forEach((file) => {
         attachments.push({
           entityId:projectId,
-          entityType: "image",
+          entityType: "PROJECT_UNIT_IMAGE",
           attachmentType: "image",
           path: file.path,
           createdAt: new Date(),
@@ -841,7 +852,7 @@ const uploadMilestoneFiles = async (files, body,res) => {
     if (files.audio?.[0]) {
       attachments.push({
           entityId:projectId,
-          entityType: "audio",
+          entityType: "PROJECT_UNIT_AUDIO",
           attachmentType: "audio",
           path: files.audio?.[0].path,
           createdAt: new Date(),
@@ -852,7 +863,7 @@ const uploadMilestoneFiles = async (files, body,res) => {
     if (files.video?.[0]) {
       attachments.push({
           entityId:projectId,
-          entityType: "video",
+          entityType: "PROJECT_UNIT_VIDEO",
           attachmentType: "video",
           path: files.video?.[0].path,
           createdAt: new Date(),
@@ -889,10 +900,10 @@ const uploadMilestoneFiles = async (files, body,res) => {
     // -----------------------------
     // Increment Project Visit Count
     // -----------------------------
-    await db.projectUnitDetails.increment("visitCount", {
-      by: 1,
-      where: { Id: projectId },
-    });
+    // await db.projectUnitDetails.increment("visitCount", {
+    //   by: 1,
+    //   where: { Id: projectId },
+    // });
 
     return savedAttachments;
 }

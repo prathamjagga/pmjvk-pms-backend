@@ -1,5 +1,6 @@
 const projectService = require("../services/projectService");
 const db = require("../models");
+const redisService = require("../utils/redisService");
 
 const {
   resServerError,
@@ -34,6 +35,7 @@ const getProjectList = async (req, res) => {
       stateId,
       billDate,
       amount,
+      bypassCache = "false",
     } = req.query;
     const projects = await projectService.getProjectList(
       search,
@@ -43,7 +45,8 @@ const getProjectList = async (req, res) => {
       stateName,
       stateId,
       billDate,
-      amount
+      amount,
+      bypassCache
     );
     return resFound(res, projects);
   } catch (error) {
@@ -85,6 +88,12 @@ const getProjectFinancialInfo = async (req, res) => {
     const { project_id } = req.query;
     if (!project_id) {
       return resReqError(res, "Project ID is required in query params");
+    }
+
+    const cacheKey = `pms:project:financial_info:${project_id}`;
+    const cached = await redisService.get(cacheKey);
+    if (cached) {
+      return resFound(res, cached);
     }
 
     const project = await db.projects.findByPk(project_id, {
@@ -177,6 +186,7 @@ const getProjectFinancialInfo = async (req, res) => {
       sharingRatio: sharingRatioStr
     };
 
+    await redisService.set(cacheKey, data, 600);
     return resFound(res, data);
 
   } catch (error) {

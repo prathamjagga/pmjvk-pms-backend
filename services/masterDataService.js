@@ -1,4 +1,5 @@
 const db = require("../models");
+const redisService = require("../utils/redisService");
 
 const getAllSectors = async () => {
   const result = await db.sectors.findAll({
@@ -107,21 +108,35 @@ const getAllRoles = async () => {
   });
 };
 
+const withMasterDataCaching = (fn, name) => {
+  return async (...args) => {
+    const keyParts = args.map(arg => arg ?? "").join(":");
+    const cacheKey = `pms:master:${name}${keyParts ? ":" + keyParts : ""}`;
+    
+    const cached = await redisService.get(cacheKey);
+    if (cached) return cached;
+
+    const result = await fn(...args);
+    await redisService.set(cacheKey, result, 3600); // 1 hour TTL
+    return result;
+  };
+};
+
 module.exports = {
-  getAllSectors,
-  getAllProjectSchemes,
-  getAllProjectTypes,
-  getAllProjectSubTypes,
-  getAllPromoterTypes,
-  getAllTenderTypes,
-  getAllTenderStatuses,
-  getAllAreaTypes,
-  getAllStates,
-  getAllDistricts,
-  getAllBlocks,
-  getAllFinancialYears,
-  getAllOrganizationTypes,
-  getAllLineMinisteries,
-  getAllLandAreaUnits,
-  getAllRoles
+  getAllSectors: withMasterDataCaching(getAllSectors, "sectors"),
+  getAllProjectSchemes: withMasterDataCaching(getAllProjectSchemes, "project_schemes"),
+  getAllProjectTypes: withMasterDataCaching(getAllProjectTypes, "project_types"),
+  getAllProjectSubTypes: withMasterDataCaching(getAllProjectSubTypes, "project_sub_types"),
+  getAllPromoterTypes: withMasterDataCaching(getAllPromoterTypes, "promoter_types"),
+  getAllTenderTypes: withMasterDataCaching(getAllTenderTypes, "tender_types"),
+  getAllTenderStatuses: withMasterDataCaching(getAllTenderStatuses, "tender_statuses"),
+  getAllAreaTypes: withMasterDataCaching(getAllAreaTypes, "area_types"),
+  getAllStates: withMasterDataCaching(getAllStates, "states"),
+  getAllDistricts: withMasterDataCaching(getAllDistricts, "districts"),
+  getAllBlocks: withMasterDataCaching(getAllBlocks, "blocks"),
+  getAllFinancialYears: withMasterDataCaching(getAllFinancialYears, "financial_years"),
+  getAllOrganizationTypes: withMasterDataCaching(getAllOrganizationTypes, "organization_types"),
+  getAllLineMinisteries: withMasterDataCaching(getAllLineMinisteries, "line_ministries"),
+  getAllLandAreaUnits: withMasterDataCaching(getAllLandAreaUnits, "land_area_units"),
+  getAllRoles: withMasterDataCaching(getAllRoles, "roles")
 };

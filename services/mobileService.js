@@ -837,7 +837,7 @@ const uploadMilestoneFiles = async (files, body, res) => {
   // Helper to convert absolute path to relative path
   const getRelativePath = (filePath) => {
     const normalizedPath = filePath.replace(/\\/g, "/");
-    const uploadsIndex = normalizedPath.indexOf("/uploads");
+    const uploadsIndex = normalizedPath.indexOf("/uploads/pms");
 
     return uploadsIndex !== -1
       ? normalizedPath.substring(uploadsIndex)

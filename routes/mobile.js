@@ -10,7 +10,10 @@ const {
 
 routes.get("/dashboard",authMiddleware,mobileController.getDashboard);
 routes.get("/getProjectByStatus",authMiddleware,mobileController.getProjectsByStatus);
+routes.get("/getProjectNotVisited",authMiddleware,mobileController.projectsNotVisitedFor3Months);
+routes.get("/getAllAssignedProjects",authMiddleware,mobileController.getAllAssignedProjects);
 routes.get("/getAllAssignedProjects",authMiddleware,mobileController.getAllAssignedProjects);
 routes.post("/uploadMilestoneFiles", getMulterUpload(), mobileController.uploadMilestoneFiles);
 routes.post("/updateLatLng", authMiddleware, mobileController.updateLatLng);
+
 module.exports = routes;

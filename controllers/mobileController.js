@@ -20,6 +20,20 @@ const getDashboard = async (req, res) => {
   }
 };
 
+const projectsNotVisitedFor3Months = async (req, res) => {
+  try {
+    const userId = req?.user?.userId;
+    if (!userId) return resReqError(res, "User not authenticated");
+
+    const data = await mobileService.projectsNotVisited(userId);
+    return resFound(res, data);
+
+  } catch (error) {
+    console.error(error);
+    return resServerError(res, error);
+  }
+};
+
 const getProjectsByStatus = async (req, res) => {
   try {
     const userId = req?.user?.userId;
@@ -123,4 +137,4 @@ const updateLatLng = async (req, res) => {
   }
 };
 
-module.exports = { getDashboard, getProjectsByStatus, getAllAssignedProjects, uploadMilestoneFiles,updateLatLng };
+module.exports = { getDashboard, getProjectsByStatus, getAllAssignedProjects, uploadMilestoneFiles,updateLatLng,projectsNotVisitedFor3Months };

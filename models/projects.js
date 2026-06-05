@@ -259,6 +259,19 @@ module.exports = (sequelize, DataTypes) => {
       createdByRole: DataTypes.STRING(15),
       createdByDistrict: DataTypes.STRING(15),
       createdByState: DataTypes.STRING(15),
+
+      approvalPipeline: DataTypes.JSON,
+      currentLevelIndex: {
+        type: DataTypes.INTEGER,
+        allowNull: false,
+        defaultValue: 0,
+      },
+      currentLevelStatus: {
+        type: DataTypes.STRING(50),
+        allowNull: true,
+        defaultValue: "DRAFT",
+      },
+      priorityString: DataTypes.STRING(30),
     },
     {
       sequelize,

@@ -26,6 +26,44 @@ const PROJECT_UNIT_OFFICER_TYPES = {
   FIELD_OFFICER: "FIELD_OFFICER",
 };
 
+const ALLOWED_INIT_CREATOR_ROLES = [
+  "District",
+  "State",
+  "CGO",
+  "Implementing Agency",
+];
+
+const ALLOWED_SUBMIT_ROLES = ["District", "Implementing Agency"];
+
+const APPROVAL_PIPELINE_TEMPLATES = {
+  District: [
+    ["District"],
+    ["State"],
+    ["Ministry", "SC", "EC"],
+    ["Line Ministry"],
+    ["Ministry", "SC", "EC"],
+  ],
+  "Implementing Agency": [
+    ["Implementing Agency"],
+    ["State"],
+    ["Ministry", "SC", "EC"],
+    ["Line Ministry"],
+    ["Ministry", "SC", "EC"],
+  ],
+  State: [
+    ["State"],
+    ["Ministry", "SC", "EC"],
+    ["Line Ministry"],
+    ["Ministry", "SC", "EC"],
+  ],
+  CGO: [
+    ["CGO"],
+    ["Ministry", "SC", "EC"],
+    ["Line Ministry"],
+    ["Ministry", "SC", "EC"],
+  ],
+};
+
 const PROJECT_UNIT_OFFICER_TYPE_VALUES = Object.values(PROJECT_UNIT_OFFICER_TYPES);
 const PROJECT_UNIT_ASSIGN_FILTERS = {
   ALL: "ALL",
@@ -1078,14 +1116,34 @@ const createProjectDocument = async (payload, actorId) => {
   }
 };
 
+const resolveCreatorRoleKey = (role) => {
+  if (!role?.name) return null;
+  if (ALLOWED_INIT_CREATOR_ROLES.includes(role.name)) {
+    return role.name;
+  }
+  return null;
+};
+
 const initProject = async (actorId) => {
   const transaction = await db.sequelize.transaction();
 
   try {
     const user = await db.users.findByPk(actorId, {
       attributes: ["Id", "roleId", "districtId", "stateId"],
+      include: [{ model: db.roles, as: "role", attributes: ["Id", "name"] }],
       transaction,
     });
+
+    const creatorRoleKey = resolveCreatorRoleKey(user?.role);
+    if (!creatorRoleKey) {
+      const error = new Error(
+        "Only District, State, CGO, or Implementing Agency roles can initialize a project"
+      );
+      error.statusCode = 403;
+      throw error;
+    }
+
+    const approvalPipeline = APPROVAL_PIPELINE_TEMPLATES[creatorRoleKey];
 
     const project = await projects.create(
       {
@@ -1094,6 +1152,9 @@ const initProject = async (actorId) => {
         createdByRole: user?.roleId || null,
         createdByDistrict: user?.districtId || null,
         createdByState: user?.stateId || null,
+        approvalPipeline,
+        currentLevelIndex: 0,
+        currentLevelStatus: "DRAFT",
       },
       { transaction }
     );
@@ -1104,7 +1165,67 @@ const initProject = async (actorId) => {
     await transaction.rollback();
     throw error;
   }
-}
+};
+
+const submitProject = async (projectId, actorId) => {
+  const user = await db.users.findByPk(actorId, {
+    attributes: ["Id"],
+    include: [{ model: db.roles, as: "role", attributes: ["name"] }],
+  });
+
+  if (!ALLOWED_SUBMIT_ROLES.includes(user?.role?.name)) {
+    const error = new Error(
+      "Only District or Implementing Agency roles can submit a project"
+    );
+    error.statusCode = 403;
+    throw error;
+  }
+
+  const project = await projects.findByPk(projectId, {
+    attributes: ["Id", "approvalPipeline", "currentLevelIndex"],
+  });
+  if (!project) {
+    const error = new Error("Project not found");
+    error.statusCode = 404;
+    throw error;
+  }
+
+  const pipeline = project.approvalPipeline;
+  const levelIndex = project.currentLevelIndex ?? 0;
+  const currentLevelRoles = Array.isArray(pipeline?.[levelIndex])
+    ? pipeline[levelIndex]
+    : [];
+
+  if (!currentLevelRoles.includes(user.role.name)) {
+    const error = new Error(
+      "Project is not at your approval level"
+    );
+    error.statusCode = 403;
+    throw error;
+  }
+
+  const nextLevelIndex = levelIndex + 1;
+  if (!Array.isArray(pipeline) || nextLevelIndex >= pipeline.length) {
+    const error = new Error("Project cannot be submitted beyond the final approval level");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  await projects.update(
+    {
+      currentLevelIndex: nextLevelIndex,
+      currentLevelStatus: "PENDING_REVIEW",
+      updatedBy: actorId,
+    },
+    { where: { Id: projectId } }
+  );
+
+  return {
+    Id: projectId,
+    currentLevelIndex: nextLevelIndex,
+    currentLevelStatus: "PENDING_REVIEW",
+  };
+};
 
 const assignProjectUnitOfficer = async ({
   projectUnitDetailIds,
@@ -1446,6 +1567,7 @@ module.exports = {
   saveProjectSection,
   createProjectDocument,
   initProject,
+  submitProject,
   getProjectList,
   getProjectListV2,
   getProjectDynamicFields,

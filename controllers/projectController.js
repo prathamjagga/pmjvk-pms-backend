@@ -285,6 +285,40 @@ const initProject = async (req, res) => {
     const created = await projectService.initProject(userId);
     return resDocCreated(res, created);
   } catch (error) {
+    if (error.statusCode === 403) {
+      return res.status(403).json({
+        status: "error",
+        message: error.message,
+      });
+    }
+    return resServerError(res, error);
+  }
+};
+
+const submitProject = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    if (!id) {
+      return resReqError(res, "Project ID is required");
+    }
+
+    const userId = resolveActorId(req);
+    const result = await projectService.submitProject(id, userId);
+    return resDocUpdated(res, result);
+  } catch (error) {
+    if (error.statusCode === 403) {
+      return res.status(403).json({
+        status: "error",
+        message: error.message,
+      });
+    }
+    if (error.statusCode === 404) {
+      return resNotFound(res, error.message);
+    }
+    if (error.statusCode === 400) {
+      return resReqError(res, error.message);
+    }
     return resServerError(res, error);
   }
 };
@@ -437,6 +471,7 @@ module.exports = {
   saveProjectSection,
   createProjectDocument,
   initProject,
+  submitProject,
   getProjectList,
   getProjectListV2,
   getProjectDynamicFields,

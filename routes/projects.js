@@ -30,6 +30,11 @@ routes.post(
   checkPermission("project-onboarding", "create_project"),
   projectController.initProject
 );
+routes.post(
+  "/:id/submit",
+  checkPermission("project-onboarding", "edit_project"),
+  projectController.submitProject
+);
 routes.get(
   "/dynamic-fields",
   checkPermission("project-onboarding", "view_projects_onboarding"),

@@ -268,7 +268,6 @@ const getProjectList = async (
   fieldOfficerAssigned = null,
   includeProjectAssignments = "false"
 ) => {
-  bypassCache = "true"
   const shouldIncludeAssignments = includeProjectAssignments === "true";
   const cacheKey = `pms:project:list:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${billDate || ""}:${amount || ""}:${fieldOfficerAssigned ?? ""}:${includeProjectAssignments}`;
   let cached = null;

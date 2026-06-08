@@ -60,6 +60,14 @@ module.exports = (sequelize, DataTypes) => {
         foreignKey: "stateId",
         as: "state",
       });
+      projects.belongsTo(models.projectBatches, {
+        foreignKey: "batchId",
+        as: "batch",
+      });
+      projects.hasMany(models.projectApprovalLogs, {
+        foreignKey: "projectId",
+        as: "approvalLogs",
+      });
       projects.belongsTo(models.sectors, {
         foreignKey: "sectorId",
         as: "sector",
@@ -152,6 +160,7 @@ module.exports = (sequelize, DataTypes) => {
 
       // Dates and duration
       projectStartDate: DataTypes.DATEONLY,
+      projectEndDate: DataTypes.DATEONLY,
       expectedCompletionDate: DataTypes.DATEONLY,
 
       // Booleans / flags
@@ -187,6 +196,7 @@ module.exports = (sequelize, DataTypes) => {
 
       // JSON data
       monthlyProgressJson: DataTypes.JSON,
+      otherInfoJson: DataTypes.JSON,
 
       // New columns from Dashboard requirements
       ec_number: DataTypes.STRING,
@@ -272,6 +282,13 @@ module.exports = (sequelize, DataTypes) => {
         defaultValue: "DRAFT",
       },
       priorityString: DataTypes.STRING(30),
+      batchId: DataTypes.STRING(15),
+      lastRemark: DataTypes.TEXT,
+      financialPlanningEnabled: {
+        type: DataTypes.BOOLEAN,
+        allowNull: false,
+        defaultValue: false,
+      },
     },
     {
       sequelize,

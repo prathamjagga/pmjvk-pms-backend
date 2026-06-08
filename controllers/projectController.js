@@ -304,8 +304,123 @@ const submitProject = async (req, res) => {
     }
 
     const userId = resolveActorId(req);
-    const result = await projectService.submitProject(id, userId);
+    const result = await projectService.submitProject(
+      id,
+      userId,
+      req.body?.remarks
+    );
     return resDocUpdated(res, result);
+  } catch (error) {
+    if (error.statusCode === 403) {
+      return res.status(403).json({
+        status: "error",
+        message: error.message,
+      });
+    }
+    if (error.statusCode === 404) {
+      return resNotFound(res, error.message);
+    }
+    if (error.statusCode === 400) {
+      return resReqError(res, error.message);
+    }
+    return resServerError(res, error);
+  }
+};
+
+const approveOrRejectProject = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    if (!id) {
+      return resReqError(res, "Project ID is required");
+    }
+
+    const userId = resolveActorId(req);
+    const result = await projectService.approveOrRejectProject(
+      id,
+      req.body || {},
+      userId
+    );
+    return resDocUpdated(res, result);
+  } catch (error) {
+    if (error.statusCode === 403) {
+      return res.status(403).json({
+        status: "error",
+        message: error.message,
+      });
+    }
+    if (error.statusCode === 404) {
+      return resNotFound(res, error.message);
+    }
+    if (error.statusCode === 400) {
+      return resReqError(res, error.message);
+    }
+    return resServerError(res, error);
+  }
+};
+
+const sendForFinancialPlanning = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    if (!id) {
+      return resReqError(res, "Project ID is required");
+    }
+
+    const userId = resolveActorId(req);
+    const result = await projectService.sendForFinancialPlanning(
+      id,
+      userId,
+      req.body?.remarks
+    );
+    return resDocUpdated(res, result);
+  } catch (error) {
+    if (error.statusCode === 403) {
+      return res.status(403).json({
+        status: "error",
+        message: error.message,
+      });
+    }
+    if (error.statusCode === 404) {
+      return resNotFound(res, error.message);
+    }
+    if (error.statusCode === 400) {
+      return resReqError(res, error.message);
+    }
+    return resServerError(res, error);
+  }
+};
+
+const saveFinancialPlanning = async (req, res) => {
+  try {
+    const userId = resolveActorId(req);
+    const result = await projectService.saveFinancialPlanning(
+      req.body || {},
+      userId
+    );
+    return resDocUpdated(res, result);
+  } catch (error) {
+    if (error.statusCode === 403) {
+      return res.status(403).json({
+        status: "error",
+        message: error.message,
+      });
+    }
+    if (error.statusCode === 404) {
+      return resNotFound(res, error.message);
+    }
+    if (error.statusCode === 400) {
+      return resReqError(res, error.message);
+    }
+    return resServerError(res, error);
+  }
+};
+
+const submitProjectBatch = async (req, res) => {
+  try {
+    const userId = resolveActorId(req);
+    const result = await projectService.submitProjectBatch(req.body || {}, userId);
+    return resDocCreated(res, result);
   } catch (error) {
     if (error.statusCode === 403) {
       return res.status(403).json({
@@ -472,6 +587,10 @@ module.exports = {
   createProjectDocument,
   initProject,
   submitProject,
+  approveOrRejectProject,
+  sendForFinancialPlanning,
+  saveFinancialPlanning,
+  submitProjectBatch,
   getProjectList,
   getProjectListV2,
   getProjectDynamicFields,

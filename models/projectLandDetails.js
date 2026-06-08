@@ -46,6 +46,9 @@ module.exports = (sequelize, DataTypes) => {
       rightOfWayAvl: DataTypes.DECIMAL(20, 4),
       scheduledStartDate: DataTypes.DATEONLY,
       actualStartDate: DataTypes.DATEONLY,
+      landOwnedBy: DataTypes.STRING(100),
+      isFreeFromEncumrance: DataTypes.BOOLEAN,
+      isDisputedLand: DataTypes.BOOLEAN,
 
       // Audit
       createdBy: DataTypes.STRING(15),

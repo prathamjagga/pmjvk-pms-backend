@@ -71,6 +71,7 @@ module.exports = (sequelize, DataTypes) => {
       maxEligibleAmt: DataTypes.DECIMAL(20, 4),
       totalCost: DataTypes.DECIMAL(20, 4),
       total_uc_pending: DataTypes.SMALLINT,
+      financialPlanning: DataTypes.JSON,
 
       // Audit
       createdBy: DataTypes.STRING(15),

@@ -1,24 +1,25 @@
 const db = require("../models");
 const projects = db.projects;
 const { generateProjectUniqueId } = require("../utils/projectUniqueId");
+const { genrateUUI } = require("../utils/generateUniqueId");
 const { Op } = db.Sequelize;
 
 const ROLE_PROJECT_VISIBILITY = {
-  "Ministry Admin": ["State Agency", "UT"],
+  "Ministry Admin": ["State Agency", "District Agency", "Implementing Agency", "CGO( Central Government Organization)"],
   "State Agency": ["District Agency", "District", "IA", "State Agency"],
-  UT: ["District Agency", "District", "IA", "UT"],
-  "District Agency": ["District Agency", "District"],
-  District: ["District Agency", "District"],
-  IA: ["IA"],
+  "District Agency": ["District Agency"],
+  "Implementing Agency": ["Implementing Agency"],
+  "Line Ministry": ["State Agency", "District Agency", "Implementing Agency", "CGO( Central Government Organization)"],
+  "CGO( Central Government Organization)": ["CGO( Central Government Organization)"],
 };
 
 const ROLE_ADDITIONAL_SCOPE = {
   "Ministry Admin": [],
-  "State Agency": ["state"],
-  UT: ["state"],
-  "District Agency": ["district"],
-  District: ["district"],
-  IA: ["district"],
+  "State Agency": ["same_state"],
+  "District Agency": ["same_district"],
+  "Implementing Agency": ["same_district"],
+  "Line Ministry": [],
+  "CGO( Central Government Organization)": ["same_creator"],
 };
 
 const PROJECT_UNIT_OFFICER_TYPES = {
@@ -27,40 +28,95 @@ const PROJECT_UNIT_OFFICER_TYPES = {
 };
 
 const ALLOWED_INIT_CREATOR_ROLES = [
-  "District",
-  "State",
-  "CGO",
+  "District Agency",
+  "State Agency",
+  "CGO( Central Government Organization)",
   "Implementing Agency",
 ];
 
-const ALLOWED_SUBMIT_ROLES = ["District", "Implementing Agency"];
+const ALLOWED_SUBMIT_ROLES = [
+  "District Agency",
+  "Implementing Agency",
+  "Line Ministry",
+  "Ministry Admin",
+];
+const ALLOWED_BATCH_SUBMIT_ROLES = ["CGO( Central Government Organization)", "State Agency"];
+const ALLOWED_APPROVE_REJECT_ROLES = ["Line Ministry", "Ministry Admin"];
+const ALLOWED_SAVE_FINANCIAL_PLANNING_ROLES = ["State", "CGO( Central Government Organization)"];
+const APPROVE_REJECT_ACTIONS = ["APPROVED", "REJECTED"];
+
+const getCurrentFinancialYearStart = () => {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = now.getMonth();
+  return month >= 3 ? year : year - 1;
+};
+
+const formatBatchSequenceNumber = (existingBatchCount) =>
+  String(existingBatchCount + 1).padStart(4, "0");
+
+const buildBatchSlug = (stateShortName, financialYearStart, sequenceNumber) =>
+  `${stateShortName}-${financialYearStart}-${sequenceNumber}`;
+
+const buildLastRemarkUpdate = (remarks) =>
+  remarks !== undefined ? { lastRemark: remarks } : {};
+
+const recordProjectApprovalChange = async ({
+  projectId,
+  action,
+  levelIndex,
+  previousStatus,
+  newStatus,
+  remarks,
+  actorId,
+  actorRoleId = null,
+  batchId = null,
+  transaction = null,
+}) => {
+  await db.projectApprovalLogs.create(
+    {
+      projectId,
+      action,
+      levelIndex,
+      previousStatus,
+      newStatus,
+      remarks: remarks ?? null,
+      actorId,
+      actorRoleId,
+      batchId,
+      createdBy: actorId,
+      updatedBy: actorId,
+    },
+    { transaction }
+  );
+};
 
 const APPROVAL_PIPELINE_TEMPLATES = {
-  District: [
-    ["District"],
-    ["State"],
-    ["Ministry", "SC", "EC"],
+  "District Agency": [
+    ["District Agency"],
+    ["State Agency"],
+    ["Ministry Admin", "SC", "EC"],
     ["Line Ministry"],
-    ["Ministry", "SC", "EC"],
+    ["Ministry Admin", "SC", "EC"],
   ],
   "Implementing Agency": [
     ["Implementing Agency"],
-    ["State"],
-    ["Ministry", "SC", "EC"],
+    ["State Agency"],
+    ["Ministry Admin", "SC", "EC"],
     ["Line Ministry"],
-    ["Ministry", "SC", "EC"],
+    ["Ministry Admin", "SC", "EC"],
   ],
-  State: [
-    ["State"],
-    ["Ministry", "SC", "EC"],
+  "State Agency": [
+    ["State Agency"],
+    ["Ministry Admin", "SC", "EC"],
     ["Line Ministry"],
-    ["Ministry", "SC", "EC"],
+    ["Ministry Admin", "SC", "EC"],
   ],
-  CGO: [
-    ["CGO"],
-    ["Ministry", "SC", "EC"],
+  "CGO( Central Government Organization)": [
+    ["CGO( Central Government Organization)"],
+    ["Ministry Admin", "SC", "EC"],
     ["Line Ministry"],
-    ["Ministry", "SC", "EC"],
+    ["Ministry Admin", "SC", "EC"],
   ],
 };
 
@@ -420,6 +476,9 @@ const getProjectListV2 = async (
   }
   if (additionalScopeChecks.includes("district")) {
     where.createdByDistrict = currentUser.districtId || null;
+  }
+  if (additionalScopeChecks.includes("same_creator")) {
+    where.createdBy = currentUser.Id;
   }
 
   andConditions.push(
@@ -825,6 +884,88 @@ const upsertEntityAttachments = async (
   }
 };
 
+const bulkCreateEntityDocuments = async (
+  entityId,
+  entityType,
+  documentItems,
+  actorId,
+  transaction
+) => {
+  const items = Array.isArray(documentItems) ? documentItems : [];
+  if (items.length === 0) return;
+
+  const documentRows = items.map((document) => ({
+    Id: genrateUUI(),
+    documentType: document.documentType ?? null,
+    signerName: document.signerName ?? null,
+    signerDesignation: document.signerDesignation ?? null,
+    entityType,
+    entityId,
+  }));
+
+  await db.documents.bulkCreate(documentRows, { transaction });
+
+  const attachmentRows = [];
+  items.forEach((document, index) => {
+    const documentId = documentRows[index]?.Id;
+    if (!documentId || !Array.isArray(document.attachments)) return;
+
+    for (const attachment of document.attachments) {
+      attachmentRows.push({
+        Id: genrateUUI(),
+        entityId: documentId,
+        entityType: "DOCUMENT",
+        attachmentType: attachment.attachmentType ?? null,
+        name: attachment.name ?? null,
+        path: attachment.path,
+        createdBy: actorId,
+        updatedBy: actorId,
+      });
+    }
+  });
+
+  if (attachmentRows.length > 0) {
+    await db.attachments.bulkCreate(attachmentRows, { transaction });
+  }
+};
+
+const replaceEntityDocuments = async (
+  entityId,
+  entityType,
+  documentItems,
+  actorId,
+  transaction
+) => {
+  const existingDocs = await db.documents.findAll({
+    where: { entityId, entityType },
+    attributes: ["Id"],
+    transaction,
+  });
+  const existingDocIds = existingDocs.map((doc) => doc.Id);
+
+  if (existingDocIds.length > 0) {
+    await db.attachments.destroy({
+      where: {
+        entityId: { [Op.in]: existingDocIds },
+        entityType: "DOCUMENT",
+      },
+      transaction,
+    });
+    await db.documents.destroy({
+      where: { Id: { [Op.in]: existingDocIds } },
+      transaction,
+    });
+  }
+
+  await bulkCreateEntityDocuments(
+    entityId,
+    entityType,
+    documentItems,
+    actorId,
+    transaction
+  );
+};
+
 const maybeRegenerateProjectUniqueId = async (
   project,
   { districtId, sectorId, baseFinancialYearId },
@@ -872,7 +1013,7 @@ const saveProjectOverviewSection = async (project, payload, actorId, transaction
   const {
     unitDetails,
     beneficiaryDetail,
-    // otherInfoJson — column pending on projects
+    otherInfoJson,
     ...projectFields
   } = payload;
 
@@ -886,6 +1027,7 @@ const saveProjectOverviewSection = async (project, payload, actorId, transaction
     beneficiaryDetail: beneficiaryDetail,
     likelyNumberOfBeneficaries: projectFields.likelyNumberOfBeneficaries,
     likelyNumberOfEmployeementGenerated: projectFields.likelyNumberOfEmployeementGenerated,
+    otherInfoJson,
     updatedBy: actorId,
   });
 
@@ -930,15 +1072,15 @@ const saveFinancialAndPlanningSection = async (
     stateSupport,
     isLandAvailable,
     isLandInPossession,
-    // landOwnedBy — column pending
+    landOwnedBy,
     landArea,
     landAreaUnitId,
     landRemAcqPercent,
     likelyDatePendingLandAcq,
-    // isFreeFromEncumrance — column pending
-    // isDisputedLand — column pending
+    isFreeFromEncumrance,
+    isDisputedLand,
     projectStartDate,
-    // projectEndDate — column pending on projects
+    projectEndDate,
     milestoneDetails,
     attachments,
   } = payload;
@@ -960,10 +1102,13 @@ const saveFinancialAndPlanningSection = async (
   const landFields = pickDefined({
     isLandAvailable,
     isLandInPossession,
+    landOwnedBy,
     landArea,
     landAreaUnitId,
     landRemAcqPercent,
     likelyDatePendingLandAcq,
+    isFreeFromEncumrance,
+    isDisputedLand,
   });
   await upsertOneToOneByProject(
     db.projectLandDetails,
@@ -975,6 +1120,7 @@ const saveFinancialAndPlanningSection = async (
 
   const projectUpdate = pickDefined({
     projectStartDate,
+    projectEndDate,
     updatedBy: actorId,
   });
 
@@ -1012,13 +1158,29 @@ const saveDocumentsAndContactSection = async (
   actorId,
   transaction
 ) => {
-  // documents — ignored until implemented
+  const {
+    documents,
+    contactPersonName,
+    contactPersonEmail,
+    contactPhone,
+    contactPersonDesignation,
+  } = payload;
+
+  if (documents !== undefined) {
+    await replaceEntityDocuments(
+      project.Id,
+      "PROJECT",
+      documents,
+      actorId,
+      transaction
+    );
+  }
 
   const contactFields = pickDefined({
-    contactPersonName: payload.contactPersonName,
-    contactPersonEmail: payload.contactPersonEmail,
-    contactPhone: payload.contactPhone,
-    contactPersonDesignation: payload.contactPersonDesignation,
+    contactPersonName,
+    contactPersonEmail,
+    contactPhone,
+    contactPersonDesignation,
   });
 
   await upsertOneToOneByProject(
@@ -1159,6 +1321,15 @@ const initProject = async (actorId) => {
       { transaction }
     );
 
+    await db.projectFinancialDetails.create(
+      {
+        projectId: project.Id,
+        createdBy: actorId,
+        updatedBy: actorId,
+      },
+      { transaction }
+    );
+
     await transaction.commit();
     return { Id: project.Id };
   } catch (error) {
@@ -1167,22 +1338,134 @@ const initProject = async (actorId) => {
   }
 };
 
-const submitProject = async (projectId, actorId) => {
+const submitProject = async (projectId, actorId, remarks) => {
+  const transaction = await db.sequelize.transaction();
+
+  try {
+    const user = await db.users.findByPk(actorId, {
+      attributes: ["Id", "roleId"],
+      include: [{ model: db.roles, as: "role", attributes: ["name", "Id"] }],
+      transaction,
+    });
+
+    if (!ALLOWED_SUBMIT_ROLES.includes(user?.role?.name)) {
+      const error = new Error(
+        "Only District, Implementing Agency, Line Ministry, or Ministry roles can submit a project"
+      );
+      error.statusCode = 403;
+      throw error;
+    }
+
+    const project = await projects.findByPk(projectId, {
+      attributes: [
+        "Id",
+        "approvalPipeline",
+        "currentLevelIndex",
+        "currentLevelStatus",
+      ],
+      transaction,
+    });
+    if (!project) {
+      const error = new Error("Project not found");
+      error.statusCode = 404;
+      throw error;
+    }
+
+    const pipeline = project.approvalPipeline;
+    const levelIndex = project.currentLevelIndex ?? 0;
+    const previousStatus = project.currentLevelStatus;
+    const currentLevelRoles = Array.isArray(pipeline?.[levelIndex])
+      ? pipeline[levelIndex]
+      : [];
+
+    if (!currentLevelRoles.includes(user.role.name)) {
+      const error = new Error(
+        "Project is not at your approval level"
+      );
+      error.statusCode = 403;
+      throw error;
+    }
+
+    const nextLevelIndex = levelIndex + 1;
+    if (!Array.isArray(pipeline) || nextLevelIndex >= pipeline.length) {
+      const error = new Error(
+        "Project cannot be submitted beyond the final approval level"
+      );
+      error.statusCode = 400;
+      throw error;
+    }
+
+    await projects.update(
+      {
+        currentLevelIndex: nextLevelIndex,
+        currentLevelStatus: "PENDING_REVIEW",
+        updatedBy: actorId,
+        ...buildLastRemarkUpdate(remarks),
+      },
+      { where: { Id: projectId }, transaction }
+    );
+
+    await recordProjectApprovalChange({
+      projectId,
+      action: "SUBMIT",
+      levelIndex,
+      previousStatus,
+      newStatus: "PENDING_REVIEW",
+      remarks,
+      actorId,
+      actorRoleId: user.roleId ?? user.role?.Id ?? null,
+      transaction,
+    });
+
+    await transaction.commit();
+
+    return {
+      Id: projectId,
+      currentLevelIndex: nextLevelIndex,
+      currentLevelStatus: "PENDING_REVIEW",
+    };
+  } catch (error) {
+    await transaction.rollback();
+    throw error;
+  }
+};
+
+const approveOrRejectProject = async (
+  projectId,
+  payload,
+  actorId,
+  transaction = null
+) => {
+  const { action, remarks } = payload || {};
+
+  if (!APPROVE_REJECT_ACTIONS.includes(action)) {
+    const error = new Error('action must be "APPROVED" or "REJECTED"');
+    error.statusCode = 400;
+    throw error;
+  }
+
   const user = await db.users.findByPk(actorId, {
-    attributes: ["Id"],
-    include: [{ model: db.roles, as: "role", attributes: ["name"] }],
+    attributes: ["Id", "roleId"],
+    include: [{ model: db.roles, as: "role", attributes: ["name", "Id"] }],
+    transaction,
   });
 
-  if (!ALLOWED_SUBMIT_ROLES.includes(user?.role?.name)) {
+  if (!ALLOWED_APPROVE_REJECT_ROLES.includes(user?.role?.name)) {
     const error = new Error(
-      "Only District or Implementing Agency roles can submit a project"
+      "Only Line Ministry or Ministry roles can approve or reject a project"
     );
     error.statusCode = 403;
     throw error;
   }
 
   const project = await projects.findByPk(projectId, {
-    attributes: ["Id", "approvalPipeline", "currentLevelIndex"],
+    attributes: [
+      "Id",
+      "approvalPipeline",
+      "currentLevelIndex",
+      "currentLevelStatus",
+    ],
+    transaction,
   });
   if (!project) {
     const error = new Error("Project not found");
@@ -1192,39 +1475,351 @@ const submitProject = async (projectId, actorId) => {
 
   const pipeline = project.approvalPipeline;
   const levelIndex = project.currentLevelIndex ?? 0;
+  const previousStatus = project.currentLevelStatus;
   const currentLevelRoles = Array.isArray(pipeline?.[levelIndex])
     ? pipeline[levelIndex]
     : [];
 
   if (!currentLevelRoles.includes(user.role.name)) {
-    const error = new Error(
-      "Project is not at your approval level"
-    );
+    const error = new Error("Project is not at your approval level");
     error.statusCode = 403;
-    throw error;
-  }
-
-  const nextLevelIndex = levelIndex + 1;
-  if (!Array.isArray(pipeline) || nextLevelIndex >= pipeline.length) {
-    const error = new Error("Project cannot be submitted beyond the final approval level");
-    error.statusCode = 400;
     throw error;
   }
 
   await projects.update(
     {
-      currentLevelIndex: nextLevelIndex,
-      currentLevelStatus: "PENDING_REVIEW",
+      currentLevelStatus: action,
       updatedBy: actorId,
+      ...buildLastRemarkUpdate(remarks),
     },
-    { where: { Id: projectId } }
+    { where: { Id: projectId }, transaction }
   );
+
+  await recordProjectApprovalChange({
+    projectId,
+    action,
+    levelIndex,
+    previousStatus,
+    newStatus: action,
+    remarks,
+    actorId,
+    actorRoleId: user.roleId ?? user.role?.Id ?? null,
+    transaction,
+  });
 
   return {
     Id: projectId,
-    currentLevelIndex: nextLevelIndex,
-    currentLevelStatus: "PENDING_REVIEW",
+    currentLevelIndex: levelIndex,
+    currentLevelStatus: action,
   };
+};
+
+const sendForFinancialPlanning = async (projectId, actorId, remarks) => {
+  const transaction = await db.sequelize.transaction();
+
+  try {
+    const approveResult = await approveOrRejectProject(
+      projectId,
+      { action: "APPROVED", remarks },
+      actorId,
+      transaction
+    );
+
+    await projects.update(
+      {
+        financialPlanningEnabled: true,
+        updatedBy: actorId,
+      },
+      { where: { Id: projectId }, transaction }
+    );
+
+    await transaction.commit();
+
+    return {
+      ...approveResult,
+      financialPlanningEnabled: true,
+    };
+  } catch (error) {
+    await transaction.rollback();
+    throw error;
+  }
+};
+
+const saveFinancialPlanning = async (payload, actorId) => {
+  const { projectId, financialPlanning } = payload || {};
+
+  if (!projectId) {
+    const error = new Error("projectId is required");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  if (financialPlanning === undefined) {
+    const error = new Error("financialPlanning is required");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const user = await db.users.findByPk(actorId, {
+    attributes: ["Id"],
+    include: [{ model: db.roles, as: "role", attributes: ["name"] }],
+  });
+
+  if (!ALLOWED_SAVE_FINANCIAL_PLANNING_ROLES.includes(user?.role?.name)) {
+    const error = new Error(
+      "Only State or CGO roles can save financial planning"
+    );
+    error.statusCode = 403;
+    throw error;
+  }
+
+  const project = await projects.findByPk(projectId, {
+    attributes: ["Id", "financialPlanningEnabled"],
+  });
+  if (!project) {
+    const error = new Error("Project not found");
+    error.statusCode = 404;
+    throw error;
+  }
+
+  if (!project.financialPlanningEnabled) {
+    const error = new Error(
+      "Financial planning is not enabled for this project"
+    );
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const financialDetails = await db.projectFinancialDetails.findOne({
+    where: { projectId },
+    attributes: ["Id"],
+  });
+  if (!financialDetails) {
+    const error = new Error("Project financial details not found");
+    error.statusCode = 404;
+    throw error;
+  }
+
+  await db.projectFinancialDetails.update(
+    {
+      financialPlanning,
+      updatedBy: actorId,
+    },
+    { where: { Id: financialDetails.Id } }
+  );
+
+  return {
+    projectId,
+    financialPlanning,
+  };
+};
+
+const submitProjectBatch = async (payload, actorId) => {
+  const transaction = await db.sequelize.transaction();
+
+  try {
+    const { projects: projectItems = [], documents: documentItems = [], remarks } =
+      payload || {};
+
+    if (!Array.isArray(projectItems) || projectItems.length === 0) {
+      const error = new Error("At least one project is required");
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const projectIds = projectItems.map((item) => item?.Id).filter(Boolean);
+    if (projectIds.length !== projectItems.length) {
+      const error = new Error("Each project must include an Id");
+      error.statusCode = 400;
+      throw error;
+    }
+
+    if (new Set(projectIds).size !== projectIds.length) {
+      const error = new Error("Duplicate project Ids are not allowed");
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const priorityByProjectId = new Map(
+      projectItems.map((item) => [item.Id, item.priorityString ?? null])
+    );
+
+    const user = await db.users.findByPk(actorId, {
+      attributes: ["Id", "stateId", "roleId"],
+      include: [{ model: db.roles, as: "role", attributes: ["name", "Id"] }],
+      transaction,
+    });
+
+    const roleName = user?.role?.name;
+    if (!ALLOWED_BATCH_SUBMIT_ROLES.includes(roleName)) {
+      const error = new Error(
+        "Only CGO or State roles can submit projects as a batch"
+      );
+      error.statusCode = 403;
+      throw error;
+    }
+
+    if (!user?.stateId) {
+      const error = new Error("Actor stateId is required to create a batch");
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const dbProjects = await projects.findAll({
+      where: { Id: { [Op.in]: projectIds } },
+      attributes: [
+        "Id",
+        "approvalPipeline",
+        "currentLevelIndex",
+        "currentLevelStatus",
+      ],
+      transaction,
+    });
+
+    if (dbProjects.length !== projectIds.length) {
+      const error = new Error("One or more projects were not found");
+      error.statusCode = 404;
+      throw error;
+    }
+
+    for (const project of dbProjects) {
+      const pipeline = project.approvalPipeline;
+      const levelIndex = project.currentLevelIndex ?? 0;
+      const currentLevelRoles = Array.isArray(pipeline?.[levelIndex])
+        ? pipeline[levelIndex]
+        : [];
+
+      if (!currentLevelRoles.includes(roleName)) {
+        const error = new Error(
+          "One or more projects are not at your approval level"
+        );
+        error.statusCode = 403;
+        throw error;
+      }
+
+      const nextLevelIndex = levelIndex + 1;
+      if (!Array.isArray(pipeline) || nextLevelIndex >= pipeline.length) {
+        const error = new Error(
+          "One or more projects cannot be submitted beyond the final approval level"
+        );
+        error.statusCode = 400;
+        throw error;
+      }
+    }
+
+    const state = await db.states.findByPk(user.stateId, {
+      attributes: ["Id", "shortName"],
+      transaction,
+    });
+
+    if (!state) {
+      const error = new Error("Actor state not found");
+      error.statusCode = 404;
+      throw error;
+    }
+
+    if (!state.shortName) {
+      const error = new Error("State short name is required to create a batch");
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const financialYearStart = getCurrentFinancialYearStart();
+    const existingBatchCount = await db.projectBatches.count({
+      where: {
+        stateId: user.stateId,
+        financialYearStart,
+      },
+      transaction,
+    });
+    const sequenceNumber = formatBatchSequenceNumber(existingBatchCount);
+    const slug = buildBatchSlug(
+      state.shortName,
+      financialYearStart,
+      sequenceNumber
+    );
+
+    const batch = await db.projectBatches.create(
+      {
+        stateId: user.stateId,
+        financialYearStart,
+        slug,
+      },
+      { transaction }
+    );
+
+    const projectUpdateRows = dbProjects.map((project) => {
+      const levelIndex = project.currentLevelIndex ?? 0;
+      return {
+        Id: project.Id,
+        batchId: batch.Id,
+        priorityString: priorityByProjectId.get(project.Id),
+        currentLevelIndex: levelIndex + 1,
+        currentLevelStatus: "PENDING_REVIEW",
+        updatedBy: actorId,
+      };
+    });
+
+    await Promise.all(
+      projectUpdateRows.map((row) =>
+        projects.update(
+          {
+            batchId: row.batchId,
+            priorityString: row.priorityString,
+            currentLevelIndex: row.currentLevelIndex,
+            currentLevelStatus: row.currentLevelStatus,
+            updatedBy: row.updatedBy,
+            ...buildLastRemarkUpdate(remarks),
+          },
+          { where: { Id: row.Id }, transaction }
+        )
+      )
+    );
+
+    const actorRoleId = user.roleId ?? user.role?.Id ?? null;
+    await db.projectApprovalLogs.bulkCreate(
+      dbProjects.map((project) => {
+        const levelIndex = project.currentLevelIndex ?? 0;
+        return {
+          Id: genrateUUI(),
+          projectId: project.Id,
+          action: "BATCH_SUBMIT",
+          levelIndex,
+          previousStatus: project.currentLevelStatus,
+          newStatus: "PENDING_REVIEW",
+          remarks: remarks ?? null,
+          actorId,
+          actorRoleId,
+          batchId: batch.Id,
+          createdBy: actorId,
+          updatedBy: actorId,
+        };
+      }),
+      { transaction }
+    );
+
+    await bulkCreateEntityDocuments(
+      batch.Id,
+      "PROJECT_BATCH",
+      documentItems,
+      actorId,
+      transaction
+    );
+
+    await transaction.commit();
+
+    return {
+      Id: batch.Id,
+      slug: batch.slug,
+      stateId: batch.stateId,
+      financialYearStart: batch.financialYearStart,
+      projectIds,
+      documentCount: Array.isArray(documentItems) ? documentItems.length : 0,
+    };
+  } catch (error) {
+    await transaction.rollback();
+    throw error;
+  }
 };
 
 const assignProjectUnitOfficer = async ({
@@ -1568,6 +2163,10 @@ module.exports = {
   createProjectDocument,
   initProject,
   submitProject,
+  approveOrRejectProject,
+  sendForFinancialPlanning,
+  saveFinancialPlanning,
+  submitProjectBatch,
   getProjectList,
   getProjectListV2,
   getProjectDynamicFields,

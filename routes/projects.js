@@ -31,9 +31,29 @@ routes.post(
   projectController.initProject
 );
 routes.post(
+  "/submit-batch",
+  checkPermission("project-onboarding", "edit_project"),
+  projectController.submitProjectBatch
+);
+routes.post(
+  "/save-financial-planning",
+  checkPermission("project-onboarding", "edit_project"),
+  projectController.saveFinancialPlanning
+);
+routes.post(
   "/:id/submit",
   checkPermission("project-onboarding", "edit_project"),
   projectController.submitProject
+);
+routes.post(
+  "/:id/approve-or-reject",
+  checkPermission("project-onboarding", "edit_project"),
+  projectController.approveOrRejectProject
+);
+routes.post(
+  "/:id/send-for-financial-planning",
+  checkPermission("project-onboarding", "edit_project"),
+  projectController.sendForFinancialPlanning
 );
 routes.get(
   "/dynamic-fields",

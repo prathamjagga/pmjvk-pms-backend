@@ -75,6 +75,18 @@ routes.get(
 );
 
 routes.post("/unit-officers/assign", projectController.assignProjectUnitOfficer);
+routes.post(
+  "/assign-field-officer",
+  projectController.assignFieldOfficer
+);
+routes.post(
+  "/edit-field-officer",
+  projectController.editFieldOfficer
+);
+routes.get(
+  "/project-assignments",
+  projectController.getProjectAssignments
+);
 routes.get("/units-with-officers", projectController.getProjectUnitsWithOfficers);
 routes.get(
   "/project-units-assignment-groups",

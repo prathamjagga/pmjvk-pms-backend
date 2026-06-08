@@ -110,6 +110,7 @@ const PROJECT_UNIT_OFFICER_TYPES = {
 };
 
 const PROJECT_UNIT_OFFICER_TYPE_VALUES = Object.values(PROJECT_UNIT_OFFICER_TYPES);
+const FIELD_OFFICER_ROLE_NAME = "Field Officer";
 const PROJECT_UNIT_ASSIGN_FILTERS = {
   ALL: "ALL",
   DISTRICT_OFFICER_UNASSIGNED: "DISTRICT_OFFICER_UNASSIGNED",
@@ -201,9 +202,10 @@ const getProjectList = async (
   stateId = null,
   billDate = null,
   amount = null,
-  bypassCache = "false"
+  bypassCache = "false",
+  fieldOfficerAssigned = null
 ) => {
-  const cacheKey = `pms:project:list:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${billDate || ""}:${amount || ""}`;
+  const cacheKey = `pms:project:list:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${billDate || ""}:${amount || ""}:${fieldOfficerAssigned ?? ""}`;
   let cached = null;
   if (bypassCache !== "true") {
     cached = await redisService.get(cacheKey);
@@ -296,6 +298,34 @@ const getProjectList = async (
       `("projects"."refStatusId" = 1 OR "projects"."refStatusId" IS NULL)`
     )
   );
+
+  if (fieldOfficerAssigned === "1" || fieldOfficerAssigned === 1) {
+    andConditions.push(
+      db.sequelize.literal(`
+        EXISTS (
+          SELECT 1
+          FROM "userProjects" up
+          INNER JOIN "users" u ON u."Id" = up."userId"
+          INNER JOIN "roles" r ON r."Id" = u."roleId"
+          WHERE up."projectId" = "projects"."Id"
+            AND r."name" = '${FIELD_OFFICER_ROLE_NAME}'
+        )
+      `)
+    );
+  } else if (fieldOfficerAssigned === "0" || fieldOfficerAssigned === 0) {
+    andConditions.push(
+      db.sequelize.literal(`
+        NOT EXISTS (
+          SELECT 1
+          FROM "userProjects" up
+          INNER JOIN "users" u ON u."Id" = up."userId"
+          INNER JOIN "roles" r ON r."Id" = u."roleId"
+          WHERE up."projectId" = "projects"."Id"
+            AND r."name" = '${FIELD_OFFICER_ROLE_NAME}'
+        )
+      `)
+    );
+  }
 
 
   if (andConditions.length > 0) {
@@ -1307,6 +1337,311 @@ const assignProjectUnitOfficer = async ({
   }
 };
 
+const assignFieldOfficer = async ({ projectIds, userId, remarks }) => {
+  const ids = Array.isArray(projectIds)
+    ? [...new Set(projectIds.filter(Boolean))]
+    : [];
+
+  if (ids.length === 0) {
+    const error = new Error("projectIds must be a non-empty array");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  if (!userId) {
+    const error = new Error("userId is required");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const transaction = await db.sequelize.transaction();
+
+  try {
+    const user = await db.users.findByPk(userId, {
+      attributes: ["Id"],
+      include: [{ model: db.roles, as: "role", attributes: ["name"] }],
+      transaction,
+    });
+
+    if (!user) {
+      const error = new Error("User not found");
+      error.statusCode = 404;
+      throw error;
+    }
+
+    if (user.role?.name !== FIELD_OFFICER_ROLE_NAME) {
+      const error = new Error("User must have the Field Officer role");
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const foundProjects = await projects.findAll({
+      where: { Id: { [Op.in]: ids } },
+      attributes: ["Id"],
+      transaction,
+    });
+
+    if (foundProjects.length !== ids.length) {
+      const foundIds = new Set(foundProjects.map((project) => project.Id));
+      const missingIds = ids.filter((id) => !foundIds.has(id));
+      const error = new Error(
+        `Project not found for Id(s): ${missingIds.join(", ")}`
+      );
+      error.statusCode = 404;
+      throw error;
+    }
+
+    // Check if any of the projects already has a Field Officer assigned
+    const existingFieldOfficerAssignments = await db.userProjects.findAll({
+      where: {
+        projectId: { [Op.in]: ids },
+      },
+      include: [
+        {
+          model: db.users,
+          attributes: ["Id"],
+          include: [
+            { model: db.roles, as: "role", attributes: ["name"] },
+          ],
+        },
+      ],
+      transaction,
+    });
+
+    const projectIdsWithFieldOfficer = [
+      ...new Set(
+        existingFieldOfficerAssignments
+          .filter((row) => row.user?.role?.name === FIELD_OFFICER_ROLE_NAME)
+          .map((row) => row.projectId)
+      ),
+    ];
+
+    if (projectIdsWithFieldOfficer.length > 0) {
+      const error = new Error(
+        `Field Officer is already assigned for projectId(s): ${projectIdsWithFieldOfficer.join(
+          ", "
+        )}`
+      );
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const existingAssignmentsForUser = await db.userProjects.findAll({
+      where: {
+        userId,
+        projectId: { [Op.in]: ids },
+      },
+      attributes: ["projectId"],
+      transaction,
+    });
+    const existingProjectIdsForUser = new Set(
+      existingAssignmentsForUser.map((row) => row.projectId)
+    );
+
+    const projectIdsToCreate = ids.filter(
+      (id) => !existingProjectIdsForUser.has(id)
+    );
+    let created = [];
+
+    if (projectIdsToCreate.length > 0) {
+      created = await db.userProjects.bulkCreate(
+        projectIdsToCreate.map((projectId) => ({
+          userId,
+          projectId,
+          status: "ASSIGNED",
+          remarks: remarks ?? null,
+        })),
+        { transaction, returning: true }
+      );
+    }
+
+    await transaction.commit();
+
+    return {
+      userId,
+      createdCount: created.length,
+      skippedCount: ids.length - created.length,
+      assignments: created,
+    };
+  } catch (error) {
+    await transaction.rollback();
+    throw error;
+  }
+};
+
+const editFieldOfficer = async ({ projectId, userId, remarks }) => {
+  if (!projectId) {
+    const error = new Error("projectId is required");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  if (!userId) {
+    const error = new Error("userId is required");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const transaction = await db.sequelize.transaction();
+
+  try {
+    const user = await db.users.findByPk(userId, {
+      attributes: ["Id"],
+      include: [{ model: db.roles, as: "role", attributes: ["name"] }],
+      transaction,
+    });
+
+    if (!user) {
+      const error = new Error("User not found");
+      error.statusCode = 404;
+      throw error;
+    }
+
+    if (user.role?.name !== FIELD_OFFICER_ROLE_NAME) {
+      const error = new Error("User must have the Field Officer role");
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const project = await projects.findByPk(projectId, {
+      attributes: ["Id"],
+      transaction,
+    });
+
+    if (!project) {
+      const error = new Error("Project not found");
+      error.statusCode = 404;
+      throw error;
+    }
+
+    const existingAssignments = await db.userProjects.findAll({
+      where: { projectId },
+      include: [
+        {
+          model: db.users,
+          attributes: ["Id"],
+          include: [{ model: db.roles, as: "role", attributes: ["name"] }],
+        },
+      ],
+      transaction,
+    });
+
+    const existingFieldOfficerAssignment = existingAssignments.find(
+      (row) => row.user?.role?.name === FIELD_OFFICER_ROLE_NAME
+    );
+
+    if (!existingFieldOfficerAssignment) {
+      const error = new Error("Field officer is not assigned to this project");
+      error.statusCode = 400;
+      throw error;
+    }
+
+    await db.userProjects.destroy({
+      where: { Id: existingFieldOfficerAssignment.Id },
+      transaction,
+    });
+
+    const assignment = await db.userProjects.create(
+      {
+        userId,
+        projectId,
+        status: "ASSIGNED",
+        remarks: remarks ?? null,
+      },
+      { transaction }
+    );
+
+    await transaction.commit();
+
+    return {
+      projectId,
+      userId,
+      previousUserId: existingFieldOfficerAssignment.userId,
+      assignment,
+    };
+  } catch (error) {
+    await transaction.rollback();
+    throw error;
+  }
+};
+
+const getProjectAssignments = async (projectIds) => {
+  const ids = Array.isArray(projectIds)
+    ? [...new Set(projectIds.filter(Boolean))]
+    : [];
+
+  if (ids.length === 0) {
+    const error = new Error("projectIds must be a non-empty array");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const foundProjects = await projects.findAll({
+    where: { Id: { [Op.in]: ids } },
+    attributes: ["Id"],
+  });
+
+  if (foundProjects.length !== ids.length) {
+    const foundIds = new Set(foundProjects.map((project) => project.Id));
+    const missingIds = ids.filter((id) => !foundIds.has(id));
+    const error = new Error(
+      `Project not found for Id(s): ${missingIds.join(", ")}`
+    );
+    error.statusCode = 404;
+    throw error;
+  }
+
+  const assignments = await db.userProjects.findAll({
+    where: { projectId: { [Op.in]: ids } },
+    include: [
+      {
+        model: db.users,
+        attributes: ["Id", "email", "phoneNumber", "username"],
+        include: [{ model: db.roles, as: "role", attributes: ["name"] }],
+      },
+    ],
+    order: [
+      ["projectId", "ASC"],
+      ["createdAt", "DESC"],
+    ],
+  });
+
+  const mappedAssignments = await Promise.all(
+    assignments.map(async (row) => {
+      const plain = row.get ? row.get({ plain: true }) : row;
+      const user = plain.user || {};
+
+      return {
+        Id: plain.Id,
+        userId: plain.userId,
+        projectId: plain.projectId,
+        status: plain.status,
+        remarks: plain.remarks,
+        createdAt: plain.createdAt,
+        updatedAt: plain.updatedAt,
+        user: {
+          Id: user.Id,
+          email: await userService.decryptFieldIfEncrypted(user.email),
+          phone: await userService.decryptFieldIfEncrypted(user.phoneNumber),
+          username: await userService.decryptFieldIfEncrypted(user.username),
+          address: null,
+          roleName: await userService.decryptFieldIfEncrypted(user.role?.name),
+        },
+      };
+    })
+  );
+
+  const assignmentsByProjectId = new Map(ids.map((id) => [id, []]));
+  for (const assignment of mappedAssignments) {
+    assignmentsByProjectId.get(assignment.projectId).push(assignment);
+  }
+
+  return ids.map((projectId) => ({
+    projectId,
+    assignments: assignmentsByProjectId.get(projectId),
+  }));
+};
+
 const getProjectDynamicFields = async (
   sectorId,
   projectTypeId,
@@ -1603,6 +1938,9 @@ module.exports = {
   getIncompleteProjectsByStateId,
   getMilestoneList,
   assignProjectUnitOfficer,
+  assignFieldOfficer,
+  editFieldOfficer,
+  getProjectAssignments,
   getProjectUnitsWithActiveOfficers,
   getProjectUnitAssignmentGroups,
   PROJECT_UNIT_OFFICER_TYPES,

@@ -42,6 +42,7 @@ module.exports = (sequelize, DataTypes) => {
         type: DataTypes.STRING(25),
         defaultValue: "ASSIGNED",
       },
+      remarks: DataTypes.TEXT,
     },
     {
       sequelize,

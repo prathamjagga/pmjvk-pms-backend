@@ -23,6 +23,55 @@ const makeValidationError = (message) => {
   return err;
 };
 
+const DISTRICT_OFFICER_ROLE_NAME = "District Officer";
+
+const isDistrictOfficerRole = (role) =>
+  role?.name === DISTRICT_OFFICER_ROLE_NAME;
+
+const assignDistrictOfficerToDistrictProjects = async (
+  userId,
+  districtId,
+  transaction = null
+) => {
+  if (!districtId) return;
+
+  const districtProjects = await db.projects.findAll({
+    where: { districtId },
+    attributes: ["Id"],
+    transaction,
+  });
+
+  if (districtProjects.length === 0) return;
+
+  const projectIds = districtProjects.map((project) => project.Id);
+  const existingAssignments = await db.userProjects.findAll({
+    where: {
+      userId,
+      projectId: { [db.Sequelize.Op.in]: projectIds },
+    },
+    attributes: ["projectId"],
+    transaction,
+  });
+
+  const existingProjectIds = new Set(
+    existingAssignments.map((row) => row.projectId)
+  );
+  const projectIdsToCreate = projectIds.filter(
+    (projectId) => !existingProjectIds.has(projectId)
+  );
+
+  if (projectIdsToCreate.length === 0) return;
+
+  await db.userProjects.bulkCreate(
+    projectIdsToCreate.map((projectId) => ({
+      userId,
+      projectId,
+      status: "ASSIGNED",
+    })),
+    { transaction }
+  );
+};
+
 const encryptUserField = async (value) => {
   const normalized = normalize(value);
   if (normalized === null) return null;
@@ -176,22 +225,43 @@ class UserService {
     const encryptedPhoneNumber = await encryptUserField(normalizedPhoneNumber);
     const encryptedUsername = await encryptUserField(normalizedUsername);
 
-    const user = await db.users.create({
-      firstName: encryptedFirstName,
-      lastName: encryptedLastName,
-      name: encryptedName,
-      email: encryptedEmail,
-      phoneNumber: encryptedPhoneNumber,
-      passwordHash,
-      roleId,
-      stateId,
-      districtId,
-      blockId,
-      username: encryptedUsername,
-    });
+    const transaction = await db.sequelize.transaction();
 
-    const dec = decryptUserFieldsForResponse(user);
-    return dec;
+    try {
+      const user = await db.users.create(
+        {
+          firstName: encryptedFirstName,
+          lastName: encryptedLastName,
+          name: encryptedName,
+          email: encryptedEmail,
+          phoneNumber: encryptedPhoneNumber,
+          passwordHash,
+          roleId,
+          stateId,
+          districtId,
+          blockId,
+          username: encryptedUsername,
+        },
+        { transaction }
+      );
+
+      const role = await db.roles.findByPk(roleId, { transaction });
+      if (isDistrictOfficerRole(role)) {
+        await assignDistrictOfficerToDistrictProjects(
+          user.Id,
+          districtId,
+          transaction
+        );
+      }
+
+      await transaction.commit();
+
+      const dec = decryptUserFieldsForResponse(user);
+      return dec;
+    } catch (error) {
+      await transaction.rollback();
+      throw error;
+    }
   }
 
   async updateUser(id, payload) {
@@ -254,24 +324,54 @@ class UserService {
     }
 
     const fullName = `${firstName || ""} ${lastName || ""}`.trim() || null;
-    user.firstName = await encryptUserField(firstName);
-    user.lastName = await encryptUserField(lastName);
-    user.name = await encryptUserField(fullName);
-    user.email = await encryptUserField(email);
-    user.phoneNumber = await encryptUserField(phoneNumber);
-    user.roleId = roleId;
-    user.stateId = stateId;
-    user.districtId = districtId;
-    user.blockId = blockId;
-    user.username = await encryptUserField(username);
+    const previousRoleId = user.roleId;
 
-    if (password) {
-      user.passwordHash = await hashPassword(password);
+    const transaction = await db.sequelize.transaction();
+
+    try {
+      user.firstName = await encryptUserField(firstName);
+      user.lastName = await encryptUserField(lastName);
+      user.name = await encryptUserField(fullName);
+      user.email = await encryptUserField(email);
+      user.phoneNumber = await encryptUserField(phoneNumber);
+      user.roleId = roleId;
+      user.stateId = stateId;
+      user.districtId = districtId;
+      user.blockId = blockId;
+      user.username = await encryptUserField(username);
+
+      if (password) {
+        user.passwordHash = await hashPassword(password);
+      }
+
+      await user.save({ transaction });
+
+      const [previousRole, newRole] = await Promise.all([
+        previousRoleId
+          ? db.roles.findByPk(previousRoleId, { transaction })
+          : null,
+        db.roles.findByPk(roleId, { transaction }),
+      ]);
+
+      if (
+        isDistrictOfficerRole(newRole) &&
+        !isDistrictOfficerRole(previousRole)
+      ) {
+        await assignDistrictOfficerToDistrictProjects(
+          user.Id,
+          districtId,
+          transaction
+        );
+      }
+
+      await transaction.commit();
+
+      const dec = await decryptUserFieldsForResponse(user);
+      return dec;
+    } catch (error) {
+      await transaction.rollback();
+      throw error;
     }
-
-    await user.save();
-    const dec = await decryptUserFieldsForResponse(user);
-    return dec;
   }
 
   async changeUserActiveStatus(userId, isActive) {

@@ -1531,6 +1531,7 @@ const assignFieldOfficer = async ({ projectIds, userId, remarks }) => {
     }
 
     await transaction.commit();
+    await Promise.all(ids.map((id) => invalidateProjectCache(id)));
 
     return {
       userId,
@@ -1627,6 +1628,7 @@ const editFieldOfficer = async ({ projectId, userId, remarks }) => {
     );
 
     await transaction.commit();
+    await invalidateProjectCache(projectId);
 
     return {
       projectId,

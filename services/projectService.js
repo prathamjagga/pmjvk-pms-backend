@@ -86,6 +86,68 @@ const decryptOfficerUserForResponse = async (officer) => {
   return decrypted;
 };
 
+const formatProjectAssignmentForResponse = async (row) => {
+  const plain = row.get ? row.get({ plain: true }) : row;
+  const user = plain.user || {};
+
+  return {
+    Id: plain.Id,
+    userId: plain.userId,
+    projectId: plain.projectId,
+    status: plain.status,
+    createdAt: plain.createdAt,
+    updatedAt: plain.updatedAt,
+    user: {
+      Id: user.Id,
+      username: await userService.decryptFieldIfEncrypted(user.username),
+      email: await userService.decryptFieldIfEncrypted(user.email),
+      phone: await userService.decryptFieldIfEncrypted(user.phoneNumber),
+      firstName: await userService.decryptFieldIfEncrypted(user.firstName),
+      lastName: await userService.decryptFieldIfEncrypted(user.lastName),
+      roleName: await userService.decryptFieldIfEncrypted(user.role?.name),
+    },
+  };
+};
+
+const fetchAssignmentsByProjectIds = async (projectIds) => {
+  const assignmentsByProjectId = new Map(
+    projectIds.map((projectId) => [projectId, []])
+  );
+
+  if (projectIds.length === 0) {
+    return assignmentsByProjectId;
+  }
+
+  const assignments = await db.userProjects.findAll({
+    where: { projectId: { [Op.in]: projectIds } },
+    include: [
+      {
+        model: db.users,
+        attributes: [
+          "Id",
+          "username",
+          "email",
+          "phoneNumber",
+          "firstName",
+          "lastName",
+        ],
+        include: [{ model: db.roles, as: "role", attributes: ["name"] }],
+      },
+    ],
+    order: [["createdAt", "DESC"]],
+  });
+
+  const mappedAssignments = await Promise.all(
+    assignments.map(formatProjectAssignmentForResponse)
+  );
+
+  for (const assignment of mappedAssignments) {
+    assignmentsByProjectId.get(assignment.projectId)?.push(assignment);
+  }
+
+  return assignmentsByProjectId;
+};
+
 const ROLE_PROJECT_VISIBILITY = {
   "Ministry Admin": ["State Agency", "UT"],
   "State Agency": ["District Agency", "District", "IA", "State Agency"],
@@ -203,9 +265,12 @@ const getProjectList = async (
   billDate = null,
   amount = null,
   bypassCache = "false",
-  fieldOfficerAssigned = null
+  fieldOfficerAssigned = null,
+  includeProjectAssignments = "false"
 ) => {
-  const cacheKey = `pms:project:list:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${billDate || ""}:${amount || ""}:${fieldOfficerAssigned ?? ""}`;
+  bypassCache = "true"
+  const shouldIncludeAssignments = includeProjectAssignments === "true";
+  const cacheKey = `pms:project:list:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${billDate || ""}:${amount || ""}:${fieldOfficerAssigned ?? ""}:${includeProjectAssignments}`;
   let cached = null;
   if (bypassCache !== "true") {
     cached = await redisService.get(cacheKey);
@@ -399,7 +464,12 @@ const getProjectList = async (
     limit: limitNum,
     offset,
     distinct: true,
+    logging: console.log
   });
+
+  const assignmentsByProjectId = shouldIncludeAssignments
+    ? await fetchAssignmentsByProjectIds(rows.map((project) => project.Id))
+    : null;
 
   // Transform to flat structure for backward compatibility
   const data = rows.map((project) => {
@@ -409,7 +479,7 @@ const getProjectList = async (
       ? parseFloat(Math.min(100, (totalCentralUcReceived / centralShare) * 100).toFixed(2))
       : 0;
 
-    return {
+    const item = {
       Id: project.Id,
       projectName: project.getDataValue("projectName"),
       stateName: project.district?.state?.name || null,
@@ -421,6 +491,12 @@ const getProjectList = async (
       totalProjectCost: project.financialDetails?.totalProjectCost || 0,
       utilizationPercentage,
     };
+
+    if (shouldIncludeAssignments) {
+      item.assignments = assignmentsByProjectId.get(project.Id) || [];
+    }
+
+    return item;
   });
 
   const result = {

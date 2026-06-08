@@ -70,6 +70,43 @@ const assignDistrictOfficerToDistrictProjects = async (
     })),
     { transaction }
   );
+
+  // Propagate to all units of the newly assigned projects
+  const projectUnits = await db.projectUnitDetails.findAll({
+    where: {
+      projectId: { [db.Sequelize.Op.in]: projectIdsToCreate },
+      isDeleted: { [db.Sequelize.Op.ne]: 1 },
+    },
+    attributes: ["Id"],
+    transaction,
+  });
+
+  const unitIds = projectUnits.map((unit) => unit.Id);
+
+  if (unitIds.length > 0) {
+    const existingUnitAssignments = await db.userProjects.findAll({
+      where: {
+        userId,
+        projectId: { [db.Sequelize.Op.in]: unitIds },
+      },
+      attributes: ["projectId"],
+      transaction,
+    });
+
+    const existingUnitIds = new Set(existingUnitAssignments.map((a) => a.projectId));
+    const unitIdsToCreate = unitIds.filter((id) => !existingUnitIds.has(id));
+
+    if (unitIdsToCreate.length > 0) {
+      await db.userProjects.bulkCreate(
+        unitIdsToCreate.map((projectUnitId) => ({
+          userId,
+          projectId: projectUnitId,
+          status: "ASSIGNED",
+        })),
+        { transaction }
+      );
+    }
+  }
 };
 
 const encryptUserField = async (value) => {

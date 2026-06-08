@@ -397,10 +397,12 @@ const assignFieldOfficer = async (req, res) => {
       );
     }
 
+    const actorId = resolveActorId(req);
     const result = await projectService.assignFieldOfficer({
       projectIds,
       userId,
       remarks,
+      actorId,
     });
 
     return resDocCreated(res, result);
@@ -419,10 +421,12 @@ const editFieldOfficer = async (req, res) => {
       return resReqError(res, "projectId and userId are required");
     }
 
+    const actorId = resolveActorId(req);
     const result = await projectService.editFieldOfficer({
       projectId,
       userId,
       remarks,
+      actorId,
     });
 
     return resDocUpdated(res, result);

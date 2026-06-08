@@ -72,7 +72,13 @@ router.post("/projects/batch", verifyServiceKey, async (req, res) => {
               as: "attachments",
               required: false,
               where: { entityType: "PROJECT_UNIT_IMAGE" },
-              attributes: ["Id", "entityId", "entityType", "attachmentType", "path", "name"]
+              attributes: ["Id", "entityId", "entityType", "attachmentType", "path", "name", "createdAt"]
+            },
+            {
+              model: db.userProjects,
+              as: "userProjects",
+              required: false,
+              attributes: ["Id", "userId", "projectId", "status"]
             }
           ],
           separate: true

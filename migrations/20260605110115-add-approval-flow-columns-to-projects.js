@@ -15,8 +15,7 @@ module.exports = {
     if (!tableDefinition.currentLevelIndex) {
       await queryInterface.addColumn("projects", "currentLevelIndex", {
         type: Sequelize.INTEGER,
-        allowNull: false,
-        defaultValue: 0,
+        allowNull: true,
       });
     }
 
@@ -24,7 +23,6 @@ module.exports = {
       await queryInterface.addColumn("projects", "currentLevelStatus", {
         type: Sequelize.STRING(50),
         allowNull: true,
-        defaultValue: "DRAFT",
       });
     }
   },

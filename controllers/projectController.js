@@ -13,6 +13,17 @@ const {
 
 const resolveActorId = (req) => req?.user?.userId || req?.user?.id || null;
 
+const handleProjectValidationError = (res, error) => {
+  if (error.validationErrors) {
+    return res.status(400).json({
+      statusCode: "400",
+      statusMessage: error.message,
+      data: error.validationErrors,
+    });
+  }
+  return resReqError(res, error.message);
+};
+
 const getAllProjects = async (req, res) => {
   try {
     const { include, page = 1, limit = 50 } = req.query;
@@ -57,21 +68,50 @@ const getProjectListV2 = async (req, res) => {
       search = "",
       page = 1,
       limit = 100,
-      onlyIncludeEligibleAmtProjects = "false",
-      stateName,
       stateId,
+      districtId,
+      createdByRole,
+      sortKey,
+      sortOrder,
+      displayStatus,
     } = req.query;
     const userId = resolveActorId(req);
+    console.log(req.query)
     const projects = await projectService.getProjectListV2(
       userId,
       search,
       page,
       limit,
-      onlyIncludeEligibleAmtProjects,
-      stateName,
-      stateId
+      stateId,
+      districtId,
+      createdByRole,
+      sortKey,
+      sortOrder,
+      displayStatus
     );
     return resFound(res, projects);
+  } catch (error) {
+    if (error.message === "User not found") {
+      return resNotFound(res, error.message);
+    }
+    if (error.statusCode === 403) {
+      return res.status(403).json({
+        status: "error",
+        message: error.message,
+      });
+    }
+    if (error.statusCode === 400) {
+      return resReqError(res, error.message);
+    }
+    return resServerError(res, error);
+  }
+};
+
+const getProjectDisplayStatuses = async (req, res) => {
+  try {
+    const userId = resolveActorId(req);
+    const displayStatuses = await projectService.getProjectDisplayStatusValues(userId);
+    return resFound(res, displayStatuses);
   } catch (error) {
     if (error.message === "User not found") {
       return resNotFound(res, error.message);
@@ -321,7 +361,7 @@ const submitProject = async (req, res) => {
       return resNotFound(res, error.message);
     }
     if (error.statusCode === 400) {
-      return resReqError(res, error.message);
+      return handleProjectValidationError(res, error);
     }
     return resServerError(res, error);
   }
@@ -353,7 +393,7 @@ const approveOrRejectProject = async (req, res) => {
       return resNotFound(res, error.message);
     }
     if (error.statusCode === 400) {
-      return resReqError(res, error.message);
+      return handleProjectValidationError(res, error);
     }
     return resServerError(res, error);
   }
@@ -385,7 +425,7 @@ const sendForFinancialPlanning = async (req, res) => {
       return resNotFound(res, error.message);
     }
     if (error.statusCode === 400) {
-      return resReqError(res, error.message);
+      return handleProjectValidationError(res, error);
     }
     return resServerError(res, error);
   }
@@ -432,7 +472,7 @@ const submitProjectBatch = async (req, res) => {
       return resNotFound(res, error.message);
     }
     if (error.statusCode === 400) {
-      return resReqError(res, error.message);
+      return handleProjectValidationError(res, error);
     }
     return resServerError(res, error);
   }
@@ -593,6 +633,7 @@ module.exports = {
   submitProjectBatch,
   getProjectList,
   getProjectListV2,
+  getProjectDisplayStatuses,
   getProjectDynamicFields,
   getProjectFinancialInfo,
   getIncompleteProjectsByState,

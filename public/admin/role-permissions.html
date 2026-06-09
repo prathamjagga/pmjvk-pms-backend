@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Role Permissions Admin</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #f4f6f8;
+      --card: #fff;
+      --border: #d8dee4;
+      --text: #1f2933;
+      --muted: #62748a;
+      --accent: #2563eb;
+      --accent-hover: #1d4ed8;
+      --danger: #b42318;
+      --ok: #067647;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+    }
+    .wrap {
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: 24px 16px 48px;
+    }
+    h1 {
+      margin: 0 0 6px;
+      font-size: 1.5rem;
+    }
+    .sub {
+      margin: 0 0 20px;
+      color: var(--muted);
+      font-size: 0.95rem;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+      margin-bottom: 16px;
+    }
+    .row {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+      align-items: end;
+    }
+    label {
+      display: block;
+      font-size: 0.85rem;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+    input[type="text"], select {
+      width: 100%;
+      min-width: 220px;
+      padding: 8px 10px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font: inherit;
+    }
+    .field { flex: 1 1 260px; }
+    button {
+      border: 0;
+      border-radius: 8px;
+      padding: 9px 14px;
+      font: inherit;
+      cursor: pointer;
+      background: var(--accent);
+      color: #fff;
+    }
+    button:hover { background: var(--accent-hover); }
+    button.secondary {
+      background: #e8edf3;
+      color: var(--text);
+    }
+    button:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+    .status {
+      min-height: 1.2em;
+      margin-top: 10px;
+      font-size: 0.92rem;
+    }
+    .status.error { color: var(--danger); }
+    .status.ok { color: var(--ok); }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.92rem;
+    }
+    th, td {
+      border-bottom: 1px solid var(--border);
+      padding: 10px 8px;
+      vertical-align: top;
+      text-align: left;
+    }
+    th { color: var(--muted); font-weight: 600; }
+    .module-name { font-weight: 600; }
+    .module-slug {
+      display: block;
+      color: var(--muted);
+      font-size: 0.8rem;
+      margin-top: 2px;
+    }
+    .perm-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 14px;
+    }
+    .perm-list label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      margin: 0;
+      color: var(--text);
+      font-size: 0.88rem;
+    }
+    .perm-list.disabled {
+      opacity: 0.45;
+      pointer-events: none;
+    }
+    .toolbar {
+      display: flex;
+      gap: 10px;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+      flex-wrap: wrap;
+    }
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: #eef2ff;
+      color: #3730a3;
+      font-size: 0.8rem;
+    }
+    .empty {
+      color: var(--muted);
+      padding: 24px 8px;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Role Permissions Admin</h1>
+    <p class="sub">Dev / QA tool — manage module screen access and permissions per role.</p>
+
+    <div class="card">
+      <div class="row">
+        <div class="field">
+          <label for="token">Bearer token</label>
+          <input id="token" type="text" placeholder="Paste JWT from npm run dev:token" />
+        </div>
+        <div>
+          <button id="saveTokenBtn" class="secondary" type="button">Save token</button>
+        </div>
+      </div>
+      <div class="row" style="margin-top: 12px;">
+        <div class="field">
+          <label for="roleSelect">Role</label>
+          <select id="roleSelect">
+            <option value="">Select a role…</option>
+          </select>
+        </div>
+        <div>
+          <button id="reloadBtn" class="secondary" type="button">Reload</button>
+        </div>
+      </div>
+      <div id="status" class="status"></div>
+    </div>
+
+    <div class="card">
+      <div class="toolbar">
+        <div>
+          <strong id="roleTitle">No role selected</strong>
+          <span id="userCount" class="badge" hidden></span>
+        </div>
+        <button id="saveBtn" type="button" disabled>Save permissions</button>
+      </div>
+      <div id="matrixWrap">
+        <div class="empty">Select a role to load permissions.</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const API_BASE = "/api/v1/pms/roles";
+    const TOKEN_KEY = "pmjvk_dev_admin_token";
+
+    const tokenInput = document.getElementById("token");
+    const roleSelect = document.getElementById("roleSelect");
+    const matrixWrap = document.getElementById("matrixWrap");
+    const statusEl = document.getElementById("status");
+    const roleTitle = document.getElementById("roleTitle");
+    const userCount = document.getElementById("userCount");
+    const saveBtn = document.getElementById("saveBtn");
+
+    let currentMatrix = [];
+
+    const setStatus = (message, type = "") => {
+      statusEl.textContent = message || "";
+      statusEl.className = `status${type ? ` ${type}` : ""}`;
+    };
+
+    const getToken = () => (tokenInput.value || localStorage.getItem(TOKEN_KEY) || "").trim();
+
+    const api = async (path, options = {}) => {
+      const token = getToken();
+      if (!token) {
+        throw new Error("Bearer token is required");
+      }
+
+      const response = await fetch(`${API_BASE}${path}`, {
+        ...options,
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+          ...(options.headers || {}),
+        },
+      });
+
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const message =
+          body?.message ||
+          body?.statusMessage ||
+          body?.error ||
+          `Request failed (${response.status})`;
+        throw new Error(typeof message === "string" ? message : JSON.stringify(message));
+      }
+      return body?.data ?? body;
+    };
+
+    const loadRoles = async () => {
+      const roles = await api("/list");
+      roleSelect.innerHTML = '<option value="">Select a role…</option>';
+      (roles || []).forEach((role) => {
+        const option = document.createElement("option");
+        option.value = role.Id;
+        option.textContent = role.name || role.label || role.Id;
+        roleSelect.appendChild(option);
+      });
+    };
+
+    const renderMatrix = (payload) => {
+      currentMatrix = (payload.matrix || []).map((mod) => ({
+        moduleId: mod.Id,
+        moduleName: mod.name,
+        moduleSlug: mod.slug,
+        screenAccess: !!mod.hasScreenAccess,
+        permissions: (mod.permissions || []).map((perm) => ({
+          id: perm.Id,
+          name: perm.name,
+          slug: perm.slug,
+          assigned: !!perm.isAssigned,
+        })),
+      }));
+
+      roleTitle.textContent = payload.role?.name || "Selected role";
+      if (payload.role?.userCount != null) {
+        userCount.hidden = false;
+        userCount.textContent = `${payload.role.userCount} users`;
+      } else {
+        userCount.hidden = true;
+      }
+
+      if (!currentMatrix.length) {
+        matrixWrap.innerHTML = '<div class="empty">No modules found.</div>';
+        saveBtn.disabled = true;
+        return;
+      }
+
+      const table = document.createElement("table");
+      table.innerHTML = `
+        <thead>
+          <tr>
+            <th style="width:28%">Module</th>
+            <th style="width:12%">Screen</th>
+            <th>Permissions</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      `;
+      const tbody = table.querySelector("tbody");
+
+      currentMatrix.forEach((mod, index) => {
+        const tr = document.createElement("tr");
+
+        const moduleTd = document.createElement("td");
+        moduleTd.innerHTML = `
+          <span class="module-name">${escapeHtml(mod.moduleName)}</span>
+          <span class="module-slug">${escapeHtml(mod.moduleSlug || mod.moduleId)}</span>
+        `;
+
+        const screenTd = document.createElement("td");
+        const screenLabel = document.createElement("label");
+        const screenCheckbox = document.createElement("input");
+        screenCheckbox.type = "checkbox";
+        screenCheckbox.checked = mod.screenAccess;
+        screenCheckbox.addEventListener("change", () => {
+          currentMatrix[index].screenAccess = screenCheckbox.checked;
+          permWrap.classList.toggle("disabled", !screenCheckbox.checked);
+          if (!screenCheckbox.checked) {
+            currentMatrix[index].permissions.forEach((perm) => {
+              perm.assigned = false;
+            });
+            permWrap.querySelectorAll('input[type="checkbox"]').forEach((cb) => {
+              cb.checked = false;
+            });
+          }
+        });
+        screenLabel.appendChild(screenCheckbox);
+        screenTd.appendChild(screenLabel);
+
+        const permTd = document.createElement("td");
+        const permWrap = document.createElement("div");
+        permWrap.className = `perm-list${mod.screenAccess ? "" : " disabled"}`;
+
+        mod.permissions.forEach((perm, permIndex) => {
+          const permLabel = document.createElement("label");
+          const permCheckbox = document.createElement("input");
+          permCheckbox.type = "checkbox";
+          permCheckbox.checked = perm.assigned;
+          permCheckbox.addEventListener("change", () => {
+            currentMatrix[index].permissions[permIndex].assigned = permCheckbox.checked;
+            if (permCheckbox.checked && !currentMatrix[index].screenAccess) {
+              currentMatrix[index].screenAccess = true;
+              screenCheckbox.checked = true;
+              permWrap.classList.remove("disabled");
+            }
+          });
+          permLabel.appendChild(permCheckbox);
+          permLabel.appendChild(document.createTextNode(perm.name || perm.slug));
+          permWrap.appendChild(permLabel);
+        });
+
+        if (!mod.permissions.length) {
+          permWrap.textContent = "Screen access only";
+        }
+
+        permTd.appendChild(permWrap);
+        tr.appendChild(moduleTd);
+        tr.appendChild(screenTd);
+        tr.appendChild(permTd);
+        tbody.appendChild(tr);
+      });
+
+      matrixWrap.innerHTML = "";
+      matrixWrap.appendChild(table);
+      saveBtn.disabled = false;
+    };
+
+    const escapeHtml = (value) =>
+      String(value ?? "")
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;");
+
+    const loadMatrix = async (roleId) => {
+      if (!roleId) {
+        matrixWrap.innerHTML = '<div class="empty">Select a role to load permissions.</div>';
+        roleTitle.textContent = "No role selected";
+        userCount.hidden = true;
+        saveBtn.disabled = true;
+        currentMatrix = [];
+        return;
+      }
+
+      setStatus("Loading permissions…");
+      const payload = await api(`/full-matrix/${encodeURIComponent(roleId)}`);
+      renderMatrix(payload);
+      setStatus("Loaded", "ok");
+    };
+
+    const savePermissions = async () => {
+      const roleId = roleSelect.value;
+      if (!roleId || !currentMatrix.length) return;
+
+      const data = currentMatrix.map((mod) => ({
+        moduleId: mod.moduleId,
+        screenAccess: mod.screenAccess,
+        permissionIds: mod.screenAccess
+          ? mod.permissions.filter((perm) => perm.assigned).map((perm) => perm.id)
+          : [],
+      }));
+
+      setStatus("Saving…");
+      saveBtn.disabled = true;
+
+      try {
+        const result = await api(`/role-permissions?roleId=${encodeURIComponent(roleId)}`, {
+          method: "PUT",
+          body: JSON.stringify({ data }),
+        });
+        const changes = result?.changes;
+        const summary = changes
+          ? `Saved (+${changes.added}, -${changes.removed})`
+          : "Saved";
+        setStatus(summary, "ok");
+        await loadMatrix(roleId);
+      } finally {
+        saveBtn.disabled = false;
+      }
+    };
+
+    document.getElementById("saveTokenBtn").addEventListener("click", () => {
+      const token = tokenInput.value.trim();
+      if (!token) {
+        setStatus("Enter a token first", "error");
+        return;
+      }
+      localStorage.setItem(TOKEN_KEY, token);
+      setStatus("Token saved", "ok");
+    });
+
+    document.getElementById("reloadBtn").addEventListener("click", async () => {
+      try {
+        await loadRoles();
+        await loadMatrix(roleSelect.value);
+      } catch (error) {
+        setStatus(error.message, "error");
+      }
+    });
+
+    roleSelect.addEventListener("change", async () => {
+      try {
+        await loadMatrix(roleSelect.value);
+      } catch (error) {
+        setStatus(error.message, "error");
+      }
+    });
+
+    saveBtn.addEventListener("click", async () => {
+      try {
+        await savePermissions();
+      } catch (error) {
+        setStatus(error.message, "error");
+      }
+    });
+
+    (async () => {
+      const savedToken = localStorage.getItem(TOKEN_KEY);
+      if (savedToken) tokenInput.value = savedToken;
+
+      try {
+        await loadRoles();
+        setStatus("Ready", "ok");
+      } catch (error) {
+        setStatus(error.message, "error");
+      }
+    })();
+  </script>
+</body>
+</html>

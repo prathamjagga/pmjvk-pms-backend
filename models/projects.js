@@ -273,13 +273,13 @@ module.exports = (sequelize, DataTypes) => {
       approvalPipeline: DataTypes.JSON,
       currentLevelIndex: {
         type: DataTypes.INTEGER,
-        allowNull: false,
+        allowNull: true,
         defaultValue: 0,
       },
       currentLevelStatus: {
         type: DataTypes.STRING(50),
         allowNull: true,
-        defaultValue: "DRAFT",
+        defaultValue: "Draft",
       },
       priorityString: DataTypes.STRING(30),
       batchId: DataTypes.STRING(15),

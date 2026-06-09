@@ -67,6 +67,11 @@ routes.get(
   checkPermission("project-onboarding", "view_projects_onboarding"),
   projectController.getProjectListV2
 );
+routes.get(
+  "/display-statuses",
+  checkPermission("project-onboarding", "view_projects_onboarding"),
+  projectController.getProjectDisplayStatuses
+);
 
 // New route for project financial info (same callers as /list for analytics flows)
 routes.get(

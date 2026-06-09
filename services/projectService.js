@@ -34,6 +34,181 @@ const ALLOWED_INIT_CREATOR_ROLES = [
   "Implementing Agency",
 ];
 
+const LIST_V2_SORT_KEYS = ["createdAt"];
+const LIST_V2_SORT_ORDERS = ["ASC", "DESC"];
+
+const buildProjectDisplayStatus = (
+  currentLevelStatus,
+  approvalPipeline,
+  currentLevelIndex
+) => {
+  const status = currentLevelStatus ?? "";
+  const levelIndex = Number.isInteger(currentLevelIndex) ? currentLevelIndex : 0;
+  const levelRoles = Array.isArray(approvalPipeline?.[levelIndex])
+    ? approvalPipeline[levelIndex].filter(Boolean)
+    : [];
+
+  if (!levelRoles.length) {
+    return null;
+  }
+
+  return `${status} at ${levelRoles.join(", ")}`;
+};
+
+const projectDisplayStatusSql = (tableAlias = "projects") => {
+  const table = tableAlias.startsWith('"') ? tableAlias : `"${tableAlias}"`;
+  const pipelineLevel = `COALESCE(${table}."approvalPipeline"::jsonb -> COALESCE(${table}."currentLevelIndex", 0), '[]'::jsonb)`;
+  const rolesAgg = `(
+    SELECT string_agg(elem, ', ')
+    FROM jsonb_array_elements_text(${pipelineLevel}) AS elem
+  )`;
+
+  return `CASE
+    WHEN ${rolesAgg} IS NULL OR ${rolesAgg} = '' THEN NULL
+    ELSE CONCAT(COALESCE(${table}."currentLevelStatus", ''), ' at ', ${rolesAgg})
+  END`;
+};
+
+const resolveListV2ActorContext = async (actorId) => {
+  const currentUser = await db.users.findByPk(actorId, {
+    attributes: ["Id", "stateId", "districtId"],
+    include: [{ model: db.roles, as: "role", attributes: ["Id", "name"] }],
+  });
+
+  if (!currentUser) {
+    throw new Error("User not found");
+  }
+
+  const currentRoleName = currentUser.role?.name;
+  const allowedCreatorRoleNames =
+    ROLE_PROJECT_VISIBILITY[currentRoleName] || [currentRoleName];
+  const additionalScopeChecks = ROLE_ADDITIONAL_SCOPE[currentRoleName] || [];
+
+  const creatorRoles = await db.roles.findAll({
+    attributes: ["Id"],
+    where: {
+      name: { [Op.in]: allowedCreatorRoleNames },
+    },
+  });
+
+  return {
+    currentUser,
+    allowedCreatorRoleIds: creatorRoles.map((role) => role.Id),
+    additionalScopeChecks,
+  };
+};
+
+const applyListV2VisibilityFilters = async ({
+  where,
+  currentUser,
+  allowedCreatorRoleIds,
+  additionalScopeChecks,
+  createdByRole,
+}) => {
+  if (createdByRole) {
+    if (!ALLOWED_INIT_CREATOR_ROLES.includes(createdByRole)) {
+      const error = new Error(
+        `Invalid createdByRole. Allowed values: ${ALLOWED_INIT_CREATOR_ROLES.join(", ")}`
+      );
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const creatorRole = await db.roles.findOne({
+      attributes: ["Id"],
+      where: { name: createdByRole },
+    });
+
+    if (!creatorRole) {
+      const error = new Error(`Role not found: ${createdByRole}`);
+      error.statusCode = 400;
+      throw error;
+    }
+
+    if (
+      allowedCreatorRoleIds.length > 0 &&
+      !allowedCreatorRoleIds.includes(creatorRole.Id)
+    ) {
+      const error = new Error(
+        "You are not allowed to filter projects by this creator role"
+      );
+      error.statusCode = 403;
+      throw error;
+    }
+
+    where.createdByRole = creatorRole.Id;
+  } else if (allowedCreatorRoleIds.length > 0) {
+    where.createdByRole = { [Op.in]: allowedCreatorRoleIds };
+  }
+
+  if (additionalScopeChecks.includes("state")) {
+    where.createdByState = currentUser.stateId || null;
+  }
+  if (additionalScopeChecks.includes("district")) {
+    where.createdByDistrict = currentUser.districtId || null;
+  }
+  if (additionalScopeChecks.includes("same_creator")) {
+    where.createdBy = currentUser.Id;
+  }
+};
+
+const DISTRICT_SCOPED_PROJECT_ROLES = ["District Agency", "Implementing Agency"];
+const STATE_SCOPED_PROJECT_ROLE = "State Agency";
+
+const isScopedIdDifferent = (left, right) =>
+  String(left ?? "") !== String(right ?? "");
+
+const validateProjectOverviewGeoAccess = (actor, project, { districtId, stateId }) => {
+  const roleName = actor?.role?.name;
+  if (!roleName) return;
+
+  const actorDistrictId = actor.districtId ?? null;
+  const actorStateId = actor.stateId ?? null;
+
+  if (DISTRICT_SCOPED_PROJECT_ROLES.includes(roleName)) {
+    if (
+      districtId !== undefined &&
+      isScopedIdDifferent(districtId, actorDistrictId)
+    ) {
+      throw new Error("Invalid: districtId must match your assigned district");
+    }
+    if (
+      stateId !== undefined &&
+      isScopedIdDifferent(stateId, actorStateId)
+    ) {
+      throw new Error("Invalid: stateId must match your assigned state");
+    }
+
+    const creatorDistrictMismatch = isScopedIdDifferent(
+      project.createdByDistrict,
+      actorDistrictId
+    );
+    const creatorStateMismatch = isScopedIdDifferent(
+      project.createdByState,
+      actorStateId
+    );
+    if (creatorDistrictMismatch && creatorStateMismatch) {
+      throw new Error(
+        "Invalid: you are not allowed to update this project outside your district and state"
+      );
+    }
+  }
+
+  if (roleName === STATE_SCOPED_PROJECT_ROLE) {
+    if (
+      stateId !== undefined &&
+      isScopedIdDifferent(stateId, actorStateId)
+    ) {
+      throw new Error("Invalid: stateId must match your assigned state");
+    }
+    if (isScopedIdDifferent(project.createdByState, actorStateId)) {
+      throw new Error(
+        "Invalid: you are not allowed to update this project outside your state"
+      );
+    }
+  }
+};
+
 const ALLOWED_SUBMIT_ROLES = [
   "District Agency",
   "Implementing Agency",
@@ -43,7 +218,16 @@ const ALLOWED_SUBMIT_ROLES = [
 const ALLOWED_BATCH_SUBMIT_ROLES = ["CGO( Central Government Organization)", "State Agency"];
 const ALLOWED_APPROVE_REJECT_ROLES = ["Line Ministry", "Ministry Admin"];
 const ALLOWED_SAVE_FINANCIAL_PLANNING_ROLES = ["State", "CGO( Central Government Organization)"];
-const APPROVE_REJECT_ACTIONS = ["APPROVED", "REJECTED"];
+const PROJECT_LEVEL_STATUS = {
+  DRAFT: "Draft",
+  REVIEW_PENDING: "Review Pending",
+  APPROVED: "Approved",
+  REJECTED: "Rejected",
+};
+const APPROVE_REJECT_ACTIONS = [
+  PROJECT_LEVEL_STATUS.APPROVED,
+  PROJECT_LEVEL_STATUS.REJECTED,
+];
 
 const getCurrentFinancialYearStart = () => {
   const now = new Date();
@@ -404,39 +588,20 @@ const getProjectListV2 = async (
   search = "",
   page = 1,
   limit = 100,
-  onlyIncludeEligibleAmtProjects = "false",
-  stateName = null,
-  stateId = null
+  stateId = null,
+  districtId = null,
+  createdByRole = null,
+  sortKey = "createdAt",
+  sortOrder = "DESC",
+  displayStatus = null
 ) => {
-  const currentUser = await db.users.findByPk(actorId, {
-    attributes: ["Id", "stateId", "districtId"],
-    include: [{ model: db.roles, as: "role", attributes: ["Id", "name", "label"] }],
-  });
-
-  if (!currentUser) {
-    throw new Error("User not found");
-  }
-
-  const currentRoleName = currentUser.role?.label || currentUser.role?.name;
-  const allowedCreatorRoleNames =
-    ROLE_PROJECT_VISIBILITY[currentRoleName] || [currentRoleName];
-  const additionalScopeChecks = ROLE_ADDITIONAL_SCOPE[currentRoleName] || [];
-
-  const creatorRoles = await db.roles.findAll({
-    attributes: ["Id"],
-    where: {
-      [Op.or]: [
-        { label: { [Op.in]: allowedCreatorRoleNames } },
-        { name: { [Op.in]: allowedCreatorRoleNames } },
-      ],
-    },
-  });
-  const allowedCreatorRoleIds = creatorRoles.map((role) => role.Id);
+  console.log("stateId", stateId)
+  const { currentUser, allowedCreatorRoleIds, additionalScopeChecks } =
+    await resolveListV2ActorContext(actorId);
 
   const pageNum = Math.max(1, parseInt(page, 10) || 1);
   const limitNum = Math.max(1, parseInt(limit, 10) || 100);
   const offset = (pageNum - 1) * limitNum;
-  const shouldOnlyIncludeEligible = onlyIncludeEligibleAmtProjects === "true";
   const searchPattern = search ? `%${search.trim()}%` : null;
 
   const where = {};
@@ -446,93 +611,92 @@ const getProjectListV2 = async (
       { projectName: { [db.Sequelize.Op.iLike]: searchPattern } },
       { projectUniqueId: { [db.Sequelize.Op.iLike]: searchPattern } },
     ];
-  } else {
-    where.projectName = {
-      [db.Sequelize.Op.and]: [
-        { [db.Sequelize.Op.ne]: null },
-        { [db.Sequelize.Op.ne]: "" },
-      ],
-    };
-  }
-  if (shouldOnlyIncludeEligible) {
-    andConditions.push(
-      db.sequelize.literal(
-        `(("financialDetails"."centralSupport") - (("financialDetails"."totalCentralUcReceived") + "financialDetails"."total_billed_amount")) > 0`
-      )
-    );
-  }
-  if (andConditions.length > 0) {
-    where[db.Sequelize.Op.and] = andConditions;
   }
   if (stateId) {
     where.stateId = stateId;
   }
-
-  if (allowedCreatorRoleIds.length > 0) {
-    where.createdByRole = { [Op.in]: allowedCreatorRoleIds };
-  }
-  if (additionalScopeChecks.includes("state")) {
-    where.createdByState = currentUser.stateId || null;
-  }
-  if (additionalScopeChecks.includes("district")) {
-    where.createdByDistrict = currentUser.districtId || null;
-  }
-  if (additionalScopeChecks.includes("same_creator")) {
-    where.createdBy = currentUser.Id;
+  if (districtId) {
+    where.districtId = districtId;
   }
 
-  andConditions.push(
-    db.sequelize.literal(
-      `EXISTS (SELECT 1 FROM "projectMilestones" pm WHERE pm."projectId" = "projects"."Id")`
-    )
-  );
+  // await applyListV2VisibilityFilters({
+  //   where,
+  //   currentUser,
+  //   allowedCreatorRoleIds,
+  //   additionalScopeChecks,
+  //   createdByRole,
+  // });
+
+  if (displayStatus) {
+    andConditions.push(
+      db.sequelize.literal(
+        `(${projectDisplayStatusSql()}) = ${db.sequelize.escape(displayStatus)}`
+      )
+    );
+  }
+
   where[db.Sequelize.Op.and] = andConditions;
+
+  const resolvedSortKey = sortKey || "createdAt";
+  const resolvedSortOrder = (sortOrder || "DESC").toUpperCase();
+
+  if (!LIST_V2_SORT_KEYS.includes(resolvedSortKey)) {
+    const error = new Error(
+      `Invalid sortKey. Allowed values: ${LIST_V2_SORT_KEYS.join(", ")}`
+    );
+    error.statusCode = 400;
+    throw error;
+  }
+  if (!LIST_V2_SORT_ORDERS.includes(resolvedSortOrder)) {
+    const error = new Error(
+      `Invalid sortOrder. Allowed values: ${LIST_V2_SORT_ORDERS.join(", ")}`
+    );
+    error.statusCode = 400;
+    throw error;
+  }
 
   const { count, rows } = await projects.findAndCountAll({
     attributes: [
       "Id",
       "projectUniqueId",
-      [
-        db.sequelize.literal(
-          `TRIM(REPLACE(REPLACE(REPLACE("projects"."projectName", '_x000D_', ''), chr(13), ''), chr(10), ' '))`
-        ),
-        "projectName",
-      ],
-      [
-        db.sequelize.literal(
-          `(("financialDetails"."centralSupport") - (("financialDetails"."totalCentralUcReceived") + "financialDetails"."total_billed_amount"))`
-        ),
-        "maxEligibleAmt",
-      ],
-      [
-        db.sequelize.literal(
-          `(SELECT b."name" FROM "projectUnitDetails" pud JOIN "blocks" b ON pud."blockId" = b."Id" WHERE pud."projectId" = "projects"."Id" LIMIT 1)`
-        ),
-        "blockName",
-      ],
+      "projectName",
+      [db.sequelize.literal(`(${projectDisplayStatusSql()})`), "displayStatus"],
+      "currentLevelStatus",
+      "approvalPipeline",
+      "currentLevelIndex",
+      "lastRemark",
     ],
     where,
     include: [
       {
-        model: db.districts,
-        as: "district",
-        attributes: ["name"],
-        required: !!stateName,
+        model: db.projectApprovalLogs,
+        as: "approvalLogs",
+        attributes: [
+          "Id",
+          "action",
+          "levelIndex",
+          "previousStatus",
+          "newStatus",
+          "remarks",
+          "actorId",
+          "actorRoleId",
+          "batchId",
+          "createdAt",
+        ],
         include: [
           {
-            model: db.states,
-            as: "state",
+            model: db.roles,
+            as: "actorRole",
             attributes: ["name"],
-            required: !!stateName,
-            where: stateName
-              ? {
-                  name: {
-                    [db.Sequelize.Op.iLike]: `%${stateName.trim()}%`,
-                  },
-                }
-              : undefined,
           },
         ],
+        order: [["createdAt", "DESC"]],
+        separate: true,
+      },
+      {
+        model: db.districts,
+        as: "district",
+        attributes: ["name"]
       },
       {
         model: db.financialYears,
@@ -543,17 +707,14 @@ const getProjectListV2 = async (
         model: db.projectFinancialDetails,
         as: "financialDetails",
         attributes: ["centralSupport", "totalCentralUcReceived", "total_billed_amount"],
-        required: shouldOnlyIncludeEligible,
       },
+      {
+        model: db.states,
+        as: "state",
+        attributes: ["name"],
+      }
     ],
-    order: [
-      [
-        db.sequelize.literal(
-          `TRIM(REPLACE(REPLACE(REPLACE("projects"."projectName", '_x000D_', ''), chr(13), ''), chr(10), ' '))`
-        ),
-        "ASC",
-      ],
-    ],
+    order: [[resolvedSortKey, resolvedSortOrder]],
     limit: limitNum,
     offset,
     distinct: true,
@@ -561,13 +722,23 @@ const getProjectListV2 = async (
 
   const data = rows.map((project) => ({
     Id: project.Id,
-    projectName: project.getDataValue("projectName"),
-    stateName: project.district?.state?.name || null,
-    districtName: project.district?.name || null,
-    yearOfApproval: project.approvalFinancialYear?.value || null,
-    blockName: project.getDataValue("blockName"),
-    projectUniqueId: project.projectUniqueId,
-    maxEligibleAmt: project.getDataValue("maxEligibleAmt"),
+    projectName: project?.projectName,
+    stateName: project?.state?.name ?? null,
+    districtName: project?.district?.name || null,
+    yearOfApproval: project?.approvalFinancialYear?.value || null,
+    projectUniqueId: project?.projectUniqueId,
+    approvalPipeline: project?.approvalPipeline,
+    currentLevelIndex: project?.currentLevelIndex,
+    currentLevelStatus: project?.currentLevelStatus,
+    lastRemark: project?.lastRemark ?? null,
+    displayStatus:
+      project.getDataValue("displayStatus") ??
+      buildProjectDisplayStatus(
+        project.currentLevelStatus,
+        project.approvalPipeline,
+        project.currentLevelIndex
+      ),
+    approvalLogs: project.approvalLogs ?? [],
   }));
 
   return {
@@ -577,6 +748,22 @@ const getProjectListV2 = async (
     total: count,
     totalPages: Math.ceil(count / limitNum),
   };
+};
+
+const getProjectDisplayStatusValues = async () => {
+  const whereClauses = [
+    `(${projectDisplayStatusSql("p")}) IS NOT NULL`,
+  ];
+  const rows = await db.sequelize.query(
+    `SELECT DISTINCT (${projectDisplayStatusSql("p")}) AS "displayStatus"
+     FROM "projects" p
+     WHERE ${whereClauses.join(" AND ")}
+     ORDER BY "displayStatus" ASC`,
+    {
+      type: db.Sequelize.QueryTypes.SELECT,
+    }
+  );
+  return rows.map((row) => row.displayStatus).filter(Boolean);
 };
 
 const getIncompleteProjectsByStateId = async (stateId) => {
@@ -742,6 +929,311 @@ const getMilestoneList = async ({
 
 const pickDefined = (obj) =>
   Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined));
+
+const isMissingRequiredValue = (value) => {
+  if (value === null || value === undefined) return true;
+  if (typeof value === "string" && value.trim() === "") return true;
+  return false;
+};
+
+const PROJECT_FIELD_LABELS = {
+  projectName: "Project name",
+  districtId: "District",
+  stateId: "State",
+  sectorId: "Sector",
+  projectTypeId: "Project type",
+  infrastructureType: "Infrastructure type",
+  nUnits: "Number of units",
+  beneficiaryDetail: "Beneficiary details",
+  likelyNumberOfBeneficaries: "Likely number of beneficiaries",
+  likelyNumberOfEmployeementGenerated: "Likely employment generated",
+  projectUniqueId: "Project unique ID",
+  projectStartDate: "Project start date",
+  projectEndDate: "Project end date",
+  titleOrProjectName: "Unit title",
+  areaTypeId: "Area type",
+  blockId: "Block",
+  address: "Address",
+  unitCost: "Unit cost",
+  totalProjectCost: "Total project cost",
+  baseFinancialYearId: "Base financial year",
+  centralSupport: "Central support",
+  stateSupport: "State support",
+  isLandAvailable: "Land availability",
+  isLandInPossession: "Land in possession",
+  landOwnedBy: "Land owned by",
+  landArea: "Land area",
+  landAreaUnitId: "Land area unit",
+  landRemAcqPercent: "Remaining land acquisition (%)",
+  likelyDatePendingLandAcq: "Expected date for pending land acquisition",
+  isFreeFromEncumrance: "Free from encumbrance",
+  isDisputedLand: "Disputed land status",
+  milestoneName: "Milestone name",
+  milestoneDescription: "Milestone description",
+  milestoneStartDate: "Milestone start date",
+  milestoneTargetDate: "Milestone target date",
+  cost: "Milestone cost",
+  contactPersonName: "Contact person name",
+  contactPhone: "Contact phone",
+  contactPersonEmail: "Contact email",
+  contactPersonDesignation: "Contact person designation",
+};
+
+const getFieldLabel = (field) => PROJECT_FIELD_LABELS[field] || field;
+
+const collectMissingFieldMessages = (
+  source,
+  fields,
+  { booleanFields = [] } = {}
+) => {
+  if (!source) return [];
+
+  const messages = [];
+  for (const field of fields) {
+    const value = source[field];
+    if (booleanFields.includes(field)) {
+      if (value === null || value === undefined) {
+        messages.push(`${getFieldLabel(field)} is required`);
+      }
+      continue;
+    }
+    if (isMissingRequiredValue(value)) {
+      messages.push(`${getFieldLabel(field)} is required`);
+    }
+  }
+  return messages;
+};
+
+const pushValidationSection = (sections, section, errors) => {
+  if (errors.length > 0) {
+    sections.push({ section, errors });
+  }
+};
+
+const buildProjectValidationFailure = (projectId, project, sections) => ({
+  projectId,
+  projectName: project?.projectName?.trim() || null,
+  projectUniqueId: project?.projectUniqueId || null,
+  sections,
+});
+
+const PROJECT_FILLED_SCALAR_FIELDS = [
+  "projectName",
+  "districtId",
+  "stateId",
+  "sectorId",
+  "projectTypeId",
+  "infrastructureType",
+  "nUnits",
+  "beneficiaryDetail",
+  "likelyNumberOfBeneficaries",
+  "likelyNumberOfEmployeementGenerated",
+  "projectUniqueId",
+];
+
+const PROJECT_FILLED_UNIT_FIELDS = [
+  "titleOrProjectName",
+  "areaTypeId",
+  "blockId",
+  "address",
+  "unitCost",
+];
+
+const PROJECT_FILLED_FINANCIAL_FIELDS = [
+  "totalProjectCost",
+  "baseFinancialYearId",
+  "centralSupport",
+  "stateSupport",
+];
+
+const PROJECT_FILLED_LAND_FIELDS = [
+  "isLandAvailable",
+  "isLandInPossession",
+  "landOwnedBy",
+  "landArea",
+  "landAreaUnitId",
+  "landRemAcqPercent",
+  "likelyDatePendingLandAcq",
+  "isFreeFromEncumrance",
+  "isDisputedLand",
+];
+
+const PROJECT_FILLED_DATE_FIELDS = ["projectStartDate", "projectEndDate"];
+
+const PROJECT_FILLED_MILESTONE_FIELDS = [
+  "milestoneName",
+  "milestoneDescription",
+  "milestoneStartDate",
+  "milestoneTargetDate",
+  "cost",
+];
+
+const PROJECT_FILLED_CONTACT_FIELDS = [
+  "contactPersonName",
+  "contactPhone",
+  "contactPersonEmail",
+  "contactPersonDesignation",
+];
+
+const checkProjectsFilled = async (projectIds) => {
+  if (!Array.isArray(projectIds) || projectIds.length === 0) {
+    return [
+      buildProjectValidationFailure(null, null, [
+        {
+          section: "Request",
+          errors: ["At least one project must be provided"],
+        },
+      ]),
+    ];
+  }
+
+  const uniqueProjectIds = [...new Set(projectIds.filter(Boolean))];
+  const rows = await projects.findAll({
+    where: { Id: { [Op.in]: uniqueProjectIds } },
+    include: [
+      { model: db.projectUnitDetails, as: "unitDetails", required: false },
+      { model: db.projectFinancialDetails, as: "financialDetails", required: false },
+      { model: db.projectLandDetails, as: "landDetails", required: false },
+      { model: db.projectMilestones, as: "projectMilestones", required: false },
+      { model: db.projectContactDetails, as: "contactDetails", required: false },
+    ],
+  });
+
+  const projectById = new Map(rows.map((row) => [row.Id, row]));
+  const failures = [];
+
+  for (const projectId of uniqueProjectIds) {
+    const sections = [];
+    const project = projectById.get(projectId);
+
+    if (!project) {
+      failures.push(
+        buildProjectValidationFailure(projectId, null, [
+          {
+            section: "Project",
+            errors: ["This project could not be found"],
+          },
+        ])
+      );
+      continue;
+    }
+
+    pushValidationSection(
+      sections,
+      "Project overview",
+      collectMissingFieldMessages(project, PROJECT_FILLED_SCALAR_FIELDS)
+    );
+
+    const units = project.unitDetails || [];
+    if (!units.length) {
+      pushValidationSection(sections, "Units", [
+        "At least one unit must be added in Project overview",
+      ]);
+    } else {
+      units.forEach((unit, index) => {
+        const unitLabel =
+          unit.titleOrProjectName?.trim() || `Unit ${index + 1}`;
+        pushValidationSection(
+          sections,
+          unitLabel,
+          collectMissingFieldMessages(unit, PROJECT_FILLED_UNIT_FIELDS)
+        );
+      });
+    }
+
+    if (!project.financialDetails) {
+      pushValidationSection(sections, "Financial details", [
+        "Financial details section has not been saved yet",
+      ]);
+    } else {
+      pushValidationSection(
+        sections,
+        "Financial details",
+        collectMissingFieldMessages(
+          project.financialDetails,
+          PROJECT_FILLED_FINANCIAL_FIELDS
+        )
+      );
+    }
+
+    if (!project.landDetails) {
+      pushValidationSection(sections, "Land details", [
+        "Land details section has not been saved yet",
+      ]);
+    } else {
+      pushValidationSection(
+        sections,
+        "Land details",
+        collectMissingFieldMessages(project.landDetails, PROJECT_FILLED_LAND_FIELDS, {
+          booleanFields: [
+            "isLandAvailable",
+            "isLandInPossession",
+            "isFreeFromEncumrance",
+            "isDisputedLand",
+          ],
+        })
+      );
+    }
+
+    pushValidationSection(
+      sections,
+      "Project schedule",
+      collectMissingFieldMessages(project, PROJECT_FILLED_DATE_FIELDS)
+    );
+
+    const milestones = project.projectMilestones || [];
+    if (!milestones.length) {
+      pushValidationSection(sections, "Milestones", [
+        "At least one milestone must be added",
+      ]);
+    } else {
+      milestones.forEach((milestone, index) => {
+        const milestoneLabel =
+          milestone.milestoneName?.trim() || `Milestone ${index + 1}`;
+        pushValidationSection(
+          sections,
+          milestoneLabel,
+          collectMissingFieldMessages(milestone, PROJECT_FILLED_MILESTONE_FIELDS)
+        );
+      });
+    }
+
+    if (!project.contactDetails) {
+      pushValidationSection(sections, "Contact details", [
+        "Contact details section has not been saved yet",
+      ]);
+    } else {
+      pushValidationSection(
+        sections,
+        "Contact details",
+        collectMissingFieldMessages(
+          project.contactDetails,
+          PROJECT_FILLED_CONTACT_FIELDS
+        )
+      );
+    }
+
+    if (sections.length > 0) {
+      failures.push(buildProjectValidationFailure(projectId, project, sections));
+    }
+  }
+
+  return failures.length === 0 ? true : failures;
+};
+
+const assertProjectsFilled = async (projectIds) => {
+  const result = await checkProjectsFilled(projectIds);
+  if (result !== true) {
+    const error = new Error(
+      result.length === 1
+        ? `Please complete all required details for "${result[0].projectName || result[0].projectUniqueId || result[0].projectId}" before proceeding.`
+        : `Please complete all required details for ${result.length} projects before proceeding.`
+    );
+    error.statusCode = 400;
+    error.validationErrors = result;
+    throw error;
+  }
+};
 
 const upsertOneToOneByProject = async (Model, projectId, fields, actorId, transaction) => {
   const data = pickDefined({ ...fields, updatedBy: actorId });
@@ -1017,8 +1509,20 @@ const saveProjectOverviewSection = async (project, payload, actorId, transaction
     ...projectFields
   } = payload;
 
+  const actor = await db.users.findByPk(actorId, {
+    attributes: ["Id", "stateId", "districtId"],
+    include: [{ model: db.roles, as: "role", attributes: ["name"] }],
+    transaction,
+  });
+
+  validateProjectOverviewGeoAccess(actor, project, {
+    districtId: projectFields.districtId,
+    stateId: projectFields.stateId,
+  });
+
   const projectUpdate = pickDefined({
     projectName: projectFields.projectName,
+    stateId: projectFields.stateId,
     districtId: projectFields.districtId,
     sectorId: projectFields.sectorId,
     projectTypeId: projectFields.projectTypeId,
@@ -1316,7 +1820,7 @@ const initProject = async (actorId) => {
         createdByState: user?.stateId || null,
         approvalPipeline,
         currentLevelIndex: 0,
-        currentLevelStatus: "DRAFT",
+        currentLevelStatus: PROJECT_LEVEL_STATUS.DRAFT,
       },
       { transaction }
     );
@@ -1339,6 +1843,8 @@ const initProject = async (actorId) => {
 };
 
 const submitProject = async (projectId, actorId, remarks) => {
+  await assertProjectsFilled([projectId]);
+
   const transaction = await db.sequelize.transaction();
 
   try {
@@ -1398,7 +1904,7 @@ const submitProject = async (projectId, actorId, remarks) => {
     await projects.update(
       {
         currentLevelIndex: nextLevelIndex,
-        currentLevelStatus: "PENDING_REVIEW",
+        currentLevelStatus: PROJECT_LEVEL_STATUS.REVIEW_PENDING,
         updatedBy: actorId,
         ...buildLastRemarkUpdate(remarks),
       },
@@ -1410,7 +1916,7 @@ const submitProject = async (projectId, actorId, remarks) => {
       action: "SUBMIT",
       levelIndex,
       previousStatus,
-      newStatus: "PENDING_REVIEW",
+      newStatus: PROJECT_LEVEL_STATUS.REVIEW_PENDING,
       remarks,
       actorId,
       actorRoleId: user.roleId ?? user.role?.Id ?? null,
@@ -1422,7 +1928,7 @@ const submitProject = async (projectId, actorId, remarks) => {
     return {
       Id: projectId,
       currentLevelIndex: nextLevelIndex,
-      currentLevelStatus: "PENDING_REVIEW",
+      currentLevelStatus: PROJECT_LEVEL_STATUS.REVIEW_PENDING,
     };
   } catch (error) {
     await transaction.rollback();
@@ -1439,9 +1945,15 @@ const approveOrRejectProject = async (
   const { action, remarks } = payload || {};
 
   if (!APPROVE_REJECT_ACTIONS.includes(action)) {
-    const error = new Error('action must be "APPROVED" or "REJECTED"');
+    const error = new Error(
+      `action must be "${PROJECT_LEVEL_STATUS.APPROVED}" or "${PROJECT_LEVEL_STATUS.REJECTED}"`
+    );
     error.statusCode = 400;
     throw error;
+  }
+
+  if (!transaction) {
+    await assertProjectsFilled([projectId]);
   }
 
   const user = await db.users.findByPk(actorId, {
@@ -1515,12 +2027,14 @@ const approveOrRejectProject = async (
 };
 
 const sendForFinancialPlanning = async (projectId, actorId, remarks) => {
+  await assertProjectsFilled([projectId]);
+
   const transaction = await db.sequelize.transaction();
 
   try {
     const approveResult = await approveOrRejectProject(
       projectId,
-      { action: "APPROVED", remarks },
+      { action: PROJECT_LEVEL_STATUS.APPROVED, remarks },
       actorId,
       transaction
     );
@@ -1615,31 +2129,33 @@ const saveFinancialPlanning = async (payload, actorId) => {
 };
 
 const submitProjectBatch = async (payload, actorId) => {
+  const { projects: projectItems = [], documents: documentItems = [], remarks } =
+    payload || {};
+
+  if (!Array.isArray(projectItems) || projectItems.length === 0) {
+    const error = new Error("At least one project is required");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const projectIds = projectItems.map((item) => item?.Id).filter(Boolean);
+  if (projectIds.length !== projectItems.length) {
+    const error = new Error("Each project must include an Id");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  if (new Set(projectIds).size !== projectIds.length) {
+    const error = new Error("Duplicate project Ids are not allowed");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  await assertProjectsFilled(projectIds);
+
   const transaction = await db.sequelize.transaction();
 
   try {
-    const { projects: projectItems = [], documents: documentItems = [], remarks } =
-      payload || {};
-
-    if (!Array.isArray(projectItems) || projectItems.length === 0) {
-      const error = new Error("At least one project is required");
-      error.statusCode = 400;
-      throw error;
-    }
-
-    const projectIds = projectItems.map((item) => item?.Id).filter(Boolean);
-    if (projectIds.length !== projectItems.length) {
-      const error = new Error("Each project must include an Id");
-      error.statusCode = 400;
-      throw error;
-    }
-
-    if (new Set(projectIds).size !== projectIds.length) {
-      const error = new Error("Duplicate project Ids are not allowed");
-      error.statusCode = 400;
-      throw error;
-    }
-
     const priorityByProjectId = new Map(
       projectItems.map((item) => [item.Id, item.priorityString ?? null])
     );
@@ -1755,7 +2271,7 @@ const submitProjectBatch = async (payload, actorId) => {
         batchId: batch.Id,
         priorityString: priorityByProjectId.get(project.Id),
         currentLevelIndex: levelIndex + 1,
-        currentLevelStatus: "PENDING_REVIEW",
+        currentLevelStatus: PROJECT_LEVEL_STATUS.REVIEW_PENDING,
         updatedBy: actorId,
       };
     });
@@ -1786,7 +2302,7 @@ const submitProjectBatch = async (payload, actorId) => {
           action: "BATCH_SUBMIT",
           levelIndex,
           previousStatus: project.currentLevelStatus,
-          newStatus: "PENDING_REVIEW",
+          newStatus: PROJECT_LEVEL_STATUS.REVIEW_PENDING,
           remarks: remarks ?? null,
           actorId,
           actorRoleId,
@@ -2169,6 +2685,7 @@ module.exports = {
   submitProjectBatch,
   getProjectList,
   getProjectListV2,
+  getProjectDisplayStatusValues,
   getProjectDynamicFields,
   getIncompleteProjectsByStateId,
   getMilestoneList,
@@ -2177,5 +2694,6 @@ module.exports = {
   getProjectUnitAssignmentGroups,
   PROJECT_UNIT_OFFICER_TYPES,
   PROJECT_UNIT_ASSIGN_FILTERS,
-  getProjectById
+  getProjectById,
+  checkProjectsFilled,
 };

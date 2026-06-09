@@ -26,7 +26,7 @@ router.put("/:roleId", checkPermission("roles-admin", "manage_roles"), rolePermi
 router.delete("/:roleId", checkPermission("roles-admin", "manage_roles"), rolePermissionController.deleteRole);
 
 // 4. Dynamic Module & Permission Management
-router.get("/list", checkPermission("roles-admin", "view_roles"), rolePermissionController.getRoles);
+router.get("/list", checkPermission.any([["roles-admin", "view_roles"], ["officer-assignment", "view_roles_officer_assignment"]]), rolePermissionController.getRoles);
 router.get("/modules-list", checkPermission("roles-admin", "view_roles"), rolePermissionController.getModules);
 router.get("/permissions-list", checkPermission("roles-admin", "view_roles"), rolePermissionController.getPermissions);
 router.get("/full-matrix/:roleId", checkPermission("roles-admin", "view_roles"), rolePermissionController.getRoleFullMatrix);

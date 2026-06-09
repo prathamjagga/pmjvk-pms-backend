@@ -585,6 +585,7 @@ class UserService {
 const userService = new UserService();
 userService.decryptUserFieldsForResponse = decryptUserFieldsForResponse;
 userService.decryptFieldIfEncrypted = decryptFieldIfEncrypted;
+userService.assignDistrictOfficerToDistrictProjects = assignDistrictOfficerToDistrictProjects;
 
 module.exports = userService;
 

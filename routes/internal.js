@@ -183,8 +183,12 @@ router.post("/users/batch", verifyServiceKey, async (req, res) => {
 
     const usersList = await db.users.findAll({
       where: { Id: userIds },
-      attributes: ["Id", "name", "phoneNumber", "roleId"],
-      include: [{ model: db.roles, as: "role", attributes: ["Id", "name", "label"] }]
+      attributes: ["Id", "name", "phoneNumber", "roleId", "stateId", "districtId"],
+      include: [
+        { model: db.roles, as: "role", attributes: ["Id", "name", "label"] },
+        { model: db.states, as: "state", attributes: ["Id", "name"] },
+        { model: db.districts, as: "district", attributes: ["Id", "name"] }
+      ]
     });
 
     return res.status(200).json({

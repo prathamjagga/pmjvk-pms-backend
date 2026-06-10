@@ -1419,13 +1419,14 @@ const getPmjvkDashboardHeaderData = async (filters = {}) => {
 const getPmjvkStatewiseStatusCounts = async (filters = {}) => {
   const { projectJoinSql, replacements, filterJoins } =
     await buildPmjvkGeoAggregatedDashboardFilters(filters);
-  const statusCountsSql = getPmjvkStatusCountSelectSql("p");
+  const statusCountsSql = getPmjvkStatusCountSelectSql("p", { countUnits: true });
+  const effectiveUnitsExpr = getPmjvkEffectiveUnitsExpr("p");
 
   const query = `
     SELECT 
       s.name AS "stateName",
       s."Id" AS "stateId",
-      COUNT(p."Id") AS "totalProjects",
+      COALESCE(SUM(${effectiveUnitsExpr}), 0) AS "totalProjects",
       ${statusCountsSql.completed} AS "completedProjects",
       ${statusCountsSql.wip} AS "wipProjects",
       ${statusCountsSql.overdue} AS "overdueProjects",

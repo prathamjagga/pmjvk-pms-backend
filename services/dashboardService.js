@@ -331,14 +331,15 @@ const getPmjvkStatusFilterCondition = (status, alias = "p") => {
 const derivePmjvkNotStartedCount = (total, completed, wip) =>
   Math.max(0, Number(total) - Number(completed) - Number(wip));
 
-const getPmjvkStatusCountSelectSql = (alias = "p") => {
+const getPmjvkStatusCountSelectSql = (alias = "p", { countUnits = false } = {}) => {
   const completed = getPmjvkCompletedCondition(alias);
   const workInProgressUnits = getPmjvkWorkInProgressUnitsExpr(alias);
   const overdue = getPmjvkOverdueCondition(alias);
+  const countExpr = countUnits ? getPmjvkEffectiveUnitsExpr(alias) : "1";
   return {
-    completed: `SUM(CASE WHEN ${completed} THEN 1 ELSE 0 END)`,
-    wip: `SUM(CASE WHEN NOT (${completed}) AND ${workInProgressUnits} > 0 THEN 1 ELSE 0 END)`,
-    overdue: `SUM(CASE WHEN ${overdue} THEN 1 ELSE 0 END)`,
+    completed: `SUM(CASE WHEN ${completed} THEN ${countExpr} ELSE 0 END)`,
+    wip: `SUM(CASE WHEN NOT (${completed}) AND ${workInProgressUnits} > 0 THEN ${countExpr} ELSE 0 END)`,
+    overdue: `SUM(CASE WHEN ${overdue} THEN ${countExpr} ELSE 0 END)`,
   };
 };
 
@@ -472,6 +473,7 @@ const appendPmjvkYearFilter = (
 };
 
 const PMJVK_APPROVED_REF_STATUS_ID = 1;
+const PMJVK_GREATER_THAN_150_CR_COST = 1500000000;
 
 const getPmjvkApprovedProjectCondition = (alias = "p") =>
   `${alias}."refStatusId" = ${PMJVK_APPROVED_REF_STATUS_ID}`;
@@ -670,7 +672,7 @@ const getPmjvkGreaterThan150CrJoinCondition = (projectAlias = "p") =>
   `EXISTS (
     SELECT 1 FROM "projectFinancialDetails" pfd_cost
     WHERE pfd_cost."projectId" = ${projectAlias}."Id"
-      AND pfd_cost."totalProjectCost" > 150
+      AND pfd_cost."totalProjectCost" > ${PMJVK_GREATER_THAN_150_CR_COST}
   )`;
 
 const collectPmjvkDashboardConditions = async (
@@ -734,7 +736,7 @@ const collectPmjvkDashboardConditions = async (
   let requiresFinancialJoin = parseGreaterThan150Cr(filters.greaterThan150Cr);
   const greaterThan150CrCondition = forGeoJoin
     ? getPmjvkGreaterThan150CrJoinCondition("p")
-    : `pfd."totalProjectCost" > 150`;
+    : `pfd."totalProjectCost" > ${PMJVK_GREATER_THAN_150_CR_COST}`;
 
   if (
     !excludeSpecialStatusFilter &&
@@ -888,7 +890,7 @@ const mapPmjvkSpecialStatusCountsRow = (row = {}) => ({
 });
 
 const getPmjvkDashboard = async (filters = {}) => {
-  const statusCountsSql = getPmjvkStatusCountSelectSql("p");
+  const statusCountsSql = getPmjvkStatusCountSelectSql("p", { countUnits: true });
   const completedCondition = getPmjvkCompletedCondition("p");
 
   const pmjvkDashboardFilterOptions = { includeMsdpUcCertificateJoin: true };
@@ -916,17 +918,17 @@ const getPmjvkDashboard = async (filters = {}) => {
     excludeSpecialStatusFilter: true,
   });
 
-  const nUnitsExpr = getPmjvkNUnitsExpr("p");
+  const effectiveUnitsExpr = getPmjvkEffectiveUnitsExpr("p");
   const droppedUnitsExpr = getPmjvkDroppedUnitsExpr("p");
   const totalCostExpr = getPmjvkTotalCostExpr("pfd");
 
   let query = `
     SELECT 
-      COUNT(p."Id") AS "totalProjects",
-      COALESCE(SUM(${nUnitsExpr}), 0) AS "totalUnits",
+      COUNT(p."Id") AS "totalProjectCount",
+      COALESCE(SUM(${effectiveUnitsExpr}), 0) AS "totalUnits",
       COALESCE(SUM(${droppedUnitsExpr}), 0) AS "totalDroppedUnits",
-      COALESCE(SUM(CASE WHEN p."pqProjectTypeId" IS NOT NULL AND p."pqProjectTypeId" <> '22' THEN ${nUnitsExpr} ELSE 0 END), 0) AS "infraUnits",
-      COALESCE(SUM(CASE WHEN p."pqProjectTypeId" = '22' THEN ${nUnitsExpr} ELSE 0 END), 0) AS "nonInfraUnits",
+      COALESCE(SUM(CASE WHEN p."pqProjectTypeId" IS NOT NULL AND p."pqProjectTypeId" <> '22' THEN ${effectiveUnitsExpr} ELSE 0 END), 0) AS "infraUnits",
+      COALESCE(SUM(CASE WHEN p."pqProjectTypeId" = '22' THEN ${effectiveUnitsExpr} ELSE 0 END), 0) AS "nonInfraUnits",
       COALESCE(SUM(${totalCostExpr}), 0) AS "totalProjectCostSum",
       COALESCE(SUM(CASE WHEN p."pqProjectTypeId" IS NOT NULL AND p."pqProjectTypeId" <> '22' THEN ${totalCostExpr} ELSE 0 END), 0) AS "totalInfraProjectCostSum",
       COALESCE(SUM(CASE WHEN p."pqProjectTypeId" = '22' THEN ${totalCostExpr} ELSE 0 END), 0) AS "totalNonInfraProjectCostSum",
@@ -938,7 +940,6 @@ const getPmjvkDashboard = async (filters = {}) => {
   query += filterJoins + whereClause;
 
   const unitsCompletedExpr = getPmjvkUnitsCompletedExpr("p");
-  const effectiveUnitsExpr = getPmjvkEffectiveUnitsExpr("p");
 
   let sectorQuery = `
     SELECT 
@@ -983,7 +984,7 @@ const getPmjvkDashboard = async (filters = {}) => {
 
   const statusCountsQuery = `
     SELECT
-      COUNT(p."Id") AS "totalProjects",
+      COALESCE(SUM(${effectiveUnitsExpr}), 0) AS "totalProjects",
       ${statusCountsSql.completed} AS "completed",
       ${statusCountsSql.wip} AS "wip",
       ${statusCountsSql.overdue} AS "overdue"
@@ -995,12 +996,12 @@ const getPmjvkDashboard = async (filters = {}) => {
 
   const specialStatusCountsQuery = `
     SELECT
-      COUNT(p."Id") AS "totalProjects",
+      COALESCE(SUM(${effectiveUnitsExpr}), 0) AS "totalProjects",
       SUM(
         CASE
           WHEN :bdpTypeId IS NOT NULL
             AND :bdpTypeId = ANY(p."majorInitiativeTypeIds")
-          THEN 1
+          THEN ${effectiveUnitsExpr}
           ELSE 0
         END
       ) AS "bdp",
@@ -1008,7 +1009,7 @@ const getPmjvkDashboard = async (filters = {}) => {
         CASE
           WHEN :hundredDaysTypeId IS NOT NULL
             AND :hundredDaysTypeId = ANY(p."majorInitiativeTypeIds")
-          THEN 1
+          THEN ${effectiveUnitsExpr}
           ELSE 0
         END
       ) AS "hundredDays",
@@ -1016,12 +1017,12 @@ const getPmjvkDashboard = async (filters = {}) => {
         CASE
           WHEN :pmoMonitoredTypeId IS NOT NULL
             AND :pmoMonitoredTypeId = ANY(p."majorInitiativeTypeIds")
-          THEN 1
+          THEN ${effectiveUnitsExpr}
           ELSE 0
         END
       ) AS "pmoMonitored",
       SUM(
-        CASE WHEN COALESCE(pfd."totalProjectCost", 0) > 150 THEN 1 ELSE 0 END
+        CASE WHEN COALESCE(pfd."totalProjectCost", 0) > ${PMJVK_GREATER_THAN_150_CR_COST} THEN ${effectiveUnitsExpr} ELSE 0 END
       ) AS "greaterThan150Cr"
     FROM projects p
     LEFT JOIN "projectFinancialDetails" pfd ON pfd."projectId" = p."Id"
@@ -1065,7 +1066,8 @@ const getPmjvkDashboard = async (filters = {}) => {
     }),
   ]);
 
-  const allProjectsCount = Number(summary?.totalProjects || 0);
+  const allProjectsCount = Number(summary?.totalProjectCount || 0);
+  const totalUnitsCount = Number(summary?.totalUnits || 0);
 
   const sectorWiseProgress = (sectorResults || []).map((s) => {
     const totalProjects = Number(s.totalProjects || 0);
@@ -1110,8 +1112,8 @@ const getPmjvkDashboard = async (filters = {}) => {
   }));
 
   return {
-    totalProjects: allProjectsCount,
-    totalUnits: Number(summary?.totalUnits || 0),
+    totalProjects: totalUnitsCount,
+    totalUnits: totalUnitsCount,
     totalDroppedUnits: Number(summary?.totalDroppedUnits || 0),
     infraUnits: Number(summary?.infraUnits || 0),
     nonInfraUnits: Number(summary?.nonInfraUnits || 0),

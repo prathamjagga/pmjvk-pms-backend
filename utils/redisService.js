@@ -1,0 +1,111 @@
+const { createClient } = require("redis");
+
+let redisClient = null;
+let isRedisConnected = false;
+
+const initRedis = async () => {
+  if (process.env.REDIS_ENABLED === "false") {
+    console.log("Redis is disabled via environment variables.");
+    return null;
+  }
+
+  const host = process.env.REDIS_HOST || "127.0.0.1";
+  const port = process.env.REDIS_PORT || 6379;
+  const password = process.env.REDIS_PASSWORD || "";
+
+  const url = password 
+    ? `redis://:${password}@${host}:${port}`
+    : `redis://${host}:${port}`;
+
+  redisClient = createClient({
+    url,
+    socket: {
+      reconnectStrategy: (retries) => {
+        if (retries > 3) {
+          return false; // Stop reconnecting after 3 failed attempts
+        }
+        return Math.min(retries * 500, 2000);
+      }
+    }
+  });
+
+  redisClient.on("error", (err) => {
+    console.warn("Redis client error:", err.message);
+    isRedisConnected = false;
+  });
+
+  redisClient.on("connect", () => {
+    console.log("Redis connected successfully");
+    isRedisConnected = true;
+  });
+
+  try {
+    await redisClient.connect();
+  } catch (err) {
+    console.warn("Could not establish a connection with Redis:", err.message);
+    isRedisConnected = false;
+  }
+
+  return redisClient;
+};
+
+const get = async (key) => {
+  if (!isRedisConnected || !redisClient) return null;
+  try {
+    const val = await redisClient.get(key);
+    return val ? JSON.parse(val) : null;
+  } catch (err) {
+    console.error(`Redis GET error for key ${key}:`, err.message);
+    return null;
+  }
+};
+
+const set = async (key, value, ttlSeconds = 300) => {
+  if (!isRedisConnected || !redisClient) return false;
+  try {
+    const valStr = JSON.stringify(value);
+    if (ttlSeconds) {
+      await redisClient.setEx(key, ttlSeconds, valStr);
+    } else {
+      await redisClient.set(key, valStr);
+    }
+    return true;
+  } catch (err) {
+    console.error(`Redis SET error for key ${key}:`, err.message);
+    return false;
+  }
+};
+
+const del = async (key) => {
+  if (!isRedisConnected || !redisClient) return false;
+  try {
+    await redisClient.del(key);
+    return true;
+  } catch (err) {
+    console.error(`Redis DEL error for key ${key}:`, err.message);
+    return false;
+  }
+};
+
+const delPattern = async (pattern) => {
+  if (!isRedisConnected || !redisClient) return false;
+  try {
+    const keys = await redisClient.keys(pattern);
+    if (keys && keys.length > 0) {
+      await redisClient.del(keys);
+    }
+    return true;
+  } catch (err) {
+    console.error(`Redis DEL pattern error for pattern ${pattern}:`, err.message);
+    return false;
+  }
+};
+
+module.exports = {
+  initRedis,
+  get,
+  set,
+  del,
+  delPattern,
+  isConnected: () => isRedisConnected,
+};

@@ -1,5 +1,6 @@
 const projectService = require("../services/projectService");
 const db = require("../models");
+const redisService = require("../utils/redisService");
 
 const {
   resServerError,
@@ -45,6 +46,9 @@ const getProjectList = async (req, res) => {
       stateId,
       billDate,
       amount,
+      bypassCache = "false",
+      fieldOfficerAssigned,
+      includeProjectAssignments = "false",
     } = req.query;
     const projects = await projectService.getProjectList(
       search,
@@ -54,7 +58,10 @@ const getProjectList = async (req, res) => {
       stateName,
       stateId,
       billDate,
-      amount
+      amount,
+      bypassCache,
+      fieldOfficerAssigned,
+      includeProjectAssignments
     );
     return resFound(res, projects);
   } catch (error) {
@@ -125,6 +132,12 @@ const getProjectFinancialInfo = async (req, res) => {
     const { project_id } = req.query;
     if (!project_id) {
       return resReqError(res, "Project ID is required in query params");
+    }
+
+    const cacheKey = `pms:project:financial_info:${project_id}`;
+    const cached = await redisService.get(cacheKey);
+    if (cached) {
+      return resFound(res, cached);
     }
 
     const project = await db.projects.findByPk(project_id, {
@@ -217,6 +230,7 @@ const getProjectFinancialInfo = async (req, res) => {
       sharingRatio: sharingRatioStr
     };
 
+    await redisService.set(cacheKey, data, 600);
     return resFound(res, data);
 
   } catch (error) {
@@ -561,6 +575,81 @@ const assignProjectUnitOfficer = async (req, res) => {
   }
 };
 
+const assignFieldOfficer = async (req, res) => {
+  try {
+    const { projectIds, userId, remarks } = req.body || {};
+
+    if (!Array.isArray(projectIds) || projectIds.length === 0 || !userId) {
+      return resReqError(
+        res,
+        "projectIds (non-empty array) and userId are required"
+      );
+    }
+
+    const actorId = resolveActorId(req);
+    const result = await projectService.assignFieldOfficer({
+      projectIds,
+      userId,
+      remarks,
+      actorId,
+    });
+
+    return resDocCreated(res, result);
+  } catch (error) {
+    if (error.statusCode === 400) return resReqError(res, error.message);
+    if (error.statusCode === 404) return resNotFound(res, error.message);
+    return resServerError(res, error);
+  }
+};
+
+const editFieldOfficer = async (req, res) => {
+  try {
+    const { projectId, userId, remarks } = req.body || {};
+
+    if (!projectId || !userId) {
+      return resReqError(res, "projectId and userId are required");
+    }
+
+    const actorId = resolveActorId(req);
+    const result = await projectService.editFieldOfficer({
+      projectId,
+      userId,
+      remarks,
+      actorId,
+    });
+
+    return resDocUpdated(res, result);
+  } catch (error) {
+    if (error.statusCode === 400) return resReqError(res, error.message);
+    if (error.statusCode === 404) return resNotFound(res, error.message);
+    return resServerError(res, error);
+  }
+};
+
+const getProjectAssignments = async (req, res) => {
+  try {
+    const { projectIds } = req.query;
+
+    let ids = [];
+    if (Array.isArray(projectIds)) {
+      ids = projectIds;
+    } else if (typeof projectIds === "string" && projectIds.trim()) {
+      ids = projectIds.split(",").map((id) => id.trim()).filter(Boolean);
+    }
+
+    if (ids.length === 0) {
+      return resReqError(res, "projectIds is required in query params");
+    }
+
+    const assignments = await projectService.getProjectAssignments(ids);
+    return resFound(res, assignments);
+  } catch (error) {
+    if (error.statusCode === 400) return resReqError(res, error.message);
+    if (error.statusCode === 404) return resNotFound(res, error.message);
+    return resServerError(res, error);
+  }
+};
+
 const getProjectUnitsWithOfficers = async (req, res) => {
   try {
     const {
@@ -640,6 +729,9 @@ module.exports = {
   getProjectMilestones,
   getMilestoneList,
   assignProjectUnitOfficer,
+  assignFieldOfficer,
+  editFieldOfficer,
+  getProjectAssignments,
   getProjectUnitsWithOfficers,
   getProjectUnitsAssignmentGroups,
   getProject

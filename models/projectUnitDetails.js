@@ -29,6 +29,14 @@ module.exports = (sequelize, DataTypes) => {
         foreignKey: "projectUnitId",
         as: "officers",
       });
+      projectUnitDetails.hasMany(models.attachments, {
+        foreignKey: "entityId",
+        as: "attachments",
+      });
+      projectUnitDetails.hasMany(models.userProjects, {
+        foreignKey: "projectId",
+        as: "userProjects",
+      });
     }
   }
 
@@ -79,10 +87,10 @@ module.exports = (sequelize, DataTypes) => {
       noOfUnitsTobedropped: DataTypes.INTEGER,
       stateOfWork: DataTypes.INTEGER,
       expectedDateOfCompletion: DataTypes.DATEONLY,
-      proposedUnitCostByState: DataTypes.DECIMAL(12, 2),
-      proposedUnitCostByPmu: DataTypes.DECIMAL(12, 2),
-      proposedUnitCostBySc: DataTypes.DECIMAL(12, 2),
-      proposedUnitCostByMoma: DataTypes.DECIMAL(12, 2),
+      proposedUnitCostByState: DataTypes.DECIMAL(20, 2),
+      proposedUnitCostByPmu: DataTypes.DECIMAL(20, 2),
+      proposedUnitCostBySc: DataTypes.DECIMAL(20, 2),
+      proposedUnitCostByMoma: DataTypes.DECIMAL(20, 2),
       whetherLandAvailable: DataTypes.INTEGER,
       isLandInPossession: DataTypes.INTEGER,
       annualPlan: DataTypes.STRING(25),
@@ -162,6 +170,12 @@ module.exports = (sequelize, DataTypes) => {
       sequelize,
       modelName: "projectUnitDetails",
       tableName: "projectUnitDetails",
+      indexes: [
+        { name: "project_unit_details_project_id", fields: ["projectId"] },
+        { name: "project_unit_details_block_id", fields: ["blockId"] },
+        { name: "project_unit_details_state_id", fields: ["stateId"] },
+        { name: "project_unit_details_district_id", fields: ["districtId"] },
+      ],
     }
   );
 

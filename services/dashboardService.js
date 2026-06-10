@@ -1,6 +1,19 @@
 "use strict";
 const db = require("../models");
 const { Sequelize } = require("sequelize");
+const redisService = require("../utils/redisService");
+
+const getCacheKey = (prefix, params = {}) => {
+  if (!params || Object.keys(params).length === 0) {
+    return `pms:dashboard:${prefix}:all`;
+  }
+  const sortedParams = Object.keys(params)
+    .sort()
+    .map(key => `${key}:${params[key] ?? ""}`)
+    .join(":");
+  return `pms:dashboard:${prefix}:${sortedParams}`;
+};
+
 
 /**
  * Single dashboard query — runs 3 parallel DB calls:
@@ -275,8 +288,11 @@ const getPmjvkOverdueCondition = (alias = "p") =>
 const getPmjvkNUnitsExpr = (alias = "p") =>
   `COALESCE(${alias}."nUnits", 0)::numeric`;
 
+const getPmjvkDroppedUnitsExpr = (alias = "p") =>
+  `COALESCE(${alias}."droppedUnitsNumber", 0)::numeric`;
+
 const getPmjvkTotalCostExpr = (alias = "pfd") =>
-  `COALESCE(${alias}."totalCost", 0)::numeric`;
+  `COALESCE(${alias}."totalProjectCost", 0)::numeric`;
 
 const getPmjvkUnitDroppedExpr = (alias = "p") =>
   `COALESCE(${alias}."unitDropped", 0)::numeric`;
@@ -901,12 +917,14 @@ const getPmjvkDashboard = async (filters = {}) => {
   });
 
   const nUnitsExpr = getPmjvkNUnitsExpr("p");
+  const droppedUnitsExpr = getPmjvkDroppedUnitsExpr("p");
   const totalCostExpr = getPmjvkTotalCostExpr("pfd");
 
   let query = `
     SELECT 
       COUNT(p."Id") AS "totalProjects",
       COALESCE(SUM(${nUnitsExpr}), 0) AS "totalUnits",
+      COALESCE(SUM(${droppedUnitsExpr}), 0) AS "totalDroppedUnits",
       COALESCE(SUM(CASE WHEN p."pqProjectTypeId" IS NOT NULL AND p."pqProjectTypeId" <> '22' THEN ${nUnitsExpr} ELSE 0 END), 0) AS "infraUnits",
       COALESCE(SUM(CASE WHEN p."pqProjectTypeId" = '22' THEN ${nUnitsExpr} ELSE 0 END), 0) AS "nonInfraUnits",
       COALESCE(SUM(${totalCostExpr}), 0) AS "totalProjectCostSum",
@@ -1094,6 +1112,7 @@ const getPmjvkDashboard = async (filters = {}) => {
   return {
     totalProjects: allProjectsCount,
     totalUnits: Number(summary?.totalUnits || 0),
+    totalDroppedUnits: Number(summary?.totalDroppedUnits || 0),
     infraUnits: Number(summary?.infraUnits || 0),
     nonInfraUnits: Number(summary?.nonInfraUnits || 0),
     totalProjectCostSum: Number(summary?.totalProjectCostSum || 0),
@@ -1261,7 +1280,7 @@ const listQuery = `
               )
               FROM attachments att
               WHERE att."entityId" = pud."Id"
-                AND att."entityType" = 'PROJECT_UNIT'
+                AND att."entityType" = 'PROJECT_UNIT_IMAGE'
             ),
             '[]'::json
           )
@@ -1784,20 +1803,33 @@ const getPmjvkBlockCounts = async (filters = {}) => {
   };
 };
 
+const withCaching = (fn, name, ttl = 600) => {
+  return async (...args) => {
+    const params = args[0] || {};
+    const cacheKey = getCacheKey(name, params);
+    const cached = await redisService.get(cacheKey);
+    if (cached) return cached;
+
+    const result = await fn(...args);
+    await redisService.set(cacheKey, result, ttl);
+    return result;
+  };
+};
+
 module.exports = {
-  getDashboard,
-  getFinancialSummary,
-  getProjectTypeStateSummary,
-  getHomepageData,
-  getPmjvkDashboard,
-  getPmjvkDashboardProjectUnitsPaginated,
-  getPmjvkDashboardHeaderData,
-  getPmjvkStatewiseStatusCounts,
-  getPmjvkDistrictwiseStatusCounts,
-  getPmjvkYearwiseStatusCounts,
-  getPmjvkStatewiseAspirationalBlockCounts,
-  getPmjvkStatewiseCentralRelease,
-  getPmjvkStatewiseUtilization,
-  getPmjvkBlockCounts,
+  getDashboard: withCaching(getDashboard, "getDashboard"),
+  getFinancialSummary: withCaching(getFinancialSummary, "getFinancialSummary"),
+  getProjectTypeStateSummary: withCaching(getProjectTypeStateSummary, "getProjectTypeStateSummary"),
+  getHomepageData: withCaching(getHomepageData, "getHomepageData"),
+  getPmjvkDashboard: withCaching(getPmjvkDashboard, "getPmjvkDashboard"),
+  getPmjvkDashboardProjectUnitsPaginated: withCaching(getPmjvkDashboardProjectUnitsPaginated, "getPmjvkDashboardProjectUnitsPaginated"),
+  getPmjvkDashboardHeaderData: withCaching(getPmjvkDashboardHeaderData, "getPmjvkDashboardHeaderData"),
+  getPmjvkStatewiseStatusCounts: withCaching(getPmjvkStatewiseStatusCounts, "getPmjvkStatewiseStatusCounts"),
+  getPmjvkDistrictwiseStatusCounts: withCaching(getPmjvkDistrictwiseStatusCounts, "getPmjvkDistrictwiseStatusCounts"),
+  getPmjvkYearwiseStatusCounts: withCaching(getPmjvkYearwiseStatusCounts, "getPmjvkYearwiseStatusCounts"),
+  getPmjvkStatewiseAspirationalBlockCounts: withCaching(getPmjvkStatewiseAspirationalBlockCounts, "getPmjvkStatewiseAspirationalBlockCounts"),
+  getPmjvkStatewiseCentralRelease: withCaching(getPmjvkStatewiseCentralRelease, "getPmjvkStatewiseCentralRelease"),
+  getPmjvkStatewiseUtilization: withCaching(getPmjvkStatewiseUtilization, "getPmjvkStatewiseUtilization"),
+  getPmjvkBlockCounts: withCaching(getPmjvkBlockCounts, "getPmjvkBlockCounts"),
   VALID_PMJVK_STATUSES,
 };

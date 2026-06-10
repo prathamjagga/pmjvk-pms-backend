@@ -49,7 +49,7 @@ routes.get(
 
 routes.get(
   "/getAllUsers",
-  checkPermission("user-management", "view_users"),
+  checkPermission.any([["user-management", "view_users"], ["officer-assignment", "view_users_officer_assignment"]]),
   userController.getAllUsers
 );
 

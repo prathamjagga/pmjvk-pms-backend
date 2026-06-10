@@ -58,7 +58,29 @@ router.post("/projects/batch", verifyServiceKey, async (req, res) => {
           model: db.projectUnitDetails,
           as: "unitDetails",
           attributes: ["Id", "projectId", "blockId"],
-          include: [{ model: db.blocks, as: "block", attributes: ["Id", "name"] }],
+          include: [
+            { model: db.blocks, as: "block", attributes: ["Id", "name"] },
+            {
+              model: db.projectUnitOfficers,
+              as: "officers",
+              required: false,
+              where: { isActive: true },
+              attributes: ["Id", "officerId", "officerType", "isActive"]
+            },
+            {
+              model: db.attachments,
+              as: "attachments",
+              required: false,
+              where: { entityType: "PROJECT_UNIT_IMAGE" },
+              attributes: ["Id", "entityId", "entityType", "attachmentType", "path", "name", "createdAt"]
+            },
+            {
+              model: db.userProjects,
+              as: "userProjects",
+              required: false,
+              attributes: ["Id", "userId", "projectId", "status"]
+            }
+          ],
           separate: true
         }
       ]
@@ -161,8 +183,12 @@ router.post("/users/batch", verifyServiceKey, async (req, res) => {
 
     const usersList = await db.users.findAll({
       where: { Id: userIds },
-      attributes: ["Id", "name", "phoneNumber", "roleId"],
-      include: [{ model: db.roles, as: "role", attributes: ["Id", "name", "label"] }]
+      attributes: ["Id", "name", "phoneNumber", "roleId", "stateId", "districtId"],
+      include: [
+        { model: db.roles, as: "role", attributes: ["Id", "name", "label"] },
+        { model: db.states, as: "state", attributes: ["Id", "name"] },
+        { model: db.districts, as: "district", attributes: ["Id", "name"] }
+      ]
     });
 
     return res.status(200).json({

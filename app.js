@@ -2,6 +2,11 @@ let path = require("path");
 let db = require("./models");
 let routes = require("./routes");
 const express = require("express");
+const { initRedis } = require("./utils/redisService");
+
+// Initialize Redis Cache connection asynchronously
+initRedis().catch(err => console.warn("Redis initialization failed:", err.message));
+
 const app = express();
 const cors = require("cors");
 const { devAdminOnly, isDevAdminEnabled } = require("./middlewares/devAdminOnly");

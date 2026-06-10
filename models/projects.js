@@ -294,6 +294,14 @@ module.exports = (sequelize, DataTypes) => {
       sequelize,
       modelName: "projects",
       tableName: "projects",
+      indexes: [
+        { name: "projects_district_id", fields: ["districtId"] },
+        { name: "projects_state_id", fields: ["stateId"] },
+        { name: "projects_scheme_id", fields: ["projectSchemeId"] },
+        { name: "projects_ref_status_id", fields: ["refStatusId"] },
+        { name: "projects_status", fields: ["status"] },
+        { name: "projects_created_at", fields: ["createdAt"] },
+      ],
     }
   );
   return projects;

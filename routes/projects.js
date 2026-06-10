@@ -12,6 +12,7 @@ const PERMS_PROJECT_READ_OR_ANALYTICS = [
   ["state-analytics", "export_reports_analytics"],
   ["vouchers", "add_voucher"],
   ["vouchers", "edit_voucher"],
+  ["officer-assignment", "view_project_officer_assignment"],
 ];
 
 routes.get("/findAllProjects", checkPermission("project-onboarding", "view_projects_onboarding"), projectController.getAllProjects);
@@ -104,10 +105,26 @@ routes.get(
   projectController.getMilestoneList
 );
 
-routes.post("/unit-officers/assign", projectController.assignProjectUnitOfficer);
-routes.get("/units-with-officers", projectController.getProjectUnitsWithOfficers);
+routes.post("/unit-officers/assign", checkPermission("officer-assignment", "project_assignment"), projectController.assignProjectUnitOfficer);
+routes.post(
+  "/assign-field-officer",
+  checkPermission("officer-assignment", "project_assignment"),
+  projectController.assignFieldOfficer
+);
+routes.post(
+  "/edit-field-officer",
+  checkPermission("officer-assignment", "project_assignment"),
+  projectController.editFieldOfficer
+);
+routes.get(
+  "/project-assignments",
+  checkPermission("officer-assignment", "project_assignment"),
+  projectController.getProjectAssignments
+);
+routes.get("/units-with-officers", checkPermission("officer-assignment", "project_assignment"), projectController.getProjectUnitsWithOfficers);
 routes.get(
   "/project-units-assignment-groups",
+  checkPermission("officer-assignment", "project_assignment"),
   projectController.getProjectUnitsAssignmentGroups
 );
 

@@ -31,6 +31,31 @@ routes.post(
   checkPermission("project-onboarding", "create_project"),
   projectController.initProject
 );
+routes.post(
+  "/submit-batch",
+  checkPermission("project-onboarding", "edit_project"),
+  projectController.submitProjectBatch
+);
+routes.post(
+  "/save-financial-planning",
+  checkPermission("project-onboarding", "edit_project"),
+  projectController.saveFinancialPlanning
+);
+routes.post(
+  "/:id/submit",
+  checkPermission("project-onboarding", "edit_project"),
+  projectController.submitProject
+);
+routes.post(
+  "/:id/approve-or-reject",
+  checkPermission("project-onboarding", "edit_project"),
+  projectController.approveOrRejectProject
+);
+routes.post(
+  "/:id/send-for-financial-planning",
+  checkPermission("project-onboarding", "edit_project"),
+  projectController.sendForFinancialPlanning
+);
 routes.get(
   "/dynamic-fields",
   checkPermission("project-onboarding", "view_projects_onboarding"),
@@ -42,6 +67,11 @@ routes.get(
   "/list-v2",
   checkPermission("project-onboarding", "view_projects_onboarding"),
   projectController.getProjectListV2
+);
+routes.get(
+  "/display-statuses",
+  checkPermission("project-onboarding", "view_projects_onboarding"),
+  projectController.getProjectDisplayStatuses
 );
 
 // New route for project financial info (same callers as /list for analytics flows)

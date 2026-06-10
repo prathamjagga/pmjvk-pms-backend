@@ -14,6 +14,17 @@ const {
 
 const resolveActorId = (req) => req?.user?.userId || req?.user?.id || null;
 
+const handleProjectValidationError = (res, error) => {
+  if (error.validationErrors) {
+    return res.status(400).json({
+      statusCode: "400",
+      statusMessage: error.message,
+      data: error.validationErrors,
+    });
+  }
+  return resReqError(res, error.message);
+};
+
 const getAllProjects = async (req, res) => {
   try {
     const { include, page = 1, limit = 50 } = req.query;
@@ -64,21 +75,50 @@ const getProjectListV2 = async (req, res) => {
       search = "",
       page = 1,
       limit = 100,
-      onlyIncludeEligibleAmtProjects = "false",
-      stateName,
       stateId,
+      districtId,
+      createdByRole,
+      sortKey,
+      sortOrder,
+      displayStatus,
     } = req.query;
     const userId = resolveActorId(req);
+    console.log(req.query)
     const projects = await projectService.getProjectListV2(
       userId,
       search,
       page,
       limit,
-      onlyIncludeEligibleAmtProjects,
-      stateName,
-      stateId
+      stateId,
+      districtId,
+      createdByRole,
+      sortKey,
+      sortOrder,
+      displayStatus
     );
     return resFound(res, projects);
+  } catch (error) {
+    if (error.message === "User not found") {
+      return resNotFound(res, error.message);
+    }
+    if (error.statusCode === 403) {
+      return res.status(403).json({
+        status: "error",
+        message: error.message,
+      });
+    }
+    if (error.statusCode === 400) {
+      return resReqError(res, error.message);
+    }
+    return resServerError(res, error);
+  }
+};
+
+const getProjectDisplayStatuses = async (req, res) => {
+  try {
+    const userId = resolveActorId(req);
+    const displayStatuses = await projectService.getProjectDisplayStatusValues(userId);
+    return resFound(res, displayStatuses);
   } catch (error) {
     if (error.message === "User not found") {
       return resNotFound(res, error.message);
@@ -299,6 +339,155 @@ const initProject = async (req, res) => {
     const created = await projectService.initProject(userId);
     return resDocCreated(res, created);
   } catch (error) {
+    if (error.statusCode === 403) {
+      return res.status(403).json({
+        status: "error",
+        message: error.message,
+      });
+    }
+    return resServerError(res, error);
+  }
+};
+
+const submitProject = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    if (!id) {
+      return resReqError(res, "Project ID is required");
+    }
+
+    const userId = resolveActorId(req);
+    const result = await projectService.submitProject(
+      id,
+      userId,
+      req.body?.remarks
+    );
+    return resDocUpdated(res, result);
+  } catch (error) {
+    if (error.statusCode === 403) {
+      return res.status(403).json({
+        status: "error",
+        message: error.message,
+      });
+    }
+    if (error.statusCode === 404) {
+      return resNotFound(res, error.message);
+    }
+    if (error.statusCode === 400) {
+      return handleProjectValidationError(res, error);
+    }
+    return resServerError(res, error);
+  }
+};
+
+const approveOrRejectProject = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    if (!id) {
+      return resReqError(res, "Project ID is required");
+    }
+
+    const userId = resolveActorId(req);
+    const result = await projectService.approveOrRejectProject(
+      id,
+      req.body || {},
+      userId
+    );
+    return resDocUpdated(res, result);
+  } catch (error) {
+    if (error.statusCode === 403) {
+      return res.status(403).json({
+        status: "error",
+        message: error.message,
+      });
+    }
+    if (error.statusCode === 404) {
+      return resNotFound(res, error.message);
+    }
+    if (error.statusCode === 400) {
+      return handleProjectValidationError(res, error);
+    }
+    return resServerError(res, error);
+  }
+};
+
+const sendForFinancialPlanning = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    if (!id) {
+      return resReqError(res, "Project ID is required");
+    }
+
+    const userId = resolveActorId(req);
+    const result = await projectService.sendForFinancialPlanning(
+      id,
+      userId,
+      req.body?.remarks
+    );
+    return resDocUpdated(res, result);
+  } catch (error) {
+    if (error.statusCode === 403) {
+      return res.status(403).json({
+        status: "error",
+        message: error.message,
+      });
+    }
+    if (error.statusCode === 404) {
+      return resNotFound(res, error.message);
+    }
+    if (error.statusCode === 400) {
+      return handleProjectValidationError(res, error);
+    }
+    return resServerError(res, error);
+  }
+};
+
+const saveFinancialPlanning = async (req, res) => {
+  try {
+    const userId = resolveActorId(req);
+    const result = await projectService.saveFinancialPlanning(
+      req.body || {},
+      userId
+    );
+    return resDocUpdated(res, result);
+  } catch (error) {
+    if (error.statusCode === 403) {
+      return res.status(403).json({
+        status: "error",
+        message: error.message,
+      });
+    }
+    if (error.statusCode === 404) {
+      return resNotFound(res, error.message);
+    }
+    if (error.statusCode === 400) {
+      return resReqError(res, error.message);
+    }
+    return resServerError(res, error);
+  }
+};
+
+const submitProjectBatch = async (req, res) => {
+  try {
+    const userId = resolveActorId(req);
+    const result = await projectService.submitProjectBatch(req.body || {}, userId);
+    return resDocCreated(res, result);
+  } catch (error) {
+    if (error.statusCode === 403) {
+      return res.status(403).json({
+        status: "error",
+        message: error.message,
+      });
+    }
+    if (error.statusCode === 404) {
+      return resNotFound(res, error.message);
+    }
+    if (error.statusCode === 400) {
+      return handleProjectValidationError(res, error);
+    }
     return resServerError(res, error);
   }
 };
@@ -526,8 +715,14 @@ module.exports = {
   saveProjectSection,
   createProjectDocument,
   initProject,
+  submitProject,
+  approveOrRejectProject,
+  sendForFinancialPlanning,
+  saveFinancialPlanning,
+  submitProjectBatch,
   getProjectList,
   getProjectListV2,
+  getProjectDisplayStatuses,
   getProjectDynamicFields,
   getProjectFinancialInfo,
   getIncompleteProjectsByState,

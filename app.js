@@ -9,6 +9,7 @@ initRedis().catch(err => console.warn("Redis initialization failed:", err.messag
 
 const app = express();
 const cors = require("cors");
+const { devAdminOnly, isDevAdminEnabled } = require("./middlewares/devAdminOnly");
 app.use(cors());
 app.set("view engine", "ejs");
 // middleware for retriving request body
@@ -30,6 +31,17 @@ app.use("/api/v1/pms/latest-update", routes.latestUpdates);
 app.use("/api/v1/pms/roles", routes.roles);
 app.use("/api/v1/pms/contractor", routes.contractors);
 app.use("/api/v1/pms/notification", routes.notifications);
+
+if (isDevAdminEnabled()) {
+  const adminPage = path.join(__dirname, "public/admin/role-permissions.html");
+  app.get("/dev-admin", devAdminOnly, (req, res) => {
+    res.sendFile(adminPage);
+  });
+  app.get("/dev-admin/", devAdminOnly, (req, res) => {
+    res.sendFile(adminPage);
+  });
+}
+
 const PORT = '3000';
 const HOST = '0.0.0.0';
 process.on('uncaughtException', (err) => {
@@ -43,4 +55,9 @@ app.listen(PORT, HOST, () => {
   console.log(
     `Pmjvk backend server is running on port http://${HOST}:${PORT}`
   );
+  if (isDevAdminEnabled()) {
+    console.log(
+      `Dev admin UI: http://${HOST === "0.0.0.0" ? "localhost" : HOST}:${PORT}/dev-admin`
+    );
+  }
 });

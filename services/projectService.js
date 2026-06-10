@@ -872,6 +872,10 @@ const getProjectListV2 = async (
       "approvalPipeline",
       "currentLevelIndex",
       "lastRemark",
+      "createdByRole",
+      "createdByDistrict",
+      "createdByState",
+      "createdAt"
     ],
     where,
     include: [
@@ -929,13 +933,21 @@ const getProjectListV2 = async (
 
   const data = rows.map((project) => ({
     Id: project.Id,
-    projectName: project.getDataValue("projectName"),
-    stateName: project.district?.state?.name || null,
+    projectName: project?.projectName || null,
+    stateName: project?.state?.name || null,
     districtName: project.district?.name || null,
-    yearOfApproval: project.approvalFinancialYear?.value || null,
-    blockName: project.getDataValue("blockName"),
-    projectUniqueId: project.projectUniqueId,
-    maxEligibleAmt: project.getDataValue("maxEligibleAmt"),
+    yearOfApproval: project?.approvalFinancialYear?.value || null,
+    projectUniqueId: project.projectUniqueId || null,
+    displayStatus: project?.displayStatus || null,
+    createdAt: project?.createdAt || null,
+    createdByRole: project?.createdByRole || null,
+    createdByDistrict: project?.createdByDistrict || null,
+    createdByState: project?.createdByState || null,
+    approvalPipeline: project?.approvalPipeline || null,
+    currentLevelIndex: project?.currentLevelIndex || null,
+    currentLevelStatus: project?.currentLevelStatus || null,
+    lastRemark: project?.lastRemark || null,
+    approvalLogs: project?.approvalLogs || null,
   }));
 
   return {

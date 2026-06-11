@@ -22,12 +22,12 @@ module.exports = {
       timezone: "+05:30",
     },
     pool: {
-  max: 4,       
-  min: 0,
-  acquire: 30000,  
-  idle: 10000,     
-  evict: 1000      
-},
+      max: 15,
+      min: 0,
+      acquire: 60000,
+      idle: 10000,
+      evict: 1000,
+    },
   },
   development: {
     username: process.env.DBUSERNAME
@@ -48,12 +48,12 @@ module.exports = {
       timezone: "+05:30",
     },
     pool: {
-  max: 4,       
-  min: 0,
-  acquire: 30000,  
-  idle: 10000,     
-  evict: 1000      
-},
+      max: 15,
+      min: 0,
+      acquire: 60000,
+      idle: 10000,
+      evict: 1000,
+    },
   },
   qa: {
     username: process.env.DBUSERNAME
@@ -74,12 +74,12 @@ module.exports = {
       timezone: "+05:30",
     },
     pool: {
-  max: 4,       
-  min: 0,
-  acquire: 30000,  
-  idle: 10000,     
-  evict: 1000      
-},
+      max: 15,
+      min: 0,
+      acquire: 60000,
+      idle: 10000,
+      evict: 1000,
+    },
   },
   production: {
     username: process.env.DBUSERNAME
@@ -98,11 +98,11 @@ module.exports = {
       bigNumberStrings: true,
     },
     pool: {
-  max: 4,       
-  min: 0,
-  acquire: 30000,  
-  idle: 10000,     
-  evict: 1000      
-},
+      max: 15,
+      min: 0,
+      acquire: 60000,
+      idle: 10000,
+      evict: 1000,
+    },
   },
 };

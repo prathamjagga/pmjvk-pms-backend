@@ -292,6 +292,48 @@ const getPmjvkBaseFromSql = () => `FROM "projectUnitDetails" pud`;
 const getPmjvkUnitCostExpr = (alias = PMJVK_UNIT_ALIAS) =>
   `COALESCE(${alias}."unitCost", 0)::numeric`;
 
+const getPmjvkUnitCentralShareExpr = (alias = PMJVK_UNIT_ALIAS) =>
+  `COALESCE(${alias}."centralShare", 0)::numeric`;
+
+const getPmjvkUnitStateShareExpr = (alias = PMJVK_UNIT_ALIAS) =>
+  `COALESCE(${alias}."stateShare", 0)::numeric`;
+
+const getPmjvkUnitFinancialSumExpr = (expr, whenConditions = []) => {
+  const whenPrefix = getPmjvkCaseWhenPrefix(whenConditions);
+  if (!whenPrefix) {
+    return `COALESCE(SUM(${expr}), 0)`;
+  }
+  return `COALESCE(SUM(CASE WHEN ${whenPrefix}TRUE THEN ${expr} ELSE 0 END), 0)`;
+};
+
+const getPmjvkInfraNonInfraUnitCostSumExpr = (
+  pqCondition,
+  whenConditions = []
+) => {
+  const whenPrefix = getPmjvkCaseWhenPrefix(whenConditions);
+  const unitCost = getPmjvkUnitCostExpr();
+  return `COALESCE(SUM(CASE WHEN ${whenPrefix}${pqCondition} THEN ${unitCost} ELSE 0 END), 0)`;
+};
+
+const getPmjvkUnitFinancialSelectSql = (whenConditions = []) => {
+  const unitCost = getPmjvkUnitCostExpr();
+  const centralShare = getPmjvkUnitCentralShareExpr();
+  const stateShare = getPmjvkUnitStateShareExpr();
+
+  return `
+  ${getPmjvkUnitFinancialSumExpr(unitCost, whenConditions)} AS "totalProjectCostForUnits",
+  ${getPmjvkInfraNonInfraUnitCostSumExpr(
+    getPmjvkInfraPqProjectTypeCondition(),
+    whenConditions
+  )} AS "totalInfraProjectCostSumForUnits",
+  ${getPmjvkInfraNonInfraUnitCostSumExpr(
+    getPmjvkNonInfraPqProjectTypeCondition(),
+    whenConditions
+  )} AS "totalNonInfraProjectCostSumForUnits",
+  ${getPmjvkUnitFinancialSumExpr(centralShare, whenConditions)} AS "totalCentralSupportForUnits",
+  ${getPmjvkUnitFinancialSumExpr(stateShare, whenConditions)} AS "totalStateSupportForUnits"`;
+};
+
 const getPmjvkDroppedUnitsExpr = (alias = PMJVK_UNIT_ALIAS) =>
   `COALESCE(${alias}."droppedUnit", 0)::numeric`;
 
@@ -455,6 +497,12 @@ const PMJVK_PQ_PROJECT_TYPE_NAMES = {
   NON_INFRA: "Non Civil works- Bicycle/ furniture/ Equipment/ Training",
 };
 
+const PMJVK_EXCLUDED_PQ_PROJECT_TYPE_NAMES = [
+  PMJVK_PQ_PROJECT_TYPE_NAMES.DRINKING_WATER,
+  PMJVK_PQ_PROJECT_TYPE_NAMES.HAND_PUMP,
+  PMJVK_PQ_PROJECT_TYPE_NAMES.SANITATION,
+];
+
 const getPmjvkPqProjectTypeJoinSql = (
   projectAlias = "p",
   pqProjectTypeAlias = PMJVK_PQ_PROJECT_TYPE_ALIAS
@@ -462,15 +510,32 @@ const getPmjvkPqProjectTypeJoinSql = (
   LEFT JOIN "pqProjectTypes" ${pqProjectTypeAlias} ON ${pqProjectTypeAlias}."Id" = ${projectAlias}."pqProjectTypeId"
 `;
 
-const getPmjvkExcludePqProjectTypeNameCondition = (
-  name,
-  projectAlias = "p"
-) => `NOT EXISTS (
-  SELECT 1
-  FROM "pqProjectTypes" ppt_ex
-  WHERE ppt_ex."Id" = ${projectAlias}."pqProjectTypeId"
-    AND ppt_ex."name" = '${name.replace(/'/g, "''")}'
+const getPmjvkExcludedPqProjectTypeNamesCondition = (
+  pqProjectTypeAlias = PMJVK_PQ_PROJECT_TYPE_ALIAS
+) => {
+  const namesList = PMJVK_EXCLUDED_PQ_PROJECT_TYPE_NAMES.map(
+    (name) => `'${name.replace(/'/g, "''")}'`
+  ).join(", ");
+  return `COALESCE(${pqProjectTypeAlias}."name", '') NOT IN (${namesList})`;
+};
+
+const getPmjvkProjectsWithPqProjectTypeJoinSubquerySql = (
+  projectAlias = "p",
+  pqProjectTypeAlias = PMJVK_PQ_PROJECT_TYPE_ALIAS
+) => `(
+  SELECT ${projectAlias}.*
+  FROM projects ${projectAlias}
+  ${getPmjvkPqProjectTypeJoinSql(projectAlias, pqProjectTypeAlias)}
+  WHERE ${getPmjvkExcludedPqProjectTypeNamesCondition(pqProjectTypeAlias)}
 )`;
+
+const getPmjvkGeoAggregatedProjectJoinSql = (
+  filters = {},
+  projectAlias = "p"
+) =>
+  shouldApplyPmjvkTemporaryBackendFilters(filters)
+    ? getPmjvkProjectsWithPqProjectTypeJoinSubquerySql(projectAlias)
+    : "projects";
 
 const getPmjvkNonInfraPqProjectTypeCondition = (
   pqProjectTypeAlias = PMJVK_PQ_PROJECT_TYPE_ALIAS
@@ -560,6 +625,9 @@ const parseIsMsdp = (isMsdp) => {
   if (!hasFilterValue(isMsdp)) return null;
   return String(isMsdp).toLowerCase() === "true";
 };
+
+const shouldApplyPmjvkTemporaryBackendFilters = (filters = {}) =>
+  parseIsMsdp(filters.isMsdp) === true;
 
 const parseGreaterThan150Cr = (greaterThan150Cr) =>
   String(greaterThan150Cr) === "true";
@@ -656,6 +724,10 @@ const getPmjvkMsdpUcCertificateExistsCondition = (projectAlias = "p") =>
   )`;
 
 const getPmjvkUcFinancialSelectSql = (whenConditions = []) => {
+  const totalProjectCost = getPmjvkProjectFinancialDedupExpr(
+    `COALESCE(pfd."totalProjectCost", 0)::numeric`,
+    whenConditions
+  );
   const centralSupport = getPmjvkProjectFinancialDedupExpr(
     `COALESCE(pfd."centralSupport", 0)::numeric`,
     whenConditions
@@ -674,6 +746,8 @@ const getPmjvkUcFinancialSelectSql = (whenConditions = []) => {
   );
 
   return `
+  COALESCE(SUM(${totalProjectCost}), 0) AS "totalProjectCost",
+  ${getPmjvkUnitFinancialSelectSql(whenConditions)},
   COALESCE(SUM(${centralSupport}), 0) AS "totalCentralSupport",
   COALESCE(SUM(${stateSupport}), 0) AS "totalStateSupport",
   COALESCE(SUM(${centralUc}), 0) AS "total_central_uc_received",
@@ -694,8 +768,18 @@ const getPmjvkUcFinancialSelectSql = (whenConditions = []) => {
 };
 
 const mapPmjvkUcFinancialFields = (row = {}) => ({
+  totalProjectCost: Number(row.totalProjectCost || 0),
+  totalProjectCostForUnits: Number(row.totalProjectCostForUnits || 0),
+  totalInfraProjectCostSumForUnits: Number(
+    row.totalInfraProjectCostSumForUnits || 0
+  ),
+  totalNonInfraProjectCostSumForUnits: Number(
+    row.totalNonInfraProjectCostSumForUnits || 0
+  ),
   totalCentralSupport: Number(row.totalCentralSupport || 0),
+  totalCentralSupportForUnits: Number(row.totalCentralSupportForUnits || 0),
   totalStateSupport: Number(row.totalStateSupport || 0),
+  totalStateSupportForUnits: Number(row.totalStateSupportForUnits || 0),
   total_central_uc_received: Number(row.total_central_uc_received || 0),
   total_state_uc_received: Number(row.total_state_uc_received || 0),
   total_central_uc_pending: Number(row.total_central_uc_pending || 0),
@@ -711,16 +795,35 @@ const mapPmjvkUcFinancialFields = (row = {}) => ({
 const reducePmjvkUcFinancialOverall = (rows = []) => {
   const totals = rows.reduce(
     (acc, row) => ({
+      totalProjectCost: acc.totalProjectCost + row.totalProjectCost,
+      totalProjectCostForUnits:
+        acc.totalProjectCostForUnits + row.totalProjectCostForUnits,
+      totalInfraProjectCostSumForUnits:
+        acc.totalInfraProjectCostSumForUnits +
+        row.totalInfraProjectCostSumForUnits,
+      totalNonInfraProjectCostSumForUnits:
+        acc.totalNonInfraProjectCostSumForUnits +
+        row.totalNonInfraProjectCostSumForUnits,
       totalCentralSupport: acc.totalCentralSupport + row.totalCentralSupport,
+      totalCentralSupportForUnits:
+        acc.totalCentralSupportForUnits + row.totalCentralSupportForUnits,
       totalStateSupport: acc.totalStateSupport + row.totalStateSupport,
+      totalStateSupportForUnits:
+        acc.totalStateSupportForUnits + row.totalStateSupportForUnits,
       total_central_uc_received:
         acc.total_central_uc_received + row.total_central_uc_received,
       total_state_uc_received:
         acc.total_state_uc_received + row.total_state_uc_received,
     }),
     {
+      totalProjectCost: 0,
+      totalProjectCostForUnits: 0,
+      totalInfraProjectCostSumForUnits: 0,
+      totalNonInfraProjectCostSumForUnits: 0,
       totalCentralSupport: 0,
+      totalCentralSupportForUnits: 0,
       totalStateSupport: 0,
+      totalStateSupportForUnits: 0,
       total_central_uc_received: 0,
       total_state_uc_received: 0,
     }
@@ -755,28 +858,9 @@ const PMJVK_TEMPORARY_BACKEND_FILTERS = [
       `NOT (COALESCE(${alias}."msdpItemsName", '') = 'IAY' OR COALESCE(${alias}."refSubItemsName", '') = 'IAY')`,
   },
   {
-    id: "excludeDrinkingWater",
-    condition: (alias) =>
-      getPmjvkExcludePqProjectTypeNameCondition(
-        PMJVK_PQ_PROJECT_TYPE_NAMES.DRINKING_WATER,
-        alias
-      ),
-  },
-  {
-    id: "excludeHandPump",
-    condition: (alias) =>
-      getPmjvkExcludePqProjectTypeNameCondition(
-        PMJVK_PQ_PROJECT_TYPE_NAMES.HAND_PUMP,
-        alias
-      ),
-  },
-  {
-    id: "excludeSanitation",
-    condition: (alias) =>
-      getPmjvkExcludePqProjectTypeNameCondition(
-        PMJVK_PQ_PROJECT_TYPE_NAMES.SANITATION,
-        alias
-      ),
+    id: "excludePqProjectTypes",
+    applyOn: "pqProjectType",
+    condition: (alias) => getPmjvkExcludedPqProjectTypeNamesCondition(alias),
   },
   {
     id: "excludeCybergram",
@@ -793,21 +877,34 @@ const PMJVK_TEMPORARY_BACKEND_FILTERS = [
 
 const getPmjvkTemporaryBackendFiltersSql = (
   projectAlias = "p",
-  unitAlias = PMJVK_UNIT_ALIAS
+  unitAlias = PMJVK_UNIT_ALIAS,
+  { excludePqProjectTypeFilter = false } = {}
 ) =>
-  PMJVK_TEMPORARY_BACKEND_FILTERS.map((filter) => {
-    const alias = filter.applyOn === "unit" ? unitAlias : projectAlias;
-    return filter.condition(alias);
-  }).join(" AND ");
+  PMJVK_TEMPORARY_BACKEND_FILTERS.filter(
+    (filter) =>
+      !(excludePqProjectTypeFilter && filter.applyOn === "pqProjectType")
+  )
+    .map((filter) => {
+      const alias =
+        filter.applyOn === "unit"
+          ? unitAlias
+          : filter.applyOn === "pqProjectType"
+            ? PMJVK_PQ_PROJECT_TYPE_ALIAS
+            : projectAlias;
+      return filter.condition(alias);
+    })
+    .join(" AND ");
 
 const appendPmjvkTemporaryBackendFilters = (
   whereConditions,
   projectAlias = "p",
-  unitAlias = PMJVK_UNIT_ALIAS
+  unitAlias = PMJVK_UNIT_ALIAS,
+  options = {}
 ) => {
   const temporaryFiltersSql = getPmjvkTemporaryBackendFiltersSql(
     projectAlias,
-    unitAlias
+    unitAlias,
+    options
   );
   if (temporaryFiltersSql) {
     whereConditions.push(temporaryFiltersSql);
@@ -819,13 +916,18 @@ const appendPmjvkProjectFilters = (
   replacements,
   filters = {},
   projectAlias = "p",
-  { includeTemporaryBackendFilters = false } = {}
+  { excludePqProjectTypeFilter = false } = {}
 ) => {
   const { year } = filters;
   const isMsdp = parseIsMsdp(filters.isMsdp);
 
-  if (includeTemporaryBackendFilters) {
-    appendPmjvkTemporaryBackendFilters(whereConditions, projectAlias);
+  if (shouldApplyPmjvkTemporaryBackendFilters(filters)) {
+    appendPmjvkTemporaryBackendFilters(
+      whereConditions,
+      projectAlias,
+      PMJVK_UNIT_ALIAS,
+      { excludePqProjectTypeFilter }
+    );
   }
   whereConditions.push(getPmjvkApprovedProjectCondition(projectAlias));
   if (isMsdp !== null) {
@@ -834,20 +936,10 @@ const appendPmjvkProjectFilters = (
   appendPmjvkYearFilter(whereConditions, replacements, year, projectAlias);
 };
 
-const buildPmjvkProjectJoinFilter = (
-  filters = {},
-  projectAlias = "p",
-  { includeTemporaryBackendFilters = false } = {}
-) => {
+const buildPmjvkProjectJoinFilter = (filters = {}, projectAlias = "p") => {
   const conditions = [];
   const replacements = {};
-  appendPmjvkProjectFilters(
-    conditions,
-    replacements,
-    filters,
-    projectAlias,
-    { includeTemporaryBackendFilters }
-  );
+  appendPmjvkProjectFilters(conditions, replacements, filters, projectAlias);
   return {
     joinSql: conditions.join(" AND "),
     replacements,
@@ -855,9 +947,7 @@ const buildPmjvkProjectJoinFilter = (
 };
 
 const buildPmjvkAggregatedGeoProjectJoinFilter = (filters = {}, projectAlias = "p") =>
-  buildPmjvkProjectJoinFilter(filters, projectAlias, {
-    includeTemporaryBackendFilters: true,
-  });
+  buildPmjvkProjectJoinFilter(filters, projectAlias);
 
 const getPmjvkMajorInitiativeTypeIdMap = async () => {
   const records = await db.majorInitiativeTypes.findAll({
@@ -954,7 +1044,8 @@ const collectPmjvkDashboardConditions = async (
   }
 
   appendPmjvkProjectFilters(whereConditions, replacements, filters, "p", {
-    includeTemporaryBackendFilters: true,
+    excludePqProjectTypeFilter:
+      forGeoJoin && shouldApplyPmjvkTemporaryBackendFilters(filters),
   });
 
   const resolvedSpecialStatus = excludeSpecialStatusFilter
@@ -1170,6 +1261,18 @@ const mapPmjvkSectorWiseProgress = (sectorResults, allProjectsCount) =>
       totalEffectiveUnits,
       financialProgressPercent,
       physicalProgressPercent,
+      totalProjectCost: Number(s.totalProjectCost || 0),
+      totalProjectCostForUnits: Number(s.totalProjectCostForUnits || 0),
+      totalInfraProjectCostSumForUnits: Number(
+        s.totalInfraProjectCostSumForUnits || 0
+      ),
+      totalNonInfraProjectCostSumForUnits: Number(
+        s.totalNonInfraProjectCostSumForUnits || 0
+      ),
+      totalCentralSupport: Number(s.totalCentralSupport || centralSupportSum || 0),
+      totalCentralSupportForUnits: Number(s.totalCentralSupportForUnits || 0),
+      totalStateSupport: Number(s.totalStateSupport || 0),
+      totalStateSupportForUnits: Number(s.totalStateSupportForUnits || 0),
     };
   });
 
@@ -1331,8 +1434,14 @@ const getPmjvkDashboardSectorWise = async (filters = {}) => {
   const completedUnitsSumSql = getPmjvkCompletedUnitsSumSql("pud", {
     statusFilter,
   });
+  const totalProjectCostDedup = getPmjvkProjectFinancialDedupExpr(
+    `COALESCE(pfd."totalProjectCost", 0)::numeric`
+  );
   const centralSupportDedup = getPmjvkProjectFinancialDedupExpr(
     `COALESCE(pfd."centralSupport", 0)::numeric`
+  );
+  const stateSupportDedup = getPmjvkProjectFinancialDedupExpr(
+    `COALESCE(pfd."stateSupport", 0)::numeric`
   );
   const centralUcDedup = getPmjvkProjectFinancialDedupExpr(
     `COALESCE(muc.total_uc_received, 0)::numeric`
@@ -1361,6 +1470,10 @@ const getPmjvkDashboardSectorWise = async (filters = {}) => {
       ${getPmjvkMatchedUnitCountSql()} AS "totalProjects",
       ${getPmjvkMatchedUnitCountSql(false, { geoTagged: true })} AS "totalGeoTaggedUnits",
       ${getPmjvkMatchedUnitCountSql(false, { geoTagged: false })} AS "totalNonGeoTaggedUnits",
+      COALESCE(SUM(${totalProjectCostDedup}), 0) AS "totalProjectCost",
+      ${getPmjvkUnitFinancialSelectSql()},
+      COALESCE(SUM(${centralSupportDedup}), 0) AS "totalCentralSupport",
+      COALESCE(SUM(${stateSupportDedup}), 0) AS "totalStateSupport",
       COALESCE(SUM(${centralSupportDedup}), 0) AS "centralSupportSum",
       COALESCE(SUM(${centralUcDedup}), 0) AS "totalCentralUcReceivedSum",
       ${completedUnitsSumSql} AS "totalUnitsCompleted",
@@ -1373,6 +1486,7 @@ const getPmjvkDashboardSectorWise = async (filters = {}) => {
     FROM sectors s
     INNER JOIN projects p ON p."sectorId" = s."Id"
     INNER JOIN "projectUnitDetails" pud ON pud."projectId" = p."Id"
+    ${getPmjvkPqProjectTypeJoinSql("p")}
     ${getPmjvkPrimaryUnitJoinSql()}
     ${getPmjvkMsdpUcCertificateJoinSql("p")}
     LEFT JOIN "projectFinancialDetails" pfd ON pfd."projectId" = p."Id"
@@ -1623,6 +1737,9 @@ const getPmjvkStatewiseStatusCounts = async (filters = {}) => {
   const statusCountsSql = getPmjvkStatusCountSelectSql(PMJVK_UNIT_ALIAS, {
     requireProjectMatch: true,
   });
+  const centralReleaseDedup = getPmjvkProjectFinancialDedupExpr(
+    `COALESCE(pfd."total_central_release", 0)::numeric`
+  );
 
   const query = `
     SELECT 
@@ -1634,12 +1751,14 @@ const getPmjvkStatewiseStatusCounts = async (filters = {}) => {
       ${statusCountsSql.completed} AS "completedProjects",
       ${statusCountsSql.wip} AS "wipProjects",
       ${statusCountsSql.overdue} AS "overdueProjects",
+      COALESCE(SUM(${centralReleaseDedup}), 0) AS "totalCentralRelease",
       ${getPmjvkUcFinancialSelectSql()}
     FROM states s
     LEFT JOIN "projectUnitDetails" pud ON pud."stateId" = s."Id"
-    LEFT JOIN projects p
+    LEFT JOIN ${getPmjvkGeoAggregatedProjectJoinSql(filters, "p")} p
       ON p."Id" = pud."projectId"
      AND (${projectJoinSql})
+    ${getPmjvkPqProjectTypeJoinSql("p")}
     ${getPmjvkPrimaryUnitJoinSql()}
     ${getPmjvkMsdpUcCertificateJoinSql("p", { joinType: "LEFT" })}
     LEFT JOIN "projectFinancialDetails" pfd ON pfd."projectId" = p."Id"
@@ -1666,6 +1785,7 @@ const getPmjvkStatewiseStatusCounts = async (filters = {}) => {
     ),
     totalGeoTaggedUnits: Number(row.totalGeoTaggedUnits || 0),
     totalNonGeoTaggedUnits: Number(row.totalNonGeoTaggedUnits || 0),
+    totalCentralRelease: Number(row.totalCentralRelease || 0),
     ...mapPmjvkUcFinancialFields(row),
   }));
 
@@ -1678,6 +1798,10 @@ const getPmjvkStatewiseStatusCounts = async (filters = {}) => {
       ),
       totalNonGeoTaggedUnits: stateWise.reduce(
         (sum, row) => sum + Number(row.totalNonGeoTaggedUnits || 0),
+        0
+      ),
+      totalCentralRelease: stateWise.reduce(
+        (sum, row) => sum + Number(row.totalCentralRelease || 0),
         0
       ),
       ...reducePmjvkUcFinancialOverall(stateWise),
@@ -1718,9 +1842,10 @@ const getPmjvkDistrictwiseStatusCounts = async (filters = {}) => {
       ${getPmjvkUcFinancialSelectSql()}
     FROM districts d
     LEFT JOIN "projectUnitDetails" pud ON pud."districtId" = d."Id"
-    LEFT JOIN projects p
+    LEFT JOIN ${getPmjvkGeoAggregatedProjectJoinSql(filters, "p")} p
       ON p."Id" = pud."projectId"
      AND (${projectJoinSql})
+    ${getPmjvkPqProjectTypeJoinSql("p")}
     ${getPmjvkPrimaryUnitJoinSql()}
     ${getPmjvkMsdpUcCertificateJoinSql("p", { joinType: "LEFT" })}
     LEFT JOIN "projectFinancialDetails" pfd ON pfd."projectId" = p."Id"
@@ -1779,9 +1904,7 @@ const getPmjvkYearwiseStatusCounts = async (filters = {}) => {
     replacements.stateId = stateId;
   }
 
-  appendPmjvkProjectFilters(whereConditions, replacements, filters, "p", {
-    includeTemporaryBackendFilters: true,
-  });
+  appendPmjvkProjectFilters(whereConditions, replacements, filters, "p");
 
   if (isPmjvkActiveStatusFilter(statusFilter)) {
     const statusCondition = getPmjvkStatusFilterCondition(statusFilter);
@@ -1807,7 +1930,7 @@ const getPmjvkYearwiseStatusCounts = async (filters = {}) => {
       ${statusCountsSql.wip} AS "wipProjects",
       ${statusCountsSql.overdue} AS "overdueProjects"
     ${getPmjvkBaseFromSql()}
-    ${getPmjvkProjectUnitJoinSql()}
+    ${getPmjvkCoreUnitJoinsSql()}
     ${getPmjvkPrimaryUnitJoinSql()}
     INNER JOIN "financialYears" fy ON fy."Id" = p."yearApproval"
     ${getPmjvkMsdpUcCertificateJoinSql("p")}
@@ -1876,95 +1999,6 @@ const getPmjvkStatewiseAspirationalBlockCounts = async () => {
   }));
 };
 
-const getPmjvkStatewiseCentralRelease = async (filters = {}) => {
-  const joinConditions = [];
-  const replacements = {};
-  appendPmjvkProjectFilters(joinConditions, replacements, filters, "p", {
-    includeTemporaryBackendFilters: false,
-  });
-  joinConditions.push(
-    `NOT (COALESCE(p."msdpItemsName", '') = 'IAY' OR COALESCE(p."refSubItemsName", '') = 'IAY')`,
-    getPmjvkExcludePqProjectTypeNameCondition(
-      PMJVK_PQ_PROJECT_TYPE_NAMES.DRINKING_WATER,
-      "p"
-    ),
-    getPmjvkExcludePqProjectTypeNameCondition(
-      PMJVK_PQ_PROJECT_TYPE_NAMES.HAND_PUMP,
-      "p"
-    ),
-    getPmjvkExcludePqProjectTypeNameCondition(
-      PMJVK_PQ_PROJECT_TYPE_NAMES.SANITATION,
-      "p"
-    ),
-    `NOT (COALESCE(p."refSubItemsName", '') = 'Cybergram')`
-  );
-  const joinSql = joinConditions.join(" AND ");
-
-  const query = `
-    SELECT 
-      s.name AS "stateName",
-      s."Id" AS "stateId",
-      COALESCE(SUM(pfd."total_central_release"), 0) AS "totalCentralRelease"
-    FROM states s
-    LEFT JOIN projects p ON p."stateId" = s."Id" AND (${joinSql})
-      AND EXISTS (
-        SELECT 1
-        FROM "projectUnitDetails" pud
-        WHERE pud."projectId" = p."Id"
-          AND ${getPmjvkNotDeletedUnitCondition("pud")}
-          AND COALESCE(pud."unitCost", 0) >= ${PMJVK_MIN_UNIT_COST_LAKHS}
-      )
-    LEFT JOIN "projectFinancialDetails" pfd ON pfd."projectId" = p."Id"
-    GROUP BY s."Id", s.name
-    ORDER BY "totalCentralRelease" DESC
-  `;
-
-  const results = await db.sequelize.query(query, {
-    replacements,
-    type: db.Sequelize.QueryTypes.SELECT,
-  });
-
-  return results.map(row => ({
-    stateName: row.stateName,
-    stateId: row.stateId,
-    totalCentralRelease: Number(row.totalCentralRelease || 0)
-  }));
-};
-
-const getPmjvkStatewiseUtilization = async (filters = {}) => {
-  const { projectJoinSql, replacements } =
-    await buildPmjvkGeoAggregatedDashboardFilters(filters);
-
-  const query = `
-    SELECT 
-      s."Id" AS "stateId",
-      s.name AS "stateName",
-      ${getPmjvkUcFinancialSelectSql()}
-    FROM states s
-    LEFT JOIN "projectUnitDetails" pud ON pud."stateId" = s."Id"
-    LEFT JOIN projects p
-      ON p."Id" = pud."projectId"
-     AND (${projectJoinSql})
-    ${getPmjvkPrimaryUnitJoinSql()}
-    ${getPmjvkMsdpUcCertificateJoinSql("p", { joinType: "LEFT" })}
-    LEFT JOIN "projectFinancialDetails" pfd ON pfd."projectId" = p."Id"
-    GROUP BY s."Id", s.name
-    ORDER BY s.name ASC
-  `;
-
-  const results = await db.sequelize.query(query, {
-    replacements,
-    type: db.Sequelize.QueryTypes.SELECT,
-    
-  });
-
-  return results.map((row) => ({
-    stateId: row.stateId,
-    stateName: row.stateName,
-    ...mapPmjvkUcFinancialFields(row),
-  }));
-};
-
 const withCaching = (fn, name, ttl = 300) => {
   return async (...args) => {
     const params = args[0] || {};
@@ -1994,7 +2028,5 @@ module.exports = {
   getPmjvkDistrictwiseStatusCounts: withCaching(getPmjvkDistrictwiseStatusCounts, "getPmjvkDistrictwiseStatusCounts"),
   getPmjvkYearwiseStatusCounts: withCaching(getPmjvkYearwiseStatusCounts, "getPmjvkYearwiseStatusCounts"),
   getPmjvkStatewiseAspirationalBlockCounts: withCaching(getPmjvkStatewiseAspirationalBlockCounts, "getPmjvkStatewiseAspirationalBlockCounts"),
-  getPmjvkStatewiseCentralRelease: withCaching(getPmjvkStatewiseCentralRelease, "getPmjvkStatewiseCentralRelease"),
-  getPmjvkStatewiseUtilization: withCaching(getPmjvkStatewiseUtilization, "getPmjvkStatewiseUtilization"),
   VALID_PMJVK_STATUSES,
 };

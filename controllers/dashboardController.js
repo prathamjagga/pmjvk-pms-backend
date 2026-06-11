@@ -162,41 +162,11 @@ const getPmjvkStatewiseAspirationalBlockCounts = async (req, res) => {
   }
 };
 
-const getPmjvkStatewiseCentralRelease = async (req, res) => {
-  try {
-    const { year, isMsdp } = req.query;
-    const data = await dashboardService.getPmjvkStatewiseCentralRelease({
-      year,
-      isMsdp,
-    });
-    return resFound(res, data);
-  } catch (error) {
-    return resServerError(res, error);
-  }
-};
-
-const getPmjvkStatewiseUtilization = async (req, res) => {
-  try {
-    const data = await dashboardService.getPmjvkStatewiseUtilization(
-      getPmjvkQueryFilters(req.query)
-    );
-    return resFound(res, data);
-  } catch (error) {
-    if (error.statusCode === 400) {
-      return resReqError(res, error.message);
-    }
-    return resServerError(res, error);
-  }
-};
-
 const getPmjvkYearwiseStatusCounts = async (req, res) => {
   try {
-    const { stateId, year, isMsdp } = req.query;
-    const data = await dashboardService.getPmjvkYearwiseStatusCounts({
-      stateId,
-      year,
-      isMsdp,
-    });
+    const data = await dashboardService.getPmjvkYearwiseStatusCounts(
+      getPmjvkQueryFilters(req.query)
+    );
     return resFound(res, data);
   } catch (error) {
     return resServerError(res, error);
@@ -216,6 +186,4 @@ module.exports = {
   getPmjvkDistrictwiseStatusCounts,
   getPmjvkYearwiseStatusCounts,
   getPmjvkStatewiseAspirationalBlockCounts,
-  getPmjvkStatewiseCentralRelease,
-  getPmjvkStatewiseUtilization,
 };

@@ -41,13 +41,4 @@ routes.get(
   "/pmjvk-dashboard-statewise-aspirational-block-counts",
   dashboardController.getPmjvkStatewiseAspirationalBlockCounts
 );
-routes.get(
-  "/pmjvk-dashboard-statewise-central-release",
-  dashboardController.getPmjvkStatewiseCentralRelease
-);
-routes.get(
-  "/pmjvk-dashboard-statewise-utilization",
-  dashboardController.getPmjvkStatewiseUtilization
-);
-
 module.exports = routes;

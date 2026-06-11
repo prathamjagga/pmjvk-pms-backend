@@ -81,6 +81,20 @@ const getPmjvkDashboard = async (req, res) => {
   }
 };
 
+const getPmjvkDashboardSectorWise = async (req, res) => {
+  try {
+    const data = await dashboardService.getPmjvkDashboardSectorWise(
+      getPmjvkQueryFilters(req.query)
+    );
+    return resFound(res, data);
+  } catch (error) {
+    if (error.statusCode === 400) {
+      return resReqError(res, error.message);
+    }
+    return resServerError(res, error);
+  }
+};
+
 const getPmjvkDashboardProjectUnitsPaginated = async (req, res) => {
   try {
     const data =
@@ -189,25 +203,13 @@ const getPmjvkYearwiseStatusCounts = async (req, res) => {
   }
 };
 
-const getPmjvkBlockCounts = async (req, res) => {
-  try {
-    const { stateId, districtId } = req.query;
-    const data = await dashboardService.getPmjvkBlockCounts({
-      stateId,
-      districtId,
-    });
-    return resFound(res, data);
-  } catch (error) {
-    return resServerError(res, error);
-  }
-};
-
 module.exports = {
   getDashboard,
   getFinancialSummary,
   getProjectTypeStateSummary,
   getHomepageData,
   getPmjvkDashboard,
+  getPmjvkDashboardSectorWise,
   getPmjvkDashboardProjectUnitsPaginated,
   getPmjvkDashboardHeaderData,
   getPmjvkStatewiseStatusCounts,
@@ -216,5 +218,4 @@ module.exports = {
   getPmjvkStatewiseAspirationalBlockCounts,
   getPmjvkStatewiseCentralRelease,
   getPmjvkStatewiseUtilization,
-  getPmjvkBlockCounts,
 };

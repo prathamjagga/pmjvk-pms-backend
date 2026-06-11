@@ -16,7 +16,7 @@ module.exports = {
     host: process.env.DBHOST ? process.env.DBHOST : config?.DBHOST,
     port: process.env.DBPORT ? process.env.DBPORT : config?.DBPORT,
     dialect: process.env.DBDIALECT ? process.env.DBDIALECT : config?.DBDIALECT,
-    logging: isQueryLoggingDisabled ? false : undefined,
+    logging: isQueryLoggingDisabled ? false : console.log,
     timezone: "+05:30",
     dialectOptions: {
       timezone: "+05:30",
@@ -40,7 +40,7 @@ module.exports = {
     host: process.env.DBHOST ? process.env.DBHOST : config?.DBHOST,
     port: process.env.DBPORT ? process.env.DBPORT : config?.DBPORT,
     dialect: process.env.DBDIALECT ? process.env.DBDIALECT : config?.DBDIALECT,
-    logging: isQueryLoggingDisabled ? false : undefined,
+    logging: isQueryLoggingDisabled ? false : console.log,
     ssl: true,
     timezone: "+05:30",
     dialectOptions: {
@@ -66,7 +66,7 @@ module.exports = {
     host: process.env.DBHOST ? process.env.DBHOST : config?.DBHOST,
     port: process.env.DBPORT ? process.env.DBPORT : config?.DBPORT,
     dialect: process.env.DBDIALECT ? process.env.DBDIALECT : config?.DBDIALECT,
-    logging: isQueryLoggingDisabled ? false : undefined,
+    logging: isQueryLoggingDisabled ? false : console.log,
     ssl: true,
     timezone: "+05:30",
     dialectOptions: {
@@ -92,7 +92,7 @@ module.exports = {
     host: process.env.DBHOST ? process.env.DBHOST : config?.DBHOST,
     port: process.env.DBPORT ? process.env.DBPORT : config?.DBPORT,
     dialect: process.env.DBDIALECT ? process.env.DBDIALECT : config?.DBDIALECT,
-    logging: isQueryLoggingDisabled ? false : undefined,
+    logging: isQueryLoggingDisabled ? false : console.log,
     ssl: true,
     dialectOptions: {
       bigNumberStrings: true,

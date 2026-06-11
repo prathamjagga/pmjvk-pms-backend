@@ -13,6 +13,10 @@ routes.get(
 routes.get("/homepage-data", dashboardController.getHomepageData);
 routes.get("/pmjvk-dashboard", dashboardController.getPmjvkDashboard);
 routes.get(
+  "/pmjvk-dashboard-sector-wise",
+  dashboardController.getPmjvkDashboardSectorWise
+);
+routes.get(
   "/pmjvk-dashboard-project-units-paginated",
   dashboardController.getPmjvkDashboardProjectUnitsPaginated
 );
@@ -44,10 +48,6 @@ routes.get(
 routes.get(
   "/pmjvk-dashboard-statewise-utilization",
   dashboardController.getPmjvkStatewiseUtilization
-);
-routes.get(
-  "/pmjvk-dashboard-block-counts",
-  dashboardController.getPmjvkBlockCounts
 );
 
 module.exports = routes;

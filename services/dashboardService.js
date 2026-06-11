@@ -779,8 +779,18 @@ const getPmjvkTemporaryBackendFiltersSql = (
   unitAlias = PMJVK_UNIT_ALIAS
 ) =>
   PMJVK_TEMPORARY_BACKEND_FILTERS.map((filter) => {
-    const alias = filter.applyOn === "unit" ? unitAlias : projectAlias;
-    return filter.condition(alias);
+    if (filter.applyOn === "unit") {
+      if (!unitAlias) {
+        return `EXISTS (
+          SELECT 1 FROM "projectUnitDetails" pud_ex
+          WHERE pud_ex."projectId" = ${projectAlias}."Id"
+            AND COALESCE(pud_ex."isDeleted", 0) != 1
+            AND COALESCE(pud_ex."unitCost", 0) >= 500000
+        )`;
+      }
+      return filter.condition(unitAlias);
+    }
+    return filter.condition(projectAlias);
   }).join(" AND ");
 
 const appendPmjvkTemporaryBackendFilters = (
@@ -802,13 +812,13 @@ const appendPmjvkProjectFilters = (
   replacements,
   filters = {},
   projectAlias = "p",
-  { includeTemporaryBackendFilters = false } = {}
+  { includeTemporaryBackendFilters = false, unitAlias = PMJVK_UNIT_ALIAS } = {}
 ) => {
   const { year } = filters;
   const isMsdp = parseIsMsdp(filters.isMsdp);
 
   if (includeTemporaryBackendFilters) {
-    appendPmjvkTemporaryBackendFilters(whereConditions, projectAlias);
+    appendPmjvkTemporaryBackendFilters(whereConditions, projectAlias, unitAlias);
   }
   whereConditions.push(getPmjvkApprovedProjectCondition(projectAlias));
   if (isMsdp !== null) {
@@ -820,7 +830,7 @@ const appendPmjvkProjectFilters = (
 const buildPmjvkProjectJoinFilter = (
   filters = {},
   projectAlias = "p",
-  { includeTemporaryBackendFilters = false } = {}
+  { includeTemporaryBackendFilters = false, unitAlias = PMJVK_UNIT_ALIAS } = {}
 ) => {
   const conditions = [];
   const replacements = {};
@@ -829,7 +839,7 @@ const buildPmjvkProjectJoinFilter = (
     replacements,
     filters,
     projectAlias,
-    { includeTemporaryBackendFilters }
+    { includeTemporaryBackendFilters, unitAlias }
   );
   return {
     joinSql: conditions.join(" AND "),
@@ -837,9 +847,14 @@ const buildPmjvkProjectJoinFilter = (
   };
 };
 
-const buildPmjvkAggregatedGeoProjectJoinFilter = (filters = {}, projectAlias = "p") =>
+const buildPmjvkAggregatedGeoProjectJoinFilter = (
+  filters = {},
+  projectAlias = "p",
+  unitAlias = PMJVK_UNIT_ALIAS
+) =>
   buildPmjvkProjectJoinFilter(filters, projectAlias, {
     includeTemporaryBackendFilters: true,
+    unitAlias,
   });
 
 const getPmjvkMajorInitiativeTypeIdMap = async () => {
@@ -1844,7 +1859,7 @@ const getPmjvkStatewiseAspirationalBlockCounts = async () => {
 
 const getPmjvkStatewiseCentralRelease = async (filters = {}) => {
   const { joinSql, replacements } =
-    buildPmjvkAggregatedGeoProjectJoinFilter(filters);
+    buildPmjvkAggregatedGeoProjectJoinFilter(filters, "p", null);
 
   const query = `
     SELECT 

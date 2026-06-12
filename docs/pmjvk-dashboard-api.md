@@ -79,7 +79,7 @@ Used by most filtered endpoints unless noted otherwise.
 | `year` | number | No | Financial year **start year** of project approval (e.g. `2023`) |
 | `status` | string | No | Unit status filter. Allowed: `Completed`, `WIP`, `Not Started`, `Overdue`, `All` |
 | `aspirationalBlock` | string | No | `"true"` — only units in aspirational blocks |
-| `isMsdp` | string | No | `"true"` = MSDP (approval year ≤ 2017), `"false"` or omitted = PMJVK (approval year > 2017). **Default: PMJVK** |
+| `isMsdp` | string | No | `"false"` = MSDP (approval year ≤ 2017), `"true"` or omitted = PMJVK (approval year > 2017). **Default: PMJVK** |
 | `greaterThan150Cr` | string | No | `"true"` — only projects with `totalProjectCost > 1500000000` |
 | `specialStatus` | string | No | `BDP`, `100 Days`, `PMO Monitored`, `Greater than 150cr` |
 

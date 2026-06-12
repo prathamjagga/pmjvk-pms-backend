@@ -672,7 +672,7 @@ const resolveSpecialStatusFilter = async (specialStatus) => {
 };
 
 const getMsdpCondition = (isMsdp, projectAlias = "p") => {
-  const startYearCompare = isMsdp ? "<= 2017" : "> 2017";
+  const startYearCompare = isMsdp ? "> 2017" : "<= 2017";
   return `EXISTS (
     SELECT 1 FROM "financialYears" fy_msdp
     WHERE fy_msdp."Id" = ${projectAlias}."yearApproval"
@@ -2310,7 +2310,7 @@ const getPmjvkLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
 
 const getPmjvkDashboard = async (filters = {}) => {
   const isMsdp = parseIsMsdp(filters.isMsdp);
-  if (isMsdp === true) {
+  if (isMsdp === false) {
     return getPmjvkLegacyDashboard(filters);
   }
   const { status: statusFilter } = filters;
@@ -2471,7 +2471,7 @@ const getPmjvkDashboard = async (filters = {}) => {
 
 const getPmjvkDashboardSectorWise = async (filters = {}) => {
   const isMsdp = parseIsMsdp(filters.isMsdp);
-  if (isMsdp === true) {
+  if (isMsdp === false) {
     return getPmjvkLegacyDashboardSectorWise(filters);
   }
   const { status: statusFilter } = filters;
@@ -2562,7 +2562,7 @@ const getPmjvkDashboardSectorWise = async (filters = {}) => {
 
 const getPmjvkDashboardProjectUnitsPaginated = async (filters = {}) => {
   const isMsdp = parseIsMsdp(filters.isMsdp);
-  if (isMsdp === true) {
+  if (isMsdp === false) {
     return getPmjvkLegacyDashboardProjectUnitsPaginated(filters);
   }
   const { filterJoins, whereClause, replacements, financialJoin } =
@@ -2775,7 +2775,7 @@ const buildPmjvkLegacyActiveFilters = async (filters = {}, projectAlias = "p") =
 
 const getPmjvkDashboardHeaderData = async (filters = {}) => {
   const isMsdp = parseIsMsdp(filters.isMsdp);
-  if (isMsdp === true) {
+  if (isMsdp === false) {
     return getPmjvkLegacyDashboardHeaderData(filters);
   }
   const { status: statusFilter } = filters;
@@ -2850,7 +2850,7 @@ const getPmjvkDashboardHeaderData = async (filters = {}) => {
 
 const getPmjvkStatewiseStatusCounts = async (filters = {}) => {
   const isMsdp = parseIsMsdp(filters.isMsdp);
-  if (isMsdp === true) {
+  if (isMsdp === false) {
     return getPmjvkLegacyStatewiseStatusCounts(filters);
   }
   const { status: statusFilter } = filters;
@@ -2987,7 +2987,7 @@ const getPmjvkStatewiseStatusCounts = async (filters = {}) => {
 
 const getPmjvkDistrictwiseStatusCounts = async (filters = {}) => {
   const isMsdp = parseIsMsdp(filters.isMsdp);
-  if (isMsdp === true) {
+  if (isMsdp === false) {
     return getPmjvkLegacyDistrictwiseStatusCounts(filters);
   }
   const { stateId, status: statusFilter } = filters;
@@ -3129,7 +3129,7 @@ const getPmjvkDistrictwiseStatusCounts = async (filters = {}) => {
 
 const getPmjvkYearwiseStatusCounts = async (filters = {}) => {
   const isMsdp = parseIsMsdp(filters.isMsdp);
-  if (isMsdp === true) {
+  if (isMsdp === false) {
     return getPmjvkLegacyYearwiseStatusCounts(filters);
   }
   const { status: statusFilter } = filters;
@@ -3207,7 +3207,7 @@ const getPmjvkYearwiseStatusCounts = async (filters = {}) => {
 
 const getPmjvkStatewiseGeotaggedBreakdown = async (filters = {}) => {
   const isMsdp = parseIsMsdp(filters.isMsdp);
-  if (isMsdp === true) {
+  if (isMsdp === false) {
     return getPmjvkLegacyStatewiseGeotaggedBreakdown(filters);
   }
   const { whereClause, replacements, filterJoins, financialJoin } =
@@ -3282,7 +3282,7 @@ const getPmjvkStatewiseGeotaggedBreakdown = async (filters = {}) => {
 
 const getPmjvkYearwiseUcStatus = async (filters = {}) => {
   const isMsdp = parseIsMsdp(filters.isMsdp);
-  if (isMsdp === true) {
+  if (isMsdp === false) {
     return getPmjvkLegacyYearwiseUcStatus(filters);
   }
   const { status: statusFilter } = filters;

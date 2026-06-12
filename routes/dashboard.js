@@ -41,4 +41,8 @@ routes.get(
   "/pmjvk-dashboard-statewise-aspirational-block-counts",
   dashboardController.getPmjvkStatewiseAspirationalBlockCounts
 );
+routes.get(
+  "/pmjvk-dashboard-statewise-geotagged-breakdown",
+  dashboardController.getPmjvkStatewiseGeotaggedBreakdown
+);
 module.exports = routes;

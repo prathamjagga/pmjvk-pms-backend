@@ -2154,6 +2154,73 @@ const getPmjvkYearwiseStatusCounts = async (filters = {}) => {
   };
 };
 
+const getPmjvkStatewiseGeotaggedBreakdown = async (filters = {}) => {
+  const { whereClause, replacements, filterJoins, financialJoin } =
+    await buildPmjvkDashboardFilters(filters, {
+      includeMsdpUcCertificateJoin: false,
+      includeUnitGeoJoins: true,
+    });
+
+  const extraWhere = whereClause
+    ? `${whereClause} AND s_join."Id" IS NOT NULL `
+    : ' WHERE s_join."Id" IS NOT NULL ';
+
+  const query = `
+    SELECT 
+      s_join."Id" AS "stateId",
+      s_join."name" AS "stateName",
+      SUM(CASE WHEN pud."lat" IS NOT NULL AND pud."lng" IS NOT NULL THEN 1 ELSE 0 END)::int AS "geoTagged",
+      SUM(CASE WHEN pud."lat" IS NULL OR pud."lng" IS NULL THEN 1 ELSE 0 END)::int AS "nonGeoTagged",
+      COUNT(pud."Id")::int AS "total"
+    FROM "projectUnitDetails" pud
+    ${filterJoins}
+    ${financialJoin}
+    ${extraWhere}
+    GROUP BY s_join."Id", s_join."name"
+    ORDER BY "geoTagged" DESC
+  `;
+
+  const results = await db.sequelize.query(query, {
+    replacements,
+    type: db.Sequelize.QueryTypes.SELECT,
+  });
+
+  let totalGeoTagged = 0;
+  let totalNonGeoTagged = 0;
+
+  const stateWise = results.map((row) => {
+    const geoTagged = parseInt(row.geoTagged || 0, 10);
+    const nonGeoTagged = parseInt(row.nonGeoTagged || 0, 10);
+    const total = parseInt(row.total || 0, 10);
+    const percentageGeoTagged = total > 0 ? Number(((geoTagged / total) * 100).toFixed(2)) : 0;
+
+    totalGeoTagged += geoTagged;
+    totalNonGeoTagged += nonGeoTagged;
+
+    return {
+      stateId: row.stateId,
+      stateName: row.stateName || "Unknown",
+      geoTagged,
+      nonGeoTagged,
+      total,
+      percentageGeoTagged,
+    };
+  });
+
+  const overallTotal = totalGeoTagged + totalNonGeoTagged;
+  const overallPercentageGeoTagged = overallTotal > 0 ? Number(((totalGeoTagged / overallTotal) * 100).toFixed(2)) : 0;
+
+  return {
+    overall: {
+      totalGeoTaggedUnits: totalGeoTagged,
+      totalNonGeoTaggedUnits: totalNonGeoTagged,
+      totalUnits: overallTotal,
+      percentageGeoTagged: overallPercentageGeoTagged,
+    },
+    stateWise,
+  };
+};
+
 const getPmjvkStatewiseAspirationalBlockCounts = async () => {
   const query = `
     SELECT 
@@ -2207,5 +2274,6 @@ module.exports = {
   getPmjvkDistrictwiseStatusCounts: withCaching(getPmjvkDistrictwiseStatusCounts, "getPmjvkDistrictwiseStatusCounts"),
   getPmjvkYearwiseStatusCounts: withCaching(getPmjvkYearwiseStatusCounts, "getPmjvkYearwiseStatusCounts"),
   getPmjvkStatewiseAspirationalBlockCounts: withCaching(getPmjvkStatewiseAspirationalBlockCounts, "getPmjvkStatewiseAspirationalBlockCounts"),
+  getPmjvkStatewiseGeotaggedBreakdown: withCaching(getPmjvkStatewiseGeotaggedBreakdown, "getPmjvkStatewiseGeotaggedBreakdown"),
   VALID_PMJVK_STATUSES,
 };

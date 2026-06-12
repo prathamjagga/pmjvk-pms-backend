@@ -45,4 +45,8 @@ routes.get(
   "/pmjvk-dashboard-statewise-geotagged-breakdown",
   dashboardController.getPmjvkStatewiseGeotaggedBreakdown
 );
+routes.get(
+  "/pmjvk-dashboard-yearwise-uc-status",
+  dashboardController.getPmjvkYearwiseUcStatus
+);
 module.exports = routes;

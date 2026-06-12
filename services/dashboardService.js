@@ -2221,6 +2221,140 @@ const getPmjvkStatewiseGeotaggedBreakdown = async (filters = {}) => {
   };
 };
 
+const getPmjvkYearwiseUcStatus = async (filters = {}) => {
+  const { status: statusFilter } = filters;
+  const { conditions, replacements } = await buildPmjvkLegacyActiveFilters(filters, "p");
+  const joinSql = conditions.join(" AND ");
+
+  const query = `
+    SELECT
+      fy."startYear"::TEXT AS "year",
+      SUM(p."nUnits") AS "sanctioned",
+      SUM(COALESCE(p."unitDropped", 0)) AS "dropped",
+      SUM(p."nUnits" - COALESCE(p."unitDropped", 0)) AS "net",
+      SUM(p."unitsCompleted") AS "completed",
+      SUM(p."workInProgressUnits") AS "wip",
+      SUM(p."unitsNotStarted") AS "notStarted",
+      SUM(COALESCE(p."droppedUnitsNumber", 0)) AS "tbd",
+      SUM(pfd."totalProjectCost") AS "totalProjectCost",
+      SUM(pfd."centralSupport") AS "totalCentralSupport",
+      SUM(pfd."stateSupport") AS "totalStateSupport",
+      SUM(pfd."totalCentralUcReceived") AS "totalCentralUcReceived",
+      SUM(pfd."totalStateUcReceived") AS "totalStateUcReceived"
+    FROM "financialYears" fy
+    INNER JOIN projects p ON p."yearApproval" = fy."Id" AND (${joinSql})
+    LEFT JOIN "projectFinancialDetails" pfd ON pfd."projectId" = p."Id"
+    GROUP BY fy."startYear"
+    ORDER BY fy."startYear" ASC
+  `;
+
+  const results = await db.sequelize.query(query, {
+    replacements,
+    type: db.Sequelize.QueryTypes.SELECT,
+  });
+
+  const yearWise = results.map((row) => {
+    const sanctioned = Number(row.sanctioned || 0);
+    const dropped = Number(row.dropped || 0);
+    const net = Number(row.net || 0);
+    const completed = Number(row.completed || 0);
+    const wip = Number(row.wip || 0);
+    const notStarted = Number(row.notStarted || 0);
+    const tbd = Number(row.tbd || 0);
+
+    const totalCentralSupport = Number((Number(row.totalCentralSupport || 0) / 100).toFixed(2));
+    const totalStateSupport = Number((Number(row.totalStateSupport || 0) / 100).toFixed(2));
+    const totalCentralUcReceived = Number((Number(row.totalCentralUcReceived || 0) / 1e9).toFixed(2));
+    const totalStateUcReceived = Number((Number(row.totalStateUcReceived || 0) / 1e9).toFixed(2));
+
+    const totalCentralUcPending = Number(Math.max(0, totalCentralSupport - totalCentralUcReceived).toFixed(2));
+    const totalStateUcPending = Number(Math.max(0, totalStateSupport - totalStateUcReceived).toFixed(2));
+
+    const central_share_utilization_percentage = totalCentralSupport > 0
+      ? Number(((totalCentralUcReceived / totalCentralSupport) * 100).toFixed(2))
+      : 0;
+    const state_share_utilization_percentage = totalStateSupport > 0
+      ? Number(((totalStateUcReceived / totalStateSupport) * 100).toFixed(2))
+      : 0;
+    const overall_uc_percentage = (totalCentralSupport + totalStateSupport) > 0
+      ? Number((((totalCentralUcReceived + totalStateUcReceived) / (totalCentralSupport + totalStateSupport)) * 100).toFixed(2))
+      : 0;
+    const pendingUcCr = Number((totalCentralUcPending + totalStateUcPending).toFixed(2));
+
+    const counts = normalizePmjvkStatusCountsForFilter(
+      {
+        totalProjects: net,
+        completedProjects: completed,
+        wipProjects: wip,
+        notStartedProjects: notStarted,
+        overdueProjects: 0,
+      },
+      statusFilter
+    );
+
+    return {
+      year: row.year,
+      sanctioned,
+      dropped,
+      net: counts.totalProjects,
+      completed: counts.completedProjects,
+      wip: counts.wipProjects,
+      notStarted: counts.notStartedProjects,
+      tbd,
+      totalProjectCost: Number((Number(row.totalProjectCost || 0) / 100).toFixed(2)),
+      totalCentralSupport,
+      totalStateSupport,
+      totalCentralUcReceived,
+      totalStateUcReceived,
+      totalCentralUcPending,
+      totalStateUcPending,
+      central_share_utilization_percentage,
+      state_share_utilization_percentage,
+      overall_uc_percentage,
+      pendingUcCr,
+    };
+  });
+
+  const overall = yearWise.reduce(
+    (acc, row) => {
+      acc.sanctioned += row.sanctioned;
+      acc.dropped += row.dropped;
+      acc.net += row.net;
+      acc.completed += row.completed;
+      acc.wip += row.wip;
+      acc.notStarted += row.notStarted;
+      acc.tbd += row.tbd;
+      acc.totalProjectCost = Number((acc.totalProjectCost + row.totalProjectCost).toFixed(2));
+      acc.totalCentralSupport = Number((acc.totalCentralSupport + row.totalCentralSupport).toFixed(2));
+      acc.totalStateSupport = Number((acc.totalStateSupport + row.totalStateSupport).toFixed(2));
+      acc.totalCentralUcReceived = Number((acc.totalCentralUcReceived + row.totalCentralUcReceived).toFixed(2));
+      acc.totalStateUcReceived = Number((acc.totalStateUcReceived + row.totalStateUcReceived).toFixed(2));
+      return acc;
+    },
+    {
+      sanctioned: 0, dropped: 0, net: 0, completed: 0, wip: 0,
+      notStarted: 0, tbd: 0, totalProjectCost: 0,
+      totalCentralSupport: 0, totalStateSupport: 0,
+      totalCentralUcReceived: 0, totalStateUcReceived: 0,
+    }
+  );
+
+  overall.totalCentralUcPending = Number(Math.max(0, overall.totalCentralSupport - overall.totalCentralUcReceived).toFixed(2));
+  overall.totalStateUcPending = Number(Math.max(0, overall.totalStateSupport - overall.totalStateUcReceived).toFixed(2));
+  overall.pendingUcCr = Number((overall.totalCentralUcPending + overall.totalStateUcPending).toFixed(2));
+  overall.central_share_utilization_percentage = overall.totalCentralSupport > 0
+    ? Number(((overall.totalCentralUcReceived / overall.totalCentralSupport) * 100).toFixed(2))
+    : 0;
+  overall.state_share_utilization_percentage = overall.totalStateSupport > 0
+    ? Number(((overall.totalStateUcReceived / overall.totalStateSupport) * 100).toFixed(2))
+    : 0;
+  overall.overall_uc_percentage = (overall.totalCentralSupport + overall.totalStateSupport) > 0
+    ? Number((((overall.totalCentralUcReceived + overall.totalStateUcReceived) / (overall.totalCentralSupport + overall.totalStateSupport)) * 100).toFixed(2))
+    : 0;
+
+  return { overall, yearWise };
+};
+
 const getPmjvkStatewiseAspirationalBlockCounts = async () => {
   const query = `
     SELECT 
@@ -2275,5 +2409,6 @@ module.exports = {
   getPmjvkYearwiseStatusCounts: withCaching(getPmjvkYearwiseStatusCounts, "getPmjvkYearwiseStatusCounts"),
   getPmjvkStatewiseAspirationalBlockCounts: withCaching(getPmjvkStatewiseAspirationalBlockCounts, "getPmjvkStatewiseAspirationalBlockCounts"),
   getPmjvkStatewiseGeotaggedBreakdown: withCaching(getPmjvkStatewiseGeotaggedBreakdown, "getPmjvkStatewiseGeotaggedBreakdown"),
+  getPmjvkYearwiseUcStatus: withCaching(getPmjvkYearwiseUcStatus, "getPmjvkYearwiseUcStatus"),
   VALID_PMJVK_STATUSES,
 };

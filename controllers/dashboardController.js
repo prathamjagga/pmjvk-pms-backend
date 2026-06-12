@@ -187,6 +187,20 @@ const getPmjvkStatewiseGeotaggedBreakdown = async (req, res) => {
   }
 };
 
+const getPmjvkYearwiseUcStatus = async (req, res) => {
+  try {
+    const data = await dashboardService.getPmjvkYearwiseUcStatus(
+      getPmjvkQueryFilters(req.query)
+    );
+    return resFound(res, data);
+  } catch (error) {
+    if (error.statusCode === 400) {
+      return resReqError(res, error.message);
+    }
+    return resServerError(res, error);
+  }
+};
+
 module.exports = {
   getDashboard,
   getFinancialSummary,
@@ -201,4 +215,5 @@ module.exports = {
   getPmjvkYearwiseStatusCounts,
   getPmjvkStatewiseAspirationalBlockCounts,
   getPmjvkStatewiseGeotaggedBreakdown,
+  getPmjvkYearwiseUcStatus,
 };

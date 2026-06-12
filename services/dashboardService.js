@@ -1510,9 +1510,9 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
   });
 
   const row = rows[0] || {};
-  const totalUnits = Number(row.totalUnits || 0);
   const totalDroppedUnits = Number(row.totalDroppedUnits || 0);
-  const totalProjects = Math.max(0, totalUnits - totalDroppedUnits);
+  const totalProjects = Number(row.totalUnits || 0);
+  const totalUnits = Math.max(0, totalProjects - totalDroppedUnits);
 
   const completed = Number(row.completed || 0);
   const wip = Number(row.wip || 0);
@@ -2429,7 +2429,7 @@ const getPmjvkDashboard = async (filters = {}) => {
   const summary = mergedSummaryRow;
   const statusCountsTotalUnits = Number(mergedSummaryRow?.statusCountsTotalProjects || 0);
   const statusCountsRow = {
-    totalProjects: Math.max(0, statusCountsTotalUnits - Number(mergedSummaryRow?.totalDroppedUnits || 0)),
+    totalProjects: statusCountsTotalUnits,
     totalGeoTaggedUnits: mergedSummaryRow?.statusCountsTotalGeoTaggedUnits,
     totalNonGeoTaggedUnits: mergedSummaryRow?.statusCountsTotalNonGeoTaggedUnits,
     completed: mergedSummaryRow?.completed,
@@ -2438,7 +2438,7 @@ const getPmjvkDashboard = async (filters = {}) => {
   };
   const specialStatusTotalUnits = Number(mergedSummaryRow?.specialStatusTotalProjects || 0);
   const specialStatusCountsRow = {
-    totalProjects: Math.max(0, specialStatusTotalUnits - Number(mergedSummaryRow?.totalDroppedUnits || 0)),
+    totalProjects: specialStatusTotalUnits,
     totalGeoTaggedUnits: mergedSummaryRow?.specialStatusTotalGeoTaggedUnits,
     totalNonGeoTaggedUnits:
       mergedSummaryRow?.specialStatusTotalNonGeoTaggedUnits,
@@ -2448,9 +2448,9 @@ const getPmjvkDashboard = async (filters = {}) => {
     greaterThan150Cr: mergedSummaryRow?.greaterThan150Cr,
   };
 
-  const totalUnitsCount = Number(summary?.totalUnits || 0);
+  const totalProjectsCount = Number(summary?.totalUnits || 0);
   const totalDroppedUnitsCount = Number(summary?.totalDroppedUnits || 0);
-  const totalProjectsCount = Math.max(0, totalUnitsCount - totalDroppedUnitsCount);
+  const totalUnitsCount = Math.max(0, totalProjectsCount - totalDroppedUnitsCount);
 
   return {
     totalProjects: totalProjectsCount,

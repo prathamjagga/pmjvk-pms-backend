@@ -1159,7 +1159,7 @@ const parsePmjvkGeoFromRow = (rawGeo) => {
 
 const mapPmjvkUnitListItem = (row) => ({
   Id: row.Id,
-  unitId: row.unitId,
+  unitId: row.unitId || row.unitCode || null,
   titleOrProjectName: row.titleOrProjectName,
   lat: row.lat != null ? Number(row.lat) : null,
   lng: row.lng != null ? Number(row.lng) : null,
@@ -1171,17 +1171,24 @@ const mapPmjvkUnitListItem = (row) => ({
   unitDistrictName: row.unitDistrictName ?? null,
   unitStateName: row.unitStateName ?? null,
   isGeoTagged: Boolean(row.isGeoTagged),
-  departmentName: row.departmentName,
-  address: row.address,
+  departmentName:
+    row.departmentName ||
+    row.proposingDeptName ||
+    row.organization ||
+    row.nameOfTheExecutingDepartment ||
+    null,
+  address: row.address || row.completeAddress || null,
   projectDurationMonths:
     row.projectDurationMonths != null
       ? Number(row.projectDurationMonths)
-      : null,
+      : (row.projectDuration != null && !isNaN(parseInt(row.projectDuration, 10))
+        ? parseInt(row.projectDuration, 10)
+        : null),
   attachments: parseAttachmentsFromRow(row.attachments),
   project: {
     projectId: row.projectId,
-    projectName: row.projectName,
-    projectBlockName: row.projectBlockName,
+    projectName: row.projectName || row.titleOrProjectName || null,
+    projectBlockName: row.projectBlockName || row.unitBlockName || null,
     projectDistrictName: row.projectDistrictName,
     projectStateName: row.projectStateName,
     totalProjectCost: Number(row.totalProjectCost || 0),
@@ -1542,13 +1549,19 @@ const getPmjvkDashboardProjectUnitsPaginated = async (filters = {}) => {
     SELECT
       pud."Id",
       pud."unitId",
+      pud."unitCode",
       pud."titleOrProjectName",
       pud."lat",
       pud."lng",
       pud."pincode",
       pud."departmentName",
+      pud."proposingDeptName",
+      pud."organization",
+      pud."nameOfTheExecutingDepartment",
       pud."address",
+      pud."completeAddress",
       pud."projectDurationMonths",
+      pud."projectDuration",
 
       CASE
         WHEN pud."blockId" IS NOT NULL AND b_join."Id" IS NOT NULL

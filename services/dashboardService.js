@@ -1812,20 +1812,12 @@ const getPmjvkStatewiseStatusCounts = async (filters = {}) => {
       SUM(pfd."totalProjectCost") AS "totalProjectCost",
       SUM(pfd."centralSupport") AS "totalCentralSupport",
       SUM(pfd."stateSupport") AS "totalStateSupport",
-      SUM(muc.total_uc_received) AS "totalCentralUcReceived",
-      SUM(muc.total_uc_received_state) AS "totalStateUcReceived",
+      SUM(pfd."totalCentralUcReceived") AS "totalCentralUcReceived",
+      SUM(pfd."totalStateUcReceived") AS "totalStateUcReceived",
       SUM(pfd."total_central_release") AS "totalCentralRelease"
     FROM states s
     LEFT JOIN projects p ON p."stateId" = s."Id" AND (${joinSql})
     LEFT JOIN "projectFinancialDetails" pfd ON pfd."projectId" = p."Id"
-    LEFT JOIN (
-      SELECT DISTINCT ON (pmjvk_uc_legacy_id)
-        pmjvk_uc_legacy_id,
-        total_uc_received,
-        total_uc_received_state
-      FROM msdp_uc_certificate
-      ORDER BY pmjvk_uc_legacy_id, id ASC
-    ) muc ON muc.pmjvk_uc_legacy_id = p."legacyId"
     LEFT JOIN (
       SELECT 
         "projectId",
@@ -1855,8 +1847,8 @@ const getPmjvkStatewiseStatusCounts = async (filters = {}) => {
     const totalCentralSupport = Number((Number(row.totalCentralSupport || 0) / 100).toFixed(2));
     const totalStateSupport = Number((Number(row.totalStateSupport || 0) / 100).toFixed(2));
 
-    const totalCentralUcReceived = Number((Number(row.totalCentralUcReceived || 0) / 1e9).toFixed(2));
-    const totalStateUcReceived = Number((Number(row.totalStateUcReceived || 0) / 1e9).toFixed(2));
+    const totalCentralUcReceived = Number((Number(row.totalCentralUcReceived || 0) / 100).toFixed(2));
+    const totalStateUcReceived = Number((Number(row.totalStateUcReceived || 0) / 100).toFixed(2));
     const totalCentralRelease = Number((Number(row.totalCentralRelease || 0) / 100).toFixed(2));
 
     const totalCentralUcPending = Number(Math.max(0, totalCentralSupport - totalCentralUcReceived).toFixed(2));
@@ -1964,19 +1956,11 @@ const getPmjvkDistrictwiseStatusCounts = async (filters = {}) => {
       SUM(pfd."totalProjectCost") AS "totalProjectCost",
       SUM(pfd."centralSupport") AS "totalCentralSupport",
       SUM(pfd."stateSupport") AS "totalStateSupport",
-      SUM(muc.total_uc_received) AS "totalCentralUcReceived",
-      SUM(muc.total_uc_received_state) AS "totalStateUcReceived"
+      SUM(pfd."totalCentralUcReceived") AS "totalCentralUcReceived",
+      SUM(pfd."totalStateUcReceived") AS "totalStateUcReceived"
     FROM districts d
     LEFT JOIN projects p ON p."districtId" = d."Id" AND (${joinSql})
     LEFT JOIN "projectFinancialDetails" pfd ON pfd."projectId" = p."Id"
-    LEFT JOIN (
-      SELECT DISTINCT ON (pmjvk_uc_legacy_id)
-        pmjvk_uc_legacy_id,
-        total_uc_received,
-        total_uc_received_state
-      FROM msdp_uc_certificate
-      ORDER BY pmjvk_uc_legacy_id, id ASC
-    ) muc ON muc.pmjvk_uc_legacy_id = p."legacyId"
     LEFT JOIN (
       SELECT 
         "projectId",
@@ -2007,8 +1991,8 @@ const getPmjvkDistrictwiseStatusCounts = async (filters = {}) => {
     const totalCentralSupport = Number((Number(row.totalCentralSupport || 0) / 100).toFixed(2));
     const totalStateSupport = Number((Number(row.totalStateSupport || 0) / 100).toFixed(2));
 
-    const totalCentralUcReceived = Number((Number(row.totalCentralUcReceived || 0) / 1e9).toFixed(2));
-    const totalStateUcReceived = Number((Number(row.totalStateUcReceived || 0) / 1e9).toFixed(2));
+    const totalCentralUcReceived = Number((Number(row.totalCentralUcReceived || 0) / 100).toFixed(2));
+    const totalStateUcReceived = Number((Number(row.totalStateUcReceived || 0) / 100).toFixed(2));
 
     const totalCentralUcPending = Number(Math.max(0, totalCentralSupport - totalCentralUcReceived).toFixed(2));
     const totalStateUcPending = Number(Math.max(0, totalStateSupport - totalStateUcReceived).toFixed(2));
@@ -2264,8 +2248,8 @@ const getPmjvkYearwiseUcStatus = async (filters = {}) => {
 
     const totalCentralSupport = Number((Number(row.totalCentralSupport || 0) / 100).toFixed(2));
     const totalStateSupport = Number((Number(row.totalStateSupport || 0) / 100).toFixed(2));
-    const totalCentralUcReceived = Number((Number(row.totalCentralUcReceived || 0) / 1e9).toFixed(2));
-    const totalStateUcReceived = Number((Number(row.totalStateUcReceived || 0) / 1e9).toFixed(2));
+    const totalCentralUcReceived = Number((Number(row.totalCentralUcReceived || 0) / 100).toFixed(2));
+    const totalStateUcReceived = Number((Number(row.totalStateUcReceived || 0) / 100).toFixed(2));
 
     const totalCentralUcPending = Number(Math.max(0, totalCentralSupport - totalCentralUcReceived).toFixed(2));
     const totalStateUcPending = Number(Math.max(0, totalStateSupport - totalStateUcReceived).toFixed(2));

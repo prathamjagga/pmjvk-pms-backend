@@ -1466,12 +1466,22 @@ const getLegacyCteSqlAndReplacements = async (filters = {}) => {
   const { whereConditions, replacements } = await buildLegacyRawFilters(filters);
   const whereClause = whereConditions.length > 0 ? ` WHERE ${whereConditions.join(" AND ")} ` : "";
   const statusFilterSql = getLegacyStatusCondition(filters.status);
+
+  let stateNameFilterSql = "";
+  if (filters.stateId) {
+    const s = await db.states.findByPk(filters.stateId);
+    if (s) {
+      replacements.geoStateName = s.name.trim();
+      stateNameFilterSql = ` AND state_name = :geoStateName `;
+    }
+  }
+
   const cte = buildLegacyCteSql(whereClause);
-  return { cte, replacements, statusFilterSql };
+  return { cte, replacements, statusFilterSql, stateNameFilterSql };
 };
 
 const getPmjvkLegacyDashboard = async (filters = {}) => {
-  const { cte, replacements, statusFilterSql } = await getLegacyCteSqlAndReplacements(filters);
+  const { cte, replacements, statusFilterSql, stateNameFilterSql } = await getLegacyCteSqlAndReplacements(filters);
   const query = `
     ${cte}
     SELECT
@@ -1501,7 +1511,7 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
       SUM(work_in_progress_units) AS "wip",
       SUM(units_not_started) AS "notStarted"
     FROM final
-    WHERE TRUE ${statusFilterSql}
+    WHERE TRUE ${statusFilterSql} ${stateNameFilterSql}
   `;
 
   const rows = await db.sequelize.query(query, {
@@ -1573,7 +1583,7 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
 };
 
 const getPmjvkLegacyDashboardHeaderData = async (filters = {}) => {
-  const { cte, replacements, statusFilterSql } = await getLegacyCteSqlAndReplacements(filters);
+  const { cte, replacements, statusFilterSql, stateNameFilterSql } = await getLegacyCteSqlAndReplacements(filters);
   const query = `
     ${cte}
     SELECT
@@ -1582,7 +1592,7 @@ const getPmjvkLegacyDashboardHeaderData = async (filters = {}) => {
       SUM(non_geotagged) AS "totalNonGeoTaggedUnits",
       SUM(units_completed) AS "numberOfCompletedProjects"
     FROM final
-    WHERE TRUE ${statusFilterSql}
+    WHERE TRUE ${statusFilterSql} ${stateNameFilterSql}
   `;
 
   const rows = await db.sequelize.query(query, {
@@ -1602,7 +1612,7 @@ const getPmjvkLegacyDashboardHeaderData = async (filters = {}) => {
 };
 
 const getPmjvkLegacyDashboardSectorWise = async (filters = {}) => {
-  const { cte, replacements, statusFilterSql } = await getLegacyCteSqlAndReplacements(filters);
+  const { cte, replacements, statusFilterSql, stateNameFilterSql } = await getLegacyCteSqlAndReplacements(filters);
   const query = `
     ${cte}
     SELECT
@@ -1628,7 +1638,7 @@ const getPmjvkLegacyDashboardSectorWise = async (filters = {}) => {
         ELSE 0
       END AS "financialProgressPercent"
     FROM final
-    WHERE TRUE ${statusFilterSql}
+    WHERE TRUE ${statusFilterSql} ${stateNameFilterSql}
     GROUP BY sector_name
     ORDER BY sector_name ASC
   `;
@@ -1689,7 +1699,7 @@ const getPmjvkLegacyDashboardSectorWise = async (filters = {}) => {
 };
 
 const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
-  const { cte, replacements, statusFilterSql } = await getLegacyCteSqlAndReplacements(filters);
+  const { cte, replacements, statusFilterSql, stateNameFilterSql } = await getLegacyCteSqlAndReplacements(filters);
   const query = `
     ${cte}
     SELECT
@@ -1708,7 +1718,7 @@ const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
       SUM(total_uc_received_state) AS "totalStateUcReceived",
       SUM(total_central_release) AS "totalCentralRelease"
     FROM final
-    WHERE TRUE ${statusFilterSql}
+    WHERE TRUE ${statusFilterSql} ${stateNameFilterSql}
     GROUP BY state_name
     ORDER BY state_name ASC
   `;
@@ -1821,7 +1831,7 @@ const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
 };
 
 const getPmjvkLegacyDistrictwiseStatusCounts = async (filters = {}) => {
-  const { cte, replacements, statusFilterSql } = await getLegacyCteSqlAndReplacements(filters);
+  const { cte, replacements, statusFilterSql, stateNameFilterSql } = await getLegacyCteSqlAndReplacements(filters);
   const query = `
     ${cte}
     SELECT
@@ -1838,7 +1848,7 @@ const getPmjvkLegacyDistrictwiseStatusCounts = async (filters = {}) => {
       SUM(total_uc_received) AS "totalCentralUcReceived",
       SUM(total_uc_received_state) AS "totalStateUcReceived"
     FROM final
-    WHERE TRUE ${statusFilterSql}
+    WHERE TRUE ${statusFilterSql} ${stateNameFilterSql}
     GROUP BY disc_name
     ORDER BY disc_name ASC
   `;
@@ -1945,7 +1955,7 @@ const getPmjvkLegacyDistrictwiseStatusCounts = async (filters = {}) => {
 };
 
 const getPmjvkLegacyYearwiseStatusCounts = async (filters = {}) => {
-  const { cte, replacements, statusFilterSql } = await getLegacyCteSqlAndReplacements(filters);
+  const { cte, replacements, statusFilterSql, stateNameFilterSql } = await getLegacyCteSqlAndReplacements(filters);
   const query = `
     ${cte}
     SELECT
@@ -1957,7 +1967,7 @@ const getPmjvkLegacyYearwiseStatusCounts = async (filters = {}) => {
       SUM(work_in_progress_units) AS "wipProjects",
       SUM(units_not_started) AS "notStartedProjects"
     FROM final
-    WHERE TRUE ${statusFilterSql}
+    WHERE TRUE ${statusFilterSql} ${stateNameFilterSql}
     GROUP BY year_approval
     ORDER BY year_approval DESC
   `;

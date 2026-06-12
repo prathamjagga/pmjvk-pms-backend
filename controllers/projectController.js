@@ -692,10 +692,10 @@ const getProjectUnitsAssignmentGroups = async (req, res) => {
 };
 const getProject = async (req, res) => {
   try {
-    const { id } = req.params;
+    const id = req.query.unitId || req.query.projectId || req.params.id;
 
     if (!id) {
-      return resReqError(res, "Project ID is required");
+      return resReqError(res, "Project ID or Unit ID is required");
     }
 
     const result = await projectService.getProjectById(id);

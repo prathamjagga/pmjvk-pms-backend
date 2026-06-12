@@ -3414,7 +3414,55 @@ const getProjectUnitAssignmentGroups = async (projectId) => {
 };
 
 const getProjectById = async (projectId) => {
-  const cacheKey = `pms:project:detail:${projectId}`;
+  if (!projectId) return null;
+
+  // Resolve the canonical project primary key ID first
+  let canonicalId = null;
+
+  // 1. Check if the provided projectId exists as projects.Id
+  const projectExists = await projects.findOne({
+    where: { Id: projectId },
+    attributes: ["Id"]
+  });
+
+  if (projectExists) {
+    canonicalId = projectExists.Id;
+  } else {
+    // 2. Check if it's a unitId or unitCode from projectUnitDetails
+    const unitRecordByUnitId = await db.projectUnitDetails.findOne({
+      where: {
+        [db.Sequelize.Op.or]: [
+          { unitId: projectId },
+          { unitCode: projectId }
+        ]
+      },
+      attributes: ["projectId"]
+    });
+    if (unitRecordByUnitId) {
+      canonicalId = unitRecordByUnitId.projectId;
+    } else {
+      // 3. Check if it matches projectUnitDetails primary key (Id)
+      const unitRecordByPk = await db.projectUnitDetails.findByPk(projectId, {
+        attributes: ["projectId"]
+      });
+      if (unitRecordByPk) {
+        canonicalId = unitRecordByPk.projectId;
+      } else {
+        // 4. Check if it matches projectUniqueId
+        const projectByUniqueId = await projects.findOne({
+          where: { projectUniqueId: projectId },
+          attributes: ["Id"]
+        });
+        if (projectByUniqueId) {
+          canonicalId = projectByUniqueId.Id;
+        }
+      }
+    }
+  }
+
+  if (!canonicalId) return null;
+
+  const cacheKey = `pms:project:detail:${canonicalId}`;
   const cached = await redisService.get(cacheKey);
   if (cached) return cached;
 
@@ -3433,44 +3481,12 @@ const getProjectById = async (projectId) => {
     ALLOWED_INCLUDES.district,
     ALLOWED_INCLUDES.state,
     ALLOWED_INCLUDES.block,
+    { model: db.financialYears, as: "approvalFinancialYear" },
   ];
 
-  let result = await projects.findByPk(projectId, {
+  const result = await projects.findByPk(canonicalId, {
     include,
   });
-
-  // If not found by primary key, check if it's a unitId from projectUnitDetails
-  if (!result && projectId) {
-    const unitRecord = await db.projectUnitDetails.findOne({
-      where: { unitId: projectId },
-      attributes: ["projectId"]
-    });
-    if (unitRecord) {
-      result = await projects.findByPk(unitRecord.projectId, {
-        include,
-      });
-    }
-  }
-
-  // Also check if it matches projectUnitDetails primary key (Id)
-  if (!result && projectId) {
-    const unitRecord = await db.projectUnitDetails.findByPk(projectId, {
-      attributes: ["projectId"]
-    });
-    if (unitRecord) {
-      result = await projects.findByPk(unitRecord.projectId, {
-        include,
-      });
-    }
-  }
-
-  // Also check if it matches projectUniqueId
-  if (!result && projectId) {
-    result = await projects.findOne({
-      where: { projectUniqueId: projectId },
-      include,
-    });
-  }
 
   // Fetch attachments separately (polymorphic) using the resolved project's primary key
   if (result) {
@@ -3482,6 +3498,67 @@ const getProjectById = async (projectId) => {
   }
 
   const plainResult = result ? (result.get ? result.get({ plain: true }) : result) : null;
+
+  if (plainResult) {
+    // 1. Find matched unit (by unitId, unitCode, or primary key Id)
+    let matchedUnit = null;
+    if (plainResult.unitDetails && plainResult.unitDetails.length > 0) {
+      matchedUnit = plainResult.unitDetails.find(u => 
+        (u.unitId && u.unitId === projectId) || 
+        (u.unitCode && u.unitCode === projectId) || 
+        (u.Id && u.Id === projectId)
+      );
+
+      const fallbackUnit = matchedUnit || plainResult.unitDetails[0];
+
+      if (fallbackUnit) {
+        if (!plainResult.projectName) plainResult.projectName = fallbackUnit.titleOrProjectName || null;
+        if (!plainResult.address) plainResult.address = fallbackUnit.completeAddress || fallbackUnit.address || null;
+        if (!plainResult.pincode) plainResult.pincode = fallbackUnit.pincode || null;
+        if (!plainResult.lat) plainResult.lat = fallbackUnit.lat || null;
+        if (!plainResult.lng) plainResult.lng = fallbackUnit.lng || null;
+        if (!plainResult.blockTownName) plainResult.blockTownName = fallbackUnit.blockTownName || (fallbackUnit.block && fallbackUnit.block.name) || null;
+        if (!plainResult.districtName) plainResult.districtName = fallbackUnit.unitDistrictName || (fallbackUnit.district && fallbackUnit.district.name) || null;
+        if (!plainResult.stateName) plainResult.stateName = fallbackUnit.unitStateName || (fallbackUnit.state && fallbackUnit.state.name) || null;
+        if (!plainResult.proposingDeptName) plainResult.proposingDeptName = fallbackUnit.proposingDeptName || fallbackUnit.organization || fallbackUnit.departmentName || null;
+        if (!plainResult.unit_cost) plainResult.unit_cost = fallbackUnit.unitCost ? parseFloat(fallbackUnit.unitCost) : null;
+        if (!plainResult.projectDurationMonths) plainResult.projectDurationMonths = fallbackUnit.projectDurationMonths || (fallbackUnit.projectDuration ? parseInt(fallbackUnit.projectDuration, 10) : null);
+        if (!plainResult.expectedCompletionDate) plainResult.expectedCompletionDate = fallbackUnit.expectedDateOfCompletion || null;
+        if (plainResult.whetherNewProject === null || plainResult.whetherNewProject === undefined) {
+          plainResult.whetherNewProject = fallbackUnit.whetherNewProject ?? null;
+        }
+        if (plainResult.whetherLandAvailable === null || plainResult.whetherLandAvailable === undefined) {
+          plainResult.whetherLandAvailable = fallbackUnit.whetherLandAvailable ?? null;
+        }
+        if (!plainResult.status) plainResult.status = fallbackUnit.stateOfWork || plainResult.currentLevelStatus || null;
+      }
+    }
+
+    // 2. Relation fallbacks for district and state names if they are still null
+    if (!plainResult.districtName && plainResult.district) {
+      plainResult.districtName = plainResult.district.districtName || plainResult.district.name || null;
+    }
+    if (!plainResult.stateName && plainResult.state) {
+      plainResult.stateName = plainResult.state.name || null;
+    }
+
+    // 3. Fallback for year from approvalFinancialYear
+    if (!plainResult.year && plainResult.approvalFinancialYear) {
+      plainResult.year = plainResult.approvalFinancialYear.value || null;
+    }
+
+    // 4. Fallback for unitCount and howManyLocations if null
+    if (!plainResult.unitCount) {
+      plainResult.unitCount = (plainResult.unitDetails && plainResult.unitDetails.length) || (plainResult.nUnits ? parseFloat(plainResult.nUnits) : null);
+    }
+    if (!plainResult.howManyLocations) {
+      plainResult.howManyLocations = plainResult.unitDetails ? String(plainResult.unitDetails.length) : null;
+    }
+
+    // 5. Expose the matched unit details at the root level of the response
+    plainResult.matchedUnit = matchedUnit || null;
+  }
+
   await redisService.set(cacheKey, plainResult, 600);
   return plainResult;
 };

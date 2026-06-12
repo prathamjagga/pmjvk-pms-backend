@@ -1577,7 +1577,7 @@ const getPmjvkLegacyDashboardHeaderData = async (filters = {}) => {
   const query = `
     ${cte}
     SELECT
-      SUM(number_of_units) AS "totalProjects",
+      SUM(number_of_units) - SUM(unit_dropped) AS "totalProjects",
       SUM(geotagged) AS "totalGeoTaggedUnits",
       SUM(non_geotagged) AS "totalNonGeoTaggedUnits",
       SUM(units_completed) AS "numberOfCompletedProjects"
@@ -1607,12 +1607,12 @@ const getPmjvkLegacyDashboardSectorWise = async (filters = {}) => {
     ${cte}
     SELECT
       sector_name AS "sectorName",
-      COUNT(*) AS "totalProjects",
+      SUM(number_of_units) - SUM(unit_dropped) AS "totalProjects",
       SUM(geotagged) AS "totalGeoTaggedUnits",
       SUM(non_geotagged) AS "totalNonGeoTaggedUnits",
       SUM(central_share) AS "centralSupportSum",
       SUM(units_completed) AS "totalUnitsCompleted",
-      SUM(number_of_units) AS "totalEffectiveUnits",
+      SUM(number_of_units) - SUM(unit_dropped) AS "totalEffectiveUnits",
       SUM(total_cost) AS "totalProjectCost",
       SUM(total_cost) AS "totalProjectCostForUnits",
       SUM(CASE WHEN pq_project_type <> 'Non Civil works- Bicycle/ furniture/ Equipment/ Training' AND pq_project_type <> '' THEN total_cost ELSE 0 END) AS "totalInfraProjectCostSumForUnits",
@@ -1694,9 +1694,10 @@ const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
     ${cte}
     SELECT
       state_name AS "stateName",
-      SUM(number_of_units) AS "totalProjects",
+      SUM(number_of_units) - SUM(unit_dropped) AS "totalProjects",
       SUM(geotagged) AS "totalGeoTaggedUnits",
       SUM(non_geotagged) AS "totalNonGeoTaggedUnits",
+      SUM(unit_dropped) AS "totalDroppedUnits",
       SUM(units_completed) AS "completedProjects",
       SUM(work_in_progress_units) AS "wipProjects",
       SUM(units_not_started) AS "notStartedProjects",
@@ -1729,6 +1730,7 @@ const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
   const stateWise = rows.map((row) => {
     const totalProjects = Number(row.totalProjects || 0);
     const completedProjects = Number(row.completedProjects || 0);
+    const totalDroppedUnits = Number(row.totalDroppedUnits || 0);
     const wipProjects = Number(row.wipProjects || 0);
     const notStartedProjects = Number(row.notStartedProjects || 0);
 
@@ -1758,6 +1760,7 @@ const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
       overdueProjects: 0,
       totalGeoTaggedUnits: Number(row.totalGeoTaggedUnits || 0),
       totalNonGeoTaggedUnits: Number(row.totalNonGeoTaggedUnits || 0),
+      totalDroppedUnits,
       totalCentralRelease,
       totalProjectCost,
       totalProjectCostForUnits: totalProjectCost,
@@ -1784,6 +1787,7 @@ const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
       acc.notStartedProjects += s.notStartedProjects;
       acc.totalGeoTaggedUnits += s.totalGeoTaggedUnits;
       acc.totalNonGeoTaggedUnits += s.totalNonGeoTaggedUnits;
+      acc.totalDroppedUnits += s.totalDroppedUnits;
       acc.totalCentralRelease = Number((acc.totalCentralRelease + s.totalCentralRelease).toFixed(2));
       acc.totalProjectCost = Number((acc.totalProjectCost + s.totalProjectCost).toFixed(2));
       acc.totalProjectCostForUnits = Number((acc.totalProjectCostForUnits + s.totalProjectCostForUnits).toFixed(2));
@@ -1798,7 +1802,7 @@ const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
     },
     {
       totalProjects: 0, completedProjects: 0, wipProjects: 0, notStartedProjects: 0, overdueProjects: 0,
-      totalGeoTaggedUnits: 0, totalNonGeoTaggedUnits: 0, totalCentralRelease: 0, totalProjectCost: 0,
+      totalGeoTaggedUnits: 0, totalNonGeoTaggedUnits: 0, totalDroppedUnits: 0, totalCentralRelease: 0, totalProjectCost: 0,
       totalProjectCostForUnits: 0, totalInfraProjectCostSumForUnits: 0, totalNonInfraProjectCostSumForUnits: 0,
       totalCentralSupport: 0, totalCentralSupportForUnits: 0, totalStateSupport: 0, totalStateSupportForUnits: 0,
       total_central_uc_received: 0, total_state_uc_received: 0,
@@ -1822,7 +1826,7 @@ const getPmjvkLegacyDistrictwiseStatusCounts = async (filters = {}) => {
     ${cte}
     SELECT
       disc_name AS "districtName",
-      SUM(number_of_units) AS "totalProjects",
+      SUM(number_of_units) - SUM(unit_dropped) AS "totalProjects",
       SUM(geotagged) AS "totalGeoTaggedUnits",
       SUM(non_geotagged) AS "totalNonGeoTaggedUnits",
       SUM(units_completed) AS "completedProjects",
@@ -1946,7 +1950,7 @@ const getPmjvkLegacyYearwiseStatusCounts = async (filters = {}) => {
     ${cte}
     SELECT
       year_approval AS "year",
-      SUM(number_of_units) AS "totalProjects",
+      SUM(number_of_units) - SUM(unit_dropped) AS "totalProjects",
       SUM(geotagged) AS "totalGeoTaggedUnits",
       SUM(non_geotagged) AS "totalNonGeoTaggedUnits",
       SUM(units_completed) AS "completedProjects",
@@ -2864,6 +2868,7 @@ const getPmjvkStatewiseStatusCounts = async (filters = {}) => {
       SUM(p."nUnits" - COALESCE(p."unitDropped", 0)) AS "totalProjects",
       COALESCE(SUM(pud_geo.geotagged), 0) AS "totalGeoTaggedUnits",
       COALESCE(SUM(pud_geo.non_geotagged), 0) AS "totalNonGeoTaggedUnits",
+      SUM(COALESCE(p."unitDropped", 0)) AS "totalDroppedUnits",
       SUM(p."unitsCompleted") AS "completedProjects",
       SUM(p."workInProgressUnits") AS "wipProjects",
       SUM(p."unitsNotStarted") AS "notStartedProjects",
@@ -2898,6 +2903,7 @@ const getPmjvkStatewiseStatusCounts = async (filters = {}) => {
   const stateWise = results.map((row) => {
     const totalProjects = Number(row.totalProjects || 0);
     const completedProjects = Number(row.completedProjects || 0);
+    const totalDroppedUnits = Number(row.totalDroppedUnits || 0);
     const wipProjects = Number(row.wipProjects || 0);
     const notStartedProjects = Number(row.notStartedProjects || 0);
     const overdueProjects = Number(row.overdueProjects || 0);
@@ -2930,6 +2936,7 @@ const getPmjvkStatewiseStatusCounts = async (filters = {}) => {
       ),
       totalGeoTaggedUnits: Number(row.totalGeoTaggedUnits || 0),
       totalNonGeoTaggedUnits: Number(row.totalNonGeoTaggedUnits || 0),
+      totalDroppedUnits,
       totalCentralRelease,
       totalProjectCost,
       totalProjectCostForUnits: totalProjectCost,
@@ -2956,6 +2963,10 @@ const getPmjvkStatewiseStatusCounts = async (filters = {}) => {
     ),
     totalNonGeoTaggedUnits: stateWise.reduce(
       (sum, row) => sum + Number(row.totalNonGeoTaggedUnits || 0),
+      0
+    ),
+    totalDroppedUnits: stateWise.reduce(
+      (sum, row) => sum + Number(row.totalDroppedUnits || 0),
       0
     ),
     totalCentralRelease: stateWise.reduce(

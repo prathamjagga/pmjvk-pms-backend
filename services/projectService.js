@@ -3435,14 +3435,48 @@ const getProjectById = async (projectId) => {
     ALLOWED_INCLUDES.block,
   ];
 
-  const result = await projects.findByPk(projectId, {
+  let result = await projects.findByPk(projectId, {
     include,
   });
 
-  // Fetch attachments separately (polymorphic)
+  // If not found by primary key, check if it's a unitId from projectUnitDetails
+  if (!result && projectId) {
+    const unitRecord = await db.projectUnitDetails.findOne({
+      where: { unitId: projectId },
+      attributes: ["projectId"]
+    });
+    if (unitRecord) {
+      result = await projects.findByPk(unitRecord.projectId, {
+        include,
+      });
+    }
+  }
+
+  // Also check if it matches projectUnitDetails primary key (Id)
+  if (!result && projectId) {
+    const unitRecord = await db.projectUnitDetails.findByPk(projectId, {
+      attributes: ["projectId"]
+    });
+    if (unitRecord) {
+      result = await projects.findByPk(unitRecord.projectId, {
+        include,
+      });
+    }
+  }
+
+  // Also check if it matches projectUniqueId
+  if (!result && projectId) {
+    result = await projects.findOne({
+      where: { projectUniqueId: projectId },
+      include,
+    });
+  }
+
+  // Fetch attachments separately (polymorphic) using the resolved project's primary key
   if (result) {
+    const resolvedProjectId = result.Id;
     const projectAttachments = await db.attachments.findAll({
-      where: { entityId: projectId, entityType: "Project" },
+      where: { entityId: resolvedProjectId, entityType: "Project" },
     });
     result.dataValues.attachments = projectAttachments;
   }

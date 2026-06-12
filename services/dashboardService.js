@@ -2177,6 +2177,7 @@ const getPmjvkStatewiseGeotaggedBreakdown = async (filters = {}) => {
     const nonGeoTagged = parseInt(row.nonGeoTagged || 0, 10);
     const total = parseInt(row.total || 0, 10);
     const percentageGeoTagged = total > 0 ? Number(((geoTagged / total) * 100).toFixed(2)) : 0;
+    const percentageNonGeoTagged = total > 0 ? Number(((nonGeoTagged / total) * 100).toFixed(2)) : 0;
 
     totalGeoTagged += geoTagged;
     totalNonGeoTagged += nonGeoTagged;
@@ -2188,11 +2189,13 @@ const getPmjvkStatewiseGeotaggedBreakdown = async (filters = {}) => {
       nonGeoTagged,
       total,
       percentageGeoTagged,
+      percentageNonGeoTagged,
     };
   });
 
   const overallTotal = totalGeoTagged + totalNonGeoTagged;
   const overallPercentageGeoTagged = overallTotal > 0 ? Number(((totalGeoTagged / overallTotal) * 100).toFixed(2)) : 0;
+  const overallPercentageNonGeoTagged = overallTotal > 0 ? Number(((totalNonGeoTagged / overallTotal) * 100).toFixed(2)) : 0;
 
   return {
     overall: {
@@ -2200,6 +2203,7 @@ const getPmjvkStatewiseGeotaggedBreakdown = async (filters = {}) => {
       totalNonGeoTaggedUnits: totalNonGeoTagged,
       totalUnits: overallTotal,
       percentageGeoTagged: overallPercentageGeoTagged,
+      percentageNonGeoTagged: overallPercentageNonGeoTagged,
     },
     stateWise,
   };

@@ -2597,6 +2597,25 @@ const getPmjvkLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
       d_join."name" AS "unitDistrictName",
       s_join."name" AS "unitStateName",
       true AS "isGeoTagged",
+      COALESCE(
+        (
+          SELECT json_agg(
+            json_build_object(
+              'Id', att."Id",
+              'entityId', att."entityId",
+              'entityType', att."entityType",
+              'attachmentType', att."attachmentType",
+              'name', att."name",
+              'path', att."path"
+            )
+            ORDER BY att."createdAt" ASC, att."name" ASC
+          )
+          FROM attachments att
+          WHERE att."entityId" = pud."Id"
+            AND att."entityType" = 'PROJECT_UNIT'
+        ),
+        '[]'::json
+      ) AS "attachments",
       ucl.project_id AS "projectId",
       ucl.project_name AS "projectName",
       ucl.block_town_name AS "projectBlockName",
@@ -2648,7 +2667,7 @@ const getPmjvkLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
     departmentName: row.departmentName || row.organization || row.nameOfTheExecutingDepartment || null,
     address: row.address || row.completeAddress || null,
     projectDurationMonths: row.projectDurationMonths != null ? Number(row.projectDurationMonths) : null,
-    attachments: [],
+    attachments: parseAttachmentsFromRow(row.attachments),
     project: {
       projectId: row.projectId,
       projectName: row.projectName || row.titleOrProjectName || null,
@@ -3001,7 +3020,7 @@ const getPmjvkDashboardProjectUnitsPaginated = async (filters = {}) => {
           )
           FROM attachments att
           WHERE att."entityId" = pud."Id"
-            AND att."entityType" = 'PROJECT_UNIT_IMAGE'
+            AND att."entityType" = 'PROJECT_UNIT'
         ),
         '[]'::json
       ) AS "attachments",

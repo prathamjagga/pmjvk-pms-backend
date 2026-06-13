@@ -3,7 +3,7 @@ const fs = require("fs");
 let fixture = path.join(__dirname, "../.env");
 let dotenv = require("dotenv").config({ path: fixture });
 let config = dotenv.parsed;
-const isQueryLoggingDisabled = process.env.DISABLE_QUERY_LOGGING === "true";
+const isQueryLoggingDisabled = process.env.ENABLE_QUERY_LOGGING !== "true";
 module.exports = {
   local: {
     username: process.env.DBUSERNAME

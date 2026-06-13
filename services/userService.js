@@ -2,6 +2,7 @@
 
 const db = require("../models");
 const bcrypt = require("bcryptjs");
+const { Op } = db.Sequelize;
 const {
   encryptStringWithPublicKey,
   decryptStringWithPrivateKey,
@@ -28,85 +29,90 @@ const DISTRICT_OFFICER_ROLE_NAME = "District Officer";
 const isDistrictOfficerRole = (role) =>
   role?.name === DISTRICT_OFFICER_ROLE_NAME;
 
+const eligibleUnitWhereConditions = (extra = {}) => ({
+  ...extra,
+  refStatusId: 1,
+  [Op.and]: [
+    { [Op.or]: [{ droppedUnit: null }, { droppedUnit: { [Op.lte]: 0 } }] },
+    { [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }] },
+  ],
+});
+
 const assignDistrictOfficerToDistrictProjects = async (
   userId,
   districtId,
   transaction = null
 ) => {
-  if (!districtId) return;
+  if (!userId || !districtId) {
+    return { createdCount: 0, deactivatedCount: 0 };
+  }
 
-  const districtProjects = await db.projects.findAll({
-    where: { districtId },
+  const eligibleUnits = await db.projectUnitDetails.findAll({
+    where: eligibleUnitWhereConditions({ districtId }),
     attributes: ["Id"],
     transaction,
   });
 
-  if (districtProjects.length === 0) return;
+  const unitIds = eligibleUnits.map((unit) => unit.Id);
+  if (!unitIds.length) {
+    return { createdCount: 0, deactivatedCount: 0 };
+  }
 
-  const projectIds = districtProjects.map((project) => project.Id);
   const existingAssignments = await db.userProjects.findAll({
     where: {
-      userId,
-      projectId: { [db.Sequelize.Op.in]: projectIds },
-    },
-    attributes: ["projectId"],
-    transaction,
-  });
-
-  const existingProjectIds = new Set(
-    existingAssignments.map((row) => row.projectId)
-  );
-  const projectIdsToCreate = projectIds.filter(
-    (projectId) => !existingProjectIds.has(projectId)
-  );
-
-  if (projectIdsToCreate.length === 0) return;
-
-  await db.userProjects.bulkCreate(
-    projectIdsToCreate.map((projectId) => ({
-      userId,
-      projectId,
-      status: "ASSIGNED",
-    })),
-    { transaction }
-  );
-
-  // Propagate to all units of the newly assigned projects
-  const projectUnits = await db.projectUnitDetails.findAll({
-    where: {
-      projectId: { [db.Sequelize.Op.in]: projectIdsToCreate },
-      isDeleted: { [db.Sequelize.Op.ne]: 1 },
+      projectId: { [Op.in]: unitIds },
+      isActive: true,
     },
     attributes: ["Id"],
+    include: [
+      {
+        model: db.users,
+        attributes: ["Id"],
+        required: true,
+        include: [
+          {
+            model: db.roles,
+            as: "role",
+            attributes: ["name"],
+            required: true,
+          },
+        ],
+      },
+    ],
     transaction,
   });
 
-  const unitIds = projectUnits.map((unit) => unit.Id);
+  const assignmentIdsToDeactivate = existingAssignments
+    .filter((row) => row.user?.role?.name === DISTRICT_OFFICER_ROLE_NAME)
+    .map((row) => row.Id);
 
-  if (unitIds.length > 0) {
-    const existingUnitAssignments = await db.userProjects.findAll({
-      where: {
-        userId,
-        projectId: { [db.Sequelize.Op.in]: unitIds },
-      },
-      attributes: ["projectId"],
-      transaction,
-    });
-
-    const existingUnitIds = new Set(existingUnitAssignments.map((a) => a.projectId));
-    const unitIdsToCreate = unitIds.filter((id) => !existingUnitIds.has(id));
-
-    if (unitIdsToCreate.length > 0) {
-      await db.userProjects.bulkCreate(
-        unitIdsToCreate.map((projectUnitId) => ({
-          userId,
-          projectId: projectUnitId,
-          status: "ASSIGNED",
-        })),
-        { transaction }
-      );
-    }
+  if (assignmentIdsToDeactivate.length > 0) {
+    await db.userProjects.update(
+      { isActive: false },
+      {
+        where: { Id: { [Op.in]: assignmentIdsToDeactivate } },
+        transaction,
+      }
+    );
   }
+
+  if (eligibleUnits.length > 0) {
+    await db.userProjects.bulkCreate(
+      eligibleUnits.map((unit) => ({
+        userId,
+        projectId: unit.Id,
+        status: "ASSIGNED",
+        isActive: true,
+        remarks: null,
+      })),
+      { transaction }
+    );
+  }
+
+  return {
+    createdCount: eligibleUnits.length,
+    deactivatedCount: assignmentIdsToDeactivate.length,
+  };
 };
 
 const encryptUserField = async (value) => {

@@ -105,7 +105,6 @@ routes.get(
   projectController.getMilestoneList
 );
 
-routes.post("/unit-officers/assign", checkPermission("officer-assignment", "project_assignment"), projectController.assignProjectUnitOfficer);
 routes.post(
   "/assign-field-officer",
   checkPermission("officer-assignment", "project_assignment"),
@@ -120,12 +119,6 @@ routes.get(
   "/project-assignments",
   checkPermission("officer-assignment", "project_assignment"),
   projectController.getProjectAssignments
-);
-routes.get("/units-with-officers", checkPermission("officer-assignment", "project_assignment"), projectController.getProjectUnitsWithOfficers);
-routes.get(
-  "/project-units-assignment-groups",
-  checkPermission("officer-assignment", "project_assignment"),
-  projectController.getProjectUnitsAssignmentGroups
 );
 
 // New route for returning incomplete projects by state

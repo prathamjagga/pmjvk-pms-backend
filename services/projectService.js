@@ -2910,7 +2910,7 @@ const assignFieldOfficer = async ({ projectIds, userId, remarks, actorId = null 
 
   const transaction = await db.sequelize.transaction();
   let created = [];
-
+let result = {};  
   try {
     const user = await db.users.findByPk(userId, {
       attributes: ["Id"],
@@ -3030,6 +3030,21 @@ const assignFieldOfficer = async ({ projectIds, userId, remarks, actorId = null 
       );
     }
 
+    const result = {
+      userId,
+      createdCount: ids.length,
+      skippedCount: 0,
+      assignments: foundProjects.map((project, index) => ({
+        Id: created[index]?.Id,
+        userId,
+        projectId: project.Id,
+        status: "ASSIGNED",
+        remarks: remarks ?? null,
+        createdAt: created[index]?.createdAt,
+        updatedAt: created[index]?.updatedAt,
+      })),
+    };
+
     await transaction.commit();
   } catch (error) {
     if (!transaction.finished) {
@@ -3041,20 +3056,7 @@ const assignFieldOfficer = async ({ projectIds, userId, remarks, actorId = null 
   // Outside try-catch so cache failure doesn't trigger rollback
   await Promise.all(ids.map((id) => invalidateProjectCache(id)));
 
-  return {
-  userId,
-  createdCount: ids.length,
-  skippedCount: 0,
-  assignments: foundProjects.map((project, index) => ({
-    Id: created[index]?.Id,
-    userId,
-    projectId: project.Id, 
-    status: "ASSIGNED",
-    remarks: remarks ?? null,
-    createdAt: created[index]?.createdAt,
-    updatedAt: created[index]?.updatedAt,
-  })),
-};
+  return result;
 };
 
 const editFieldOfficer = async ({ projectId, userId, remarks, actorId = null }) => {

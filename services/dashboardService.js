@@ -1344,7 +1344,7 @@ const mapPmjvkSectorWiseProgress = (sectorResults, allProjectsCount) =>
   });
 
 const buildLegacyRawFilters = async (filters = {}) => {
-  const { stateId, districtId, year } = filters;
+  const { stateId, districtId, year, yearUpTo, yearFrom } = filters;
   const whereConditions = ["ucl.ref_status_id = 1", "ucl.is_deleted = 0"];
   const replacements = {};
 
@@ -1384,6 +1384,9 @@ const buildLegacyRawFilters = async (filters = {}) => {
       whereConditions.push("ucl.year_approval = :yearValue");
       replacements.yearValue = year;
     }
+  } else {
+    if (yearUpTo) whereConditions.push(`ucl.year_approval <= '${yearUpTo}'`);
+    if (yearFrom) whereConditions.push(`ucl.year_approval >= '${yearFrom}'`);
   }
 
   return { whereConditions, replacements };
@@ -1719,6 +1722,18 @@ const buildNigraniLegacyCteSql = (whereClause) => {
   `;
 };
 
+const runLegacyQuery = async (query, replacements) => {
+  return db.sequelize.transaction(async (t) => {
+    await db.sequelize.query("SET LOCAL work_mem = '64MB'", { transaction: t });
+    const rows = await db.sequelize.query(query, {
+      replacements,
+      type: db.Sequelize.QueryTypes.SELECT,
+      transaction: t,
+    });
+    return rows;
+  });
+};
+
 const getLegacyCteSqlAndReplacements = async (filters = {}) => {
   const { whereConditions, replacements } = await buildLegacyRawFilters(filters);
   const whereClause = whereConditions.length > 0 ? ` WHERE ${whereConditions.join(" AND ")} ` : "";
@@ -1839,10 +1854,7 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
     WHERE TRUE ${statusFilterSql} ${stateNameFilterSql}
   `;
 
-  const rows = await db.sequelize.query(query, {
-    replacements,
-    type: db.Sequelize.QueryTypes.SELECT,
-  });
+  const rows = await runLegacyQuery(query, replacements);
 
   const row = rows[0] || {};
   const totalDroppedUnits = Number(row.totalDroppedUnits || 0);
@@ -1957,10 +1969,7 @@ const getNigraniLegacyDashboard = async (filters = {}) => {
     WHERE TRUE ${statusFilterSql} ${stateNameFilterSql}
   `;
 
-  const rows = await db.sequelize.query(query, {
-    replacements,
-    type: db.Sequelize.QueryTypes.SELECT,
-  });
+  const rows = await runLegacyQuery(query, replacements);
 
   const row = rows[0] || {};
   const totalDroppedUnits = Number(row.totalDroppedUnits || 0);
@@ -2040,10 +2049,7 @@ const getPmjvkLegacyDashboardHeaderData = async (filters = {}) => {
     WHERE TRUE ${statusFilterSql} ${stateNameFilterSql}
   `;
 
-  const rows = await db.sequelize.query(query, {
-    replacements,
-    type: db.Sequelize.QueryTypes.SELECT,
-  });
+  const rows = await runLegacyQuery(query, replacements);
 
   const row = rows[0] || {};
   return {
@@ -2069,10 +2075,7 @@ const getNigraniLegacyDashboardHeaderData = async (filters = {}) => {
     WHERE TRUE ${statusFilterSql} ${stateNameFilterSql}
   `;
 
-  const rows = await db.sequelize.query(query, {
-    replacements,
-    type: db.Sequelize.QueryTypes.SELECT,
-  });
+  const rows = await runLegacyQuery(query, replacements);
 
   const row = rows[0] || {};
   return {
@@ -2117,10 +2120,7 @@ const getPmjvkLegacyDashboardSectorWise = async (filters = {}) => {
     ORDER BY sector_name ASC
   `;
 
-  const rows = await db.sequelize.query(query, {
-    replacements,
-    type: db.Sequelize.QueryTypes.SELECT,
-  });
+  const rows = await runLegacyQuery(query, replacements);
 
   const allSectors = await db.sectors.findAll({
     attributes: ["Id", "name"],
@@ -2274,10 +2274,7 @@ const getNigraniLegacyDashboardSectorWise = async (filters = {}) => {
     ORDER BY sector_name ASC
   `;
 
-  const rows = await db.sequelize.query(query, {
-    replacements,
-    type: db.Sequelize.QueryTypes.SELECT,
-  });
+  const rows = await runLegacyQuery(query, replacements);
 
   const allSectors = await db.sectors.findAll({
     attributes: ["Id", "name"],
@@ -2424,10 +2421,7 @@ const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
     ORDER BY state_name ASC
   `;
 
-  const rows = await db.sequelize.query(query, {
-    replacements,
-    type: db.Sequelize.QueryTypes.SELECT,
-  });
+  const rows = await runLegacyQuery(query, replacements);
 
   const allStates = await db.states.findAll({
     attributes: ["Id", "name", "stateCode"],
@@ -2645,10 +2639,7 @@ const getNigraniLegacyStatewiseStatusCounts = async (filters = {}) => {
     ORDER BY state_name ASC
   `;
 
-  const rows = await db.sequelize.query(query, {
-    replacements,
-    type: db.Sequelize.QueryTypes.SELECT,
-  });
+  const rows = await runLegacyQuery(query, replacements);
 
   const allStates = await db.states.findAll({
     attributes: ["Id", "name", "stateCode"],
@@ -2864,10 +2855,7 @@ const getPmjvkLegacyDistrictwiseStatusCounts = async (filters = {}) => {
     ORDER BY disc_name ASC
   `;
 
-  const rows = await db.sequelize.query(query, {
-    replacements,
-    type: db.Sequelize.QueryTypes.SELECT,
-  });
+  const rows = await runLegacyQuery(query, replacements);
 
   const allDistricts = await db.districts.findAll({
     attributes: ["Id", "name"],
@@ -3029,10 +3017,7 @@ const getPmjvkLegacyYearwiseStatusCounts = async (filters = {}) => {
     ORDER BY year_approval DESC
   `;
 
-  const rows = await db.sequelize.query(query, {
-    replacements,
-    type: db.Sequelize.QueryTypes.SELECT,
-  });
+  const rows = await runLegacyQuery(query, replacements);
 
   const yearWise = rows.map((row) => {
     const totalProjects = Number(row.totalProjects || 0);
@@ -3095,10 +3080,7 @@ const getNigraniLegacyYearwiseStatusCounts = async (filters = {}) => {
     ORDER BY year_approval DESC
   `;
 
-  const rows = await db.sequelize.query(query, {
-    replacements,
-    type: db.Sequelize.QueryTypes.SELECT,
-  });
+  const rows = await runLegacyQuery(query, replacements);
 
   const yearWise = rows.map((row) => {
     const totalProjects = Number(row.totalProjects || 0);
@@ -3154,10 +3136,7 @@ const getPmjvkLegacyStatewiseGeotaggedBreakdown = async (filters = {}) => {
     GROUP BY state_name
   `;
 
-  const rows = await db.sequelize.query(query, {
-    replacements,
-    type: db.Sequelize.QueryTypes.SELECT,
-  });
+  const rows = await runLegacyQuery(query, replacements);
 
   const allStates = await db.states.findAll({
     attributes: ["Id", "name", "stateCode"],
@@ -3296,10 +3275,7 @@ const getNigraniLegacyStatewiseGeotaggedBreakdown = async (filters = {}) => {
     GROUP BY state_name
   `;
 
-  const rows = await db.sequelize.query(query, {
-    replacements,
-    type: db.Sequelize.QueryTypes.SELECT,
-  });
+  const rows = await runLegacyQuery(query, replacements);
 
   const allStates = await db.states.findAll({
     attributes: ["Id", "name", "stateCode"],
@@ -3449,10 +3425,7 @@ const getPmjvkLegacyYearwiseUcStatus = async (filters = {}) => {
     ORDER BY year_approval ASC
   `;
 
-  const results = await db.sequelize.query(query, {
-    replacements,
-    type: db.Sequelize.QueryTypes.SELECT,
-  });
+  const results = await runLegacyQuery(query, replacements);
 
   const yearWise = results.map((row) => {
     const sanctioned = Number(row.sanctioned || 0);
@@ -3568,10 +3541,7 @@ const getNigraniLegacyYearwiseUcStatus = async (filters = {}) => {
     ORDER BY year_approval ASC
   `;
 
-  const results = await db.sequelize.query(query, {
-    replacements,
-    type: db.Sequelize.QueryTypes.SELECT,
-  });
+  const results = await runLegacyQuery(query, replacements);
 
   const yearWise = results.map((row) => {
     const sanctioned = Number(row.sanctioned || 0);
@@ -3935,11 +3905,17 @@ const getNigraniLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
   };
 };
 
+const addLegacyYearFilter = (filters, isMsdp) => {
+  if (isMsdp === true) return { ...filters, yearUpTo: "2017-18", yearFrom: undefined };
+  if (isMsdp === false) return { ...filters, yearFrom: "2018-19", yearUpTo: undefined };
+  return filters; // "all" — no year filter
+};
+
 const getPmjvkDashboard = async (filters = {}) => {
   const isMsdp = parseIsMsdp(filters.isMsdp);
   const isNigrani = parseIsNigrani(filters.isNigrani);
-  if (isMsdp === false) {
-    return getPmjvkLegacyDashboard(filters);
+  if (isMsdp === false || isMsdp === true || isMsdp === "all") {
+    return getPmjvkLegacyDashboard(addLegacyYearFilter(filters, isMsdp));
   }
   if (isNigrani === true) {
     return getNigraniLegacyDashboard(filters);
@@ -4158,8 +4134,8 @@ const mergePmjvkSectorWiseResults = (legacy, modern) => {
 const getPmjvkDashboardSectorWise = async (filters = {}) => {
   const isMsdp = parseIsMsdp(filters.isMsdp);
   const isNigrani = parseIsNigrani(filters.isNigrani);
-  if (isMsdp !== true) {
-    return getPmjvkLegacyDashboardSectorWise(filters);
+  if (isMsdp === false || isMsdp === true || isMsdp === "all") {
+    return getPmjvkLegacyDashboardSectorWise(addLegacyYearFilter(filters, isMsdp));
   }
   if (isNigrani == true) {
     return getNigraniLegacyDashboardSectorWise(filters);
@@ -4538,8 +4514,8 @@ const buildPmjvkLegacyActiveFilters = async (filters = {}, projectAlias = "p") =
 const getPmjvkDashboardHeaderData = async (filters = {}) => {
   const isMsdp = parseIsMsdp(filters.isMsdp);
   const isNigrani = parseIsNigrani(filters.isNigrani);
-  if (isMsdp === false) {
-    return getPmjvkLegacyDashboardHeaderData(filters);
+  if (isMsdp === false || isMsdp === true || isMsdp === "all") {
+    return getPmjvkLegacyDashboardHeaderData(addLegacyYearFilter(filters, isMsdp));
   }
   if (isNigrani === true) {
     return getNigraniLegacyDashboardHeaderData(filters);
@@ -4710,12 +4686,10 @@ const mergeStatewiseResults = (legacy, modern) => {
 };
 
 const getPmjvkStatewiseStatusCounts = async (filters = {}) => {
-   const isMsdp = parseIsMsdp(filters.isMsdp);
-  console.log("filters-------------", filters);  // ← add this
+  const isMsdp = parseIsMsdp(filters.isMsdp);
   const isNigrani = parseIsNigrani(filters.isNigrani);
-  console.log("isNigrani-------------", isNigrani);
-  if (isMsdp === false) {
-    return getPmjvkLegacyStatewiseStatusCounts(filters);
+  if (isMsdp === false || isMsdp === true || isMsdp === "all") {
+    return getPmjvkLegacyStatewiseStatusCounts(addLegacyYearFilter(filters, isMsdp));
   }
   if (isNigrani === true) {
     return getNigraniLegacyStatewiseStatusCounts(filters);
@@ -4983,11 +4957,11 @@ const mergeDistrictwiseResults = (legacy, modern) => {
 const getPmjvkDistrictwiseStatusCounts = async (filters = {}) => {
   const isMsdp = parseIsMsdp(filters.isMsdp);
   if (isMsdp === true) {
-    return getPmjvkLegacyDistrictwiseStatusCounts(filters);
+    return getPmjvkLegacyDistrictwiseStatusCounts(addLegacyYearFilter(filters, isMsdp));
   }
   if (isMsdp === "all") {
     const [legacy, modern] = await Promise.all([
-      getPmjvkLegacyDistrictwiseStatusCounts({ ...filters, isMsdp: "true" }),
+      getPmjvkLegacyDistrictwiseStatusCounts({ ...filters, yearUpTo: "2017-18", yearFrom: undefined }),
       getPmjvkDistrictwiseStatusCounts({ ...filters, isMsdp: "false" }),
     ]);
     return mergeDistrictwiseResults(legacy, modern);
@@ -5390,8 +5364,8 @@ const mergeGeotaggedBreakdownResults = (legacy, modern) => {
 const getPmjvkStatewiseGeotaggedBreakdown = async (filters = {}) => {
   const isMsdp = parseIsMsdp(filters.isMsdp);
   const isNigrani = parseIsNigrani(filters.isNigrani);
-  if (isMsdp === false) {
-    return getPmjvkLegacyStatewiseGeotaggedBreakdown(filters);
+  if (isMsdp === false || isMsdp === true || isMsdp === "all") {
+    return getPmjvkLegacyStatewiseGeotaggedBreakdown(addLegacyYearFilter(filters, isMsdp));
   }
   if (isNigrani === true) {
     return getNigraniLegacyStatewiseGeotaggedBreakdown(filters);
@@ -5540,8 +5514,8 @@ const mergeYearwiseUcStatusResults = (legacy, modern) => {
 const getPmjvkYearwiseUcStatus = async (filters = {}) => {
   const isMsdp = parseIsMsdp(filters.isMsdp);
   const isNigrani = parseIsNigrani(filters.isNigrani);
-  if (isMsdp === false) {
-    return getPmjvkLegacyYearwiseUcStatus(filters);
+  if (isMsdp === false || isMsdp === true || isMsdp === "all") {
+    return getPmjvkLegacyYearwiseUcStatus(addLegacyYearFilter(filters, isMsdp));
   }
   if (isNigrani === true) {
     return getNigraniLegacyYearwiseUcStatus(filters);

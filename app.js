@@ -4,8 +4,11 @@ let routes = require("./routes");
 const express = require("express");
 const { initRedis } = require("./utils/redisService");
 
-// Initialize Redis Cache connection asynchronously
-initRedis().catch(err => console.warn("Redis initialization failed:", err.message));
+// Initialize Redis Cache connection — stored so warm-up can await it
+const redisReady = initRedis().catch(err => {
+  console.warn("Redis initialization failed:", err.message);
+  return null;
+});
 
 const app = express();
 const cors = require("cors");
@@ -60,4 +63,40 @@ app.listen(PORT, HOST, () => {
       `Dev admin UI: http://${HOST === "0.0.0.0" ? "localhost" : HOST}:${PORT}/dev-admin`
     );
   }
+  // Pre-warm dashboard cache so first user request is fast
+  warmDashboardCache().catch(err => console.warn("Cache warm-up failed:", err.message));
 });
+
+// Matches the filter object shape that getPmjvkQueryFilters() produces from req.query
+// so the cache key matches what API requests generate
+function makeWarmFilters(isMsdp) {
+  return {
+    stateId: undefined, districtId: undefined, year: undefined, status: undefined,
+    aspirationalBlock: undefined, isMsdp, isNigrani: undefined,
+    greaterThan150Cr: undefined, specialStatus: undefined, page: undefined, size: undefined,
+  };
+}
+
+async function warmDashboardCache() {
+  // Wait for Redis to connect before warming so cache gets stored
+  await redisReady;
+
+  const svc = require("./services/dashboardService");
+  const isMsdpValues = ["true", "false", "all"];
+  const fns = [
+    svc.getPmjvkDashboard,
+    svc.getPmjvkDashboardHeaderData,
+    svc.getPmjvkStatewiseStatusCounts,
+    svc.getPmjvkDistrictwiseStatusCounts,
+    svc.getPmjvkYearwiseStatusCounts,
+    svc.getPmjvkDashboardSectorWise,
+    svc.getPmjvkStatewiseGeotaggedBreakdown,
+    svc.getPmjvkYearwiseUcStatus,
+  ].filter(Boolean);
+
+  console.log("Cache warm-up starting...");
+  const start = Date.now();
+  const allTasks = isMsdpValues.flatMap(isMsdp => fns.map(fn => fn(makeWarmFilters(isMsdp))));
+  await Promise.allSettled(allTasks);
+  console.log(`Cache warm-up done in ${((Date.now() - start) / 1000).toFixed(1)}s`);
+}

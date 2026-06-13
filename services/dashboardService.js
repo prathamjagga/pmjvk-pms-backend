@@ -1481,7 +1481,7 @@ const buildLegacyCteSql = (whereClause) => {
         MIN(ucl.block_town_name) AS block_name,
         MIN(ucl.year_approval) AS year_approval,
         MIN(so.sector_name) AS sector_name,
-        MIN(ucl.state_name) AS state_name,
+        COALESCE(MIN(ucl.state_name), MIN(s.name)) AS state_name,
         MIN(ucl.district_name) AS disc_name,
         MIN(ucl.msdp_items_name) AS project_type,
         MIN(ucl.ec_number) AS ec_number,
@@ -1499,6 +1499,7 @@ const buildLegacyCteSql = (whereClause) => {
       FROM pmjvk_uc_legacy ucl
       LEFT JOIN sectors_old so ON so.id = ucl.msdp_sector_id
       LEFT JOIN projects p ON p."legacyId" = ucl.id
+      LEFT JOIN states s ON s."Id" = p."stateId"
       LEFT JOIN "pqProjectTypes" ppt ON ppt."Id" = p."pqProjectTypeId"
       ${whereClause}
       GROUP BY ucl.id, ucl.project_id, ucl.disct_code

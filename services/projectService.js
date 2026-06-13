@@ -43,7 +43,25 @@ async function getSimilarStateIds(stateId) {
   
   return matchedIds.length > 0 ? matchedIds : [stateId];
 }
-
+async function getSimilarDistrictIds(districtId) {
+  if (!districtId) return [];
+  const district = await db.districts.findByPk(districtId);
+  if (!district) return [districtId];
+  
+  const originalName = district.name.toLowerCase().trim();
+  const words = originalName.replace(/&/g, 'and').split(/[\s_-]+/).filter(w => w.length > 2 && w !== 'and' && w !== 'the' && w !== 'islands');
+  
+  if (words.length === 0) return [districtId];
+  
+  const alldistricts = await db.districts.findAll({ attributes: ['Id', 'name'], raw: true });
+  
+  const matchedIds = alldistricts.filter(s => {
+    const sName = s.name.toLowerCase();
+    return words.some(word => sName.includes(word));
+  }).map(s => s.Id);
+  
+  return matchedIds.length > 0 ? matchedIds : [districtId];
+}
 const userService = require("./userService");
 const { Op } = db.Sequelize;
 
@@ -480,6 +498,7 @@ const getProjectList = async (
   onlyIncludeEligibleAmtProjects = "false",
   stateName = null,
   stateId = null,
+  districtId = null,
   billDate = null,
   amount = null,
   bypassCache = "false",
@@ -573,6 +592,10 @@ const getProjectList = async (
     const similarStateIds = await getSimilarStateIds(stateId);
     where.stateId = { [db.Sequelize.Op.in]: similarStateIds };
   }
+  if (districtId) {
+  const similarDistrictIds = await getSimilarDistrictIds(districtId);
+  where.districtId = { [db.Sequelize.Op.in]: similarDistrictIds };
+}
 
   // only show approved projects (upstream fix) - support NULL for local DB
   andConditions.push(

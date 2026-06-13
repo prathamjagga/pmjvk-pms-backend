@@ -1570,6 +1570,8 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
       SUM(total_uc_received_state) AS "total_state_uc_received",
       SUM(central_share - total_uc_received) AS "total_central_uc_pending",
       SUM(state_share - total_uc_received_state) AS "total_state_uc_pending",
+      SUM(total_central_release) AS "totalCentralShareReleased",
+      SUM(total_state_release) AS "totalStateShareReleased",
       SUM(units_completed) AS "completed",
       SUM(work_in_progress_units) AS "wip",
       SUM(units_not_started) AS "notStarted"
@@ -1622,6 +1624,8 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
     total_state_uc_received: totalStateUcReceived,
     total_central_uc_pending: Number(row.total_central_uc_pending || 0),
     total_state_uc_pending: Number(row.total_state_uc_pending || 0),
+    totalCentralShareReleased: Number(row.totalCentralShareReleased || 0),
+    totalStateShareReleased: Number(row.totalStateShareReleased || 0),
     central_share_utilization_percentage,
     state_share_utilization_percentage,
     statusCounts: {

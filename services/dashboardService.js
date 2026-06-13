@@ -2471,7 +2471,7 @@ const getPmjvkLegacyStatewiseGeotaggedBreakdown = async (filters = {}) => {
 };
 
 const getPmjvkLegacyYearwiseUcStatus = async (filters = {}) => {
-  const { cte, replacements, statusFilterSql } = await getLegacyCteSqlAndReplacements(filters);
+  const { cte, replacements, statusFilterSql, stateNameFilterSql } = await getLegacyCteSqlAndReplacements(filters);
   const query = `
     ${cte}
     SELECT
@@ -2489,7 +2489,7 @@ const getPmjvkLegacyYearwiseUcStatus = async (filters = {}) => {
       SUM(total_uc_received) AS "totalCentralUcReceived",
       SUM(total_uc_received_state) AS "totalStateUcReceived"
     FROM final
-    WHERE TRUE ${statusFilterSql}
+    WHERE TRUE ${statusFilterSql} ${stateNameFilterSql}
     GROUP BY year_approval
     ORDER BY year_approval ASC
   `;

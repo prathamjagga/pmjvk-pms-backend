@@ -19,7 +19,7 @@ const getCacheKey = (prefix, params = {}) => {
  * Single dashboard query — runs 3 parallel DB calls:
  *  1. Total project count + status breakdown
  *  2. Top 10 states by number of completed projects
- *  3. Sector-wise project distribution
+ *  3. Sector-wise project distribution.....
  */
 const getDashboard = async () => {
   const [statusData, stateWise, sectorData] = await Promise.all([

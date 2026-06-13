@@ -1473,69 +1473,32 @@ const getLegacyCteSqlAndReplacements = async (filters = {}) => {
 
   let stateNameFilterSql = "";
   if (filters.stateId) {
-    const allStates = await db.states.findAll({
-      attributes: ["Id", "name", "stateCode"],
-      raw: true,
-    });
-    
-    let targetStateId = filters.stateId;
-    const newToOldMap = {
-      '5eeded98f366485': '8079f6757d8c447', // New Andaman -> Old Andaman & Nicobar
-      '6e1368129c0f401': '1151d62640264d7', // New Tamil Nadu -> Old Tamilnadu
-      '5f930ca62e42460': 'a95b9ce48e46472', // New Puducherry -> Old Pondicherry
-      'e8ad12c8a0044df': 'ede86b64dafc40a', // New Jammu & Kashmir -> Old Jammu & Kashmir
-      '79cfe039e8bb4a0': '19903f086739496'  // New Dadra & Nagar Haveli -> Old Dadra
-    };
-    if (newToOldMap[targetStateId]) {
-      targetStateId = newToOldMap[targetStateId];
-    }
-    
-    const targetState = allStates.find(s => s.Id === targetStateId);
-    if (targetState) {
-      const matchingStates = allStates.filter(s => {
-        if (s.Id === targetStateId) return true;
-        if (newToOldMap[s.Id] === targetStateId) return true;
-        if (s.stateCode && targetState.stateCode && s.stateCode.trim() === targetState.stateCode.trim()) return true;
-        return false;
-      });
+    const s = await db.states.findByPk(filters.stateId);
+    if (s) {
+      replacements.filterStateId = s.Id;
       
-      const stateIds = matchingStates.map(s => s.Id);
-      const stateNames = [];
-      for (const ms of matchingStates) {
-        stateNames.push(ms.name.toLowerCase().trim());
-      }
-      
-      if (targetStateId === '8079f6757d8c447') {
+      const stateNames = [s.name.toLowerCase().trim()];
+      if (s.Id === '8079f6757d8c447') { // Andaman old
         stateNames.push("andaman & nicobar");
         stateNames.push("andaman and nicobar");
+      } else if (s.Id === '5eeded98f366485') { // Andaman new
         stateNames.push("andaman and nicobar islands");
-      } else if (targetStateId === '1151d62640264d7') {
-        stateNames.push("tamil nadu");
+        stateNames.push("andaman & nicobar islands");
+      } else if (s.Id === '1151d62640264d7') { // Tamilnadu old
         stateNames.push("tamilnadu");
-      } else if (targetStateId === 'a95b9ce48e46472') {
-        stateNames.push("puducherry");
-        stateNames.push("pondicherry");
-      } else if (targetStateId === 'ede86b64dafc40a') {
+      } else if (s.Id === '6e1368129c0f401') { // Tamil Nadu new
+        stateNames.push("tamil nadu");
+      } else if (s.Id === 'ede86b64dafc40a') { // J&K old
         stateNames.push("jammu & kashmir");
+      } else if (s.Id === 'e8ad12c8a0044df') { // J&K new
         stateNames.push("jammu and kashmir");
-      } else if (targetStateId === '19903f086739496') {
-        stateNames.push("dadra and nagar haveli");
-        stateNames.push("daman and diu");
-        stateNames.push("the dadra and nagar haveli and daman and diu");
-      } else if (targetStateId === '8f7dfb22a259400') {
-        stateNames.push("west bengal");
-      } else if (targetStateId === '5871cfd38d464a6') {
+      } else if (s.Id === '5871cfd38d464a6') { // UP
         stateNames.push("uttar pradesh");
         stateNames.push("uttarp.");
       }
       
-      const uniqueStateIds = Array.from(new Set(stateIds));
-      const uniqueStateNames = Array.from(new Set(stateNames));
-      
-      replacements.filterStateIds = uniqueStateIds;
-      replacements.filterStateNames = uniqueStateNames;
-      
-      stateNameFilterSql = ` AND (state_id IN (:filterStateIds) OR LOWER(state_name) IN (:filterStateNames)) `;
+      replacements.filterStateNames = stateNames;
+      stateNameFilterSql = ` AND LOWER(state_name) IN (:filterStateNames) `;
     }
   }
 
@@ -1838,7 +1801,6 @@ const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
   const query = `
     ${cte}
     SELECT
-      state_id AS "stateId",
       state_name AS "stateName",
       SUM(number_of_units) - SUM(unit_dropped) AS "totalProjects",
       SUM(geotagged) AS "totalGeoTaggedUnits",
@@ -1855,7 +1817,8 @@ const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
       SUM(total_central_release) AS "totalCentralRelease"
     FROM final
     WHERE TRUE ${statusFilterSql} ${stateNameFilterSql}
-    GROUP BY state_id, state_name
+    GROUP BY state_name
+    ORDER BY state_name ASC
   `;
 
   const rows = await db.sequelize.query(query, {
@@ -1867,88 +1830,77 @@ const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
     attributes: ["Id", "name", "stateCode"],
     raw: true,
   });
-  
-  const allStatesMap = allStates.reduce((acc, s) => {
-    acc[s.Id] = s;
-    return acc;
-  }, {});
-
-  const newToOldMap = {
-    '5eeded98f366485': '8079f6757d8c447', // New Andaman -> Old Andaman & Nicobar
-    '6e1368129c0f401': '1151d62640264d7', // New Tamil Nadu -> Old Tamilnadu
-    '5f930ca62e42460': 'a95b9ce48e46472', // New Puducherry -> Old Pondicherry
-    'e8ad12c8a0044df': 'ede86b64dafc40a', // New Jammu & Kashmir -> Old Jammu & Kashmir
-    '79cfe039e8bb4a0': '19903f086739496'  // New Dadra & Nagar Haveli -> Old Dadra
-  };
-
-  const resolveState = (stateId, stateName) => {
-    let resolvedId = stateId;
-    if (resolvedId && newToOldMap[resolvedId]) {
-      resolvedId = newToOldMap[resolvedId];
-    }
-    if (resolvedId && allStatesMap[resolvedId]) {
-      return allStatesMap[resolvedId];
-    }
-    if (stateName) {
-      const cleanName = stateName.toUpperCase().trim();
-      if (!cleanName) return null;
-      
-      if (cleanName.includes("ANDAMAN") || cleanName.includes("NICOBAR")) {
-        return allStatesMap['8079f6757d8c447'];
-      }
-      if (cleanName.includes("TAMIL") || cleanName === "TAMILNADU") {
-        return allStatesMap['1151d62640264d7'];
-      }
-      if (cleanName.includes("PUDUCHERRY") || cleanName.includes("PONDICHERRY")) {
-        return allStatesMap['a95b9ce48e46472'];
-      }
-      if (cleanName.includes("JAMMU")) {
-        return allStatesMap['ede86b64dafc40a'];
-      }
-      if (cleanName.includes("DADRA") || cleanName.includes("DAMAN") || cleanName.includes("DIU")) {
-        return allStatesMap['19903f086739496'];
-      }
-      if (cleanName.includes("WEST BENGAL")) {
-        return allStatesMap['8f7dfb22a259400'];
-      }
-      if (cleanName.includes("UTTAR PRADESH") || cleanName.includes("UTTARP")) {
-        return allStatesMap['5871cfd38d464a6'];
-      }
-      
-      for (const id in allStatesMap) {
-        const s = allStatesMap[id];
-        if (s.name.toUpperCase().trim() === cleanName) {
-          if (newToOldMap[s.Id]) {
-            return allStatesMap[newToOldMap[s.Id]];
-          }
-          return s;
-        }
-      }
-      for (const id in allStatesMap) {
-        const s = allStatesMap[id];
-        const sNameUpper = s.name.toUpperCase().trim();
-        if (sNameUpper.includes(cleanName) || cleanName.includes(sNameUpper)) {
-          if (newToOldMap[s.Id]) {
-            return allStatesMap[newToOldMap[s.Id]];
-          }
-          return s;
-        }
-      }
-    }
-    return null;
-  };
 
   const stateMap = new Map();
   for (const row of rows) {
-    const state = resolveState(row.stateId, row.stateName);
-    const targetId = state ? state.Id : null;
-    const targetName = state ? state.name : 'Unknown';
-    const key = targetId || 'UNKNOWN';
-    
+    const totalProjects = Number(row.totalProjects || 0);
+    const completedProjects = Number(row.completedProjects || 0);
+    const totalDroppedUnits = Number(row.totalDroppedUnits || 0);
+    const wipProjects = Number(row.wipProjects || 0);
+    const notStartedProjects = Number(row.notStartedProjects || 0);
+
+    const totalProjectCost = Number(row.totalProjectCost || 0);
+    const totalCentralSupport = Number(row.totalCentralSupport || 0);
+    const totalStateSupport = Number(row.totalStateSupport || 0);
+    const totalCentralUcReceived = Number(row.totalCentralUcReceived || 0);
+    const totalStateUcReceived = Number(row.totalStateUcReceived || 0);
+    const totalCentralRelease = Number(row.totalCentralRelease || 0);
+
+    let resolvedStateId = null;
+    let resolvedStateName = row.stateName || "Unknown";
+
+    if (row.stateName) {
+      const cleanName = row.stateName.toUpperCase().trim();
+      if (cleanName === "TAMILNADU") {
+        resolvedStateId = '1151d62640264d7';
+        resolvedStateName = 'Tamilnadu';
+      } else if (cleanName === "TAMIL NADU" || cleanName === "TAMIL NADU ") {
+        resolvedStateId = '6e1368129c0f401';
+        resolvedStateName = 'TAMIL NADU';
+      } else if (cleanName === "ANDAMAN & NICOBAR" || cleanName === "ANDAMAN AND NICOBAR") {
+        resolvedStateId = '8079f6757d8c447';
+        resolvedStateName = 'Andaman & Nicobar';
+      } else if (cleanName === "ANDAMAN AND NICOBAR ISLANDS" || cleanName === "ANDAMAN & NICOBAR ISLANDS") {
+        resolvedStateId = '5eeded98f366485';
+        resolvedStateName = 'ANDAMAN AND NICOBAR ISLANDS';
+      } else if (cleanName === "PONDICHERRY") {
+        resolvedStateId = 'a95b9ce48e46472';
+        resolvedStateName = 'PONDICHERRY';
+      } else if (cleanName === "PUDUCHERRY") {
+        resolvedStateId = '5f930ca62e42460';
+        resolvedStateName = 'PUDUCHERRY';
+      } else if (cleanName === "JAMMU & KASHMIR" || row.stateName.trim() === "Jammu & Kashmir") {
+        resolvedStateId = 'ede86b64dafc40a';
+        resolvedStateName = 'Jammu & Kashmir';
+      } else if (cleanName === "JAMMU AND KASHMIR") {
+        resolvedStateId = 'e8ad12c8a0044df';
+        resolvedStateName = 'JAMMU AND KASHMIR';
+      } else if (cleanName === "THE DADRA AND NAGAR HAVELI") {
+        resolvedStateId = '19903f086739496';
+        resolvedStateName = 'THE DADRA AND NAGAR HAVELI';
+      } else if (cleanName === "THE DADRA AND NAGAR HAVELI AND DAMAN AND DIU") {
+        resolvedStateId = '79cfe039e8bb4a0';
+        resolvedStateName = 'THE DADRA AND NAGAR HAVELI AND DAMAN AND DIU';
+      } else if (cleanName === "WEST BENGAL") {
+        resolvedStateId = '8f7dfb22a259400';
+        resolvedStateName = 'WEST BENGAL';
+      } else if (cleanName === "UTTAR PRADESH" || cleanName === "UTTARP.") {
+        resolvedStateId = '5871cfd38d464a6';
+        resolvedStateName = 'UTTAR PRADESH';
+      } else {
+        const found = allStates.find(s => s.name.toUpperCase().trim() === cleanName);
+        if (found) {
+          resolvedStateId = found.Id;
+          resolvedStateName = found.name;
+        }
+      }
+    }
+
+    const key = resolvedStateId || ('UNKNOWN_' + resolvedStateName.toUpperCase().trim());
     if (!stateMap.has(key)) {
       stateMap.set(key, {
-        stateName: targetName,
-        stateId: targetId,
+        stateName: resolvedStateName,
+        stateId: resolvedStateId,
         totalProjects: 0,
         completedProjects: 0,
         wipProjects: 0,
@@ -1959,33 +1911,27 @@ const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
         totalDroppedUnits: 0,
         totalCentralRelease: 0,
         totalProjectCost: 0,
-        totalProjectCostForUnits: 0,
         totalCentralSupport: 0,
-        totalCentralSupportForUnits: 0,
         totalStateSupport: 0,
-        totalStateSupportForUnits: 0,
         totalCentralUcReceived: 0,
         totalStateUcReceived: 0,
       });
     }
-    
+
     const acc = stateMap.get(key);
-    acc.totalProjects += Number(row.totalProjects || 0);
-    acc.completedProjects += Number(row.completedProjects || 0);
-    acc.wipProjects += Number(row.wipProjects || 0);
-    acc.notStartedProjects += Number(row.notStartedProjects || 0);
+    acc.totalProjects += totalProjects;
+    acc.completedProjects += completedProjects;
+    acc.wipProjects += wipProjects;
+    acc.notStartedProjects += notStartedProjects;
     acc.totalGeoTaggedUnits += Number(row.totalGeoTaggedUnits || 0);
     acc.totalNonGeoTaggedUnits += Number(row.totalNonGeoTaggedUnits || 0);
-    acc.totalDroppedUnits += Number(row.totalDroppedUnits || 0);
-    acc.totalCentralRelease += Number(row.totalCentralRelease || 0);
-    acc.totalProjectCost += Number(row.totalProjectCost || 0);
-    acc.totalProjectCostForUnits += Number(row.totalProjectCost || 0);
-    acc.totalCentralSupport += Number(row.totalCentralSupport || 0);
-    acc.totalCentralSupportForUnits += Number(row.totalCentralSupport || 0);
-    acc.totalStateSupport += Number(row.totalStateSupport || 0);
-    acc.totalStateSupportForUnits += Number(row.totalStateSupport || 0);
-    acc.totalCentralUcReceived += Number(row.totalCentralUcReceived || 0);
-    acc.totalStateUcReceived += Number(row.totalStateUcReceived || 0);
+    acc.totalDroppedUnits += totalDroppedUnits;
+    acc.totalCentralRelease += totalCentralRelease;
+    acc.totalProjectCost += totalProjectCost;
+    acc.totalCentralSupport += totalCentralSupport;
+    acc.totalStateSupport += totalStateSupport;
+    acc.totalCentralUcReceived += totalCentralUcReceived;
+    acc.totalStateUcReceived += totalStateUcReceived;
   }
 
   const stateWise = Array.from(stateMap.values()).map((acc) => {
@@ -2008,13 +1954,13 @@ const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
       totalDroppedUnits: acc.totalDroppedUnits,
       totalCentralRelease: Number(acc.totalCentralRelease.toFixed(2)),
       totalProjectCost: Number(acc.totalProjectCost.toFixed(2)),
-      totalProjectCostForUnits: Number(acc.totalProjectCostForUnits.toFixed(2)),
-      totalInfraProjectCostSumForUnits: Number(acc.totalProjectCostForUnits.toFixed(2)),
+      totalProjectCostForUnits: Number(acc.totalProjectCost.toFixed(2)),
+      totalInfraProjectCostSumForUnits: Number(acc.totalProjectCost.toFixed(2)),
       totalNonInfraProjectCostSumForUnits: 0,
       totalCentralSupport: Number(acc.totalCentralSupport.toFixed(2)),
-      totalCentralSupportForUnits: Number(acc.totalCentralSupportForUnits.toFixed(2)),
+      totalCentralSupportForUnits: Number(acc.totalCentralSupport.toFixed(2)),
       totalStateSupport: Number(acc.totalStateSupport.toFixed(2)),
-      totalStateSupportForUnits: Number(acc.totalStateSupportForUnits.toFixed(2)),
+      totalStateSupportForUnits: Number(acc.totalStateSupport.toFixed(2)),
       total_central_uc_received: Number(acc.totalCentralUcReceived.toFixed(2)),
       total_state_uc_received: Number(acc.totalStateUcReceived.toFixed(2)),
       total_central_uc_pending: totalCentralUcPending,
@@ -2076,7 +2022,6 @@ const getPmjvkLegacyDistrictwiseStatusCounts = async (filters = {}) => {
   const query = `
     ${cte}
     SELECT
-      district_id AS "districtId",
       disc_name AS "districtName",
       SUM(number_of_units) - SUM(unit_dropped) AS "totalProjects",
       SUM(geotagged) AS "totalGeoTaggedUnits",
@@ -2091,7 +2036,8 @@ const getPmjvkLegacyDistrictwiseStatusCounts = async (filters = {}) => {
       SUM(total_uc_received_state) AS "totalStateUcReceived"
     FROM final
     WHERE TRUE ${statusFilterSql} ${stateNameFilterSql}
-    GROUP BY district_id, disc_name
+    GROUP BY disc_name
+    ORDER BY disc_name ASC
   `;
 
   const rows = await db.sequelize.query(query, {
@@ -2104,32 +2050,36 @@ const getPmjvkLegacyDistrictwiseStatusCounts = async (filters = {}) => {
     raw: true,
   });
   
-  const districtMap = allDistricts.reduce((acc, d) => {
-    acc[d.Id] = d;
-    return acc;
-  }, {});
-
-  const distMap = new Map();
+  const districtMap = new Map();
   for (const row of rows) {
-    let targetId = row.districtId;
-    let targetName = row.districtName || "Unknown";
-    
-    if (targetId && districtMap[targetId]) {
-      targetName = districtMap[targetId].name;
-    } else if (targetName && targetName !== "Unknown") {
-      const cleanName = targetName.toUpperCase().trim();
+    const totalProjects = Number(row.totalProjects || 0);
+    const completedProjects = Number(row.completedProjects || 0);
+    const wipProjects = Number(row.wipProjects || 0);
+    const notStartedProjects = Number(row.notStartedProjects || 0);
+
+    const totalProjectCost = Number(row.totalProjectCost || 0);
+    const totalCentralSupport = Number(row.totalCentralSupport || 0);
+    const totalStateSupport = Number(row.totalStateSupport || 0);
+    const totalCentralUcReceived = Number(row.totalCentralUcReceived || 0);
+    const totalStateUcReceived = Number(row.totalStateUcReceived || 0);
+
+    let resolvedDistrictId = null;
+    let resolvedDistrictName = row.districtName || "Unknown";
+
+    if (row.districtName) {
+      const cleanName = row.districtName.toUpperCase().trim();
       const found = allDistricts.find(d => d.name.toUpperCase().trim() === cleanName);
       if (found) {
-        targetId = found.Id;
-        targetName = found.name;
+        resolvedDistrictId = found.Id;
+        resolvedDistrictName = found.name;
       }
     }
-    
-    const key = targetId || 'UNKNOWN_' + targetName.toUpperCase().trim();
-    if (!distMap.has(key)) {
-      distMap.set(key, {
-        districtName: targetName,
-        districtId: targetId || null,
+
+    const key = resolvedDistrictId || ('UNKNOWN_' + resolvedDistrictName.toUpperCase().trim());
+    if (!districtMap.has(key)) {
+      districtMap.set(key, {
+        districtName: resolvedDistrictName,
+        districtId: resolvedDistrictId,
         totalProjects: 0,
         completedProjects: 0,
         wipProjects: 0,
@@ -2138,36 +2088,28 @@ const getPmjvkLegacyDistrictwiseStatusCounts = async (filters = {}) => {
         totalGeoTaggedUnits: 0,
         totalNonGeoTaggedUnits: 0,
         totalProjectCost: 0,
-        totalProjectCostForUnits: 0,
-        totalInfraProjectCostSumForUnits: 0,
-        totalNonInfraProjectCostSumForUnits: 0,
         totalCentralSupport: 0,
-        totalCentralSupportForUnits: 0,
         totalStateSupport: 0,
-        totalStateSupportForUnits: 0,
         totalCentralUcReceived: 0,
         totalStateUcReceived: 0,
       });
     }
-    
-    const acc = distMap.get(key);
-    acc.totalProjects += Number(row.totalProjects || 0);
-    acc.completedProjects += Number(row.completedProjects || 0);
-    acc.wipProjects += Number(row.wipProjects || 0);
-    acc.notStartedProjects += Number(row.notStartedProjects || 0);
+
+    const acc = districtMap.get(key);
+    acc.totalProjects += totalProjects;
+    acc.completedProjects += completedProjects;
+    acc.wipProjects += wipProjects;
+    acc.notStartedProjects += notStartedProjects;
     acc.totalGeoTaggedUnits += Number(row.totalGeoTaggedUnits || 0);
     acc.totalNonGeoTaggedUnits += Number(row.totalNonGeoTaggedUnits || 0);
-    acc.totalProjectCost += Number(row.totalProjectCost || 0);
-    acc.totalProjectCostForUnits += Number(row.totalProjectCost || 0);
-    acc.totalCentralSupport += Number(row.totalCentralSupport || 0);
-    acc.totalCentralSupportForUnits += Number(row.totalCentralSupport || 0);
-    acc.totalStateSupport += Number(row.totalStateSupport || 0);
-    acc.totalStateSupportForUnits += Number(row.totalStateSupport || 0);
-    acc.totalCentralUcReceived += Number(row.totalCentralUcReceived || 0);
-    acc.totalStateUcReceived += Number(row.totalStateUcReceived || 0);
+    acc.totalProjectCost += totalProjectCost;
+    acc.totalCentralSupport += totalCentralSupport;
+    acc.totalStateSupport += totalStateSupport;
+    acc.totalCentralUcReceived += totalCentralUcReceived;
+    acc.totalStateUcReceived += totalStateUcReceived;
   }
 
-  const districtWise = Array.from(distMap.values()).map((acc) => {
+  const districtWise = Array.from(districtMap.values()).map((acc) => {
     const totalCentralUcPending = Number(Math.max(0, acc.totalCentralSupport - acc.totalCentralUcReceived).toFixed(2));
     const totalStateUcPending = Number(Math.max(0, acc.totalStateSupport - acc.totalStateUcReceived).toFixed(2));
 
@@ -2185,13 +2127,13 @@ const getPmjvkLegacyDistrictwiseStatusCounts = async (filters = {}) => {
       totalGeoTaggedUnits: acc.totalGeoTaggedUnits,
       totalNonGeoTaggedUnits: acc.totalNonGeoTaggedUnits,
       totalProjectCost: Number(acc.totalProjectCost.toFixed(2)),
-      totalProjectCostForUnits: Number(acc.totalProjectCostForUnits.toFixed(2)),
-      totalInfraProjectCostSumForUnits: Number(acc.totalProjectCostForUnits.toFixed(2)),
+      totalProjectCostForUnits: Number(acc.totalProjectCost.toFixed(2)),
+      totalInfraProjectCostSumForUnits: Number(acc.totalProjectCost.toFixed(2)),
       totalNonInfraProjectCostSumForUnits: 0,
       totalCentralSupport: Number(acc.totalCentralSupport.toFixed(2)),
-      totalCentralSupportForUnits: Number(acc.totalCentralSupportForUnits.toFixed(2)),
+      totalCentralSupportForUnits: Number(acc.totalCentralSupport.toFixed(2)),
       totalStateSupport: Number(acc.totalStateSupport.toFixed(2)),
-      totalStateSupportForUnits: Number(acc.totalStateSupportForUnits.toFixed(2)),
+      totalStateSupportForUnits: Number(acc.totalStateSupport.toFixed(2)),
       total_central_uc_received: Number(acc.totalCentralUcReceived.toFixed(2)),
       total_state_uc_received: Number(acc.totalStateUcReceived.toFixed(2)),
       total_central_uc_pending: totalCentralUcPending,
@@ -2314,14 +2256,13 @@ const getPmjvkLegacyStatewiseGeotaggedBreakdown = async (filters = {}) => {
   const query = `
     ${cte}
     SELECT
-      state_id AS "stateId",
       state_name AS "stateName",
       SUM(geotagged) AS "geoTagged",
       SUM(non_geotagged) AS "nonGeoTagged",
       SUM(geotagged + non_geotagged) AS "total"
     FROM final
     WHERE TRUE ${statusFilterSql}
-    GROUP BY state_id, state_name
+    GROUP BY state_name
   `;
 
   const rows = await db.sequelize.query(query, {
@@ -2333,98 +2274,78 @@ const getPmjvkLegacyStatewiseGeotaggedBreakdown = async (filters = {}) => {
     attributes: ["Id", "name", "stateCode"],
     raw: true,
   });
-  
-  const allStatesMap = allStates.reduce((acc, s) => {
-    acc[s.Id] = s;
-    return acc;
-  }, {});
-
-  const newToOldMap = {
-    '5eeded98f366485': '8079f6757d8c447', // New Andaman -> Old Andaman & Nicobar
-    '6e1368129c0f401': '1151d62640264d7', // New Tamil Nadu -> Old Tamilnadu
-    '5f930ca62e42460': 'a95b9ce48e46472', // New Puducherry -> Old Pondicherry
-    'e8ad12c8a0044df': 'ede86b64dafc40a', // New Jammu & Kashmir -> Old Jammu & Kashmir
-    '79cfe039e8bb4a0': '19903f086739496'  // New Dadra & Nagar Haveli -> Old Dadra
-  };
-
-  const resolveState = (stateId, stateName) => {
-    let resolvedId = stateId;
-    if (resolvedId && newToOldMap[resolvedId]) {
-      resolvedId = newToOldMap[resolvedId];
-    }
-    if (resolvedId && allStatesMap[resolvedId]) {
-      return allStatesMap[resolvedId];
-    }
-    if (stateName) {
-      const cleanName = stateName.toUpperCase().trim();
-      if (!cleanName) return null;
-      
-      if (cleanName.includes("ANDAMAN") || cleanName.includes("NICOBAR")) {
-        return allStatesMap['8079f6757d8c447'];
-      }
-      if (cleanName.includes("TAMIL") || cleanName === "TAMILNADU") {
-        return allStatesMap['1151d62640264d7'];
-      }
-      if (cleanName.includes("PUDUCHERRY") || cleanName.includes("PONDICHERRY")) {
-        return allStatesMap['a95b9ce48e46472'];
-      }
-      if (cleanName.includes("JAMMU")) {
-        return allStatesMap['ede86b64dafc40a'];
-      }
-      if (cleanName.includes("DADRA") || cleanName.includes("DAMAN") || cleanName.includes("DIU")) {
-        return allStatesMap['19903f086739496'];
-      }
-      if (cleanName.includes("WEST BENGAL")) {
-        return allStatesMap['8f7dfb22a259400'];
-      }
-      if (cleanName.includes("UTTAR PRADESH") || cleanName.includes("UTTARP")) {
-        return allStatesMap['5871cfd38d464a6'];
-      }
-      
-      for (const id in allStatesMap) {
-        const s = allStatesMap[id];
-        if (s.name.toUpperCase().trim() === cleanName) {
-          if (newToOldMap[s.Id]) {
-            return allStatesMap[newToOldMap[s.Id]];
-          }
-          return s;
-        }
-      }
-      for (const id in allStatesMap) {
-        const s = allStatesMap[id];
-        const sNameUpper = s.name.toUpperCase().trim();
-        if (sNameUpper.includes(cleanName) || cleanName.includes(sNameUpper)) {
-          if (newToOldMap[s.Id]) {
-            return allStatesMap[newToOldMap[s.Id]];
-          }
-          return s;
-        }
-      }
-    }
-    return null;
-  };
 
   const stateMap = new Map();
   for (const row of rows) {
-    const state = resolveState(row.stateId, row.stateName);
-    const targetId = state ? state.Id : null;
-    const targetName = state ? state.name : 'Unknown';
-    const key = targetId || 'UNKNOWN';
-    
+    const geoTagged = parseInt(row.geoTagged || 0, 10);
+    const nonGeoTagged = parseInt(row.nonGeoTagged || 0, 10);
+    const total = parseInt(row.total || 0, 10);
+
+    let resolvedStateId = null;
+    let resolvedStateName = row.stateName || "Unknown";
+
+    if (row.stateName) {
+      const cleanName = row.stateName.toUpperCase().trim();
+      if (cleanName === "TAMILNADU") {
+        resolvedStateId = '1151d62640264d7';
+        resolvedStateName = 'Tamilnadu';
+      } else if (cleanName === "TAMIL NADU" || cleanName === "TAMIL NADU ") {
+        resolvedStateId = '6e1368129c0f401';
+        resolvedStateName = 'TAMIL NADU';
+      } else if (cleanName === "ANDAMAN & NICOBAR" || cleanName === "ANDAMAN AND NICOBAR") {
+        resolvedStateId = '8079f6757d8c447';
+        resolvedStateName = 'Andaman & Nicobar';
+      } else if (cleanName === "ANDAMAN AND NICOBAR ISLANDS" || cleanName === "ANDAMAN & NICOBAR ISLANDS") {
+        resolvedStateId = '5eeded98f366485';
+        resolvedStateName = 'ANDAMAN AND NICOBAR ISLANDS';
+      } else if (cleanName === "PONDICHERRY") {
+        resolvedStateId = 'a95b9ce48e46472';
+        resolvedStateName = 'PONDICHERRY';
+      } else if (cleanName === "PUDUCHERRY") {
+        resolvedStateId = '5f930ca62e42460';
+        resolvedStateName = 'PUDUCHERRY';
+      } else if (cleanName === "JAMMU & KASHMIR" || row.stateName.trim() === "Jammu & Kashmir") {
+        resolvedStateId = 'ede86b64dafc40a';
+        resolvedStateName = 'Jammu & Kashmir';
+      } else if (cleanName === "JAMMU AND KASHMIR") {
+        resolvedStateId = 'e8ad12c8a0044df';
+        resolvedStateName = 'JAMMU AND KASHMIR';
+      } else if (cleanName === "THE DADRA AND NAGAR HAVELI") {
+        resolvedStateId = '19903f086739496';
+        resolvedStateName = 'THE DADRA AND NAGAR HAVELI';
+      } else if (cleanName === "THE DADRA AND NAGAR HAVELI AND DAMAN AND DIU") {
+        resolvedStateId = '79cfe039e8bb4a0';
+        resolvedStateName = 'THE DADRA AND NAGAR HAVELI AND DAMAN AND DIU';
+      } else if (cleanName === "WEST BENGAL") {
+        resolvedStateId = '8f7dfb22a259400';
+        resolvedStateName = 'WEST BENGAL';
+      } else if (cleanName === "UTTAR PRADESH" || cleanName === "UTTARP.") {
+        resolvedStateId = '5871cfd38d464a6';
+        resolvedStateName = 'UTTAR PRADESH';
+      } else {
+        const found = allStates.find(s => s.name.toUpperCase().trim() === cleanName);
+        if (found) {
+          resolvedStateId = found.Id;
+          resolvedStateName = found.name;
+        }
+      }
+    }
+
+    const key = resolvedStateId || ('UNKNOWN_' + resolvedStateName.toUpperCase().trim());
     if (!stateMap.has(key)) {
       stateMap.set(key, {
-        stateId: targetId,
-        stateName: targetName,
+        stateId: resolvedStateId,
+        stateName: resolvedStateName,
         geoTagged: 0,
         nonGeoTagged: 0,
         total: 0,
       });
     }
-    
+
     const acc = stateMap.get(key);
-    acc.geoTagged += parseInt(row.geoTagged || 0, 10);
-    acc.nonGeoTagged += parseInt(row.nonGeoTagged || 0, 10);
-    acc.total += parseInt(row.total || 0, 10);
+    acc.geoTagged += geoTagged;
+    acc.nonGeoTagged += nonGeoTagged;
+    acc.total += total;
   }
 
   let totalGeoTagged = 0;

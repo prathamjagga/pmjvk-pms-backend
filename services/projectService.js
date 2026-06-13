@@ -589,7 +589,8 @@ const getProjectList = async (
           FROM "userProjects" up
           INNER JOIN "users" u ON u."Id" = up."userId"
           INNER JOIN "roles" r ON r."Id" = u."roleId"
-          WHERE up."projectId" = "projects"."Id"
+          INNER JOIN "projectUnitDetails" pud on up."projectId" = pud."Id"
+          WHERE pud."projectId" = "projects"."Id"
             AND r."name" = '${FIELD_OFFICER_ROLE_NAME}'
         )
       `)
@@ -602,7 +603,8 @@ const getProjectList = async (
           FROM "userProjects" up
           INNER JOIN "users" u ON u."Id" = up."userId"
           INNER JOIN "roles" r ON r."Id" = u."roleId"
-          WHERE up."projectId" = "projects"."Id"
+          INNER JOIN "projectUnitDetails" pud on up."projectId" = pud."Id"
+          WHERE pud."projectId" = "projects"."Id"
             AND r."name" = '${FIELD_OFFICER_ROLE_NAME}'
         )
       `)

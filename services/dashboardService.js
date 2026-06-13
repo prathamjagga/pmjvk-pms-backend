@@ -1766,7 +1766,7 @@ const getLegacyCteSqlAndReplacements = async (filters = {}) => {
       }
       
       replacements.filterStateNames = stateNames;
-      stateNameFilterSql = ` AND LOWER(state_name) IN (:filterStateNames) `;
+      stateNameFilterSql = ` AND (state_name IS NULL OR LOWER(state_name) IN (:filterStateNames)) `;
     }
   }
 
@@ -1806,7 +1806,7 @@ const getNigraniLegacyCteSqlAndReplacements = async (filters = {}) => {
       }
       
       replacements.filterStateNames = stateNames;
-      stateNameFilterSql = ` AND LOWER(state_name) IN (:filterStateNames) `;
+      stateNameFilterSql = ` AND (state_name IS NULL OR LOWER(state_name) IN (:filterStateNames)) `;
     }
   }
 

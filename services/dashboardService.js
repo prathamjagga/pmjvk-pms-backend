@@ -672,13 +672,6 @@ const parseIsNigrani = (isNigrani) => {
   if (val === "false") return false;
   return null;
 };
-const parseIsNigrani = (isNigrani) => {
-  if (!hasFilterValue(isNigrani)) return null;
-  const val = String(isNigrani).toLowerCase().trim();
-  if (val === "true") return true;
-  if (val === "false") return false;
-  return null;
-};
 
 const shouldApplyPmjvkTemporaryBackendFilters = (filters = {}) =>
   parseIsMsdp(filters.isMsdp) === true;
@@ -3017,18 +3010,21 @@ const getPmjvkLegacyDistrictwiseStatusCounts = async (filters = {}) => {
 
 const getPmjvkLegacyYearwiseStatusCounts = async (filters = {}) => {
   const { cte, replacements, statusFilterSql, stateNameFilterSql } = await getLegacyCteSqlAndReplacements(filters);
+  const yearUpToSql = filters.yearUpTo ? ` AND year_approval <= '${filters.yearUpTo}'` : "";
+  const yearFromSql = filters.yearFrom ? ` AND year_approval >= '${filters.yearFrom}'` : "";
   const query = `
     ${cte}
     SELECT
       year_approval AS "year",
-      SUM(number_of_units) - SUM(unit_dropped) AS "totalProjects",
+      SUM(number_of_units) AS "totalProjects",
+      SUM(unit_dropped) AS "totalDroppedUnits",
       SUM(geotagged) AS "totalGeoTaggedUnits",
       SUM(non_geotagged) AS "totalNonGeoTaggedUnits",
       SUM(units_completed) AS "completedProjects",
       SUM(work_in_progress_units) AS "wipProjects",
       SUM(units_not_started) AS "notStartedProjects"
     FROM final
-    WHERE TRUE ${statusFilterSql} ${stateNameFilterSql}
+    WHERE TRUE ${statusFilterSql} ${stateNameFilterSql} ${yearUpToSql} ${yearFromSql}
     GROUP BY year_approval
     ORDER BY year_approval DESC
   `;
@@ -3040,6 +3036,7 @@ const getPmjvkLegacyYearwiseStatusCounts = async (filters = {}) => {
 
   const yearWise = rows.map((row) => {
     const totalProjects = Number(row.totalProjects || 0);
+    const totalDroppedUnits = Number(row.totalDroppedUnits || 0);
     const completedProjects = Number(row.completedProjects || 0);
     const wipProjects = Number(row.wipProjects || 0);
     const notStartedProjects = Number(row.notStartedProjects || 0);
@@ -3047,6 +3044,7 @@ const getPmjvkLegacyYearwiseStatusCounts = async (filters = {}) => {
     return {
       year: row.year || "Unknown",
       totalProjects,
+      totalDroppedUnits,
       completedProjects,
       wipProjects,
       notStartedProjects,
@@ -3059,6 +3057,7 @@ const getPmjvkLegacyYearwiseStatusCounts = async (filters = {}) => {
   const overall = yearWise.reduce(
     (acc, y) => {
       acc.totalProjects += y.totalProjects;
+      acc.totalDroppedUnits += y.totalDroppedUnits;
       acc.completedProjects += y.completedProjects;
       acc.wipProjects += y.wipProjects;
       acc.notStartedProjects += y.notStartedProjects;
@@ -3067,7 +3066,8 @@ const getPmjvkLegacyYearwiseStatusCounts = async (filters = {}) => {
       return acc;
     },
     {
-      totalProjects: 0, completedProjects: 0, wipProjects: 0, notStartedProjects: 0, overdueProjects: 0,
+      totalProjects: 0, totalDroppedUnits: 0, completedProjects: 0, wipProjects: 0,
+      notStartedProjects: 0, overdueProjects: 0,
       totalGeoTaggedUnits: 0, totalNonGeoTaggedUnits: 0,
     }
   );
@@ -5173,13 +5173,14 @@ const mergeYearwiseResults = (legacy, modern) => {
       const key = String(y.year || "Unknown");
       if (!yearMap.has(key)) {
         yearMap.set(key, { ...y,
-          totalProjects: 0, completedProjects: 0, wipProjects: 0,
+          totalProjects: 0, totalDroppedUnits: 0, completedProjects: 0, wipProjects: 0,
           notStartedProjects: 0, overdueProjects: 0,
           totalGeoTaggedUnits: 0, totalNonGeoTaggedUnits: 0,
         });
       }
       const acc = yearMap.get(key);
       acc.totalProjects += Number(y.totalProjects || 0);
+      acc.totalDroppedUnits += Number(y.totalDroppedUnits || 0);
       acc.completedProjects += Number(y.completedProjects || 0);
       acc.wipProjects += Number(y.wipProjects || 0);
       acc.notStartedProjects += Number(y.notStartedProjects || 0);
@@ -5197,13 +5198,14 @@ const mergeYearwiseResults = (legacy, modern) => {
 
   const overall = yearWise.reduce((acc, y) => {
     acc.totalProjects += y.totalProjects;
+    acc.totalDroppedUnits += y.totalDroppedUnits;
     acc.completedProjects += y.completedProjects;
     acc.wipProjects += y.wipProjects;
     acc.notStartedProjects += y.notStartedProjects;
     acc.totalGeoTaggedUnits += y.totalGeoTaggedUnits;
     acc.totalNonGeoTaggedUnits += y.totalNonGeoTaggedUnits;
     return acc;
-  }, { totalProjects: 0, completedProjects: 0, wipProjects: 0, notStartedProjects: 0, overdueProjects: 0, totalGeoTaggedUnits: 0, totalNonGeoTaggedUnits: 0 });
+  }, { totalProjects: 0, totalDroppedUnits: 0, completedProjects: 0, wipProjects: 0, notStartedProjects: 0, overdueProjects: 0, totalGeoTaggedUnits: 0, totalNonGeoTaggedUnits: 0 });
 
   return { overall, yearWise };
 };
@@ -5212,12 +5214,25 @@ const getPmjvkYearwiseStatusCounts = async (filters = {}) => {
   const isMsdp = parseIsMsdp(filters.isMsdp);
   const isNigrani = parseIsNigrani(filters.isNigrani);
   if (isMsdp === false) {
-    return getPmjvkLegacyYearwiseStatusCounts(filters);
+    // MSDP legacy: 2018-19 onwards only
+    return getPmjvkLegacyYearwiseStatusCounts({ ...filters, yearFrom: "2018-19" });
+  }
+  if (isMsdp === true) {
+    // MSDP legacy: up to 2017-18 only
+    return getPmjvkLegacyYearwiseStatusCounts({ ...filters, yearUpTo: "2017-18" });
+  }
+  if (isMsdp === "all") {
+    // Full MSDP legacy: all years combined (no year filter)
+    return getPmjvkLegacyYearwiseStatusCounts({ ...filters, isMsdp: "false" });
   }
   if (isNigrani === true) {
     return getNigraniLegacyYearwiseStatusCounts(filters);
   }
-  const { status: statusFilter } = filters;
+  return getPmjvkYearwiseStatusCountsModern(filters);
+};
+
+const getPmjvkYearwiseStatusCountsModern = async (filters = {}) => {
+  const { status: statusFilter, yearFrom } = filters;
 
   const subqueryFilters = { ...filters };
   delete subqueryFilters.year;
@@ -5229,11 +5244,13 @@ const getPmjvkYearwiseStatusCounts = async (filters = {}) => {
     });
 
   const subqueryWhere = whereConditions.length > 0 ? `WHERE ${whereConditions.join(" AND ")}` : "";
+  const yearFromSql = yearFrom ? `AND fy."startYear" >= ${Number(yearFrom)}` : "";
 
   const query = `
-    SELECT 
+    SELECT
       fy."startYear"::TEXT AS "year",
-      COALESCE(SUM(CASE WHEN p."unitId" = p."primaryUnitId" THEN (COALESCE(p."nUnits", 0) - COALESCE(p."unitDropped", 0)) ELSE 0 END), 0) AS "totalProjects",
+      COALESCE(SUM(CASE WHEN p."unitId" = p."primaryUnitId" THEN COALESCE(p."nUnits", 0) ELSE 0 END), 0) AS "totalProjects",
+      COALESCE(SUM(CASE WHEN p."unitId" = p."primaryUnitId" THEN COALESCE(p."unitDropped", 0) ELSE 0 END), 0) AS "totalDroppedUnits",
       COALESCE(SUM(CASE WHEN p."unitId" = p."primaryUnitId" AND p."lat" IS NOT NULL AND p."lng" IS NOT NULL THEN (COALESCE(p."nUnits", 0) - COALESCE(p."unitDropped", 0)) ELSE 0 END), 0) AS "totalGeoTaggedUnits",
       COALESCE(SUM(CASE WHEN p."unitId" = p."primaryUnitId" AND (p."lat" IS NULL OR p."lng" IS NULL) THEN (COALESCE(p."nUnits", 0) - COALESCE(p."unitDropped", 0)) ELSE 0 END), 0) AS "totalNonGeoTaggedUnits",
       COALESCE(SUM(CASE WHEN p."unitId" = p."primaryUnitId" THEN COALESCE(p."unitsCompleted", 0) ELSE 0 END), 0) AS "completedProjects",
@@ -5241,7 +5258,7 @@ const getPmjvkYearwiseStatusCounts = async (filters = {}) => {
       0 AS "overdueProjects"
     FROM "financialYears" fy
     INNER JOIN (
-      SELECT 
+      SELECT
         pud."Id" AS "unitId",
         pud."droppedUnit",
         pud."lat",
@@ -5269,6 +5286,7 @@ const getPmjvkYearwiseStatusCounts = async (filters = {}) => {
       ) pud_primary ON pud_primary."projectId" = p."Id"
       ${subqueryWhere}
     ) p ON p."yearApprovalId" = fy."Id"
+    WHERE TRUE ${yearFromSql}
     GROUP BY fy."startYear"
     ORDER BY fy."startYear" DESC
   `;
@@ -5280,16 +5298,18 @@ const getPmjvkYearwiseStatusCounts = async (filters = {}) => {
 
   const yearWise = results.map((row) => {
     const totalProjects = Number(row.totalProjects || 0);
+    const totalDroppedUnits = Number(row.totalDroppedUnits || 0);
     const completedProjects = Number(row.completedProjects || 0);
     const wipProjects = Number(row.wipProjects || 0);
-    const notStartedProjects = Number(row.notStartedProjects || 0);
     const overdueProjects = Number(row.overdueProjects || 0);
 
     return {
       year: row.year,
+      totalProjects,
+      totalDroppedUnits,
       ...mapPmjvkAggregatedStatusCounts(
         {
-          total: totalProjects,
+          total: totalProjects - totalDroppedUnits,
           completed: completedProjects,
           wip: wipProjects,
           overdue: overdueProjects,
@@ -5304,14 +5324,10 @@ const getPmjvkYearwiseStatusCounts = async (filters = {}) => {
   return {
     overall: {
       ...reducePmjvkAggregatedStatusOverall(yearWise, statusFilter),
-      totalGeoTaggedUnits: yearWise.reduce(
-        (sum, row) => sum + Number(row.totalGeoTaggedUnits || 0),
-        0
-      ),
-      totalNonGeoTaggedUnits: yearWise.reduce(
-        (sum, row) => sum + Number(row.totalNonGeoTaggedUnits || 0),
-        0
-      ),
+      totalProjects: yearWise.reduce((sum, row) => sum + row.totalProjects, 0),
+      totalDroppedUnits: yearWise.reduce((sum, row) => sum + row.totalDroppedUnits, 0),
+      totalGeoTaggedUnits: yearWise.reduce((sum, row) => sum + Number(row.totalGeoTaggedUnits || 0), 0),
+      totalNonGeoTaggedUnits: yearWise.reduce((sum, row) => sum + Number(row.totalNonGeoTaggedUnits || 0), 0),
     },
     yearWise,
   };

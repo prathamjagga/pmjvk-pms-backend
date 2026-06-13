@@ -1419,16 +1419,13 @@ const buildLegacyCteSql = (whereClause) => {
     ),
     cert_agg AS (
       SELECT
-        leg.project_id,
-        SUM(COALESCE(cert.total_uc_received,0)) AS total_uc_received,
-        SUM(COALESCE(cert.total_uc_received_state,0)) AS total_uc_received_state,
-        SUM(COALESCE(cert.total_expenditure,0)) AS total_central_expenditure
-      FROM msdp_uc_certificate cert
-      INNER JOIN pmjvk_uc_legacy leg ON leg.id = cert.pmjvk_uc_legacy_id
-      WHERE cert.is_deleted = 0
-        AND leg.ref_status_id = 1
-        AND leg.is_deleted = 0
-      GROUP BY leg.project_id
+        p."legacyId" AS legacy_id,
+        COALESCE(pfd."totalCentralUcReceived", 0) AS total_uc_received,
+        COALESCE(pfd."totalStateUcReceived", 0) AS total_uc_received_state,
+        COALESCE(pfd.total_central_expenditure, 0) AS total_central_expenditure
+      FROM "projectFinancialDetails" pfd
+      INNER JOIN projects p ON p."Id" = pfd."projectId"
+      WHERE p."legacyId" IS NOT NULL
     ),
     pud_agg AS (
       SELECT
@@ -1488,8 +1485,8 @@ const buildLegacyCteSql = (whereClause) => {
         COALESCE(pa.units_not_started, 0) AS units_not_started,
         COALESCE(pa.geotagged, 0) AS geotagged,
         COALESCE(pa.non_geotagged, 0) AS non_geotagged,
-        COALESCE(ca.total_uc_received,0) / 10000000.0 AS total_uc_received,
-        COALESCE(ca.total_uc_received_state,0) / 10000000.0 AS total_uc_received_state,
+        COALESCE(ca.total_uc_received,0) AS total_uc_received,
+        COALESCE(ca.total_uc_received_state,0) AS total_uc_received_state,
         COALESCE(ca.total_central_expenditure,0) AS total_central_expenditure,
         CASE
           WHEN ua.number_of_units = COALESCE(pa.units_completed,0) + COALESCE(pa.unit_dropped,0)
@@ -1498,7 +1495,7 @@ const buildLegacyCteSql = (whereClause) => {
         END AS project_physical_status
       FROM ucl_agg ua
       LEFT JOIN pud_agg pa ON ua.project_id = pa.project_id AND ua.disct_code = pa.disct_code
-      LEFT JOIN cert_agg ca ON ua.project_id = ca.project_id
+      LEFT JOIN cert_agg ca ON ua.legacy_id = ca.legacy_id
     )
   `;
 };

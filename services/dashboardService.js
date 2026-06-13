@@ -2612,7 +2612,7 @@ const getPmjvkLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
           )
           FROM attachments att
           WHERE att."entityId" = pud."Id"
-            AND att."entityType" = 'PROJECT_UNIT'
+            AND att."entityType" = 'PROJECT_UNIT_IMAGE'
         ),
         '[]'::json
       ) AS "attachments",
@@ -3020,7 +3020,7 @@ const getPmjvkDashboardProjectUnitsPaginated = async (filters = {}) => {
           )
           FROM attachments att
           WHERE att."entityId" = pud."Id"
-            AND att."entityType" = 'PROJECT_UNIT'
+            AND att."entityType" = 'PROJECT_UNIT_IMAGE'
         ),
         '[]'::json
       ) AS "attachments",

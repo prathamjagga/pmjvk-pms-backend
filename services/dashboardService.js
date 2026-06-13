@@ -776,13 +776,18 @@ const getPmjvkUcFinancialSelectSql = (whenConditions = []) => {
     whenConditions
   );
   const centralUc = getPmjvkProjectFinancialDedupExpr(
-    `COALESCE(muc.total_uc_received, 0)::numeric`,
+    `COALESCE(pfd."totalCentralUcReceived", 0)::numeric`,
     whenConditions
   );
   const stateUc = getPmjvkProjectFinancialDedupExpr(
-    `COALESCE(muc.total_uc_received_state, 0)::numeric`,
+    `COALESCE(pfd."totalStateUcReceived", 0)::numeric`,
     whenConditions
   );
+  const centralSubmitted = getPmjvkProjectFinancialDedupExpr(`(
+    SELECT COALESCE(SUM(total_uc_submitted), 0) / 100000.0
+    FROM msdp_submited_uc_certificate_post_sna
+    WHERE is_deleted = 0 AND project_id = ${projectAlias}."Id"
+  )`, whenConditions);
 
   return `
   COALESCE(SUM(${totalProjectCost}), 0) AS "totalProjectCost",
@@ -793,6 +798,10 @@ const getPmjvkUcFinancialSelectSql = (whenConditions = []) => {
   COALESCE(SUM(${stateUc}), 0) AS "total_state_uc_received",
   (COALESCE(SUM(${centralSupport}), 0) - COALESCE(SUM(${centralUc}), 0)) AS "total_central_uc_pending",
   (COALESCE(SUM(${stateSupport}), 0) - COALESCE(SUM(${stateUc}), 0)) AS "total_state_uc_pending",
+  COALESCE(SUM(${centralSubmitted}), 0) AS "total_central_uc_submitted",
+  0 AS "total_state_uc_submitted",
+  (COALESCE(SUM(${centralSupport}), 0) - COALESCE(SUM(${centralSubmitted}), 0)) AS "total_central_uc_yet_to_submit",
+  COALESCE(SUM(${stateSupport}), 0) AS "total_state_uc_yet_to_submit",
   CASE
     WHEN COALESCE(SUM(${centralSupport}), 0) > 0
     THEN (COALESCE(SUM(${centralUc}), 0) / COALESCE(SUM(${centralSupport}), 0)) * 100
@@ -823,6 +832,10 @@ const mapPmjvkUcFinancialFields = (row = {}) => ({
   total_state_uc_received: Number(row.total_state_uc_received || 0),
   total_central_uc_pending: Number(row.total_central_uc_pending || 0),
   total_state_uc_pending: Number(row.total_state_uc_pending || 0),
+  total_central_uc_submitted: Number(row.total_central_uc_submitted || 0),
+  total_state_uc_submitted: Number(row.total_state_uc_submitted || 0),
+  total_central_uc_yet_to_submit: Number(row.total_central_uc_yet_to_submit || 0),
+  total_state_uc_yet_to_submit: Number(row.total_state_uc_yet_to_submit || 0),
   central_share_utilization_percentage: Number(
     row.central_share_utilization_percentage || 0
   ),
@@ -1427,6 +1440,14 @@ const buildLegacyCteSql = (whereClause) => {
       INNER JOIN projects p ON p."Id" = pfd."projectId"
       WHERE p."legacyId" IS NOT NULL
     ),
+    submitted_agg AS (
+      SELECT
+        pmjvk_uc_legacy_id AS legacy_id,
+        COALESCE(SUM(total_uc_submitted), 0) / 100000.0 AS total_uc_submitted
+      FROM msdp_submited_uc_certificate_post_sna
+      WHERE is_deleted = 0
+      GROUP BY pmjvk_uc_legacy_id
+    ),
     pud_agg AS (
       SELECT
         leg.project_id,
@@ -1442,8 +1463,8 @@ const buildLegacyCteSql = (whereClause) => {
         SUM(pud."stateRel1" + pud."stateRel2" + pud."stateRel3") AS total_state_release,
         SUM(pud."noOfUnitsNotStarted") AS units_not_started,
         SUM(pud."droppedUnit") AS unit_dropped,
-        SUM(CASE WHEN pud.lat IS NOT NULL AND pud.lng IS NOT NULL THEN 1 ELSE 0 END) AS geotagged,
-        SUM(CASE WHEN pud.lat IS NULL OR pud.lng IS NULL THEN 1 ELSE 0 END) AS non_geotagged
+        SUM(CASE WHEN pud.lat IS NOT NULL AND pud.lng IS NOT NULL AND COALESCE(pud."droppedUnit", 0) = 0 THEN 1 ELSE 0 END) AS geotagged,
+        SUM(CASE WHEN (pud.lat IS NULL OR pud.lng IS NULL) AND COALESCE(pud."droppedUnit", 0) = 0 THEN 1 ELSE 0 END) AS non_geotagged
       FROM "projectUnitDetails" pud
       INNER JOIN pmjvk_uc_legacy leg ON leg.id = pud."pmjvkUcLegacyId"
       WHERE COALESCE(pud."isDeleted", 0) = 0
@@ -1488,6 +1509,7 @@ const buildLegacyCteSql = (whereClause) => {
         COALESCE(ca.total_uc_received,0) AS total_uc_received,
         COALESCE(ca.total_uc_received_state,0) AS total_uc_received_state,
         COALESCE(ca.total_central_expenditure,0) AS total_central_expenditure,
+        COALESCE(sub.total_uc_submitted, 0) AS total_uc_submitted,
         CASE
           WHEN ua.number_of_units = COALESCE(pa.units_completed,0) + COALESCE(pa.unit_dropped,0)
           THEN 'Complete'
@@ -1496,6 +1518,7 @@ const buildLegacyCteSql = (whereClause) => {
       FROM ucl_agg ua
       LEFT JOIN pud_agg pa ON ua.project_id = pa.project_id AND ua.disct_code = pa.disct_code
       LEFT JOIN cert_agg ca ON ua.legacy_id = ca.legacy_id
+      LEFT JOIN submitted_agg sub ON ua.legacy_id = sub.legacy_id
     )
   `;
 };
@@ -1567,6 +1590,10 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
       SUM(total_uc_received_state) AS "total_state_uc_received",
       SUM(central_share - total_uc_received) AS "total_central_uc_pending",
       SUM(state_share - total_uc_received_state) AS "total_state_uc_pending",
+      SUM(total_uc_submitted) AS "total_central_uc_submitted",
+      0 AS "total_state_uc_submitted",
+      SUM(central_share - total_uc_submitted) AS "total_central_uc_yet_to_submit",
+      SUM(state_share) AS "total_state_uc_yet_to_submit",
       SUM(total_central_release) AS "totalCentralShareReleased",
       SUM(total_state_release) AS "totalStateShareReleased",
       SUM(units_completed) AS "completed",
@@ -1594,6 +1621,10 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
   const totalStateSupport = Number(row.totalStateSupport || 0);
   const totalCentralUcReceived = Number(row.total_central_uc_received || 0);
   const totalStateUcReceived = Number(row.total_state_uc_received || 0);
+  const totalCentralUcSubmitted = Number(row.total_central_uc_submitted || 0);
+  const totalStateUcSubmitted = Number(row.total_state_uc_submitted || 0);
+  const totalCentralUcYetToSubmit = Number(row.total_central_uc_yet_to_submit || 0);
+  const totalStateUcYetToSubmit = Number(row.total_state_uc_yet_to_submit || 0);
 
   const central_share_utilization_percentage = totalCentralSupport > 0 ? (totalCentralUcReceived / totalCentralSupport) * 100 : 0;
   const state_share_utilization_percentage = totalStateSupport > 0 ? (totalStateUcReceived / totalStateSupport) * 100 : 0;
@@ -1621,6 +1652,15 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
     total_state_uc_received: totalStateUcReceived,
     total_central_uc_pending: Number(row.total_central_uc_pending || 0),
     total_state_uc_pending: Number(row.total_state_uc_pending || 0),
+    total_central_uc_submitted: totalCentralUcSubmitted,
+    total_state_uc_submitted: totalStateUcSubmitted,
+    total_central_uc_yet_to_submit: totalCentralUcYetToSubmit,
+    total_state_uc_yet_to_submit: totalStateUcYetToSubmit,
+    total_uc_submitted: totalCentralUcSubmitted,
+    total_uc_yet_to_submit: totalCentralUcYetToSubmit,
+    yet_to_submit: totalCentralUcYetToSubmit,
+    uc_submitted: totalCentralUcSubmitted,
+    uc_pending: Number(row.total_central_uc_pending || 0),
     totalCentralShareReleased: Number(row.totalCentralShareReleased || 0),
     totalStateShareReleased: Number(row.totalStateShareReleased || 0),
     central_share_utilization_percentage,
@@ -2694,7 +2734,7 @@ const getPmjvkDashboard = async (filters = {}) => {
   const { status: statusFilter } = filters;
   const unitCostExpr = getPmjvkUnitCostExpr();
   const aggregateFilterOptions = {
-    includeMsdpUcCertificateJoin: true,
+    includeMsdpUcCertificateJoin: false,
     includeUnitGeoJoins: false,
     excludeStatusFilter: true,
     excludeSpecialStatusFilter: true,
@@ -2830,6 +2870,7 @@ const getPmjvkDashboard = async (filters = {}) => {
   const totalDroppedUnitsCount = Number(summary?.totalDroppedUnits || 0);
   const totalUnitsCount = Math.max(0, totalProjectsCount - totalDroppedUnitsCount);
 
+  const financialFields = mapPmjvkUcFinancialFields(summary);
   return {
     totalProjects: totalProjectsCount,
     totalUnits: totalUnitsCount,
@@ -2841,7 +2882,12 @@ const getPmjvkDashboard = async (filters = {}) => {
     totalProjectCostSum: Number(summary?.totalProjectCostSum || 0),
     totalInfraProjectCostSum: Number(summary?.totalInfraProjectCostSum || 0),
     totalNonInfraProjectCostSum: Number(summary?.totalNonInfraProjectCostSum || 0),
-    ...mapPmjvkUcFinancialFields(summary),
+    ...financialFields,
+    total_uc_submitted: financialFields.total_central_uc_submitted,
+    total_uc_yet_to_submit: financialFields.total_central_uc_yet_to_submit,
+    yet_to_submit: financialFields.total_central_uc_yet_to_submit,
+    uc_submitted: financialFields.total_central_uc_submitted,
+    uc_pending: financialFields.total_central_uc_pending,
     statusCounts: mapPmjvkStatusCountsRow(statusCountsRow, statusFilter),
     specialStatusCounts: mapPmjvkSpecialStatusCountsRow(specialStatusCountsRow),
   };
@@ -2866,10 +2912,10 @@ const getPmjvkDashboardSectorWise = async (filters = {}) => {
     `COALESCE(pfd."stateSupport", 0)::numeric`
   );
   const centralUcDedup = getPmjvkProjectFinancialDedupExpr(
-    `COALESCE(muc.total_uc_received, 0)::numeric`
+    `COALESCE(pfd."totalCentralUcReceived", 0)::numeric`
   );
   const sectorFilterOptions = {
-    includeMsdpUcCertificateJoin: true,
+    includeMsdpUcCertificateJoin: false,
     includeUnitGeoJoins: false,
   };
 
@@ -2945,7 +2991,7 @@ const getPmjvkDashboardProjectUnitsPaginated = async (filters = {}) => {
   }
   const { filterJoins, whereClause, replacements, financialJoin } =
     await buildPmjvkDashboardFilters(filters, {
-      includeMsdpUcCertificateJoin: true,
+      includeMsdpUcCertificateJoin: false,
     });
 
   const page = Math.max(1, parseInt(filters.page, 10) || 1);
@@ -3602,8 +3648,8 @@ const getPmjvkStatewiseGeotaggedBreakdown = async (filters = {}) => {
     });
 
   const extraWhere = whereClause
-    ? `${whereClause} AND s_join."Id" IS NOT NULL `
-    : ' WHERE s_join."Id" IS NOT NULL ';
+    ? `${whereClause} AND s_join."Id" IS NOT NULL AND COALESCE(pud."droppedUnit", 0) = 0 `
+    : ' WHERE s_join."Id" IS NOT NULL AND COALESCE(pud."droppedUnit", 0) = 0 ';
 
   const query = `
     SELECT 

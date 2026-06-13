@@ -9,18 +9,25 @@ const getPmjvkQueryFilters = (query) => {
     status,
     aspirationalBlock,
     isMsdp,
+    isTrue,
     greaterThan150Cr,
     specialStatus,
     page,
     size,
   } = query;
+
+  // Use isMsdp if provided; otherwise, fallback to isTrue
+  const resolvedIsMsdp = (isMsdp !== undefined && isMsdp !== null && String(isMsdp).trim() !== "")
+    ? isMsdp
+    : isTrue;
+
   return {
     stateId,
     districtId,
     year,
     status,
     aspirationalBlock,
-    isMsdp,
+    isMsdp: resolvedIsMsdp,
     greaterThan150Cr,
     specialStatus,
     page,

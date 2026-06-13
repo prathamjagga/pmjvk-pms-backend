@@ -1490,14 +1490,14 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
       SUM(geotagged) AS "totalGeoTaggedUnits",
       SUM(non_geotagged) AS "totalNonGeoTaggedUnits",
       SUM(unit_dropped) AS "totalDroppedUnits",
-      SUM(CASE WHEN pq_project_type <> 'Non Civil works- Bicycle/ furniture/ Equipment/ Training' AND pq_project_type <> '' THEN number_of_units - unit_dropped ELSE 0 END) AS "infraUnits",
+      SUM(CASE WHEN COALESCE(pq_project_type, '') <> 'Non Civil works- Bicycle/ furniture/ Equipment/ Training' THEN number_of_units - unit_dropped ELSE 0 END) AS "infraUnits",
       SUM(CASE WHEN pq_project_type = 'Non Civil works- Bicycle/ furniture/ Equipment/ Training' THEN number_of_units - unit_dropped ELSE 0 END) AS "nonInfraUnits",
       SUM(total_cost) AS "totalProjectCostSum",
-      SUM(CASE WHEN pq_project_type <> 'Non Civil works- Bicycle/ furniture/ Equipment/ Training' AND pq_project_type <> '' THEN total_cost ELSE 0 END) AS "totalInfraProjectCostSum",
+      SUM(CASE WHEN COALESCE(pq_project_type, '') <> 'Non Civil works- Bicycle/ furniture/ Equipment/ Training' THEN total_cost ELSE 0 END) AS "totalInfraProjectCostSum",
       SUM(CASE WHEN pq_project_type = 'Non Civil works- Bicycle/ furniture/ Equipment/ Training' THEN total_cost ELSE 0 END) AS "totalNonInfraProjectCostSum",
       SUM(total_cost) AS "totalProjectCost",
       SUM(total_cost) AS "totalProjectCostForUnits",
-      SUM(CASE WHEN pq_project_type <> 'Non Civil works- Bicycle/ furniture/ Equipment/ Training' AND pq_project_type <> '' THEN total_cost ELSE 0 END) AS "totalInfraProjectCostSumForUnits",
+      SUM(CASE WHEN COALESCE(pq_project_type, '') <> 'Non Civil works- Bicycle/ furniture/ Equipment/ Training' THEN total_cost ELSE 0 END) AS "totalInfraProjectCostSumForUnits",
       SUM(CASE WHEN pq_project_type = 'Non Civil works- Bicycle/ furniture/ Equipment/ Training' THEN total_cost ELSE 0 END) AS "totalNonInfraProjectCostSumForUnits",
       SUM(central_share) AS "totalCentralSupport",
       SUM(central_share) AS "totalCentralSupportForUnits",
@@ -1625,7 +1625,7 @@ const getPmjvkLegacyDashboardSectorWise = async (filters = {}) => {
       SUM(number_of_units) - SUM(unit_dropped) AS "totalEffectiveUnits",
       SUM(total_cost) AS "totalProjectCost",
       SUM(total_cost) AS "totalProjectCostForUnits",
-      SUM(CASE WHEN pq_project_type <> 'Non Civil works- Bicycle/ furniture/ Equipment/ Training' AND pq_project_type <> '' THEN total_cost ELSE 0 END) AS "totalInfraProjectCostSumForUnits",
+      SUM(CASE WHEN COALESCE(pq_project_type, '') <> 'Non Civil works- Bicycle/ furniture/ Equipment/ Training' THEN total_cost ELSE 0 END) AS "totalInfraProjectCostSumForUnits",
       SUM(CASE WHEN pq_project_type = 'Non Civil works- Bicycle/ furniture/ Equipment/ Training' THEN total_cost ELSE 0 END) AS "totalNonInfraProjectCostSumForUnits",
       SUM(central_share) AS "totalCentralSupport",
       SUM(central_share) AS "totalCentralSupportForUnits",
@@ -1652,44 +1652,116 @@ const getPmjvkLegacyDashboardSectorWise = async (filters = {}) => {
     attributes: ["Id", "name"],
     raw: true,
   });
+  const sectorIdMap = allSectors.reduce((acc, s) => {
+    acc[s.Id] = s;
+    return acc;
+  }, {});
   const sectorNameIdMap = allSectors.reduce((acc, s) => {
     acc[s.name.toUpperCase().trim()] = s.Id;
     return acc;
   }, {});
 
-  const allProjectsCount = rows.reduce((sum, r) => sum + Number(r.totalProjects || 0), 0);
+  const aggregatedMap = new Map();
 
-  const sectorWiseProgress = rows.map((r) => {
-    const totalProjects = Number(r.totalProjects || 0);
-    const totalProjectsPercentage = allProjectsCount > 0 ? (totalProjects / allProjectsCount) * 100 : 0;
-    const totalUnitsCompleted = Number(r.totalUnitsCompleted || 0);
-    const totalEffectiveUnits = Number(r.totalEffectiveUnits || 0);
-    const physicalProgressPercent = totalEffectiveUnits > 0 ? (totalUnitsCompleted / totalEffectiveUnits) * 100 : 0;
+  for (const r of rows) {
+    const rawKey = (r.sectorName || "").toUpperCase().trim();
+    let sectorId = null;
+    let sectorName = "Unknown";
 
-    const key = (r.sectorName || "UNKNOWN").toUpperCase().trim();
-    const sectorId = sectorNameIdMap[key] || null;
+    if (rawKey) {
+      if (sectorNameIdMap[rawKey]) {
+        sectorId = sectorNameIdMap[rawKey];
+      } else if (rawKey === "ANIMAL HUSBANDRY") {
+        sectorId = sectorNameIdMap["ANIMAL HUSBANDARY"];
+      } else if (rawKey === "OTHERS") {
+        sectorId = sectorNameIdMap["OTHERS/MISC"] || sectorNameIdMap["MISC"];
+      } else if (rawKey === "OTHER CI") {
+        sectorId = sectorNameIdMap["OTHER COMMUNITY INFRASTRUCTURE"];
+      }
+
+      if (sectorId && sectorIdMap[sectorId]) {
+        sectorName = sectorIdMap[sectorId].name;
+      } else {
+        sectorId = null;
+        sectorName = "Unknown";
+      }
+    }
+
+    const key = sectorId || "UNKNOWN";
+    if (!aggregatedMap.has(key)) {
+      aggregatedMap.set(key, {
+        sectorId,
+        sectorName,
+        totalProjects: 0,
+        totalGeoTaggedUnits: 0,
+        totalNonGeoTaggedUnits: 0,
+        centralSupportSum: 0,
+        totalUnitsCompleted: 0,
+        totalEffectiveUnits: 0,
+        totalProjectCost: 0,
+        totalProjectCostForUnits: 0,
+        totalInfraProjectCostSumForUnits: 0,
+        totalNonInfraProjectCostSumForUnits: 0,
+        totalCentralSupport: 0,
+        totalCentralSupportForUnits: 0,
+        totalStateSupport: 0,
+        totalStateSupportForUnits: 0,
+        totalCentralUcReceivedSum: 0,
+      });
+    }
+
+    const acc = aggregatedMap.get(key);
+    acc.totalProjects += Number(r.totalProjects || 0);
+    acc.totalGeoTaggedUnits += Number(r.totalGeoTaggedUnits || 0);
+    acc.totalNonGeoTaggedUnits += Number(r.totalNonGeoTaggedUnits || 0);
+    acc.centralSupportSum += Number(r.centralSupportSum || 0);
+    acc.totalUnitsCompleted += Number(r.totalUnitsCompleted || 0);
+    acc.totalEffectiveUnits += Number(r.totalEffectiveUnits || 0);
+    acc.totalProjectCost += Number(r.totalProjectCost || 0);
+    acc.totalProjectCostForUnits += Number(r.totalProjectCostForUnits || 0);
+    acc.totalInfraProjectCostSumForUnits += Number(r.totalInfraProjectCostSumForUnits || 0);
+    acc.totalNonInfraProjectCostSumForUnits += Number(r.totalNonInfraProjectCostSumForUnits || 0);
+    acc.totalCentralSupport += Number(r.totalCentralSupport || 0);
+    acc.totalCentralSupportForUnits += Number(r.totalCentralSupportForUnits || 0);
+    acc.totalStateSupport += Number(r.totalStateSupport || 0);
+    acc.totalStateSupportForUnits += Number(r.totalStateSupportForUnits || 0);
+    acc.totalCentralUcReceivedSum += Number(r.totalCentralUcReceivedSum || 0);
+  }
+
+  const allProjectsCount = Array.from(aggregatedMap.values()).reduce((sum, r) => sum + r.totalProjects, 0);
+
+  const sectorWiseProgress = Array.from(aggregatedMap.values()).map((acc) => {
+    const totalProjectsPercentage = allProjectsCount > 0 ? (acc.totalProjects / allProjectsCount) * 100 : 0;
+    const physicalProgressPercent = acc.totalEffectiveUnits > 0 ? (acc.totalUnitsCompleted / acc.totalEffectiveUnits) * 100 : 0;
+    const financialProgressPercent = acc.totalCentralSupport > 0 ? (acc.totalCentralUcReceivedSum / acc.totalCentralSupport) * 100 : 0;
 
     return {
-      sectorId,
-      sectorName: r.sectorName || "Unknown",
-      totalProjects,
-      totalGeoTaggedUnits: Number(r.totalGeoTaggedUnits || 0),
-      totalNonGeoTaggedUnits: Number(r.totalNonGeoTaggedUnits || 0),
+      sectorId: acc.sectorId,
+      sectorName: acc.sectorName,
+      totalProjects: acc.totalProjects,
+      totalGeoTaggedUnits: acc.totalGeoTaggedUnits,
+      totalNonGeoTaggedUnits: acc.totalNonGeoTaggedUnits,
       totalProjectsPercentage,
-      centralSupportSum: Number(r.centralSupportSum || 0),
-      totalUnitsCompleted,
-      totalEffectiveUnits,
-      financialProgressPercent: Number(r.financialProgressPercent || 0),
+      centralSupportSum: acc.centralSupportSum,
+      totalUnitsCompleted: acc.totalUnitsCompleted,
+      totalEffectiveUnits: acc.totalEffectiveUnits,
+      financialProgressPercent,
       physicalProgressPercent,
-      totalProjectCost: Number(r.totalProjectCost || 0),
-      totalProjectCostForUnits: Number(r.totalProjectCostForUnits || 0),
-      totalInfraProjectCostSumForUnits: Number(r.totalInfraProjectCostSumForUnits || 0),
-      totalNonInfraProjectCostSumForUnits: Number(r.totalNonInfraProjectCostSumForUnits || 0),
-      totalCentralSupport: Number(r.totalCentralSupport || 0),
-      totalCentralSupportForUnits: Number(r.totalCentralSupportForUnits || 0),
-      totalStateSupport: Number(r.totalStateSupport || 0),
-      totalStateSupportForUnits: Number(r.totalStateSupportForUnits || 0),
+      totalProjectCost: acc.totalProjectCost,
+      totalProjectCostForUnits: acc.totalProjectCostForUnits,
+      totalInfraProjectCostSumForUnits: acc.totalInfraProjectCostSumForUnits,
+      totalNonInfraProjectCostSumForUnits: acc.totalNonInfraProjectCostSumForUnits,
+      totalCentralSupport: acc.totalCentralSupport,
+      totalCentralSupportForUnits: acc.totalCentralSupportForUnits,
+      totalStateSupport: acc.totalStateSupport,
+      totalStateSupportForUnits: acc.totalStateSupportForUnits,
     };
+  });
+
+  sectorWiseProgress.sort((a, b) => {
+    if (a.sectorName === "Unknown") return 1;
+    if (b.sectorName === "Unknown") return -1;
+    return a.sectorName.localeCompare(b.sectorName);
   });
 
   return {

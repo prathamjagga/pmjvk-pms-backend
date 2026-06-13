@@ -3042,11 +3042,19 @@ const assignFieldOfficer = async ({ projectIds, userId, remarks, actorId = null 
   await Promise.all(ids.map((id) => invalidateProjectCache(id)));
 
   return {
+  userId,
+  createdCount: ids.length,
+  skippedCount: 0,
+  assignments: foundProjects.map((project, index) => ({
+    Id: created[index]?.Id,
     userId,
-    createdCount: created.length,
-    skippedCount: 0,  /*ids.length - created.length*/
-    assignments: created,
-  };
+    projectId: project.Id, 
+    status: "ASSIGNED",
+    remarks: remarks ?? null,
+    createdAt: created[index]?.createdAt,
+    updatedAt: created[index]?.updatedAt,
+  })),
+};
 };
 
 const editFieldOfficer = async ({ projectId, userId, remarks, actorId = null }) => {

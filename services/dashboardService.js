@@ -240,37 +240,73 @@ const getTopStatesByCompleted = async () => {
 const getSectorDistribution = async () => {
   const totalProjects = await db.projects.count();
 
+  const query = `
+    WITH ucl_agg AS (
+      SELECT
+        ucl.id       AS legacy_id,
+        ucl.project_id,
+        ucl.disct_code,
+        MIN(so.id)          AS sector_old_id,
+        MIN(so.sector_name) AS sector_name,
+        SUM(ucl.total_cost) AS total_cost
+      FROM pmjvk_uc_legacy ucl
+      LEFT JOIN sectors_old so ON so.id = ucl.msdp_sector_id
+      WHERE ucl.ref_status_id = 1
+        AND ucl.is_deleted = 0
+      GROUP BY ucl.id, ucl.project_id, ucl.disct_code
+    )
+    SELECT
+      sector_name        AS "sectorName",
+      COUNT(*)           AS "count",
+      SUM(total_cost)    AS "totalProjectCost"
+    FROM ucl_agg
+    WHERE sector_name IS NOT NULL
+    GROUP BY sector_name
+    ORDER BY "totalProjectCost" DESC
+  `;
+
+  const sectorRows = await db.sequelize.query(query, {
+    type: db.Sequelize.QueryTypes.SELECT,
+  });
+
   const allSectors = await db.sectors.findAll({
     attributes: ["Id", "name"],
-    order: [["name", "ASC"]],
     raw: true,
   });
-
-  const sectorRows = await db.projects.findAll({
-    attributes: [
-      "sectorId",
-      [Sequelize.fn("COUNT", Sequelize.col("projects.Id")), "count"],
-    ],
-    include: [
-      { model: db.sectors, as: "sector", attributes: [], required: false },
-    ],
-    group: ["projects.sectorId", "sector.Id"],
-    raw: true,
-  });
-
-  const countBySectorId = sectorRows.reduce((acc, row) => {
-    acc[row.sectorId] = parseInt(row.count, 10) || 0;
+  const sectorIdByName = allSectors.reduce((acc, s) => {
+    acc[s.name.toUpperCase().trim()] = s.Id;
     return acc;
   }, {});
 
-  return allSectors.map((s) => {
-    const count = countBySectorId[s.Id] ?? 0;
-    const percentage =
-      totalProjects > 0
-        ? Math.round((count / totalProjects) * 10000) / 100
-        : 0;
-    return { sectorId: s.Id, name: s.name, count, percentage };
-  });
+  const totalProjectCostAll = sectorRows.reduce(
+    (sum, row) => sum + (parseFloat(row.totalProjectCost) || 0),
+    0
+  );
+
+  return sectorRows.map((row) => {
+      const count = parseInt(row.count, 10) || 0;
+      const totalProjectCost = parseFloat(row.totalProjectCost) || 0;
+      const nameKey = (row.sectorName || "").toUpperCase().trim();
+      const sectorId = sectorIdByName[nameKey]
+        || (nameKey === "ANIMAL HUSBANDRY" ? sectorIdByName["ANIMAL HUSBANDARY"] : null)
+        || null;
+      const percentage =
+        totalProjects > 0
+          ? Math.round((count / totalProjects) * 10000) / 100
+          : 0;
+      const costPercentage =
+        totalProjectCostAll > 0
+          ? Math.round((totalProjectCost / totalProjectCostAll) * 10000) / 100
+          : 0;
+      return {
+        sectorId: sectorId || null,
+        name: row.sectorName,
+        count,
+        percentage,
+        totalProjectCost,
+        costPercentage,
+      };
+    });
 };
 
 const VALID_PMJVK_STATUSES = [
@@ -1358,7 +1394,7 @@ const buildLegacyCteSql = (whereClause) => {
         ucl.disct_code,
         MIN(ucl.block_town_name) AS block_name,
         MIN(ucl.year_approval) AS year_approval,
-        MIN(ucl.msdp_sector_name) AS sector_name,
+        MIN(so.sector_name) AS sector_name,
         MIN(ucl.state_name) AS state_name,
         MIN(ucl.district_name) AS disc_name,
         MIN(ucl.msdp_items_name) AS project_type,
@@ -1375,6 +1411,7 @@ const buildLegacyCteSql = (whereClause) => {
         MIN(p."stateId") AS state_id,
         MIN(p."districtId") AS district_id
       FROM pmjvk_uc_legacy ucl
+      LEFT JOIN sectors_old so ON so.id = ucl.msdp_sector_id
       LEFT JOIN projects p ON p."legacyId" = ucl.id
       LEFT JOIN "pqProjectTypes" ppt ON ppt."Id" = p."pqProjectTypeId"
       ${whereClause}
@@ -1784,15 +1821,13 @@ const getPmjvkLegacyDashboardSectorWise = async (filters = {}) => {
     };
   });
 
-  sectorWiseProgress.sort((a, b) => {
-    if (a.sectorName === "Unknown") return 1;
-    if (b.sectorName === "Unknown") return -1;
-    return a.sectorName.localeCompare(b.sectorName);
-  });
+  const filteredProgress = sectorWiseProgress.filter(s => s.sectorId !== null);
+
+  filteredProgress.sort((a, b) => b.totalProjectCost - a.totalProjectCost);
 
   return {
     totalProjects: allProjectsCount,
-    sectorWiseProgress,
+    sectorWiseProgress: filteredProgress,
   };
 };
 
@@ -2790,7 +2825,7 @@ const getPmjvkDashboard = async (filters = {}) => {
 
 const getPmjvkDashboardSectorWise = async (filters = {}) => {
   const isMsdp = parseIsMsdp(filters.isMsdp);
-  if (isMsdp === false) {
+  if (isMsdp !== true) {
     return getPmjvkLegacyDashboardSectorWise(filters);
   }
   const { status: statusFilter } = filters;

@@ -2572,6 +2572,8 @@ const getPmjvkLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
     FROM "projectUnitDetails" pud
     WHERE COALESCE(pud."isDeleted", 0) = 0
       AND pud."pmjvkUcLegacyId" IN (${filterQuery})
+      AND pud."lat" IS NOT NULL
+      AND pud."lng" IS NOT NULL
   `;
 
   const listQuery = `
@@ -2594,7 +2596,7 @@ const getPmjvkLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
       b_join."name" AS "unitBlockName",
       d_join."name" AS "unitDistrictName",
       s_join."name" AS "unitStateName",
-      (pud."lat" IS NOT NULL AND pud."lng" IS NOT NULL) AS "isGeoTagged",
+      true AS "isGeoTagged",
       ucl.project_id AS "projectId",
       ucl.project_name AS "projectName",
       ucl.block_town_name AS "projectBlockName",
@@ -2608,6 +2610,8 @@ const getPmjvkLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
     LEFT JOIN states s_join ON s_join."Id" = pud."stateId"
     WHERE COALESCE(pud."isDeleted", 0) = 0
       AND pud."pmjvkUcLegacyId" IN (${filterQuery})
+      AND pud."lat" IS NOT NULL
+      AND pud."lng" IS NOT NULL
     ORDER BY pud."createdAt" DESC
     LIMIT :limit OFFSET :offset
   `;

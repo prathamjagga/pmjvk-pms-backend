@@ -762,7 +762,7 @@ const getPmjvkMsdpUcCertificateExistsCondition = (projectAlias = "p") =>
     LIMIT 1
   )`;
 
-const getPmjvkUcFinancialSelectSql = (whenConditions = []) => {
+const getPmjvkUcFinancialSelectSql = (whenConditions = [], projectAlias = "p") => {
   const totalProjectCost = getPmjvkProjectFinancialDedupExpr(
     `COALESCE(pfd."totalProjectCost", 0)::numeric`,
     whenConditions

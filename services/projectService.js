@@ -3044,7 +3044,7 @@ const assignFieldOfficer = async ({ projectIds, userId, remarks, actorId = null 
   return {
     userId,
     createdCount: created.length,
-    skippedCount: ids.length - created.length,
+    skippedCount: 0,  /*ids.length - created.length*/
     assignments: created,
   };
 };

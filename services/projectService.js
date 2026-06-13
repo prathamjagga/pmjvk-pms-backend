@@ -2809,22 +2809,22 @@ const assignFieldOfficer = async ({ projectIds, userId, remarks, actorId = null 
       existingAssignmentsForUser.map((row) => row.projectId)
     );
 
-    const projectIdsToCreate = ids.filter(
-      (id) => !existingProjectIdsForUser.has(id)
-    );
-    let created = [];
+    // const projectIdsToCreate = ids.filter(
+    //   (id) => !existingProjectIdsForUser.has(id)
+    // );
+    // let created = [];
 
-    if (projectIdsToCreate.length > 0) {
-      created = await db.userProjects.bulkCreate(
-        projectIdsToCreate.map((projectId) => ({
-          userId,
-          projectId,
-          status: "ASSIGNED",
-          remarks: remarks ?? null,
-        })),
-        { transaction, returning: true }
-      );
-    }
+    // if (projectIdsToCreate.length > 0) {
+    //   created = await db.userProjects.bulkCreate(
+    //     projectIdsToCreate.map((projectId) => ({
+    //       userId,
+    //       projectId,
+    //       status: "ASSIGNED",
+    //       remarks: remarks ?? null,
+    //     })),
+    //     { transaction, returning: true }
+    //   );
+    // }
 
     // Assign to all project units
     const projectUnits = await db.projectUnitDetails.findAll({

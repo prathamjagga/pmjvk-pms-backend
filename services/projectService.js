@@ -2708,6 +2708,189 @@ const assignProjectUnitOfficer = async ({
   }
 };
 
+// const assignFieldOfficer = async ({ projectIds, userId, remarks, actorId = null }) => {
+//   const ids = Array.isArray(projectIds)
+//     ? [...new Set(projectIds.filter(Boolean))]
+//     : [];
+
+//   if (ids.length === 0) {
+//     const error = new Error("projectIds must be a non-empty array");
+//     error.statusCode = 400;
+//     throw error;
+//   }
+
+//   if (!userId) {
+//     const error = new Error("userId is required");
+//     error.statusCode = 400;
+//     throw error;
+//   }
+
+//   const transaction = await db.sequelize.transaction();
+
+//   try {
+//     const user = await db.users.findByPk(userId, {
+//       attributes: ["Id"],
+//       include: [{ model: db.roles, as: "role", attributes: ["name"] }],
+//       transaction,
+//     });
+
+//     if (!user) {
+//       const error = new Error("User not found");
+//       error.statusCode = 404;
+//       throw error;
+//     }
+
+//     if (user.role?.name !== FIELD_OFFICER_ROLE_NAME) {
+//       const error = new Error("User must have the Field Officer role");
+//       error.statusCode = 400;
+//       throw error;
+//     }
+
+//     const foundProjects = await projects.findAll({
+//       where: { Id: { [Op.in]: ids } },
+//       attributes: ["Id"],
+//       transaction,
+//     });
+
+//     if (foundProjects.length !== ids.length) {
+//       const foundIds = new Set(foundProjects.map((project) => project.Id));
+//       const missingIds = ids.filter((id) => !foundIds.has(id));
+//       const error = new Error(
+//         `Project not found for Id(s): ${missingIds.join(", ")}`
+//       );
+//       error.statusCode = 404;
+//       throw error;
+//     }
+
+//     // Check if any of the projects already has a Field Officer assigned
+//     const existingFieldOfficerAssignments = await db.userProjects.findAll({
+//       where: {
+//         projectId: { [Op.in]: ids },
+//       },
+//       include: [
+//         {
+//           model: db.users,
+//           attributes: ["Id"],
+//           include: [
+//             { model: db.roles, as: "role", attributes: ["name"] },
+//           ],
+//         },
+//       ],
+//       transaction,
+//     });
+
+//     const projectIdsWithFieldOfficer = [
+//       ...new Set(
+//         existingFieldOfficerAssignments
+//           .filter((row) => row.user?.role?.name === FIELD_OFFICER_ROLE_NAME)
+//           .map((row) => row.projectId)
+//       ),
+//     ];
+
+//     if (projectIdsWithFieldOfficer.length > 0) {
+//       const error = new Error(
+//         `Field Officer is already assigned for projectId(s): ${projectIdsWithFieldOfficer.join(
+//           ", "
+//         )}`
+//       );
+//       error.statusCode = 400;
+//       throw error;
+//     }
+
+//     const existingAssignmentsForUser = await db.userProjects.findAll({
+//       where: {
+//         userId,
+//         projectId: { [Op.in]: ids },
+//       },
+//       attributes: ["projectId"],
+//       transaction,
+//     });
+//     const existingProjectIdsForUser = new Set(
+//       existingAssignmentsForUser.map((row) => row.projectId)
+//     );
+
+//     const projectIdsToCreate = ids.filter(
+//       (id) => !existingProjectIdsForUser.has(id)
+//     );
+//     let created = [];
+
+//     if (projectIdsToCreate.length > 0) {
+//       created = await db.userProjects.bulkCreate(
+//         projectIdsToCreate.map((projectId) => ({
+//           userId,
+//           projectId,
+//           status: "ASSIGNED",
+//           remarks: remarks ?? null,
+//         })),
+//         { transaction, returning: true }
+//       );
+//     }
+
+//     // Assign to all project units
+//     const projectUnits = await db.projectUnitDetails.findAll({
+//       where: {
+//         projectId: { [Op.in]: ids },
+//         isDeleted: { [Op.ne]: 1 },
+//       },
+//       attributes: ["Id"],
+//       transaction,
+//     });
+
+//     const unitIds = projectUnits.map((unit) => unit.Id);
+
+//     if (unitIds.length > 0) {
+//       // Find all existing assignments of Field Officers for these units
+//       const existingAssignments = await db.userProjects.findAll({
+//         where: {
+//           projectId: { [Op.in]: unitIds },
+//         },
+//         include: [
+//           {
+//             model: db.users,
+//             attributes: ["Id"],
+//             include: [{ model: db.roles, as: "role", attributes: ["name"] }],
+//           },
+//         ],
+//         transaction,
+//       });
+
+//       const assignmentIdsToDelete = existingAssignments
+//         .filter((row) => row.user?.role?.name === FIELD_OFFICER_ROLE_NAME)
+//         .map((row) => row.Id);
+
+//       if (assignmentIdsToDelete.length > 0) {
+//         await db.userProjects.destroy({
+//           where: { Id: { [Op.in]: assignmentIdsToDelete } },
+//           transaction,
+//         });
+//       }
+
+//       // Create new unit assignments
+//       const unitOfficerPayload = unitIds.map((projectUnitId) => ({
+//         projectId: projectUnitId,
+//         userId,
+//         status: "ASSIGNED",
+//         remarks: remarks ?? null,
+//       }));
+
+//       await db.userProjects.bulkCreate(unitOfficerPayload, { transaction });
+//     }
+
+//     await transaction.commit();
+//     await Promise.all(ids.map((id) => invalidateProjectCache(id)));
+
+//     return {
+//       userId,
+//       createdCount: created.length,
+//       skippedCount: ids.length - created.length,
+//       assignments: created,
+//     };
+//   } catch (error) {
+//     await transaction.rollback();
+//     throw error;
+//   }
+// };
+
 const assignFieldOfficer = async ({ projectIds, userId, remarks, actorId = null }) => {
   const ids = Array.isArray(projectIds)
     ? [...new Set(projectIds.filter(Boolean))]
@@ -2726,6 +2909,7 @@ const assignFieldOfficer = async ({ projectIds, userId, remarks, actorId = null 
   }
 
   const transaction = await db.sequelize.transaction();
+  let created = [];
 
   try {
     const user = await db.users.findByPk(userId, {
@@ -2789,44 +2973,13 @@ const assignFieldOfficer = async ({ projectIds, userId, remarks, actorId = null 
 
     if (projectIdsWithFieldOfficer.length > 0) {
       const error = new Error(
-        `Field Officer is already assigned for projectId(s): ${projectIdsWithFieldOfficer.join(
-          ", "
-        )}`
+        `Field Officer is already assigned for projectId(s): ${projectIdsWithFieldOfficer.join(", ")}`
       );
       error.statusCode = 400;
       throw error;
     }
 
-    const existingAssignmentsForUser = await db.userProjects.findAll({
-      where: {
-        userId,
-        projectId: { [Op.in]: ids },
-      },
-      attributes: ["projectId"],
-      transaction,
-    });
-    const existingProjectIdsForUser = new Set(
-      existingAssignmentsForUser.map((row) => row.projectId)
-    );
-
-    // const projectIdsToCreate = ids.filter(
-    //   (id) => !existingProjectIdsForUser.has(id)
-    // );
-    // let created = [];
-
-    // if (projectIdsToCreate.length > 0) {
-    //   created = await db.userProjects.bulkCreate(
-    //     projectIdsToCreate.map((projectId) => ({
-    //       userId,
-    //       projectId,
-    //       status: "ASSIGNED",
-    //       remarks: remarks ?? null,
-    //     })),
-    //     { transaction, returning: true }
-    //   );
-    // }
-
-    // Assign to all project units
+    // Fetch project units only
     const projectUnits = await db.projectUnitDetails.findAll({
       where: {
         projectId: { [Op.in]: ids },
@@ -2839,8 +2992,8 @@ const assignFieldOfficer = async ({ projectIds, userId, remarks, actorId = null 
     const unitIds = projectUnits.map((unit) => unit.Id);
 
     if (unitIds.length > 0) {
-      // Find all existing assignments of Field Officers for these units
-      const existingAssignments = await db.userProjects.findAll({
+      // Find and delete existing Field Officer assignments for these units
+      const existingUnitAssignments = await db.userProjects.findAll({
         where: {
           projectId: { [Op.in]: unitIds },
         },
@@ -2854,7 +3007,7 @@ const assignFieldOfficer = async ({ projectIds, userId, remarks, actorId = null 
         transaction,
       });
 
-      const assignmentIdsToDelete = existingAssignments
+      const assignmentIdsToDelete = existingUnitAssignments
         .filter((row) => row.user?.role?.name === FIELD_OFFICER_ROLE_NAME)
         .map((row) => row.Id);
 
@@ -2865,30 +3018,34 @@ const assignFieldOfficer = async ({ projectIds, userId, remarks, actorId = null 
         });
       }
 
-      // Create new unit assignments
-      const unitOfficerPayload = unitIds.map((projectUnitId) => ({
-        projectId: projectUnitId,
-        userId,
-        status: "ASSIGNED",
-        remarks: remarks ?? null,
-      }));
-
-      await db.userProjects.bulkCreate(unitOfficerPayload, { transaction });
+      // Create unit assignments only (no parent project row)
+      created = await db.userProjects.bulkCreate(
+        unitIds.map((projectUnitId) => ({
+          projectId: projectUnitId,
+          userId,
+          status: "ASSIGNED",
+          remarks: remarks ?? null,
+        })),
+        { transaction, returning: true }
+      );
     }
 
     await transaction.commit();
-    await Promise.all(ids.map((id) => invalidateProjectCache(id)));
-
-    return {
-      userId,
-      createdCount: created.length,
-      skippedCount: ids.length - created.length,
-      assignments: created,
-    };
   } catch (error) {
-    await transaction.rollback();
+    if (!transaction.finished) {
+      await transaction.rollback();
+    }
     throw error;
   }
+
+  // Outside try-catch so cache failure doesn't trigger rollback
+  await Promise.all(ids.map((id) => invalidateProjectCache(id)));
+
+  return {
+    userId,
+    createdCount: created.length,
+    assignments: created,
+  };
 };
 
 const editFieldOfficer = async ({ projectId, userId, remarks, actorId = null }) => {

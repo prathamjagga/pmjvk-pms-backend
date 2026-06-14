@@ -3628,10 +3628,10 @@ const getPmjvkLegacyYearwiseUcStatus = async (filters = {}) => {
     const state_share_utilization_percentage = totalStateSupport > 0
       ? Number(((totalStateUcReceived / totalStateSupport) * 100).toFixed(2))
       : 0;
-    const overall_uc_percentage = (totalCentralSupport + totalStateSupport) > 0
-      ? Number((((totalCentralUcReceived + totalStateUcReceived) / (totalCentralSupport + totalStateSupport)) * 100).toFixed(2))
+    const overall_uc_percentage = totalCentralSupport > 0
+      ? Number(((totalCentralUcReceived / totalCentralSupport) * 100).toFixed(2))
       : 0;
-    const pendingUcCr = Number((totalCentralUcPending + totalStateUcPending).toFixed(2));
+    const pendingUcCr = Number((totalCentralUcPending / 100).toFixed(2));
 
     return {
       year: row.year || "Unknown",
@@ -3682,16 +3682,64 @@ const getPmjvkLegacyYearwiseUcStatus = async (filters = {}) => {
 
   overall.totalCentralUcPending = Number(Math.max(0, overall.totalCentralSupport - overall.totalCentralUcReceived).toFixed(2));
   overall.totalStateUcPending = Number(Math.max(0, overall.totalStateSupport - overall.totalStateUcReceived).toFixed(2));
-  overall.pendingUcCr = Number((overall.totalCentralUcPending + overall.totalStateUcPending).toFixed(2));
+  overall.pendingUcCr = Number((overall.totalCentralUcPending / 100).toFixed(2));
   overall.central_share_utilization_percentage = overall.totalCentralSupport > 0
     ? Number(((overall.totalCentralUcReceived / overall.totalCentralSupport) * 100).toFixed(2))
     : 0;
   overall.state_share_utilization_percentage = overall.totalStateSupport > 0
     ? Number(((overall.totalStateUcReceived / overall.totalStateSupport) * 100).toFixed(2))
     : 0;
-  overall.overall_uc_percentage = (overall.totalCentralSupport + overall.totalStateSupport) > 0
-    ? Number((((overall.totalCentralUcReceived + overall.totalStateUcReceived) / (overall.totalCentralSupport + overall.totalStateSupport)) * 100).toFixed(2))
+  overall.overall_uc_percentage = overall.totalCentralSupport > 0
+    ? Number(((overall.totalCentralUcReceived / overall.totalCentralSupport) * 100).toFixed(2))
     : 0;
+
+  // Fetch UC under evaluation by ministry (msdp_uc_certificate status=3, central_share/1000 = Cr)
+  try {
+    const underEvalQuery = `
+      SELECT (COALESCE(SUM(cert.central_share), 0) / 1000.0)::numeric(15,3) AS under_eval_cr
+      FROM msdp_uc_certificate cert
+      INNER JOIN pmjvk_uc_legacy ul ON ul.id = cert.pmjvk_uc_legacy_id
+      WHERE (cert.is_deleted = 0 OR cert.is_deleted IS NULL)
+        AND ul.is_deleted = 0
+        AND ul.ref_status_id = 1
+        AND cert.status = 3
+        ${filters.yearUpTo ? `AND ul.year_approval <= :yearUpTo` : ""}
+        ${filters.yearFrom ? `AND ul.year_approval >= :yearFrom` : ""}
+    `;
+    const underEvalReplacements = {};
+    if (filters.yearUpTo) underEvalReplacements.yearUpTo = filters.yearUpTo;
+    if (filters.yearFrom) underEvalReplacements.yearFrom = filters.yearFrom;
+    const underEvalRows = await runLegacyQuery(underEvalQuery, underEvalReplacements);
+    overall.ucUnderEvalCr = Number(underEvalRows[0]?.under_eval_cr || 0);
+  } catch (_) {
+    overall.ucUnderEvalCr = 0;
+  }
+
+  // Fetch MSDP-only pending UC (centralSupport - ucReceived for yearUpTo 2017-18)
+  // Only needed when the main query is not already scoped to MSDP
+  if (!filters.yearUpTo) {
+    try {
+      const msdpPendingQuery = `
+        WITH cert_agg AS (
+          SELECT p."legacyId" AS legacy_id,
+                 COALESCE(pfd."totalCentralUcReceived", 0) AS uc_received
+          FROM "projectFinancialDetails" pfd
+          INNER JOIN projects p ON p."Id" = pfd."projectId"
+          WHERE p."legacyId" IS NOT NULL
+        )
+        SELECT
+          (SUM(ucl.central_share - COALESCE(ca.uc_received, 0)) / 100.0)::numeric(15,2) AS msdp_pending_cr
+        FROM pmjvk_uc_legacy ucl
+        LEFT JOIN cert_agg ca ON ca.legacy_id = ucl.id
+        WHERE ucl.is_deleted = 0 AND ucl.ref_status_id = 1
+          AND ucl.year_approval <= '2017-18'
+      `;
+      const msdpPendingRows = await runLegacyQuery(msdpPendingQuery, {});
+      overall.msdpPendingUcCr = Number(msdpPendingRows[0]?.msdp_pending_cr || 0);
+    } catch (_) {
+      overall.msdpPendingUcCr = null;
+    }
+  }
 
   return { overall, yearWise };
 };
@@ -3744,10 +3792,10 @@ SUM(not_started_nigrani_units) AS "notStartedProjects",
     const state_share_utilization_percentage = totalStateSupport > 0
       ? Number(((totalStateUcReceived / totalStateSupport) * 100).toFixed(2))
       : 0;
-    const overall_uc_percentage = (totalCentralSupport + totalStateSupport) > 0
-      ? Number((((totalCentralUcReceived + totalStateUcReceived) / (totalCentralSupport + totalStateSupport)) * 100).toFixed(2))
+    const overall_uc_percentage = totalCentralSupport > 0
+      ? Number(((totalCentralUcReceived / totalCentralSupport) * 100).toFixed(2))
       : 0;
-    const pendingUcCr = Number((totalCentralUcPending + totalStateUcPending).toFixed(2));
+    const pendingUcCr = Number((totalCentralUcPending / 100).toFixed(2));
 
     return {
       year: row.year || "Unknown",
@@ -3798,15 +3846,15 @@ SUM(not_started_nigrani_units) AS "notStartedProjects",
 
   overall.totalCentralUcPending = Number(Math.max(0, overall.totalCentralSupport - overall.totalCentralUcReceived).toFixed(2));
   overall.totalStateUcPending = Number(Math.max(0, overall.totalStateSupport - overall.totalStateUcReceived).toFixed(2));
-  overall.pendingUcCr = Number((overall.totalCentralUcPending + overall.totalStateUcPending).toFixed(2));
+  overall.pendingUcCr = Number((overall.totalCentralUcPending / 100).toFixed(2));
   overall.central_share_utilization_percentage = overall.totalCentralSupport > 0
     ? Number(((overall.totalCentralUcReceived / overall.totalCentralSupport) * 100).toFixed(2))
     : 0;
   overall.state_share_utilization_percentage = overall.totalStateSupport > 0
     ? Number(((overall.totalStateUcReceived / overall.totalStateSupport) * 100).toFixed(2))
     : 0;
-  overall.overall_uc_percentage = (overall.totalCentralSupport + overall.totalStateSupport) > 0
-    ? Number((((overall.totalCentralUcReceived + overall.totalStateUcReceived) / (overall.totalCentralSupport + overall.totalStateSupport)) * 100).toFixed(2))
+  overall.overall_uc_percentage = overall.totalCentralSupport > 0
+    ? Number(((overall.totalCentralUcReceived / overall.totalCentralSupport) * 100).toFixed(2))
     : 0;
 
   return { overall, yearWise };
@@ -5668,11 +5716,11 @@ const mergeYearwiseUcStatusResults = (legacy, modern) => {
       ...acc,
       totalCentralUcPending,
       totalStateUcPending,
-      pendingUcCr: Number((totalCentralUcPending + totalStateUcPending).toFixed(2)),
+      pendingUcCr: Number((totalCentralUcPending / 100).toFixed(2)),
       central_share_utilization_percentage: acc.totalCentralSupport > 0 ? Number(((acc.totalCentralUcReceived / acc.totalCentralSupport) * 100).toFixed(2)) : 0,
       state_share_utilization_percentage: acc.totalStateSupport > 0 ? Number(((acc.totalStateUcReceived / acc.totalStateSupport) * 100).toFixed(2)) : 0,
-      overall_uc_percentage: (acc.totalCentralSupport + acc.totalStateSupport) > 0
-        ? Number((((acc.totalCentralUcReceived + acc.totalStateUcReceived) / (acc.totalCentralSupport + acc.totalStateSupport)) * 100).toFixed(2)) : 0,
+      overall_uc_percentage: acc.totalCentralSupport > 0
+        ? Number(((acc.totalCentralUcReceived / acc.totalCentralSupport) * 100).toFixed(2)) : 0,
     };
   }).sort((a, b) => String(a.year).localeCompare(String(b.year)));
 
@@ -5689,11 +5737,15 @@ const mergeYearwiseUcStatusResults = (legacy, modern) => {
 
   overall.totalCentralUcPending = Number(Math.max(0, overall.totalCentralSupport - overall.totalCentralUcReceived).toFixed(2));
   overall.totalStateUcPending = Number(Math.max(0, overall.totalStateSupport - overall.totalStateUcReceived).toFixed(2));
-  overall.pendingUcCr = Number((overall.totalCentralUcPending + overall.totalStateUcPending).toFixed(2));
+  overall.pendingUcCr = Number((overall.totalCentralUcPending / 100).toFixed(2));
   overall.central_share_utilization_percentage = overall.totalCentralSupport > 0 ? Number(((overall.totalCentralUcReceived / overall.totalCentralSupport) * 100).toFixed(2)) : 0;
   overall.state_share_utilization_percentage = overall.totalStateSupport > 0 ? Number(((overall.totalStateUcReceived / overall.totalStateSupport) * 100).toFixed(2)) : 0;
-  overall.overall_uc_percentage = (overall.totalCentralSupport + overall.totalStateSupport) > 0
-    ? Number((((overall.totalCentralUcReceived + overall.totalStateUcReceived) / (overall.totalCentralSupport + overall.totalStateSupport)) * 100).toFixed(2)) : 0;
+  overall.overall_uc_percentage = overall.totalCentralSupport > 0
+    ? Number(((overall.totalCentralUcReceived / overall.totalCentralSupport) * 100).toFixed(2)) : 0;
+  overall.ucUnderEvalCr = legacy?.overall?.ucUnderEvalCr ?? modern?.overall?.ucUnderEvalCr ?? 0;
+  if (legacy?.overall?.msdpPendingUcCr != null) {
+    overall.msdpPendingUcCr = legacy.overall.msdpPendingUcCr;
+  }
 
   return { overall, yearWise };
 };
@@ -5761,10 +5813,10 @@ const getPmjvkYearwiseUcStatus = async (filters = {}) => {
     const state_share_utilization_percentage = totalStateSupport > 0
       ? Number(((totalStateUcReceived / totalStateSupport) * 100).toFixed(2))
       : 0;
-    const overall_uc_percentage = (totalCentralSupport + totalStateSupport) > 0
-      ? Number((((totalCentralUcReceived + totalStateUcReceived) / (totalCentralSupport + totalStateSupport)) * 100).toFixed(2))
+    const overall_uc_percentage = totalCentralSupport > 0
+      ? Number(((totalCentralUcReceived / totalCentralSupport) * 100).toFixed(2))
       : 0;
-    const pendingUcCr = Number((totalCentralUcPending + totalStateUcPending).toFixed(2));
+    const pendingUcCr = Number((totalCentralUcPending / 100).toFixed(2));
 
     const counts = normalizePmjvkStatusCountsForFilter(
       {
@@ -5826,15 +5878,15 @@ const getPmjvkYearwiseUcStatus = async (filters = {}) => {
 
   overall.totalCentralUcPending = Number(Math.max(0, overall.totalCentralSupport - overall.totalCentralUcReceived).toFixed(2));
   overall.totalStateUcPending = Number(Math.max(0, overall.totalStateSupport - overall.totalStateUcReceived).toFixed(2));
-  overall.pendingUcCr = Number((overall.totalCentralUcPending + overall.totalStateUcPending).toFixed(2));
+  overall.pendingUcCr = Number((overall.totalCentralUcPending / 100).toFixed(2));
   overall.central_share_utilization_percentage = overall.totalCentralSupport > 0
     ? Number(((overall.totalCentralUcReceived / overall.totalCentralSupport) * 100).toFixed(2))
     : 0;
   overall.state_share_utilization_percentage = overall.totalStateSupport > 0
     ? Number(((overall.totalStateUcReceived / overall.totalStateSupport) * 100).toFixed(2))
     : 0;
-  overall.overall_uc_percentage = (overall.totalCentralSupport + overall.totalStateSupport) > 0
-    ? Number((((overall.totalCentralUcReceived + overall.totalStateUcReceived) / (overall.totalCentralSupport + overall.totalStateSupport)) * 100).toFixed(2))
+  overall.overall_uc_percentage = overall.totalCentralSupport > 0
+    ? Number(((overall.totalCentralUcReceived / overall.totalCentralSupport) * 100).toFixed(2))
     : 0;
 
   return { overall, yearWise };

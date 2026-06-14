@@ -4471,6 +4471,21 @@ const getPmjvkDashboardProjectUnitsPaginated = async (filters = {}) => {
     ${filterJoins}
     ${projectFinancialJoin}
     ${whereClause}
+    -- Filter 1: excludeIay
+    AND (p."msdpItemsName" NOT ILIKE 'IAY' OR p."msdpItemsName" IS NULL)
+    AND (p."refSubItemsName" NOT ILIKE 'IAY' OR p."refSubItemsName" IS NULL)
+    -- Filter 2: excludePqProjectTypes
+    AND (
+      p."pqProjectTypeId" IS NULL
+      OR p."pqProjectTypeId" NOT IN (
+        SELECT "Id" FROM "pqProjectTypes"
+        WHERE label IN ('Drinking Water', 'HandPump', 'Sanitation Projects')
+      )
+    )
+    -- Filter 3: excludeCybergram
+    AND (p."refSubItemsName" NOT ILIKE 'Cybergram' OR p."refSubItemsName" IS NULL)
+    -- Filter 4: excludeUnitsWithCostLessThan5Lakh
+    AND (pud."unitCost" = 0 OR pud."unitCost" >= 0.05)
   `;
 
   const listQuery = `
@@ -4555,6 +4570,22 @@ const getPmjvkDashboardProjectUnitsPaginated = async (filters = {}) => {
       ON p_state."Id" = p."stateId"
 
     ${whereClause}
+
+    -- Filter 1: excludeIay
+    AND (p."msdpItemsName" NOT ILIKE 'IAY' OR p."msdpItemsName" IS NULL)
+    AND (p."refSubItemsName" NOT ILIKE 'IAY' OR p."refSubItemsName" IS NULL)
+    -- Filter 2: excludePqProjectTypes
+    AND (
+      p."pqProjectTypeId" IS NULL
+      OR p."pqProjectTypeId" NOT IN (
+        SELECT "Id" FROM "pqProjectTypes"
+        WHERE label IN ('Drinking Water', 'HandPump', 'Sanitation Projects')
+      )
+    )
+    -- Filter 3: excludeCybergram
+    AND (p."refSubItemsName" NOT ILIKE 'Cybergram' OR p."refSubItemsName" IS NULL)
+    -- Filter 4: excludeUnitsWithCostLessThan5Lakh
+    AND (pud."unitCost" = 0 OR pud."unitCost" >= 0.05)
 
     ORDER BY pud."createdAt" DESC
 

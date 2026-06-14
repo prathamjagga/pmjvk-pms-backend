@@ -1094,7 +1094,11 @@ const collectPmjvkDashboardConditions = async (
   }
 
   if (hasFilterValue(stateId)) {
-    whereConditions.push(`pud."stateId" = :stateId`);
+    whereConditions.push(`pud."stateId" IN (
+      SELECT "Id" FROM states WHERE "stateCode" = (
+        SELECT "stateCode" FROM states WHERE "Id" = :stateId
+      )
+    )`);
     replacements.stateId = stateId;
   }
 
@@ -3832,12 +3836,10 @@ const getPmjvkLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
     FROM "projectUnitDetails" pud
     WHERE COALESCE(pud."isDeleted", 0) = 0
       AND pud."pmjvkUcLegacyId" IN (${filterQuery})
-      -- Filter 1: excludeIay (only for legacy-year projects: startYear < 2018)
+      -- Filter 1: excludeIay
       AND EXISTS (
         SELECT 1 FROM projects p_excl
-        INNER JOIN "financialYears" fy_excl ON fy_excl."Id" = p_excl."yearApproval"
         WHERE p_excl."Id" = pud."projectId"
-          AND fy_excl."startYear" < 2018
           AND (p_excl."msdpItemsName" NOT ILIKE 'IAY' OR p_excl."msdpItemsName" IS NULL)
           AND (p_excl."refSubItemsName" NOT ILIKE 'IAY' OR p_excl."refSubItemsName" IS NULL)
           -- Filter 2: excludePqProjectTypes
@@ -3891,7 +3893,7 @@ const getPmjvkLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
           )
           FROM attachments att
           WHERE att."entityId" = pud."Id"
-            AND att."entityType" = 'PROJECT_UNIT_IMAGE'
+            AND att."entityType" = 'PROJECT_UNIT'
         ),
         '[]'::json
       ) AS "attachments",
@@ -3908,12 +3910,10 @@ const getPmjvkLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
     LEFT JOIN states s_join ON s_join."Id" = pud."stateId"
     WHERE COALESCE(pud."isDeleted", 0) = 0
       AND pud."pmjvkUcLegacyId" IN (${filterQuery})
-      -- Filter 1: excludeIay (only for legacy-year projects: startYear < 2018)
+      -- Filter 1: excludeIay
       AND EXISTS (
         SELECT 1 FROM projects p_excl
-        INNER JOIN "financialYears" fy_excl ON fy_excl."Id" = p_excl."yearApproval"
         WHERE p_excl."Id" = pud."projectId"
-          AND fy_excl."startYear" < 2018
           AND (p_excl."msdpItemsName" NOT ILIKE 'IAY' OR p_excl."msdpItemsName" IS NULL)
           AND (p_excl."refSubItemsName" NOT ILIKE 'IAY' OR p_excl."refSubItemsName" IS NULL)
           -- Filter 2: excludePqProjectTypes
@@ -4047,7 +4047,7 @@ const getNigraniLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
           )
           FROM attachments att
           WHERE att."entityId" = pud."Id"
-            AND att."entityType" = 'PROJECT_UNIT_IMAGE'
+            AND att."entityType" = 'PROJECT_UNIT'
         ),
         '[]'::json
       ) AS "attachments",
@@ -4544,7 +4544,7 @@ const getPmjvkDashboardProjectUnitsPaginated = async (filters = {}) => {
           )
           FROM attachments att
           WHERE att."entityId" = pud."Id"
-            AND att."entityType" = 'PROJECT_UNIT_IMAGE'
+            AND att."entityType" = 'PROJECT_UNIT'
         ),
         '[]'::json
       ) AS "attachments",

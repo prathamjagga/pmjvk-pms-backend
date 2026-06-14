@@ -1893,8 +1893,11 @@ const getNigraniLegacyDashboard = async (filters = {}) => {
   const query = `
     ${cte}
     SELECT
-      COUNT(*) AS "totalProjects",
-      SUM(number_of_units) AS "totalUnits",
+      SUM(total_nigrani_units) AS "totalProjects",
+SUM(total_nigrani_units) AS "totalUnits",
+SUM(completed_nigrani_units) AS "completed",
+SUM(wip_nigrani_units) AS "wip",
+SUM(not_started_nigrani_units) AS "notStarted",
       SUM(geotagged) AS "totalGeoTaggedUnits",
       SUM(non_geotagged) AS "totalNonGeoTaggedUnits",
       SUM(unit_dropped) AS "totalDroppedUnits",
@@ -1916,10 +1919,8 @@ const getNigraniLegacyDashboard = async (filters = {}) => {
       SUM(central_share - total_uc_received) AS "total_central_uc_pending",
       SUM(state_share - total_uc_received_state) AS "total_state_uc_pending",
       SUM(total_central_release) AS "totalCentralShareReleased",
-      SUM(total_state_release) AS "totalStateShareReleased",
-      SUM(units_completed) AS "completed",
-      SUM(work_in_progress_units) AS "wip",
-      SUM(units_not_started) AS "notStarted"
+      SUM(total_state_release) AS "totalStateShareReleased"
+    
     FROM final
     WHERE TRUE ${statusFilterSql} ${stateNameFilterSql}
   `;
@@ -1931,12 +1932,12 @@ const getNigraniLegacyDashboard = async (filters = {}) => {
 
   const row = rows[0] || {};
   const totalDroppedUnits = Number(row.totalDroppedUnits || 0);
-  const totalProjects = Number(row.totalUnits || 0);
-  const totalUnits = Math.max(0, totalProjects - totalDroppedUnits);
+  const totalProjects = Number(row.totalProjects || 0);  // COUNT(*) = nigrani rows
+const totalUnits = Number(row.totalProjects || 0);
 
-  const completed = Number(row.completed || 0);
-  const wip = Number(row.wip || 0);
-  const notStarted = Number(row.notStarted || 0);
+ const completed = Number(row.completed || 0);
+const wip = Number(row.wip || 0);
+const notStarted = Number(row.notStarted || 0);
 
   const totalCentralSupport = Number(row.totalCentralSupport || 0);
   const totalStateSupport = Number(row.totalStateSupport || 0);

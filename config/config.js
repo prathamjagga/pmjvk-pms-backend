@@ -23,7 +23,7 @@ module.exports = {
     },
     pool: {
       max: 15,
-      min: 0,
+      min: 5,
       acquire: 60000,
       idle: 10000,
       evict: 1000,
@@ -49,7 +49,7 @@ module.exports = {
     },
     pool: {
       max: 15,
-      min: 0,
+      min: 5,
       acquire: 60000,
       idle: 10000,
       evict: 1000,
@@ -75,7 +75,7 @@ module.exports = {
     },
     pool: {
       max: 15,
-      min: 0,
+      min: 5,
       acquire: 60000,
       idle: 10000,
       evict: 1000,
@@ -99,7 +99,7 @@ module.exports = {
     },
     pool: {
       max: 15,
-      min: 0,
+      min: 5,
       acquire: 60000,
       idle: 10000,
       evict: 1000,

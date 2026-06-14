@@ -1924,7 +1924,7 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
 
   const completed = Number(row.completed || 0);
   const wip = Number(row.wip || 0);
-  const notStarted = Number(row.notStarted || 0);
+  const notStarted = Math.max(0, totalUnits - completed - wip);
 
   const totalCentralSupport = Number(row.totalCentralSupport || 0);
   const totalStateSupport = Number(row.totalStateSupport || 0);

@@ -1574,12 +1574,7 @@ const buildLegacyCteSql = (whereClause) => {
 
 const buildNigraniLegacyCteSql = (whereClause) => {
   return `
-    WITH nigrani_units AS (
-      SELECT DISTINCT "pmjvkUcLegacyId"
-      FROM "projectUnitDetails"
-      WHERE "isNigrani" = 1
-        AND COALESCE("isDeleted", 0) = 0
-    ),
+    WITH 
     ucl_agg AS (
       SELECT
         ucl.id AS legacy_id,
@@ -1604,7 +1599,6 @@ const buildNigraniLegacyCteSql = (whereClause) => {
         MIN(p."stateId") AS state_id,
         MIN(p."districtId") AS district_id
       FROM pmjvk_uc_legacy ucl
-      INNER JOIN nigrani_units nu ON nu."pmjvkUcLegacyId" = ucl.id
       LEFT JOIN sectors_old so ON so.id = ucl.msdp_sector_id
       LEFT JOIN projects p ON p."legacyId" = ucl.id
       LEFT JOIN "pqProjectTypes" ppt ON ppt."Id" = p."pqProjectTypeId"
@@ -1628,6 +1622,10 @@ const buildNigraniLegacyCteSql = (whereClause) => {
       SELECT
         leg.project_id,
         leg.disct_code,
+        COUNT(*) AS total_nigrani_units,
+        SUM(CASE WHEN (COALESCE(pud."noOfUnitsCompleted",0)) > 0 THEN 1 ELSE 0 END) AS completed_nigrani_units,
+SUM(CASE WHEN COALESCE(pud."noOfUnitsWorkInProgress",0) > 0 THEN 1 ELSE 0 END) AS wip_nigrani_units,
+SUM(CASE WHEN COALESCE(pud."noOfUnitsNotStarted",0) > 0 THEN 1 ELSE 0 END) AS not_started_nigrani_units,
         MAX(pud."titleOrProjectName") AS project_name,
         MAX(pud.organization) AS pud_organization,
         COALESCE(SUM(pud."noOfUnitsCompleted"),0)
@@ -1639,8 +1637,11 @@ const buildNigraniLegacyCteSql = (whereClause) => {
         SUM(pud."stateRel1" + pud."stateRel2" + pud."stateRel3") AS total_state_release,
         SUM(pud."noOfUnitsNotStarted") AS units_not_started,
         SUM(pud."droppedUnit") AS unit_dropped,
-        SUM(CASE WHEN pud.lat IS NOT NULL AND pud.lng IS NOT NULL THEN 1 ELSE 0 END) AS geotagged,
-        SUM(CASE WHEN pud.lat IS NULL OR pud.lng IS NULL THEN 1 ELSE 0 END) AS non_geotagged
+      SUM(CASE WHEN pud."isGeotagged" = 1 THEN 1 ELSE 0 END) AS geotagged,
+SUM(CASE WHEN pud."isGeotagged" = 0 THEN 1 ELSE 0 END) AS non_geotagged,
+MIN(leg.total_cost) AS total_cost,          
+    MIN(leg.central_share) AS central_share,   
+    MIN(leg.state_share) AS state_share
       FROM "projectUnitDetails" pud
       INNER JOIN pmjvk_uc_legacy leg ON leg.id = pud."pmjvkUcLegacyId"
       WHERE COALESCE(pud."isDeleted", 0) = 0
@@ -1670,9 +1671,13 @@ const buildNigraniLegacyCteSql = (whereClause) => {
         ua.sector_name,
         ua.pq_project_type,
         ua.project_type,
-        ua.total_cost,
-        ua.central_share,
-        ua.state_share,
+        COALESCE(pa.total_cost, 0) AS total_cost,
+COALESCE(pa.central_share, 0) AS central_share,
+COALESCE(pa.state_share, 0) AS state_share,
+        COALESCE(pa.completed_nigrani_units, 0) AS completed_nigrani_units,
+COALESCE(pa.wip_nigrani_units, 0) AS wip_nigrani_units,
+COALESCE(pa.not_started_nigrani_units, 0) AS not_started_nigrani_units,
+        COALESCE(pa.total_nigrani_units, 0) AS total_nigrani_units,
         COALESCE(pa.total_central_release, 0) AS total_central_release,
         COALESCE(pa.total_state_release, 0) AS total_state_release,
         ua.number_of_units,
@@ -1692,7 +1697,7 @@ const buildNigraniLegacyCteSql = (whereClause) => {
           ELSE 'Not Complete'
         END AS project_physical_status
       FROM ucl_agg ua
-      LEFT JOIN pud_agg pa ON ua.project_id = pa.project_id AND ua.disct_code = pa.disct_code
+      INNER  JOIN pud_agg pa ON ua.project_id = pa.project_id AND ua.disct_code = pa.disct_code
       LEFT JOIN cert_agg ca ON ua.project_id = ca.project_id
     )
   `;
@@ -2588,13 +2593,13 @@ const getNigraniLegacyStatewiseStatusCounts = async (filters = {}) => {
     ${cte}
     SELECT
       state_name AS "stateName",
-      SUM(units_completed) + SUM(work_in_progress_units) + SUM(units_not_started) AS "totalProjects",
+      SUM(total_nigrani_units) AS "totalProjects",
       SUM(geotagged) AS "totalGeoTaggedUnits",
       SUM(non_geotagged) AS "totalNonGeoTaggedUnits",
       SUM(unit_dropped) AS "totalDroppedUnits",
-      SUM(units_completed) AS "completedProjects",
-      SUM(work_in_progress_units) AS "wipProjects",
-      SUM(units_not_started) AS "notStartedProjects",
+      SUM(completed_nigrani_units) AS "completedProjects",
+      SUM(wip_nigrani_units) AS "wipProjects",
+      SUM(not_started_nigrani_units) AS "notStartedProjects",
       SUM(total_cost) AS "totalProjectCost",
       SUM(central_share) AS "totalCentralSupport",
       SUM(state_share) AS "totalStateSupport",

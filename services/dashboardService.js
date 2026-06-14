@@ -1532,14 +1532,14 @@ const buildLegacyCteSql = (whereClause) => {
         leg.disct_code,
         MAX(pud."titleOrProjectName") AS project_name,
         MAX(pud.organization) AS pud_organization,
-        COALESCE(SUM(pud."noOfUnitsCompleted"),0)
-          + COALESCE(SUM(pud."noOfUnitsCompletedNotFunctional"),0)
-          + COALESCE(SUM(pud."noOfUnitsFunctional"),0) AS units_completed,
-        SUM(pud."noOfUnitsWorkInProgress") AS work_in_progress_units,
+        COALESCE(SUM(CASE WHEN COALESCE(pud."droppedUnit",0) = 0 THEN pud."noOfUnitsCompleted" ELSE 0 END),0)
+          + COALESCE(SUM(CASE WHEN COALESCE(pud."droppedUnit",0) = 0 THEN pud."noOfUnitsCompletedNotFunctional" ELSE 0 END),0)
+          + COALESCE(SUM(CASE WHEN COALESCE(pud."droppedUnit",0) = 0 THEN pud."noOfUnitsFunctional" ELSE 0 END),0) AS units_completed,
+        SUM(CASE WHEN COALESCE(pud."droppedUnit",0) = 0 THEN COALESCE(pud."noOfUnitsWorkInProgress",0) ELSE 0 END) AS work_in_progress_units,
         SUM(pud."noOfUnitsTobedropped") AS units_to_be_dropped,
         SUM(pud."centralRel1" + pud."centralRel2" + pud."centralRel3") AS total_central_release,
         SUM(pud."stateRel1" + pud."stateRel2" + pud."stateRel3") AS total_state_release,
-        SUM(pud."noOfUnitsNotStarted") AS units_not_started,
+        SUM(CASE WHEN COALESCE(pud."droppedUnit",0) = 0 THEN COALESCE(pud."noOfUnitsNotStarted",0) ELSE 0 END) AS units_not_started,
         SUM(pud."droppedUnit") AS unit_dropped,
         SUM(CASE WHEN pud.lat IS NOT NULL AND pud.lng IS NOT NULL AND COALESCE(pud."droppedUnit", 0) = 0 THEN 1 ELSE 0 END) AS geotagged,
         SUM(CASE WHEN (pud.lat IS NULL OR pud.lng IS NULL) AND COALESCE(pud."droppedUnit", 0) = 0 THEN 1 ELSE 0 END) AS non_geotagged

@@ -172,13 +172,15 @@ const getCountsByRole = async (req, res) => {
 
 const getAllUsers = async (req, res) => {
   try {
-    const { page = 1, size = 10, search, roleId } = req.query;
+    const { page = 1, size = 10, search, roleId,stateId,districtId } = req.query;
 
     const result = await userService.getAllUsers({
       page,
       size,
       search,
       roleId,
+      stateId,
+      districtId
     });
 
     // const encryptedData = await encryptObject(

@@ -43,7 +43,7 @@ const createUser = async (req, res) => {
   try {
     const actorId = req?.user?.userId || req?.user?.id || null;
     const payload = req.validatedBody || req.body;
-    const user = await userService.createUser(payload);
+    const user = await userService.createUser(payload, actorId);
     try {
       await notificationService.notifyUsers({
         userIds: [actorId],
@@ -69,6 +69,12 @@ const createUser = async (req, res) => {
     if (error.isValidation) {
       return resReqError(res, error.message);
     }
+    if (error.statusCode === 403) {
+      return res.status(403).json({
+        status: "error",
+        message: error.message,
+      });
+    }
     return resServerError(res, error);
   }
 };
@@ -78,7 +84,7 @@ const updateUser = async (req, res) => {
     const actorId = req?.user?.userId || req?.user?.id || null;
     const { id } = req.params;
     const payload = req.validatedBody || req.body;
-    const user = await userService.updateUser(id, payload);
+    const user = await userService.updateUser(id, payload, actorId);
     try {
       await notificationService.notifyUsers({
         userIds: [actorId],
@@ -103,6 +109,12 @@ const updateUser = async (req, res) => {
     console.error(error);
     if (error.isValidation) {
       return resReqError(res, error.message, [{message: error.message}]);
+    }
+    if (error.statusCode === 403) {
+      return res.status(403).json({
+        status: "error",
+        message: error.message,
+      });
     }
     return resServerError(res, error);
   }

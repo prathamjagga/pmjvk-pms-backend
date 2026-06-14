@@ -6,9 +6,10 @@ const { decryptObjectMiddleware } = require("../middlewares/crypto");
 const { getProfileUpload } = require("../middlewares/uploadFiles");
 const { validate } = require("../validations");
 const {
-  createUserSchema,
-  updateUserSchema,
   changeUserActiveStatusSchema,
+  validateUserCreateOrUpdate,
+  createUserSchema,
+  updateUserSchema
 } = require("../validations/users");
 
 routes.post(
@@ -16,7 +17,7 @@ routes.post(
   // decryptObjectMiddleware,
   authMiddleware,
   checkPermission.any([["user-management", "create_user"], ["officer-assignment", "create_user_officer_assignment"]]),
-  validate(createUserSchema),
+  validateUserCreateOrUpdate(createUserSchema),
   userController.createUser
 );
 
@@ -25,7 +26,7 @@ routes.put(
   // decryptObjectMiddleware,
   authMiddleware,
   checkPermission("user-management", "edit_user"),
-  validate(updateUserSchema),
+  validateUserCreateOrUpdate(updateUserSchema),
   userController.updateUser
 );
 

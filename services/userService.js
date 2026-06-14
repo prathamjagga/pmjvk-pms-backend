@@ -24,10 +24,80 @@ const makeValidationError = (message) => {
   return err;
 };
 
+const makeForbiddenError = (message) => {
+  const err = new Error(message);
+  err.statusCode = 403;
+  return err;
+};
+
+const STATE_AGENCY_ROLE_NAME = "State Agency";
+const STATE_AGENCY_ALLOWED_TARGET_ROLES = ["District Officer", "Field Officer"];
+
+const isStateAgencyAllowedTargetRole = (role) => {
+  if (!role) return false;
+
+  return STATE_AGENCY_ALLOWED_TARGET_ROLES.includes(role.name);
+};
+
+const assertStateAgencyCanAssignRole = async (
+  actorId,
+  targetRoleId,
+  existingUserRoleId = null
+) => {
+  if (!actorId || !targetRoleId) return;
+
+  const actor = await db.users.findByPk(actorId, {
+    attributes: ["Id"],
+    include: [{ model: db.roles, as: "role", attributes: ["name"] }],
+  });
+
+  if (actor?.role?.name !== STATE_AGENCY_ROLE_NAME) return;
+
+  const targetRole = await db.roles.findByPk(targetRoleId, {
+    attributes: ["name"],
+  });
+
+  if (!isStateAgencyAllowedTargetRole(targetRole)) {
+    throw makeForbiddenError(
+      "State Agency users can only create or update District Officer and Field Officer users."
+    );
+  }
+
+  if (existingUserRoleId) {
+    const existingRole = await db.roles.findByPk(existingUserRoleId, {
+      attributes: ["name"],
+    });
+
+    if (!isStateAgencyAllowedTargetRole(existingRole)) {
+      throw makeForbiddenError(
+        "State Agency users can only update District Officer and Field Officer users."
+      );
+    }
+  }
+};
+
 const DISTRICT_OFFICER_ROLE_NAME = "District Officer";
+const OFFICER_ROLE_NAMES = ["District Officer", "Field Officer"];
+
+const isOfficerRole = (role) =>
+  !!role && OFFICER_ROLE_NAMES.includes(role.name);
 
 const isDistrictOfficerRole = (role) =>
   role?.name === DISTRICT_OFFICER_ROLE_NAME;
+
+const resolveOfficerUsername = (phoneNumber, firstName, lastName) => {
+  const phone = normalize(phoneNumber);
+  if (phone) {
+    return `officer_${phone}`;
+  }
+
+  const namePart = `${normalize(firstName) || ""}_${normalize(lastName) || ""}`
+    .replace(/^_+|_+$/g, "")
+    .replace(/\s+/g, "_")
+    .toLowerCase();
+
+  return namePart ? `officer_${namePart}` : null;
+};
 
 const eligibleUnitWhereConditions = (extra = {}) => ({
   ...extra,
@@ -214,7 +284,7 @@ class UserService {
     return null;
   }
 
-  async createUser(payload) {
+  async createUser(payload, actorId = null) {
     const {
       firstName,
       lastName,
@@ -228,22 +298,47 @@ class UserService {
       username,
     } = payload;
 
-    if (!isValidEmail(email)) {
+    await assertStateAgencyCanAssignRole(actorId, roleId);
+
+    const targetRole = await db.roles.findByPk(roleId, {
+      attributes: ["name"],
+    });
+    const isOfficer = isOfficerRole(targetRole);
+    const normalizedEmail = normalize(email);
+
+    if (normalizedEmail) {
+      if (!isValidEmail(normalizedEmail)) {
+        throw makeValidationError("Invalid email format");
+      }
+    } else if (!isOfficer) {
       throw makeValidationError("Invalid email format");
     }
 
-    // Uniqueness checks
+    let resolvedUsername = normalize(username);
+    if (!resolvedUsername) {
+      if (!isOfficer) {
+        throw makeValidationError("Username is required");
+      }
+
+      resolvedUsername = resolveOfficerUsername(phoneNumber, firstName, lastName);
+      if (!resolvedUsername) {
+        throw makeValidationError("Phone number is required for officer users.");
+      }
+    }
+
     const existingUsername = await this.findUserByUniqueField(
       "username",
-      username
+      resolvedUsername
     );
     if (existingUsername) {
       throw makeValidationError("Username already exists");
     }
 
-    const existingEmail = await this.findUserByUniqueField("email", email);
-    if (existingEmail) {
-      throw makeValidationError("Email already exists");
+    if (normalizedEmail) {
+      const existingEmail = await this.findUserByUniqueField("email", normalizedEmail);
+      if (existingEmail) {
+        throw makeValidationError("Email already exists");
+      }
     }
 
     const existingPhone = await this.findUserByUniqueField(
@@ -258,15 +353,15 @@ class UserService {
     const fullName = `${firstName || ""} ${lastName || ""}`.trim() || null;
     const normalizedFirstName = normalize(firstName);
     const normalizedLastName = normalize(lastName);
-    const normalizedEmail = normalize(email);
     const normalizedPhoneNumber = normalize(phoneNumber);
-    const normalizedUsername = normalize(username);
     const encryptedFirstName = await encryptUserField(normalizedFirstName);
     const encryptedLastName = await encryptUserField(normalizedLastName);
     const encryptedName = await encryptUserField(fullName);
-    const encryptedEmail = await encryptUserField(normalizedEmail);
+    const encryptedEmail = normalizedEmail
+      ? await encryptUserField(normalizedEmail)
+      : null;
     const encryptedPhoneNumber = await encryptUserField(normalizedPhoneNumber);
-    const encryptedUsername = await encryptUserField(normalizedUsername);
+    const encryptedUsername = await encryptUserField(resolvedUsername);
 
     const transaction = await db.sequelize.transaction();
 
@@ -282,7 +377,7 @@ class UserService {
           roleId,
           stateId,
           districtId,
-          blockId,
+          blockId: isOfficer ? blockId ?? null : blockId,
           username: encryptedUsername,
         },
         { transaction }
@@ -307,7 +402,7 @@ class UserService {
     }
   }
 
-  async updateUser(id, payload) {
+  async updateUser(id, payload, actorId = null) {
     const {
       firstName,
       lastName,
@@ -326,15 +421,31 @@ class UserService {
       throw makeValidationError("User not found");
     }
 
-    if (!isValidEmail(email)) {
+    await assertStateAgencyCanAssignRole(actorId, roleId, user.roleId);
+
+    const targetRole = await db.roles.findByPk(roleId, {
+      attributes: ["name"],
+    });
+    const isOfficer = isOfficerRole(targetRole);
+    const normalizedEmail = normalize(email);
+
+    if (normalizedEmail) {
+      if (!isValidEmail(normalizedEmail)) {
+        throw makeValidationError("Invalid email format");
+      }
+    } else if (!isOfficer) {
       throw makeValidationError("Invalid email format");
     }
 
-    // If username is being changed, check uniqueness
-    if (username) {
+    const resolvedUsername = normalize(username);
+    if (!resolvedUsername && !isOfficer) {
+      throw makeValidationError("Username is required");
+    }
+
+    if (resolvedUsername) {
       const existingUsername = await this.findUserByUniqueField(
         "username",
-        username,
+        resolvedUsername,
         user.Id
       );
       if (existingUsername) {
@@ -342,11 +453,10 @@ class UserService {
       }
     }
 
-    // If email is being changed, check uniqueness
-    if (email) {
+    if (normalizedEmail) {
       const existingEmail = await this.findUserByUniqueField(
         "email",
-        email,
+        normalizedEmail,
         user.Id
       );
       if (existingEmail) {
@@ -354,7 +464,6 @@ class UserService {
       }
     }
 
-    // If phone is being changed, check uniqueness
     if (phoneNumber) {
       const existingPhone = await this.findUserByUniqueField(
         "phoneNumber",
@@ -375,13 +484,21 @@ class UserService {
       user.firstName = await encryptUserField(firstName);
       user.lastName = await encryptUserField(lastName);
       user.name = await encryptUserField(fullName);
-      user.email = await encryptUserField(email);
+      if (normalizedEmail) {
+        user.email = await encryptUserField(normalizedEmail);
+      }
       user.phoneNumber = await encryptUserField(phoneNumber);
       user.roleId = roleId;
       user.stateId = stateId;
       user.districtId = districtId;
-      user.blockId = blockId;
-      user.username = await encryptUserField(username);
+      if (isOfficer) {
+        user.blockId = blockId ?? null;
+      } else {
+        user.blockId = blockId;
+      }
+      if (resolvedUsername) {
+        user.username = await encryptUserField(resolvedUsername);
+      }
 
       if (password) {
         user.passwordHash = await hashPassword(password);

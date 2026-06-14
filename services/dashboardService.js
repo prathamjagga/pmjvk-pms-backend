@@ -1758,10 +1758,12 @@ const getLegacyCteSqlAndReplacements = async (filters = {}) => {
       } else if (s.Id === '5eeded98f366485') { // Andaman new
         stateNames.push("andaman and nicobar islands");
         stateNames.push("andaman & nicobar islands");
-      } else if (s.Id === '1151d62640264d7') { // Tamilnadu old
+      } else if (s.Id === '1151d62640264d7') { // Tamilnadu old — data has mixed spellings
         stateNames.push("tamilnadu");
+        stateNames.push("tamil nadu");
       } else if (s.Id === '6e1368129c0f401') { // Tamil Nadu new
         stateNames.push("tamil nadu");
+        stateNames.push("tamilnadu");
       } else if (s.Id === 'ede86b64dafc40a') { // J&K old
         stateNames.push("jammu & kashmir");
       } else if (s.Id === 'e8ad12c8a0044df') { // J&K new
@@ -1770,7 +1772,7 @@ const getLegacyCteSqlAndReplacements = async (filters = {}) => {
         stateNames.push("uttar pradesh");
         stateNames.push("uttarp.");
       }
-      
+
       replacements.filterStateNames = stateNames;
       stateNameFilterSql = ` AND (state_name IS NULL OR LOWER(state_name) IN (:filterStateNames)) `;
     }
@@ -1798,10 +1800,12 @@ const getNigraniLegacyCteSqlAndReplacements = async (filters = {}) => {
       } else if (s.Id === '5eeded98f366485') { // Andaman new
         stateNames.push("andaman and nicobar islands");
         stateNames.push("andaman & nicobar islands");
-      } else if (s.Id === '1151d62640264d7') { // Tamilnadu old
+      } else if (s.Id === '1151d62640264d7') { // Tamilnadu old — data has mixed spellings
         stateNames.push("tamilnadu");
+        stateNames.push("tamil nadu");
       } else if (s.Id === '6e1368129c0f401') { // Tamil Nadu new
         stateNames.push("tamil nadu");
+        stateNames.push("tamilnadu");
       } else if (s.Id === 'ede86b64dafc40a') { // J&K old
         stateNames.push("jammu & kashmir");
       } else if (s.Id === 'e8ad12c8a0044df') { // J&K new
@@ -1810,7 +1814,7 @@ const getNigraniLegacyCteSqlAndReplacements = async (filters = {}) => {
         stateNames.push("uttar pradesh");
         stateNames.push("uttarp.");
       }
-      
+
       replacements.filterStateNames = stateNames;
       stateNameFilterSql = ` AND (state_name IS NULL OR LOWER(state_name) IN (:filterStateNames)) `;
     }
@@ -3716,10 +3720,11 @@ const getPmjvkLegacyYearwiseUcStatus = async (filters = {}) => {
     overall.ucUnderEvalCr = 0;
   }
 
-  // Fetch MSDP-only pending UC (centralSupport - ucReceived for yearUpTo 2017-18)
-  // Only needed when the main query is not already scoped to MSDP
+  // Fetch pending UC: MSDP-only (year <= 2017-18) nationally; all years when a state filter is active
+  // because some states (e.g. Tamil Nadu) have no MSDP era projects and only have PMJVK data.
   if (!filters.yearUpTo) {
     try {
+      const hasStateFilter = !!replacements.filterStateNames;
       const msdpPendingQuery = `
         WITH cert_agg AS (
           SELECT p."legacyId" AS legacy_id,
@@ -3727,15 +3732,14 @@ const getPmjvkLegacyYearwiseUcStatus = async (filters = {}) => {
           FROM "projectFinancialDetails" pfd
           INNER JOIN projects p ON p."Id" = pfd."projectId"
           WHERE p."legacyId" IS NOT NULL
-            ${replacements.filterStateNames ? `AND LOWER(p."stateName") IN (:filterStateNames)` : ""}
         )
         SELECT
           (SUM(ucl.central_share - COALESCE(ca.uc_received, 0)) / 100.0)::numeric(15,2) AS msdp_pending_cr
         FROM pmjvk_uc_legacy ucl
         LEFT JOIN cert_agg ca ON ca.legacy_id = ucl.id
         WHERE ucl.is_deleted = 0 AND ucl.ref_status_id = 1
-          AND ucl.year_approval <= '2017-18'
-          ${replacements.filterStateNames ? `AND LOWER(ucl.state_name) IN (:filterStateNames)` : ""}
+          ${!hasStateFilter ? `AND ucl.year_approval <= '2017-18'` : ""}
+          ${hasStateFilter ? `AND LOWER(ucl.state_name) IN (:filterStateNames)` : ""}
       `;
       const msdpPendingRows = await runLegacyQuery(msdpPendingQuery, { ...replacements });
       overall.msdpPendingUcCr = Number(msdpPendingRows[0]?.msdp_pending_cr || 0);

@@ -2029,10 +2029,11 @@ const getNigraniLegacyDashboardHeaderData = async (filters = {}) => {
   const query = `
     ${cte}
     SELECT
-      SUM(number_of_units) - SUM(unit_dropped) AS "totalProjects",
+      SUM(total_nigrani_units) AS "totalProjects",
+      SUM(completed_nigrani_units) AS "numberOfCompletedProjects"
       SUM(geotagged) AS "totalGeoTaggedUnits",
       SUM(non_geotagged) AS "totalNonGeoTaggedUnits",
-      SUM(units_completed) AS "numberOfCompletedProjects"
+      
     FROM final
     WHERE TRUE ${statusFilterSql} ${stateNameFilterSql}
   `;
@@ -2216,12 +2217,12 @@ const getNigraniLegacyDashboardSectorWise = async (filters = {}) => {
     ${cte}
     SELECT
       sector_name AS "sectorName",
-      SUM(number_of_units) - SUM(unit_dropped) AS "totalProjects",
       SUM(geotagged) AS "totalGeoTaggedUnits",
+      SUM(total_nigrani_units) AS "totalProjects",
+SUM(completed_nigrani_units) AS "totalUnitsCompleted",
+SUM(total_nigrani_units) AS "totalEffectiveUnits",
       SUM(non_geotagged) AS "totalNonGeoTaggedUnits",
       SUM(central_share) AS "centralSupportSum",
-      SUM(units_completed) AS "totalUnitsCompleted",
-      SUM(number_of_units) - SUM(unit_dropped) AS "totalEffectiveUnits",
       SUM(total_cost) AS "totalProjectCost",
       SUM(total_cost) AS "totalProjectCostForUnits",
       SUM(CASE WHEN COALESCE(pq_project_type, '') <> 'Non Civil works- Bicycle/ furniture/ Equipment/ Training' THEN total_cost ELSE 0 END) AS "totalInfraProjectCostSumForUnits",
@@ -2979,6 +2980,176 @@ const getPmjvkLegacyDistrictwiseStatusCounts = async (filters = {}) => {
     districtWise,
   };
 };
+const getNigraniLegacyDistrictwiseStatusCounts = async (filters = {}) => {
+  const { cte, replacements, statusFilterSql, stateNameFilterSql } = await getNigraniLegacyCteSqlAndReplacements(filters);
+  const query = `
+    ${cte}
+    SELECT
+      disc_name AS "districtName",
+      SUM(geotagged) AS "totalGeoTaggedUnits",
+      SUM(non_geotagged) AS "totalNonGeoTaggedUnits",
+      SUM(total_nigrani_units) AS "totalProjects",
+SUM(completed_nigrani_units) AS "completedProjects",
+SUM(wip_nigrani_units) AS "wipProjects",
+SUM(not_started_nigrani_units) AS "notStartedProjects",
+      SUM(total_cost) AS "totalProjectCost",
+      SUM(central_share) AS "totalCentralSupport",
+      SUM(state_share) AS "totalStateSupport",
+      SUM(total_uc_received) AS "totalCentralUcReceived",
+      SUM(total_uc_received_state) AS "totalStateUcReceived"
+    FROM final
+    WHERE TRUE ${statusFilterSql} ${stateNameFilterSql}
+    GROUP BY disc_name
+    ORDER BY disc_name ASC
+  `;
+
+  const rows = await db.sequelize.query(query, {
+    replacements,
+    type: db.Sequelize.QueryTypes.SELECT,
+  });
+
+  const allDistricts = await db.districts.findAll({
+    attributes: ["Id", "name"],
+    raw: true,
+  });
+  
+  const districtMap = new Map();
+  for (const row of rows) {
+    const totalProjects = Number(row.totalProjects || 0);
+    const completedProjects = Number(row.completedProjects || 0);
+    const wipProjects = Number(row.wipProjects || 0);
+    const notStartedProjects = Number(row.notStartedProjects || 0);
+
+    const totalProjectCost = Number(row.totalProjectCost || 0);
+    const totalCentralSupport = Number(row.totalCentralSupport || 0);
+    const totalStateSupport = Number(row.totalStateSupport || 0);
+    const totalCentralUcReceived = Number(row.totalCentralUcReceived || 0);
+    const totalStateUcReceived = Number(row.totalStateUcReceived || 0);
+
+    let resolvedDistrictId = null;
+    let resolvedDistrictName = row.districtName || "Unknown";
+
+    if (row.districtName) {
+      const cleanName = row.districtName.toUpperCase().trim();
+      const found = allDistricts.find(d => d.name.toUpperCase().trim() === cleanName);
+      if (found) {
+        resolvedDistrictId = found.Id;
+        resolvedDistrictName = found.name;
+      }
+    }
+
+    const key = resolvedDistrictId || ('UNKNOWN_' + resolvedDistrictName.toUpperCase().trim());
+    if (!districtMap.has(key)) {
+      districtMap.set(key, {
+        districtName: resolvedDistrictName,
+        districtId: resolvedDistrictId,
+        totalProjects: 0,
+        completedProjects: 0,
+        wipProjects: 0,
+        notStartedProjects: 0,
+        overdueProjects: 0,
+        totalGeoTaggedUnits: 0,
+        totalNonGeoTaggedUnits: 0,
+        totalProjectCost: 0,
+        totalCentralSupport: 0,
+        totalStateSupport: 0,
+        totalCentralUcReceived: 0,
+        totalStateUcReceived: 0,
+      });
+    }
+
+    const acc = districtMap.get(key);
+    acc.totalProjects += totalProjects;
+    acc.completedProjects += completedProjects;
+    acc.wipProjects += wipProjects;
+    acc.notStartedProjects += notStartedProjects;
+    acc.totalGeoTaggedUnits += Number(row.totalGeoTaggedUnits || 0);
+    acc.totalNonGeoTaggedUnits += Number(row.totalNonGeoTaggedUnits || 0);
+    acc.totalProjectCost += totalProjectCost;
+    acc.totalCentralSupport += totalCentralSupport;
+    acc.totalStateSupport += totalStateSupport;
+    acc.totalCentralUcReceived += totalCentralUcReceived;
+    acc.totalStateUcReceived += totalStateUcReceived;
+  }
+
+  const districtWise = Array.from(districtMap.values()).map((acc) => {
+    const totalCentralUcPending = Number(Math.max(0, acc.totalCentralSupport - acc.totalCentralUcReceived).toFixed(2));
+    const totalStateUcPending = Number(Math.max(0, acc.totalStateSupport - acc.totalStateUcReceived).toFixed(2));
+
+    const central_share_utilization_percentage = acc.totalCentralSupport > 0 ? (acc.totalCentralUcReceived / acc.totalCentralSupport) * 100 : 0;
+    const state_share_utilization_percentage = acc.totalStateSupport > 0 ? (acc.totalStateUcReceived / acc.totalStateSupport) * 100 : 0;
+
+    return {
+      districtName: acc.districtName,
+      districtId: acc.districtId,
+      totalProjects: acc.totalProjects,
+      completedProjects: acc.completedProjects,
+      wipProjects: acc.wipProjects,
+      notStartedProjects: acc.notStartedProjects,
+      overdueProjects: 0,
+      totalGeoTaggedUnits: acc.totalGeoTaggedUnits,
+      totalNonGeoTaggedUnits: acc.totalNonGeoTaggedUnits,
+      totalProjectCost: Number(acc.totalProjectCost.toFixed(2)),
+      totalProjectCostForUnits: Number(acc.totalProjectCost.toFixed(2)),
+      totalInfraProjectCostSumForUnits: Number(acc.totalProjectCost.toFixed(2)),
+      totalNonInfraProjectCostSumForUnits: 0,
+      totalCentralSupport: Number(acc.totalCentralSupport.toFixed(2)),
+      totalCentralSupportForUnits: Number(acc.totalCentralSupport.toFixed(2)),
+      totalStateSupport: Number(acc.totalStateSupport.toFixed(2)),
+      totalStateSupportForUnits: Number(acc.totalStateSupport.toFixed(2)),
+      total_central_uc_received: Number(acc.totalCentralUcReceived.toFixed(2)),
+      total_state_uc_received: Number(acc.totalStateUcReceived.toFixed(2)),
+      total_central_uc_pending: totalCentralUcPending,
+      total_state_uc_pending: totalStateUcPending,
+      central_share_utilization_percentage,
+      state_share_utilization_percentage,
+    };
+  });
+
+  districtWise.sort((a, b) => {
+    if (a.districtName === "Unknown") return 1;
+    if (b.districtName === "Unknown") return -1;
+    return a.districtName.localeCompare(b.districtName);
+  });
+
+  const overall = districtWise.reduce(
+    (acc, d) => {
+      acc.totalProjects += d.totalProjects;
+      acc.completedProjects += d.completedProjects;
+      acc.wipProjects += d.wipProjects;
+      acc.notStartedProjects += d.notStartedProjects;
+      acc.totalGeoTaggedUnits += d.totalGeoTaggedUnits;
+      acc.totalNonGeoTaggedUnits += d.totalNonGeoTaggedUnits;
+      acc.totalProjectCost = Number((acc.totalProjectCost + d.totalProjectCost).toFixed(2));
+      acc.totalProjectCostForUnits = Number((acc.totalProjectCostForUnits + d.totalProjectCostForUnits).toFixed(2));
+      acc.totalInfraProjectCostSumForUnits = Number((acc.totalInfraProjectCostSumForUnits + d.totalInfraProjectCostSumForUnits).toFixed(2));
+      acc.totalCentralSupport = Number((acc.totalCentralSupport + d.totalCentralSupport).toFixed(2));
+      acc.totalCentralSupportForUnits = Number((acc.totalCentralSupportForUnits + d.totalCentralSupportForUnits).toFixed(2));
+      acc.totalStateSupport = Number((acc.totalStateSupport + d.totalStateSupport).toFixed(2));
+      acc.totalStateSupportForUnits = Number((acc.totalStateSupportForUnits + d.totalStateSupportForUnits).toFixed(2));
+      acc.total_central_uc_received = Number((acc.total_central_uc_received + d.total_central_uc_received).toFixed(2));
+      acc.total_state_uc_received = Number((acc.total_state_uc_received + d.total_state_uc_received).toFixed(2));
+      return acc;
+    },
+    {
+      totalProjects: 0, completedProjects: 0, wipProjects: 0, notStartedProjects: 0, overdueProjects: 0,
+      totalGeoTaggedUnits: 0, totalNonGeoTaggedUnits: 0, totalProjectCost: 0,
+      totalProjectCostForUnits: 0, totalInfraProjectCostSumForUnits: 0, totalNonInfraProjectCostSumForUnits: 0,
+      totalCentralSupport: 0, totalCentralSupportForUnits: 0, totalStateSupport: 0, totalStateSupportForUnits: 0,
+      total_central_uc_received: 0, total_state_uc_received: 0,
+    }
+  );
+
+  overall.total_central_uc_pending = Number(Math.max(0, overall.totalCentralSupport - overall.total_central_uc_received).toFixed(2));
+  overall.total_state_uc_pending = Number(Math.max(0, overall.totalStateSupport - overall.total_state_uc_received).toFixed(2));
+  overall.central_share_utilization_percentage = overall.totalCentralSupport > 0 ? (overall.total_central_uc_received / overall.totalCentralSupport) * 100 : 0;
+  overall.state_share_utilization_percentage = overall.totalStateSupport > 0 ? (overall.total_state_uc_received / overall.totalStateSupport) * 100 : 0;
+
+  return {
+    overall,
+    districtWise,
+  };
+};
 
 const getPmjvkLegacyYearwiseStatusCounts = async (filters = {}) => {
   const { cte, replacements, statusFilterSql, stateNameFilterSql } = await getLegacyCteSqlAndReplacements(filters);
@@ -3048,12 +3219,12 @@ const getNigraniLegacyYearwiseStatusCounts = async (filters = {}) => {
     ${cte}
     SELECT
       year_approval AS "year",
-      SUM(number_of_units) - SUM(unit_dropped) AS "totalProjects",
       SUM(geotagged) AS "totalGeoTaggedUnits",
       SUM(non_geotagged) AS "totalNonGeoTaggedUnits",
-      SUM(units_completed) AS "completedProjects",
-      SUM(work_in_progress_units) AS "wipProjects",
-      SUM(units_not_started) AS "notStartedProjects"
+      SUM(total_nigrani_units) AS "totalProjects",
+SUM(completed_nigrani_units) AS "completedProjects",
+SUM(wip_nigrani_units) AS "wipProjects",
+SUM(not_started_nigrani_units) AS "notStartedProjects",
     FROM final
     WHERE TRUE ${statusFilterSql} ${stateNameFilterSql}
     GROUP BY year_approval
@@ -3517,10 +3688,10 @@ const getNigraniLegacyYearwiseUcStatus = async (filters = {}) => {
       year_approval AS "year",
       SUM(number_of_units) AS "sanctioned",
       SUM(unit_dropped) AS "dropped",
-      SUM(number_of_units - unit_dropped) AS "net",
-      SUM(units_completed) AS "completed",
-      SUM(work_in_progress_units) AS "wip",
-      SUM(units_not_started) AS "notStarted",
+      SUM(total_nigrani_units) AS "totalProjects",
+SUM(completed_nigrani_units) AS "completedProjects",
+SUM(wip_nigrani_units) AS "wipProjects",
+SUM(not_started_nigrani_units) AS "notStartedProjects",
       SUM(units_to_be_dropped) AS "tbd",
       SUM(total_cost) AS "totalProjectCost",
       SUM(central_share) AS "totalCentralSupport",
@@ -3783,6 +3954,7 @@ const getNigraniLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
     FROM "projectUnitDetails" pud
     WHERE COALESCE(pud."isDeleted", 0) = 0
       AND pud."pmjvkUcLegacyId" IN (${filterQuery})
+      AND pud."isNigrani" = 1 
       AND pud."lat" IS NOT NULL
       AND pud."lng" IS NOT NULL
   `;
@@ -3840,6 +4012,7 @@ const getNigraniLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
     LEFT JOIN states s_join ON s_join."Id" = pud."stateId"
     WHERE COALESCE(pud."isDeleted", 0) = 0
       AND pud."pmjvkUcLegacyId" IN (${filterQuery})
+      AND pud."isNigrani" = 1 
       AND pud."lat" IS NOT NULL
       AND pud."lng" IS NOT NULL
     ORDER BY pud."createdAt" DESC
@@ -4167,7 +4340,7 @@ const getPmjvkDashboardProjectUnitsPaginated = async (filters = {}) => {
     return getPmjvkLegacyDashboardProjectUnitsPaginated(filters);
   }
   if (isNigrani === true) {
-    return getPmjvkLegacyDashboardProjectUnitsPaginated(filters);
+    return getNigraniLegacyDashboardProjectUnitsPaginated(filters);
   }
   const { filterJoins, whereClause, replacements, financialJoin } =
     await buildPmjvkDashboardFilters(filters, {
@@ -4676,8 +4849,12 @@ const getPmjvkStatewiseStatusCounts = async (filters = {}) => {
 
 const getPmjvkDistrictwiseStatusCounts = async (filters = {}) => {
   const isMsdp = parseIsMsdp(filters.isMsdp);
+  const isNigrani = parseIsNigrani(filters.isNigrani);
   if (isMsdp === false) {
     return getPmjvkLegacyDistrictwiseStatusCounts(filters);
+  }
+  if (isNigrani === true) {
+    return getNigraniLegacyDistrictwiseStatusCounts(filters);
   }
   const { stateId, status: statusFilter } = filters;
   const { conditions, replacements } = await buildPmjvkLegacyActiveFilters(filters, "p");

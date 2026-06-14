@@ -3705,8 +3705,9 @@ const getPmjvkLegacyYearwiseUcStatus = async (filters = {}) => {
         AND cert.status = 3
         ${filters.yearUpTo ? `AND ul.year_approval <= :yearUpTo` : ""}
         ${filters.yearFrom ? `AND ul.year_approval >= :yearFrom` : ""}
+        ${replacements.filterStateNames ? `AND LOWER(ul.state_name) IN (:filterStateNames)` : ""}
     `;
-    const underEvalReplacements = {};
+    const underEvalReplacements = { ...replacements };
     if (filters.yearUpTo) underEvalReplacements.yearUpTo = filters.yearUpTo;
     if (filters.yearFrom) underEvalReplacements.yearFrom = filters.yearFrom;
     const underEvalRows = await runLegacyQuery(underEvalQuery, underEvalReplacements);
@@ -3726,6 +3727,7 @@ const getPmjvkLegacyYearwiseUcStatus = async (filters = {}) => {
           FROM "projectFinancialDetails" pfd
           INNER JOIN projects p ON p."Id" = pfd."projectId"
           WHERE p."legacyId" IS NOT NULL
+            ${replacements.filterStateNames ? `AND LOWER(p."stateName") IN (:filterStateNames)` : ""}
         )
         SELECT
           (SUM(ucl.central_share - COALESCE(ca.uc_received, 0)) / 100.0)::numeric(15,2) AS msdp_pending_cr
@@ -3733,8 +3735,9 @@ const getPmjvkLegacyYearwiseUcStatus = async (filters = {}) => {
         LEFT JOIN cert_agg ca ON ca.legacy_id = ucl.id
         WHERE ucl.is_deleted = 0 AND ucl.ref_status_id = 1
           AND ucl.year_approval <= '2017-18'
+          ${replacements.filterStateNames ? `AND LOWER(ucl.state_name) IN (:filterStateNames)` : ""}
       `;
-      const msdpPendingRows = await runLegacyQuery(msdpPendingQuery, {});
+      const msdpPendingRows = await runLegacyQuery(msdpPendingQuery, { ...replacements });
       overall.msdpPendingUcCr = Number(msdpPendingRows[0]?.msdp_pending_cr || 0);
     } catch (_) {
       overall.msdpPendingUcCr = null;

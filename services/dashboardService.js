@@ -5145,6 +5145,7 @@ const getPmjvkDistrictwiseStatusCounts = async (filters = {}) => {
       getPmjvkDistrictwiseStatusCounts({ ...filters, isMsdp: "false" }),
     ]);
     return mergeDistrictwiseResults(legacy, modern);
+  }
   const isNigrani = parseIsNigrani(filters.isNigrani);
   if (isMsdp === false) {
     return getPmjvkLegacyDistrictwiseStatusCounts(filters);

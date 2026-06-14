@@ -457,13 +457,19 @@ class UserService {
     );
   }
 
-  async getAllUsers({ page = 1, size = 10, search, roleId }) {
+  async getAllUsers({ page = 1, size = 10, search, roleId,stateId,districtId}) {
     const { Op } = db.Sequelize;
 
     const where = {};
 
     if (roleId) {
       where.roleId = roleId;
+    }
+    if (stateId) {
+      where.stateId = stateId;
+    }
+    if (districtId) {
+      where.districtId = districtId;
     }
 
     if (search) {

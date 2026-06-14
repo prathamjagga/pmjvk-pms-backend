@@ -2075,9 +2075,9 @@ const getNigraniLegacyDashboardHeaderData = async (filters = {}) => {
     ${cte}
     SELECT
       SUM(total_nigrani_units) AS "totalProjects",
-      SUM(completed_nigrani_units) AS "numberOfCompletedProjects"
+      SUM(completed_nigrani_units) AS "numberOfCompletedProjects",
       SUM(geotagged) AS "totalGeoTaggedUnits",
-      SUM(non_geotagged) AS "totalNonGeoTaggedUnits",
+      SUM(non_geotagged) AS "totalNonGeoTaggedUnits"
       
     FROM final
     WHERE TRUE ${statusFilterSql} ${stateNameFilterSql}
@@ -3251,7 +3251,7 @@ const getNigraniLegacyYearwiseStatusCounts = async (filters = {}) => {
       SUM(total_nigrani_units) AS "totalProjects",
 SUM(completed_nigrani_units) AS "completedProjects",
 SUM(wip_nigrani_units) AS "wipProjects",
-SUM(not_started_nigrani_units) AS "notStartedProjects",
+SUM(not_started_nigrani_units) AS "notStartedProjects"
     FROM final
     WHERE TRUE ${statusFilterSql} ${stateNameFilterSql}
     GROUP BY year_approval

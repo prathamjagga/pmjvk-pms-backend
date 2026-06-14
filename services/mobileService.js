@@ -222,28 +222,34 @@ const projectsNotVisitedFor3Months = Number(
   const userData = await db.users.findOne({
     where: { Id: userId },
     attributes: { exclude: ["passwordHash"] },
+    include:{
+      model:db.states,
+      as:"state"
+    }
   });
+  console.log("userData---------",userData)
 
-  const profilePath = userData.profilePath
-    ? userData.profilePath.replace(
+  const profilePath = userData?.profilePath
+    ? userData?.profilePath.replace(
         "/home/sadmin/pmjvk-pms-backend",
         baseUrl
       )
     : null;
 
   const user = await decryptUserFieldsForResponse({
-    Id: userData.Id,
-    firstName: userData.firstName,
-    lastName: userData.lastName,
-    name: userData.name,
-    username: userData.username,
-    email: userData.email,
-    phoneNumber: userData.phoneNumber,
-    isActive: userData.isActive,
-    roleId: userData.roleId,
-    stateId: userData.stateId,
-    districtId: userData.districtId,
-    blockId: userData.blockId,
+    Id: userData?.Id,
+    firstName: userData?.firstName,
+    lastName: userData?.lastName,
+    name: userData?.name,
+    username: userData?.username,
+    email: userData?.email,
+    phoneNumber: userData?.phoneNumber,
+    isActive: userData?.isActive,
+    roleId: userData?.roleId,
+    stateId: userData?.stateId,
+    state:userData?.state?.name,
+    districtId: userData?.districtId,
+    blockId: userData?.blockId,
     profilePath,
   });
 

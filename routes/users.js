@@ -15,7 +15,7 @@ routes.post(
   "/",
   // decryptObjectMiddleware,
   authMiddleware,
-  checkPermission("user-management", "create_user"),
+  checkPermission.any([["user-management", "create_user"], ["officer-assignment", "create_user_officer_assignment"]]),
   validate(createUserSchema),
   userController.createUser
 );

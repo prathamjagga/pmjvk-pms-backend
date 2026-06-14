@@ -3305,115 +3305,62 @@ SUM(not_started_nigrani_units) AS "notStartedProjects"
 };
 
 const getPmjvkLegacyStatewiseGeotaggedBreakdown = async (filters = {}) => {
-  const { cte, replacements, statusFilterSql } = await getLegacyCteSqlAndReplacements(filters);
+  const { stateId, districtId, yearUpTo, yearFrom } = filters;
+
+  const whereConditions = [
+    'COALESCE(pud."isDeleted", 0) = 0',
+    'COALESCE(pud."droppedUnit", 0) = 0',
+    'ucl.ref_status_id = 1',
+    'ucl.is_deleted = 0',
+  ];
+  const replacements = {};
+
+  if (yearUpTo) whereConditions.push(`ucl.year_approval <= '${yearUpTo}'`);
+  if (yearFrom) whereConditions.push(`ucl.year_approval >= '${yearFrom}'`);
+  if (stateId) {
+    whereConditions.push('pud."stateId" = :stateId');
+    replacements.stateId = stateId;
+  }
+  if (districtId) {
+    whereConditions.push('pud."districtId" = :districtId');
+    replacements.districtId = districtId;
+  }
+
+  const whereClause = whereConditions.join(' AND ');
+
   const query = `
-    ${cte}
     SELECT
-      state_name AS "stateName",
-      SUM(geotagged) AS "geoTagged",
-      SUM(non_geotagged) AS "nonGeoTagged",
-      SUM(geotagged + non_geotagged) AS "total"
-    FROM final
-    WHERE TRUE ${statusFilterSql}
-    GROUP BY state_name
+      s."Id"   AS "stateId",
+      s.name   AS "stateName",
+      SUM(CASE WHEN pud.lat IS NOT NULL AND pud.lng IS NOT NULL THEN 1 ELSE 0 END)::int AS "geoTagged",
+      SUM(CASE WHEN pud.lat IS NULL OR pud.lng IS NULL THEN 1 ELSE 0 END)::int AS "nonGeoTagged",
+      COUNT(pud."Id")::int AS "total"
+    FROM "projectUnitDetails" pud
+    INNER JOIN pmjvk_uc_legacy ucl ON ucl.id = pud."pmjvkUcLegacyId"
+    LEFT JOIN states s ON s."Id" = pud."stateId"
+    WHERE ${whereClause}
+    GROUP BY s."Id", s.name
+    ORDER BY SUM(CASE WHEN pud.lat IS NOT NULL AND pud.lng IS NOT NULL THEN 1 ELSE 0 END) DESC
   `;
 
   const rows = await runLegacyQuery(query, replacements);
 
-  const allStates = await db.states.findAll({
-    attributes: ["Id", "name", "stateCode"],
-    raw: true,
-  });
-
-  const stateMap = new Map();
-  for (const row of rows) {
-    const geoTagged = parseInt(row.geoTagged || 0, 10);
-    const nonGeoTagged = parseInt(row.nonGeoTagged || 0, 10);
-    const total = parseInt(row.total || 0, 10);
-
-    let resolvedStateId = null;
-    let resolvedStateName = row.stateName || "Unknown";
-
-    if (row.stateName) {
-      const cleanName = row.stateName.toUpperCase().trim();
-      if (cleanName === "TAMILNADU") {
-        resolvedStateId = '1151d62640264d7';
-        resolvedStateName = 'Tamilnadu';
-      } else if (cleanName === "TAMIL NADU" || cleanName === "TAMIL NADU ") {
-        resolvedStateId = '6e1368129c0f401';
-        resolvedStateName = 'TAMIL NADU';
-      } else if (cleanName === "ANDAMAN & NICOBAR" || cleanName === "ANDAMAN AND NICOBAR") {
-        resolvedStateId = '8079f6757d8c447';
-        resolvedStateName = 'Andaman & Nicobar';
-      } else if (cleanName === "ANDAMAN AND NICOBAR ISLANDS" || cleanName === "ANDAMAN & NICOBAR ISLANDS") {
-        resolvedStateId = '5eeded98f366485';
-        resolvedStateName = 'ANDAMAN AND NICOBAR ISLANDS';
-      } else if (cleanName === "PONDICHERRY") {
-        resolvedStateId = 'a95b9ce48e46472';
-        resolvedStateName = 'PONDICHERRY';
-      } else if (cleanName === "PUDUCHERRY") {
-        resolvedStateId = '5f930ca62e42460';
-        resolvedStateName = 'PUDUCHERRY';
-      } else if (cleanName === "JAMMU & KASHMIR" || row.stateName.trim() === "Jammu & Kashmir") {
-        resolvedStateId = 'ede86b64dafc40a';
-        resolvedStateName = 'Jammu & Kashmir';
-      } else if (cleanName === "JAMMU AND KASHMIR") {
-        resolvedStateId = 'e8ad12c8a0044df';
-        resolvedStateName = 'JAMMU AND KASHMIR';
-      } else if (cleanName === "THE DADRA AND NAGAR HAVELI") {
-        resolvedStateId = '19903f086739496';
-        resolvedStateName = 'THE DADRA AND NAGAR HAVELI';
-      } else if (cleanName === "THE DADRA AND NAGAR HAVELI AND DAMAN AND DIU") {
-        resolvedStateId = '79cfe039e8bb4a0';
-        resolvedStateName = 'THE DADRA AND NAGAR HAVELI AND DAMAN AND DIU';
-      } else if (cleanName === "WEST BENGAL") {
-        resolvedStateId = '8f7dfb22a259400';
-        resolvedStateName = 'WEST BENGAL';
-      } else if (cleanName === "UTTAR PRADESH" || cleanName === "UTTARP.") {
-        resolvedStateId = '5871cfd38d464a6';
-        resolvedStateName = 'UTTAR PRADESH';
-      } else {
-        const found = allStates.find(s => s.name.toUpperCase().trim() === cleanName);
-        if (found) {
-          resolvedStateId = found.Id;
-          resolvedStateName = found.name;
-        }
-      }
-    }
-
-    const key = resolvedStateId || ('UNKNOWN_' + resolvedStateName.toUpperCase().trim());
-    if (!stateMap.has(key)) {
-      stateMap.set(key, {
-        stateId: resolvedStateId,
-        stateName: resolvedStateName,
-        geoTagged: 0,
-        nonGeoTagged: 0,
-        total: 0,
-      });
-    }
-
-    const acc = stateMap.get(key);
-    acc.geoTagged += geoTagged;
-    acc.nonGeoTagged += nonGeoTagged;
-    acc.total += total;
-  }
-
   let totalGeoTagged = 0;
   let totalNonGeoTagged = 0;
 
-  const stateWise = Array.from(stateMap.values()).map((acc) => {
-    const geoTagged = acc.geoTagged;
-    const nonGeoTagged = acc.nonGeoTagged;
-    const total = acc.total;
-    const percentageGeoTagged = total > 0 ? Number(((geoTagged / total) * 100).toFixed(2)) : 0;
+  const stateWise = rows.map((row) => {
+    const geoTagged    = parseInt(row.geoTagged    || 0, 10);
+    const nonGeoTagged = parseInt(row.nonGeoTagged || 0, 10);
+    const total        = parseInt(row.total        || 0, 10);
+    const percentageGeoTagged    = total > 0 ? Number(((geoTagged    / total) * 100).toFixed(2)) : 0;
     const percentageNonGeoTagged = total > 0 ? Number(((nonGeoTagged / total) * 100).toFixed(2)) : 0;
 
-    totalGeoTagged += geoTagged;
+    totalGeoTagged    += geoTagged;
     totalNonGeoTagged += nonGeoTagged;
 
     return {
-      stateId: acc.stateId,
-      stateName: acc.stateName,
+      stateId:   row.stateId   || null,
+      stateName: row.stateName || "Unknown",
       geoTagged,
       nonGeoTagged,
       total,
@@ -3429,15 +3376,15 @@ const getPmjvkLegacyStatewiseGeotaggedBreakdown = async (filters = {}) => {
   });
 
   const overallTotal = totalGeoTagged + totalNonGeoTagged;
-  const overallPercentageGeoTagged = overallTotal > 0 ? Number(((totalGeoTagged / overallTotal) * 100).toFixed(2)) : 0;
+  const overallPercentageGeoTagged    = overallTotal > 0 ? Number(((totalGeoTagged    / overallTotal) * 100).toFixed(2)) : 0;
   const overallPercentageNonGeoTagged = overallTotal > 0 ? Number(((totalNonGeoTagged / overallTotal) * 100).toFixed(2)) : 0;
 
   return {
     overall: {
-      totalGeoTaggedUnits: totalGeoTagged,
+      totalGeoTaggedUnits:    totalGeoTagged,
       totalNonGeoTaggedUnits: totalNonGeoTagged,
-      totalUnits: overallTotal,
-      percentageGeoTagged: overallPercentageGeoTagged,
+      totalUnits:             overallTotal,
+      percentageGeoTagged:    overallPercentageGeoTagged,
       percentageNonGeoTagged: overallPercentageNonGeoTagged,
     },
     stateWise,
@@ -3885,8 +3832,27 @@ const getPmjvkLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
     FROM "projectUnitDetails" pud
     WHERE COALESCE(pud."isDeleted", 0) = 0
       AND pud."pmjvkUcLegacyId" IN (${filterQuery})
-      AND pud."lat" IS NOT NULL
-      AND pud."lng" IS NOT NULL
+      -- Filter 1: excludeIay (only for legacy-year projects: startYear < 2018)
+      AND EXISTS (
+        SELECT 1 FROM projects p_excl
+        INNER JOIN "financialYears" fy_excl ON fy_excl."Id" = p_excl."yearApproval"
+        WHERE p_excl."Id" = pud."projectId"
+          AND fy_excl."startYear" < 2018
+          AND (p_excl."msdpItemsName" NOT ILIKE 'IAY' OR p_excl."msdpItemsName" IS NULL)
+          AND (p_excl."refSubItemsName" NOT ILIKE 'IAY' OR p_excl."refSubItemsName" IS NULL)
+          -- Filter 2: excludePqProjectTypes
+          AND (
+            p_excl."pqProjectTypeId" IS NULL
+            OR p_excl."pqProjectTypeId" NOT IN (
+              SELECT "Id" FROM "pqProjectTypes"
+              WHERE label IN ('Drinking Water', 'HandPump', 'Sanitation Projects')
+            )
+          )
+          -- Filter 3: excludeCybergram
+          AND (p_excl."refSubItemsName" NOT ILIKE 'Cybergram' OR p_excl."refSubItemsName" IS NULL)
+      )
+      -- Filter 4: excludeUnitsWithCostLessThan5Lakh
+      AND (pud."unitCost" = 0 OR pud."unitCost" >= 0.05)
   `;
 
   const listQuery = `
@@ -3942,8 +3908,27 @@ const getPmjvkLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
     LEFT JOIN states s_join ON s_join."Id" = pud."stateId"
     WHERE COALESCE(pud."isDeleted", 0) = 0
       AND pud."pmjvkUcLegacyId" IN (${filterQuery})
-      AND pud."lat" IS NOT NULL
-      AND pud."lng" IS NOT NULL
+      -- Filter 1: excludeIay (only for legacy-year projects: startYear < 2018)
+      AND EXISTS (
+        SELECT 1 FROM projects p_excl
+        INNER JOIN "financialYears" fy_excl ON fy_excl."Id" = p_excl."yearApproval"
+        WHERE p_excl."Id" = pud."projectId"
+          AND fy_excl."startYear" < 2018
+          AND (p_excl."msdpItemsName" NOT ILIKE 'IAY' OR p_excl."msdpItemsName" IS NULL)
+          AND (p_excl."refSubItemsName" NOT ILIKE 'IAY' OR p_excl."refSubItemsName" IS NULL)
+          -- Filter 2: excludePqProjectTypes
+          AND (
+            p_excl."pqProjectTypeId" IS NULL
+            OR p_excl."pqProjectTypeId" NOT IN (
+              SELECT "Id" FROM "pqProjectTypes"
+              WHERE label IN ('Drinking Water', 'HandPump', 'Sanitation Projects')
+            )
+          )
+          -- Filter 3: excludeCybergram
+          AND (p_excl."refSubItemsName" NOT ILIKE 'Cybergram' OR p_excl."refSubItemsName" IS NULL)
+      )
+      -- Filter 4: excludeUnitsWithCostLessThan5Lakh
+      AND (pud."unitCost" = 0 OR pud."unitCost" >= 0.05)
     ORDER BY pud."createdAt" DESC
     LIMIT :limit OFFSET :offset
   `;

@@ -1868,9 +1868,56 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
     WHERE TRUE ${statusFilterSql} ${stateNameFilterSql}
   `;
 
-  const rows = await runLegacyQuery(query, replacements);
+  // Build special status query (BDP / 100 Days / PMO Monitored / >150Cr) on projects table
+  // majorInitiativeType is a comma-separated numeric string: BDP=2, PMO Monitored=3, 100 Days=4
+  const specialReplacements = {};
+
+  let specialYearJoin = "";
+  let specialYearCond = "";
+  if (filters.yearFrom || filters.yearUpTo) {
+    specialYearJoin = `LEFT JOIN "financialYears" fy_sp ON fy_sp."Id" = p."yearApproval"`;
+    if (filters.yearFrom) specialYearCond += ` AND fy_sp."value" >= '${filters.yearFrom}'`;
+    if (filters.yearUpTo) specialYearCond += ` AND fy_sp."value" <= '${filters.yearUpTo}'`;
+  }
+
+  let specialStateCond = "";
+  if (filters.stateId) {
+    const stateForSpecial = await db.states.findByPk(filters.stateId);
+    if (stateForSpecial && stateForSpecial.stateCode) {
+      specialStateCond = ` AND p."stateId" IN (SELECT "Id" FROM states WHERE "stateCode" = :specialStateCode)`;
+      specialReplacements.specialStateCode = stateForSpecial.stateCode.trim();
+    } else {
+      specialStateCond = ` AND FALSE`;
+    }
+  }
+
+  const specialQuery = `
+    SELECT
+      SUM(CASE WHEN '2' = ANY(string_to_array(COALESCE(p."majorInitiativeType", ''), ',')) THEN 1 ELSE 0 END)::int AS bdp,
+      SUM(CASE WHEN '4' = ANY(string_to_array(COALESCE(p."majorInitiativeType", ''), ',')) THEN 1 ELSE 0 END)::int AS "hundredDays",
+      SUM(CASE WHEN '3' = ANY(string_to_array(COALESCE(p."majorInitiativeType", ''), ',')) THEN 1 ELSE 0 END)::int AS pmo,
+      SUM(CASE WHEN EXISTS (
+        SELECT 1 FROM "projectFinancialDetails" pfd_sp WHERE pfd_sp."projectId" = p."Id"
+          AND pfd_sp."totalProjectCost" > ${PMJVK_GREATER_THAN_150_CR_COST}
+      ) THEN 1 ELSE 0 END)::int AS "gt150cr"
+    FROM projects p
+    ${specialYearJoin}
+    WHERE p."refStatusId" = ${PMJVK_APPROVED_REF_STATUS_ID}
+    ${specialYearCond}
+    ${specialStateCond}
+  `;
+
+  const [rows, specialRows] = await Promise.all([
+    runLegacyQuery(query, replacements),
+    db.sequelize.query(specialQuery, {
+      replacements: specialReplacements,
+      type: db.Sequelize.QueryTypes.SELECT,
+    }),
+  ]);
 
   const row = rows[0] || {};
+  const specialRow = specialRows[0] || {};
+
   const totalDroppedUnits = Number(row.totalDroppedUnits || 0);
   const totalProjects = Number(row.totalUnits || 0);
   const totalUnits = Math.max(0, totalProjects - totalDroppedUnits);
@@ -1928,7 +1975,7 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
     central_share_utilization_percentage,
     state_share_utilization_percentage,
     statusCounts: {
-      totalProjects,
+      totalProjects: totalUnits,
       totalGeoTaggedUnits: Number(row.totalGeoTaggedUnits || 0),
       totalNonGeoTaggedUnits: Number(row.totalNonGeoTaggedUnits || 0),
       Completed: completed,
@@ -1937,13 +1984,13 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
       Overdue: 0,
     },
     specialStatusCounts: {
-      totalProjects,
+      totalProjects: totalUnits,
       totalGeoTaggedUnits: Number(row.totalGeoTaggedUnits || 0),
       totalNonGeoTaggedUnits: Number(row.totalNonGeoTaggedUnits || 0),
-      BDP: 0,
-      "100 Days": 0,
-      "PMO Monitored": 0,
-      "Greater than 150cr": 0,
+      BDP: Number(specialRow.bdp || 0),
+      "100 Days": Number(specialRow.hundredDays || 0),
+      "PMO Monitored": Number(specialRow.pmo || 0),
+      "Greater than 150cr": Number(specialRow.gt150cr || 0),
     }
   };
 };

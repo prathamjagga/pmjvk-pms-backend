@@ -3370,6 +3370,8 @@ const getPmjvkLegacyStatewiseGeotaggedBreakdown = async (filters = {}) => {
       SUM(GREATEST(number_of_units - unit_dropped, 0))::int AS "total"
     FROM final
     WHERE TRUE ${statusFilterSql} ${stateNameFilterSql}
+      AND (project_type NOT ILIKE 'IAY' OR project_type IS NULL)
+      AND (pq_project_type NOT IN ('Non Civil works- Bicycle/ furniture/ Equipment/ Training', 'HandPump') OR pq_project_type IS NULL)
     GROUP BY state_name
   `;
 
@@ -3458,6 +3460,7 @@ const getPmjvkLegacyStatewiseGeotaggedBreakdown = async (filters = {}) => {
       totalGeoTaggedUnits: totalGeoTagged,
       totalNonGeoTaggedUnits: totalNonGeoTagged,
       totalUnits: overallTotal,
+      totalEligibleForGeotagging: overallTotal,
       percentageGeoTagged: overallPercentageGeoTagged,
       percentageNonGeoTagged: overallPercentageNonGeoTagged,
     },
@@ -3475,6 +3478,8 @@ const getNigraniLegacyStatewiseGeotaggedBreakdown = async (filters = {}) => {
       SUM(geotagged + non_geotagged) AS "total"
     FROM final
     WHERE TRUE ${statusFilterSql}
+      AND (project_type NOT ILIKE 'IAY' OR project_type IS NULL)
+      AND (pq_project_type NOT IN ('Non Civil works- Bicycle/ furniture/ Equipment/ Training', 'HandPump') OR pq_project_type IS NULL)
     GROUP BY state_name
   `;
 
@@ -3597,6 +3602,7 @@ const getNigraniLegacyStatewiseGeotaggedBreakdown = async (filters = {}) => {
       totalGeoTaggedUnits: totalGeoTagged,
       totalNonGeoTaggedUnits: totalNonGeoTagged,
       totalUnits: overallTotal,
+      totalEligibleForGeotagging: overallTotal,
       percentageGeoTagged: overallPercentageGeoTagged,
       percentageNonGeoTagged: overallPercentageNonGeoTagged,
     },
@@ -5769,6 +5775,7 @@ const getPmjvkStatewiseGeotaggedBreakdown = async (filters = {}) => {
       totalGeoTaggedUnits: totalGeoTagged,
       totalNonGeoTaggedUnits: totalNonGeoTagged,
       totalUnits: overallTotal,
+      totalEligibleForGeotagging: overallTotal,
       percentageGeoTagged: overallPercentageGeoTagged,
       percentageNonGeoTagged: overallPercentageNonGeoTagged,
     },

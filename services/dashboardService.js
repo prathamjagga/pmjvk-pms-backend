@@ -3356,62 +3356,85 @@ SUM(not_started_nigrani_units) AS "notStartedProjects"
 };
 
 const getPmjvkLegacyStatewiseGeotaggedBreakdown = async (filters = {}) => {
-  const { stateId, districtId, yearUpTo, yearFrom } = filters;
-
-  const whereConditions = [
-    'COALESCE(pud."isDeleted", 0) = 0',
-    'COALESCE(pud."droppedUnit", 0) = 0',
-    'ucl.ref_status_id = 1',
-    'ucl.is_deleted = 0',
-  ];
-  const replacements = {};
-
-  if (yearUpTo) whereConditions.push(`ucl.year_approval <= '${yearUpTo}'`);
-  if (yearFrom) whereConditions.push(`ucl.year_approval >= '${yearFrom}'`);
-  if (stateId) {
-    whereConditions.push('pud."stateId" = :stateId');
-    replacements.stateId = stateId;
-  }
-  if (districtId) {
-    whereConditions.push('pud."districtId" = :districtId');
-    replacements.districtId = districtId;
-  }
-
-  const whereClause = whereConditions.join(' AND ');
+  const { cte, replacements, statusFilterSql, stateNameFilterSql } =
+    await getLegacyCteSqlAndReplacements(filters);
 
   const query = `
+    ${cte}
     SELECT
-      s."Id"   AS "stateId",
-      s.name   AS "stateName",
-      SUM(CASE WHEN pud.lat IS NOT NULL AND pud.lng IS NOT NULL THEN 1 ELSE 0 END)::int AS "geoTagged",
-      SUM(CASE WHEN pud.lat IS NULL OR pud.lng IS NULL THEN 1 ELSE 0 END)::int AS "nonGeoTagged",
-      COUNT(pud."Id")::int AS "total"
-    FROM "projectUnitDetails" pud
-    INNER JOIN pmjvk_uc_legacy ucl ON ucl.id = pud."pmjvkUcLegacyId"
-    LEFT JOIN states s ON s."Id" = pud."stateId"
-    WHERE ${whereClause}
-    GROUP BY s."Id", s.name
-    ORDER BY SUM(CASE WHEN pud.lat IS NOT NULL AND pud.lng IS NOT NULL THEN 1 ELSE 0 END) DESC
+      state_name AS "stateName",
+      SUM(LEAST(
+        COALESCE(geotagged, 0),
+        GREATEST(number_of_units - unit_dropped, 0)
+      ))::int AS "geoTagged",
+      SUM(GREATEST(number_of_units - unit_dropped, 0))::int AS "total"
+    FROM final
+    WHERE TRUE ${statusFilterSql} ${stateNameFilterSql}
+    GROUP BY state_name
   `;
 
   const rows = await runLegacyQuery(query, replacements);
+  const allStates = await db.states.findAll({
+    attributes: ["Id", "name"],
+    raw: true,
+  });
+  const statesByName = new Map(
+    allStates.map((state) => [state.name.toUpperCase().trim(), state])
+  );
+  const legacyStateAliases = new Map([
+    ["TAMILNADU", "1151d62640264d7"],
+    ["ANDAMAN & NICOBAR", "8079f6757d8c447"],
+    ["ANDAMAN AND NICOBAR", "8079f6757d8c447"],
+    ["PONDICHERRY", "a95b9ce48e46472"],
+    ["JAMMU & KASHMIR", "ede86b64dafc40a"],
+    ["UTTARP.", "5871cfd38d464a6"],
+  ]);
+  const statesById = new Map(allStates.map((state) => [state.Id, state]));
+  const stateMap = new Map();
+
+  for (const row of rows) {
+    const rawStateName = row.stateName || "Unknown";
+    const normalizedStateName = rawStateName.toUpperCase().trim();
+    const aliasStateId = legacyStateAliases.get(normalizedStateName);
+    const resolvedState =
+      (aliasStateId && statesById.get(aliasStateId)) ||
+      statesByName.get(normalizedStateName);
+    const stateId = resolvedState?.Id || null;
+    const stateName = resolvedState?.name || rawStateName;
+    const key = stateId || `UNKNOWN_${normalizedStateName}`;
+    const geoTagged = parseInt(row.geoTagged || 0, 10);
+    const total = parseInt(row.total || 0, 10);
+
+    if (!stateMap.has(key)) {
+      stateMap.set(key, {
+        stateId,
+        stateName,
+        geoTagged: 0,
+        total: 0,
+      });
+    }
+
+    const state = stateMap.get(key);
+    state.geoTagged += geoTagged;
+    state.total += total;
+  }
 
   let totalGeoTagged = 0;
   let totalNonGeoTagged = 0;
 
-  const stateWise = rows.map((row) => {
-    const geoTagged    = parseInt(row.geoTagged    || 0, 10);
-    const nonGeoTagged = parseInt(row.nonGeoTagged || 0, 10);
-    const total        = parseInt(row.total        || 0, 10);
-    const percentageGeoTagged    = total > 0 ? Number(((geoTagged    / total) * 100).toFixed(2)) : 0;
+  const stateWise = Array.from(stateMap.values()).map((state) => {
+    const geoTagged = state.geoTagged;
+    const total = state.total;
+    const nonGeoTagged = Math.max(0, total - geoTagged);
+    const percentageGeoTagged = total > 0 ? Number(((geoTagged / total) * 100).toFixed(2)) : 0;
     const percentageNonGeoTagged = total > 0 ? Number(((nonGeoTagged / total) * 100).toFixed(2)) : 0;
 
-    totalGeoTagged    += geoTagged;
+    totalGeoTagged += geoTagged;
     totalNonGeoTagged += nonGeoTagged;
 
     return {
-      stateId:   row.stateId   || null,
-      stateName: row.stateName || "Unknown",
+      stateId: state.stateId,
+      stateName: state.stateName,
       geoTagged,
       nonGeoTagged,
       total,
@@ -3427,15 +3450,15 @@ const getPmjvkLegacyStatewiseGeotaggedBreakdown = async (filters = {}) => {
   });
 
   const overallTotal = totalGeoTagged + totalNonGeoTagged;
-  const overallPercentageGeoTagged    = overallTotal > 0 ? Number(((totalGeoTagged    / overallTotal) * 100).toFixed(2)) : 0;
+  const overallPercentageGeoTagged = overallTotal > 0 ? Number(((totalGeoTagged / overallTotal) * 100).toFixed(2)) : 0;
   const overallPercentageNonGeoTagged = overallTotal > 0 ? Number(((totalNonGeoTagged / overallTotal) * 100).toFixed(2)) : 0;
 
   return {
     overall: {
-      totalGeoTaggedUnits:    totalGeoTagged,
+      totalGeoTaggedUnits: totalGeoTagged,
       totalNonGeoTaggedUnits: totalNonGeoTagged,
-      totalUnits:             overallTotal,
-      percentageGeoTagged:    overallPercentageGeoTagged,
+      totalUnits: overallTotal,
+      percentageGeoTagged: overallPercentageGeoTagged,
       percentageNonGeoTagged: overallPercentageNonGeoTagged,
     },
     stateWise,

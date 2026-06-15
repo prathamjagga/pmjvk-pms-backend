@@ -4114,6 +4114,13 @@ const getNigraniLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
       AND pud."isNigrani" = 1 
       AND pud."lat" IS NOT NULL
       AND pud."lng" IS NOT NULL
+      AND EXISTS (
+    SELECT 1
+    FROM attachments att
+    WHERE att."entityId" = pud."Id"
+      AND att."entityType" IN ('PROJECT_UNIT', 'PROJECT_UNIT_IMAGE')
+      AND att."path" LIKE '/uploads/pms/%'
+    )
     ORDER BY pud."createdAt" DESC
     LIMIT :limit OFFSET :offset
   `;
@@ -4500,6 +4507,7 @@ const getPmjvkDashboardProjectUnitsPaginated = async (filters = {}) => {
     return getPmjvkLegacyDashboardProjectUnitsPaginated(filters);
   }
   if (isNigrani === true) {
+    console.log("Nigrani---------------")
     return getNigraniLegacyDashboardProjectUnitsPaginated(filters);
   }
   const { filterJoins, whereClause, replacements, financialJoin } =

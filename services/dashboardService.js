@@ -1861,9 +1861,24 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
       SUM(state_share) AS "total_state_uc_yet_to_submit",
       SUM(total_central_release) AS "totalCentralShareReleased",
       SUM(total_state_release) AS "totalStateShareReleased",
-      SUM(units_completed) AS "completed",
-      SUM(work_in_progress_units) AS "wip",
-      SUM(units_not_started) AS "notStarted"
+      SUM(
+        CASE
+          WHEN number_of_units <> COALESCE(units_completed, 0) + COALESCE(unit_dropped, 0)
+            AND work_in_progress_units > 0
+          THEN work_in_progress_units
+          ELSE 0
+        END
+      ) AS "wip",
+      SUM(
+        CASE
+          WHEN number_of_units <> COALESCE(units_completed, 0) + COALESCE(unit_dropped, 0)
+            AND units_completed = 0
+            AND work_in_progress_units = 0
+          THEN units_not_started
+          ELSE 0
+        END
+      ) AS "notStarted",
+      SUM(units_to_be_dropped) AS "tbd"
     FROM final
     WHERE TRUE ${statusFilterSql} ${stateNameFilterSql}
   `;
@@ -1922,9 +1937,10 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
   const totalProjects = Number(row.totalUnits || 0);
   const totalUnits = Math.max(0, totalProjects - totalDroppedUnits);
 
-  const completed = Number(row.completed || 0);
   const wip = Number(row.wip || 0);
-  const notStarted = Math.max(0, totalUnits - completed - wip);
+  const notStarted = Number(row.notStarted || 0);
+  const tbd = Number(row.tbd || 0);
+  const completed = Math.max(0, totalUnits - wip - notStarted - tbd);
 
   const totalCentralSupport = Number(row.totalCentralSupport || 0);
   const totalStateSupport = Number(row.totalStateSupport || 0);
@@ -1981,6 +1997,7 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
       Completed: completed,
       WIP: wip,
       "Not Started": notStarted,
+      TBD: tbd,
       Overdue: 0,
     },
     specialStatusCounts: {

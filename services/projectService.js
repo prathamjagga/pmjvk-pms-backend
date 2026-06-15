@@ -2832,7 +2832,7 @@ const getProjectAssignments = async (projectIds) => {
     include: [
       {
         model: db.users,
-        attributes: ["Id", "email", "phoneNumber", "username"],
+        attributes: ["Id", "email", "phoneNumber", "username", "firstName", "lastName"],
         include: [{ model: db.roles, as: "role", attributes: ["name"] }],
       },
     ],
@@ -2855,6 +2855,8 @@ const getProjectAssignments = async (projectIds) => {
         updatedAt: plain.updatedAt,
         user: {
           Id: user.Id,
+          firstName: await userService.decryptFieldIfEncrypted(user.firstName),
+          lastName: await userService.decryptFieldIfEncrypted(user.lastName),
           email: await userService.decryptFieldIfEncrypted(user.email),
           phone: await userService.decryptFieldIfEncrypted(user.phoneNumber),
           username: await userService.decryptFieldIfEncrypted(user.username),

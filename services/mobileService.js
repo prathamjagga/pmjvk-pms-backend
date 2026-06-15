@@ -929,10 +929,17 @@ const uploadMilestoneFiles = async (files, body, res) => {
   if (progress) projectUpdateData.progress = progress;
 
   if (Object.keys(projectUpdateData).length > 0) {
-    await db.projectUnitDetails.update(projectUpdateData, {
-      where: { Id: projectId }, // Use 'Id' if that's your actual column name
-    });
-  }
+  await db.projectUnitDetails.update(
+    {
+      ...projectUpdateData,
+      isNigrani: 1,
+      isGeotagged: 1,
+    },
+    {
+      where: { Id: projectId },
+    }
+  );
+}
 
   return savedAttachments;
 };

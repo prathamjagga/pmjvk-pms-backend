@@ -107,7 +107,7 @@ const uploadMilestoneFiles = async (req, res) => {
     console.log("files------------", files)
 
     // Service handles the logic, controller handles response
-    const savedAttachments = await mobileService.uploadMilestoneFiles(files, req.body, res);
+    const savedAttachments = await mobileService.uploadMilestoneFiles(files, req, res);
 
     return resDocCreated(res, {
       message: "Files uploaded successfully",

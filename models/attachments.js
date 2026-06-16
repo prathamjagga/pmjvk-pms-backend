@@ -53,6 +53,18 @@ module.exports = (sequelize, DataTypes) => {
         type: DataTypes.STRING(15),
         allowNull: true,
       },
+      status: {
+        type: DataTypes.STRING(30),
+        allowNull: true,
+      },
+      progress: {
+        type: DataTypes.STRING(3),
+        allowNull: true,
+      },
+      remarks: {
+        type: DataTypes.TEXT,
+        allowNull: true,
+      },
     },
     {
       sequelize,

@@ -829,8 +829,11 @@ const getAllAssignedProjects = async (
 //     return savedAttachments;
 // }
 
-const uploadMilestoneFiles = async (files, body, res) => {
-  const { projectId, milestoneStatus, lat, lng, progress } = body;
+const uploadMilestoneFiles = async (files, req, res) => {
+  const { projectId, projectStatus, lat, lng, progress, remarks } = req.body;
+  const userId = req.user?.userId;
+  if (!userId)
+    return resNotFound(res, { message: "User is required" });
 
   if (!projectId)
     return resNotFound(res, { message: "projectId is required" });
@@ -873,6 +876,11 @@ const uploadMilestoneFiles = async (files, body, res) => {
         entityType: "PROJECT_UNIT_IMAGE",
         attachmentType: "image",
         path: getRelativePath(file.path),
+        createdBy:userId,
+        updatedBy:userId,
+        remarks:remarks,
+        status:projectStatus,
+        progress:progress,
         createdAt: new Date(),
         updatedAt: new Date(),
       });
@@ -888,6 +896,11 @@ const uploadMilestoneFiles = async (files, body, res) => {
       entityType: "PROJECT_UNIT_AUDIO",
       attachmentType: "audio",
       path: getRelativePath(files.audio[0].path),
+      createdBy:userId,
+        updatedBy:userId,
+        remarks:remarks,
+        status:projectStatus,
+        progress:progress,
       createdAt: new Date(),
       updatedAt: new Date(),
     });
@@ -902,6 +915,11 @@ const uploadMilestoneFiles = async (files, body, res) => {
       entityType: "PROJECT_UNIT_VIDEO",
       attachmentType: "video",
       path: getRelativePath(files.video[0].path),
+      createdBy:userId,
+        updatedBy:userId,
+        remarks:remarks,
+        status:projectStatus,
+        progress:progress,
       createdAt: new Date(),
       updatedAt: new Date(),
     });
@@ -925,8 +943,8 @@ const uploadMilestoneFiles = async (files, body, res) => {
 
   if (lat) projectUpdateData.lat = lat;
   if (lng) projectUpdateData.lng = lng;
-  if (milestoneStatus) projectUpdateData.milestoneStatus = milestoneStatus;
-  if (progress) projectUpdateData.progress = progress;
+  // if (projectStatus) projectUpdateData.milestoneStatus = milestoneStatus;
+  // if (progress) projectUpdateData.progress = progress;
 
   if (Object.keys(projectUpdateData).length > 0) {
   await db.projectUnitDetails.update(

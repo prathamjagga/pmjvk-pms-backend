@@ -1532,14 +1532,15 @@ const buildLegacyCteSql = (whereClause) => {
         leg.disct_code,
         MAX(pud."titleOrProjectName") AS project_name,
         MAX(pud.organization) AS pud_organization,
-        COALESCE(SUM(CASE WHEN COALESCE(pud."droppedUnit",0) = 0 THEN pud."noOfUnitsCompleted" ELSE 0 END),0)
-          + COALESCE(SUM(CASE WHEN COALESCE(pud."droppedUnit",0) = 0 THEN pud."noOfUnitsCompletedNotFunctional" ELSE 0 END),0)
-          + COALESCE(SUM(CASE WHEN COALESCE(pud."droppedUnit",0) = 0 THEN pud."noOfUnitsFunctional" ELSE 0 END),0) AS units_completed,
-        SUM(CASE WHEN COALESCE(pud."droppedUnit",0) = 0 THEN COALESCE(pud."noOfUnitsWorkInProgress",0) ELSE 0 END) AS work_in_progress_units,
+        COALESCE(SUM(pud."noOfUnitsCompleted"), 0)
+          + COALESCE(SUM(pud."noOfUnitsCompletedNotFunctional"), 0)
+          + COALESCE(SUM(pud."noOfUnitsFunctional"), 0) AS units_completed,
+        SUM(CASE WHEN COALESCE(pud."droppedUnit", 0) = 0 THEN COALESCE(pud."noOfUnitsWorkInProgress", 0) ELSE 0 END) AS work_in_progress_units,
         SUM(pud."noOfUnitsTobedropped") AS units_to_be_dropped,
         SUM(pud."centralRel1" + pud."centralRel2" + pud."centralRel3") AS total_central_release,
         SUM(pud."stateRel1" + pud."stateRel2" + pud."stateRel3") AS total_state_release,
-        SUM(CASE WHEN COALESCE(pud."droppedUnit",0) = 0 THEN COALESCE(pud."noOfUnitsNotStarted",0) ELSE 0 END) AS units_not_started,
+        SUM(CASE WHEN COALESCE(pud."droppedUnit", 0) = 0 THEN COALESCE(pud."noOfUnitsNotStarted", 0) ELSE 0 END) AS units_not_started,
+        SUM(CASE WHEN COALESCE(pud."droppedUnit", 0) = 0 THEN COALESCE(pud."noOfUnitsTobedropped", 0) ELSE 0 END) AS units_to_be_dropped_active,
         SUM(pud."droppedUnit") AS unit_dropped,
         SUM(CASE WHEN pud.lat IS NOT NULL AND pud.lng IS NOT NULL AND COALESCE(pud."droppedUnit", 0) = 0 THEN 1 ELSE 0 END) AS geotagged,
         SUM(CASE WHEN (pud.lat IS NULL OR pud.lng IS NULL) AND COALESCE(pud."droppedUnit", 0) = 0 THEN 1 ELSE 0 END) AS non_geotagged
@@ -1581,6 +1582,7 @@ const buildLegacyCteSql = (whereClause) => {
         COALESCE(pa.unit_dropped, 0) AS unit_dropped,
         COALESCE(pa.work_in_progress_units, 0) AS work_in_progress_units,
         COALESCE(pa.units_to_be_dropped, 0) AS units_to_be_dropped,
+        COALESCE(pa.units_to_be_dropped_active, 0) AS units_to_be_dropped_active,
         COALESCE(pa.units_not_started, 0) AS units_not_started,
         COALESCE(pa.geotagged, 0) AS geotagged,
         COALESCE(pa.non_geotagged, 0) AS non_geotagged,
@@ -1863,22 +1865,29 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
       SUM(total_state_release) AS "totalStateShareReleased",
       SUM(
         CASE
-          WHEN number_of_units <> COALESCE(units_completed, 0) + COALESCE(unit_dropped, 0)
-            AND work_in_progress_units > 0
+          WHEN project_physical_status = 'Not Complete' AND work_in_progress_units > 0
           THEN work_in_progress_units
           ELSE 0
         END
       ) AS "wip",
       SUM(
         CASE
-          WHEN number_of_units <> COALESCE(units_completed, 0) + COALESCE(unit_dropped, 0)
+          WHEN project_physical_status = 'Not Complete'
             AND units_completed = 0
             AND work_in_progress_units = 0
           THEN units_not_started
           ELSE 0
         END
       ) AS "notStarted",
-      SUM(units_to_be_dropped) AS "tbd"
+      SUM(
+        CASE
+          WHEN project_physical_status = 'Not Complete'
+            AND units_completed = 0
+            AND work_in_progress_units = 0
+          THEN units_to_be_dropped_active
+          ELSE 0
+        END
+      ) AS "tbd"
     FROM final
     WHERE TRUE ${statusFilterSql} ${stateNameFilterSql}
   `;

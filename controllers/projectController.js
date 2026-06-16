@@ -621,6 +621,27 @@ const getProjectAssignments = async (req, res) => {
   }
 };
 
+const getAssignmentsForUser = async (req, res) => {
+  try {
+    const { userId, page = 1, size = 10 } = req.query || {};
+
+    if (!userId) {
+      return resReqError(res, "userId is required in query params");
+    }
+
+    const assignments = await projectService.getAssignmentsForUser({
+      userId,
+      page,
+      size,
+    });
+    return resFound(res, assignments);
+  } catch (error) {
+    if (error.statusCode === 400) return resReqError(res, error.message);
+    if (error.statusCode === 404) return resNotFound(res, error.message);
+    return resServerError(res, error);
+  }
+};
+
 
 
 
@@ -665,5 +686,6 @@ module.exports = {
   assignFieldOfficer,
   editFieldOfficer,
   getProjectAssignments,
+  getAssignmentsForUser,
   getProject
 };

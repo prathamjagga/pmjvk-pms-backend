@@ -2878,6 +2878,66 @@ const getProjectAssignments = async (projectIds) => {
   }));
 };
 
+const getAssignmentsForUser = async ({ userId, page = 1, size = 10 }) => {
+  if (!userId) {
+    const error = new Error("userId is required");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const pageNum = Math.max(1, parseInt(page, 10) || 1);
+  const sizeNum = Math.max(1, parseInt(size, 10) || 10);
+  const offset = (pageNum - 1) * sizeNum;
+
+  const { count, rows } = await db.userProjects.findAndCountAll({
+    where: {
+      userId,
+      isActive: true,
+    },
+    include: [
+      {
+        model: db.projectUnitDetails,
+        as: "unitDetails",
+        attributes: ["Id", "projectId", "unitId", "unitCode", "titleOrProjectName"],
+        include: [
+          {
+            model: db.projects,
+            as: "project",
+            attributes: ["Id", "projectName", "projectUniqueId"],
+          },
+        ],
+      },
+    ],
+    order: [["createdAt", "DESC"]],
+    limit: sizeNum,
+    offset,
+  });
+
+  const assignments = rows.map((row) => {
+    const plain = row.get ? row.get({ plain: true }) : row;
+    const unit = plain.unitDetails || {};
+    const project = unit.project || {};
+
+    return {
+      Id: plain.Id,
+      userId: plain.userId,
+      projectUnitId: plain.projectId,
+      projectId: project.Id || unit.projectId || null,
+      projectName: project.projectName || null,
+      projectUniqueId: project.projectUniqueId || null,
+      projectUnitDetails: unit || null,
+    };
+  });
+
+  return {
+    assignments,
+    page: pageNum,
+    size: sizeNum,
+    total: count,
+    totalPages: Math.ceil(count / sizeNum),
+  };
+};
+
 const getProjectDynamicFields = async (
   sectorId,
   projectTypeId,
@@ -3070,6 +3130,7 @@ module.exports = {
   assignFieldOfficer,
   editFieldOfficer,
   getProjectAssignments,
+  getAssignmentsForUser,
   PROJECT_UNIT_OFFICER_TYPES,
   PROJECT_UNIT_ASSIGN_FILTERS,
   getProjectById,

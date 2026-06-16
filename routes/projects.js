@@ -120,6 +120,11 @@ routes.get(
   checkPermission("officer-assignment", "project_assignment"),
   projectController.getProjectAssignments
 );
+routes.get(
+  "/user-assignments",
+  checkPermission("officer-assignment", "project_assignment"),
+  projectController.getAssignmentsForUser
+);
 
 // New route for returning incomplete projects by state
 routes.get("/getProjectByState", checkPermission("project-onboarding", "view_projects_onboarding"), projectController.getIncompleteProjectsByState);

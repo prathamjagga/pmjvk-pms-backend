@@ -40,7 +40,7 @@ const changeUserActiveStatusSchema = z.object({
 });
 
 
-const OFFICER_ROLE_NAMES = ["District Officer", "Field Officer"];
+const OFFICER_ROLE_NAMES = ["District Officer", "Field Officer", "State Officer"];
 const validateUserCreateOrUpdate = (schema) => async (req, res, next) => {
   try {
     if(!req?.body?.roleId) return resReqError(res, "Validation Error: roleId is required to create or update users.");

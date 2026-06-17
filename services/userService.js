@@ -30,60 +30,215 @@ const makeForbiddenError = (message) => {
   return err;
 };
 
-const STATE_AGENCY_ROLE_NAME = "State Agency";
-const STATE_AGENCY_ALLOWED_TARGET_ROLES = ["District Officer", "Field Officer"];
+const USER_MANAGEMENT_MODULE_SLUG = "user-management";
 
-const isStateAgencyAllowedTargetRole = (role) => {
-  if (!role) return false;
-
-  return STATE_AGENCY_ALLOWED_TARGET_ROLES.includes(role.name);
-};
-
-const assertStateAgencyCanAssignRole = async (
+const assertUserManagementPermissionMapping = async (
   actorId,
   targetRoleId,
-  existingUserRoleId = null
+  permissionSlug
 ) => {
-  if (!actorId || !targetRoleId) return;
-
-  const actor = await db.users.findByPk(actorId, {
-    attributes: ["Id"],
-    include: [{ model: db.roles, as: "role", attributes: ["name"] }],
-  });
-
-  if (actor?.role?.name !== STATE_AGENCY_ROLE_NAME) return;
-
-  const targetRole = await db.roles.findByPk(targetRoleId, {
-    attributes: ["name"],
-  });
-
-  if (!isStateAgencyAllowedTargetRole(targetRole)) {
-    throw makeForbiddenError(
-      "State Agency users can only create or update District Officer and Field Officer users."
-    );
+  if (!actorId || !targetRoleId) {
+    throw makeForbiddenError("You do not have permission to perform this action.");
   }
 
-  if (existingUserRoleId) {
-    const existingRole = await db.roles.findByPk(existingUserRoleId, {
-      attributes: ["name"],
-    });
+  const actor = await db.users.findByPk(actorId, {
+    attributes: ["roleId"],
+  });
 
-    if (!isStateAgencyAllowedTargetRole(existingRole)) {
-      throw makeForbiddenError(
-        "State Agency users can only update District Officer and Field Officer users."
-      );
-    }
+  if (!actor?.roleId) {
+    throw makeForbiddenError("You do not have permission to perform this action.");
+  }
+
+  const module = await db.appModules.findOne({
+    where: { slug: USER_MANAGEMENT_MODULE_SLUG, isActive: true },
+    attributes: ["Id"],
+  });
+
+  if (!module) {
+    throw makeForbiddenError("You do not have permission to perform this action.");
+  }
+
+  const permission = await db.appPermissions.findOne({
+    where: { slug: permissionSlug, moduleId: module.Id, isActive: true },
+    attributes: ["Id"],
+  });
+
+  if (!permission) {
+    throw makeForbiddenError("You do not have permission to perform this action.");
+  }
+
+  const mapping = await db.permissionMappings.findOne({
+    where: {
+      actorRoleId: actor.roleId,
+      targetRoleId,
+      permissionId: permission.Id,
+    },
+    attributes: ["Id"],
+  });
+
+  if (!mapping) {
+    throw makeForbiddenError(
+      "You do not have permission to perform this action on this user role."
+    );
   }
 };
 
+const getViewableTargetRoleIds = async (actorId) => {
+  if (!actorId) {
+    return [];
+  }
+
+  const actor = await db.users.findByPk(actorId, {
+    attributes: ["roleId"],
+  });
+
+  if (!actor?.roleId) {
+    return [];
+  }
+
+  const module = await db.appModules.findOne({
+    where: { slug: USER_MANAGEMENT_MODULE_SLUG, isActive: true },
+    attributes: ["Id"],
+  });
+
+  if (!module) {
+    return [];
+  }
+
+  const permission = await db.appPermissions.findOne({
+    where: { slug: "view_users", moduleId: module.Id, isActive: true },
+    attributes: ["Id"],
+  });
+
+  if (!permission) {
+    return [];
+  }
+
+  const mappings = await db.permissionMappings.findAll({
+    where: {
+      actorRoleId: actor.roleId,
+      permissionId: permission.Id,
+    },
+    attributes: ["targetRoleId"],
+  });
+
+  return [...new Set(mappings.map((mapping) => mapping.targetRoleId))];
+};
+
+const OFFICER_ROLE_NAMES = ["District Officer", "Field Officer", "State Officer"];
+const STATE_OFFICER_ROLE_NAME = "State Officer";
 const DISTRICT_OFFICER_ROLE_NAME = "District Officer";
-const OFFICER_ROLE_NAMES = ["District Officer", "Field Officer"];
+const FIELD_OFFICER_ROLE_NAME = "Field Officer";
 
 const isOfficerRole = (role) =>
   !!role && OFFICER_ROLE_NAMES.includes(role.name);
 
-const isDistrictOfficerRole = (role) =>
-  role?.name === DISTRICT_OFFICER_ROLE_NAME;
+const getEligibleProjectIds = async ({ stateId, districtId }, transaction) => {
+  const where = {
+    refStatusId: 1,
+    [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }],
+  };
+
+  if (stateId) {
+    where.stateId = stateId;
+  } else if (districtId) {
+    where.districtId = districtId;
+  } else {
+    return [];
+  }
+
+  const projects = await db.projects.findAll({
+    where,
+    attributes: ["Id"],
+    transaction,
+  });
+
+  return projects.map((project) => project.Id);
+};
+
+const getEligibleUnitIdsForProjects = async (projectIds, transaction) => {
+  if (!projectIds.length) {
+    return [];
+  }
+
+  const units = await db.projectUnitDetails.findAll({
+    where: {
+      projectId: { [Op.in]: projectIds },
+      refStatusId: 1,
+      [Op.and]: [
+        { [Op.or]: [{ droppedUnit: null }, { droppedUnit: { [Op.lte]: 0 } }] },
+        { [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }] },
+      ],
+    },
+    attributes: ["Id"],
+    transaction,
+  });
+
+  return units.map((unit) => unit.Id);
+};
+
+const createUserProjectAssignments = async (userId, unitIds, transaction) => {
+  if (!unitIds.length) {
+    return;
+  }
+
+  await db.userProjects.bulkCreate(
+    unitIds.map((unitId) => ({
+      userId,
+      projectId: unitId,
+      status: "ASSIGNED",
+      isActive: true,
+      remarks: null,
+    })),
+    { transaction }
+  );
+};
+
+const deactivateActiveUnitAssignments = async (unitIds, transaction) => {
+  if (!unitIds.length) {
+    return;
+  }
+
+  await db.userProjects.update(
+    { isActive: false },
+    {
+      where: {
+        projectId: { [Op.in]: unitIds },
+        isActive: true,
+      },
+      transaction,
+    }
+  );
+};
+
+const assignOfficerUnitsOnUserCreate = async ({
+  userId,
+  roleName,
+  stateId,
+  districtId,
+  transaction,
+}) => {
+  if (roleName === STATE_OFFICER_ROLE_NAME) {
+    const projectIds = await getEligibleProjectIds({ stateId }, transaction);
+    const unitIds = await getEligibleUnitIdsForProjects(projectIds, transaction);
+    await createUserProjectAssignments(userId, unitIds, transaction);
+    return;
+  }
+
+  if (
+    roleName === DISTRICT_OFFICER_ROLE_NAME ||
+    roleName === FIELD_OFFICER_ROLE_NAME
+  ) {
+    const projectIds = await getEligibleProjectIds({ districtId }, transaction);
+    const unitIds = await getEligibleUnitIdsForProjects(projectIds, transaction);
+
+    if (roleName === FIELD_OFFICER_ROLE_NAME) {
+      await deactivateActiveUnitAssignments(unitIds, transaction);
+    }
+
+    await createUserProjectAssignments(userId, unitIds, transaction);
+  }
+};
 
 const resolveOfficerUsername = (phoneNumber, firstName, lastName) => {
   const phone = normalize(phoneNumber);
@@ -97,92 +252,6 @@ const resolveOfficerUsername = (phoneNumber, firstName, lastName) => {
     .toLowerCase();
 
   return namePart ? `officer_${namePart}` : null;
-};
-
-const eligibleUnitWhereConditions = (extra = {}) => ({
-  ...extra,
-  refStatusId: 1,
-  [Op.and]: [
-    { [Op.or]: [{ droppedUnit: null }, { droppedUnit: { [Op.lte]: 0 } }] },
-    { [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }] },
-  ],
-});
-
-const assignDistrictOfficerToDistrictProjects = async (
-  userId,
-  districtId,
-  transaction = null
-) => {
-  if (!userId || !districtId) {
-    return { createdCount: 0, deactivatedCount: 0 };
-  }
-
-  const eligibleUnits = await db.projectUnitDetails.findAll({
-    where: eligibleUnitWhereConditions({ districtId }),
-    attributes: ["Id"],
-    transaction,
-  });
-
-  const unitIds = eligibleUnits.map((unit) => unit.Id);
-  if (!unitIds.length) {
-    return { createdCount: 0, deactivatedCount: 0 };
-  }
-
-  const existingAssignments = await db.userProjects.findAll({
-    where: {
-      projectId: { [Op.in]: unitIds },
-      isActive: true,
-    },
-    attributes: ["Id"],
-    include: [
-      {
-        model: db.users,
-        attributes: ["Id"],
-        required: true,
-        include: [
-          {
-            model: db.roles,
-            as: "role",
-            attributes: ["name"],
-            required: true,
-          },
-        ],
-      },
-    ],
-    transaction,
-  });
-
-  const assignmentIdsToDeactivate = existingAssignments
-    .filter((row) => row.user?.role?.name === DISTRICT_OFFICER_ROLE_NAME)
-    .map((row) => row.Id);
-
-  if (assignmentIdsToDeactivate.length > 0) {
-    await db.userProjects.update(
-      { isActive: false },
-      {
-        where: { Id: { [Op.in]: assignmentIdsToDeactivate } },
-        transaction,
-      }
-    );
-  }
-
-  if (eligibleUnits.length > 0) {
-    await db.userProjects.bulkCreate(
-      eligibleUnits.map((unit) => ({
-        userId,
-        projectId: unit.Id,
-        status: "ASSIGNED",
-        isActive: true,
-        remarks: null,
-      })),
-      { transaction }
-    );
-  }
-
-  return {
-    createdCount: eligibleUnits.length,
-    deactivatedCount: assignmentIdsToDeactivate.length,
-  };
 };
 
 const encryptUserField = async (value) => {
@@ -298,7 +367,7 @@ class UserService {
       username,
     } = payload;
 
-    await assertStateAgencyCanAssignRole(actorId, roleId);
+    await assertUserManagementPermissionMapping(actorId, roleId, "create_user");
 
     const targetRole = await db.roles.findByPk(roleId, {
       attributes: ["name"],
@@ -383,14 +452,13 @@ class UserService {
         { transaction }
       );
 
-      const role = await db.roles.findByPk(roleId, { transaction });
-      if (isDistrictOfficerRole(role)) {
-        await assignDistrictOfficerToDistrictProjects(
-          user.Id,
-          districtId,
-          transaction
-        );
-      }
+      await assignOfficerUnitsOnUserCreate({
+        userId: user.Id,
+        roleName: targetRole?.name,
+        stateId,
+        districtId,
+        transaction,
+      });
 
       await transaction.commit();
 
@@ -421,7 +489,7 @@ class UserService {
       throw makeValidationError("User not found");
     }
 
-    await assertStateAgencyCanAssignRole(actorId, roleId, user.roleId);
+    await assertUserManagementPermissionMapping(actorId, user.roleId, "edit_user");
 
     const targetRole = await db.roles.findByPk(roleId, {
       attributes: ["name"],
@@ -476,7 +544,6 @@ class UserService {
     }
 
     const fullName = `${firstName || ""} ${lastName || ""}`.trim() || null;
-    const previousRoleId = user.roleId;
 
     const transaction = await db.sequelize.transaction();
 
@@ -505,24 +572,6 @@ class UserService {
       }
 
       await user.save({ transaction });
-
-      const [previousRole, newRole] = await Promise.all([
-        previousRoleId
-          ? db.roles.findByPk(previousRoleId, { transaction })
-          : null,
-        db.roles.findByPk(roleId, { transaction }),
-      ]);
-
-      if (
-        isDistrictOfficerRole(newRole) &&
-        !isDistrictOfficerRole(previousRole)
-      ) {
-        await assignDistrictOfficerToDistrictProjects(
-          user.Id,
-          districtId,
-          transaction
-        );
-      }
 
       await transaction.commit();
 
@@ -574,14 +623,43 @@ class UserService {
     );
   }
 
-  async getAllUsers({ page = 1, size = 10, search, roleId,stateId,districtId}) {
+  async getAllUsers({ page = 1, size = 10, search, roleId, stateId, districtId, actorId }) {
     const { Op } = db.Sequelize;
 
-    const where = {};
+    const limit = parseInt(size, 10) || 10;
+    const currentPage = parseInt(page, 10) || 1;
+    const offset = (currentPage - 1) * limit;
 
-    if (roleId) {
-      where.roleId = roleId;
+    const viewableRoleIds = await getViewableTargetRoleIds(actorId);
+
+    if (!viewableRoleIds.length) {
+      return {
+        data: [],
+        total: 0,
+        totalActiveUsers: 0,
+        page: currentPage,
+        size: limit,
+      };
     }
+
+    let effectiveRoleIds = viewableRoleIds;
+    if (roleId) {
+      if (!viewableRoleIds.includes(roleId)) {
+        return {
+          data: [],
+          total: 0,
+          totalActiveUsers: 0,
+          page: currentPage,
+          size: limit,
+        };
+      }
+      effectiveRoleIds = [roleId];
+    }
+
+    const where = {
+      roleId: { [Op.in]: effectiveRoleIds },
+    };
+
     if (stateId) {
       where.stateId = stateId;
     }
@@ -598,10 +676,6 @@ class UserService {
         { username: { [Op.like]: like } },
       ];
     }
-
-    const limit = parseInt(size, 10) || 10;
-    const currentPage = parseInt(page, 10) || 1;
-    const offset = (currentPage - 1) * limit;
 
     const activeWhere = { ...where, isActive: true };
 
@@ -720,7 +794,6 @@ class UserService {
 const userService = new UserService();
 userService.decryptUserFieldsForResponse = decryptUserFieldsForResponse;
 userService.decryptFieldIfEncrypted = decryptFieldIfEncrypted;
-userService.assignDistrictOfficerToDistrictProjects = assignDistrictOfficerToDistrictProjects;
 
 module.exports = userService;
 

@@ -1,8 +1,59 @@
 "use strict";
 
-const { appModules, appPermissions, rolePermissions, roles, users, Sequelize } = require("../models");
+const { appModules, appPermissions, rolePermissions, roles, users, permissionMappings, Sequelize } = require("../models");
 const { Op } = require("sequelize");
 const utils = require("../utils/generateUniqueId");
+
+const USER_MANAGEMENT_MODULE_SLUG = "user-management";
+const USER_MANAGEMENT_ROLE_LIST_PERMISSIONS = ["view_users", "create_user", "edit_user"];
+
+const getUserManagementTargetRoleIds = async (actorId) => {
+    if (!actorId) {
+        return [];
+    }
+
+    const actor = await users.findByPk(actorId, {
+        attributes: ["roleId"],
+    });
+
+    if (!actor?.roleId) {
+        return [];
+    }
+
+    const module = await appModules.findOne({
+        where: { slug: USER_MANAGEMENT_MODULE_SLUG, isActive: true },
+        attributes: ["Id"],
+    });
+
+    if (!module) {
+        return [];
+    }
+
+    const permissions = await appPermissions.findAll({
+        where: {
+            slug: { [Op.in]: USER_MANAGEMENT_ROLE_LIST_PERMISSIONS },
+            moduleId: module.Id,
+            isActive: true,
+        },
+        attributes: ["Id"],
+    });
+
+    if (!permissions.length) {
+        return [];
+    }
+
+    const permissionIds = permissions.map((permission) => permission.Id);
+
+    const mappings = await permissionMappings.findAll({
+        where: {
+            actorRoleId: actor.roleId,
+            permissionId: { [Op.in]: permissionIds },
+        },
+        attributes: ["targetRoleId"],
+    });
+
+    return [...new Set(mappings.map((mapping) => mapping.targetRoleId))];
+};
 
 /**
  * Get the master configuration of all modules and their available permissions.
@@ -261,10 +312,18 @@ const createPermission = async (data) => {
 };
 
 /**
- * Get all roles.
+ * Get roles the actor can view, create, or edit users for.
  */
-const getAllRoles = async () => {
+const getAllRoles = async (actorId) => {
+    console.log("ACTOR", actorId)
+    const targetRoleIds = await getUserManagementTargetRoleIds(actorId);
+
+    if (!targetRoleIds.length) {
+        return [];
+    }
+
     return await roles.findAll({
+        where: { Id: { [Op.in]: targetRoleIds } },
         order: [["label", "ASC"]],
     });
 };

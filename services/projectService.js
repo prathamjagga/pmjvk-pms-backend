@@ -409,6 +409,28 @@ const APPROVAL_PIPELINE_TEMPLATES = {
 const PROJECT_UNIT_OFFICER_TYPE_VALUES = Object.values(PROJECT_UNIT_OFFICER_TYPES);
 const FIELD_OFFICER_ROLE_NAME = "Field Officer";
 const DISTRICT_OFFICER_ROLE_NAME = "District Officer";
+const FIELD_OFFICER_ASSIGNED_EXISTS_SQL = `
+  EXISTS (
+    SELECT 1
+    FROM "userProjects" up
+    INNER JOIN "users" u ON u."Id" = up."userId"
+    INNER JOIN "roles" r ON r."Id" = u."roleId"
+    INNER JOIN "projectUnitDetails" pud ON up."projectId" = pud."Id"
+    WHERE pud."projectId" = "projects"."Id"
+      AND r."name" = '${FIELD_OFFICER_ROLE_NAME}'
+  )
+`;
+const FIELD_OFFICER_NOT_ASSIGNED_EXISTS_SQL = `
+  NOT EXISTS (
+    SELECT 1
+    FROM "userProjects" up
+    INNER JOIN "users" u ON u."Id" = up."userId"
+    INNER JOIN "roles" r ON r."Id" = u."roleId"
+    INNER JOIN "projectUnitDetails" pud ON up."projectId" = pud."Id"
+    WHERE pud."projectId" = "projects"."Id"
+      AND r."name" = '${FIELD_OFFICER_ROLE_NAME}'
+  )
+`;
 const PROJECT_UNIT_ASSIGN_FILTERS = {
   ALL: "ALL",
   DISTRICT_OFFICER_UNASSIGNED: "DISTRICT_OFFICER_UNASSIGNED",
@@ -604,110 +626,157 @@ const getProjectList = async (
     )
   );
 
+  const baseAndConditions = [...andConditions];
+  const listAndConditions = [...baseAndConditions];
+
   if (fieldOfficerAssigned === "1" || fieldOfficerAssigned === 1) {
-    andConditions.push(
-      db.sequelize.literal(`
-        EXISTS (
-          SELECT 1
-          FROM "userProjects" up
-          INNER JOIN "users" u ON u."Id" = up."userId"
-          INNER JOIN "roles" r ON r."Id" = u."roleId"
-          INNER JOIN "projectUnitDetails" pud on up."projectId" = pud."Id"
-          WHERE pud."projectId" = "projects"."Id"
-            AND r."name" = '${FIELD_OFFICER_ROLE_NAME}'
-        )
-      `)
+    listAndConditions.push(
+      db.sequelize.literal(FIELD_OFFICER_ASSIGNED_EXISTS_SQL)
     );
   } else if (fieldOfficerAssigned === "0" || fieldOfficerAssigned === 0) {
-    andConditions.push(
-      db.sequelize.literal(`
-        NOT EXISTS (
-          SELECT 1
-          FROM "userProjects" up
-          INNER JOIN "users" u ON u."Id" = up."userId"
-          INNER JOIN "roles" r ON r."Id" = u."roleId"
-          INNER JOIN "projectUnitDetails" pud on up."projectId" = pud."Id"
-          WHERE pud."projectId" = "projects"."Id"
-            AND r."name" = '${FIELD_OFFICER_ROLE_NAME}'
-        )
-      `)
+    listAndConditions.push(
+      db.sequelize.literal(FIELD_OFFICER_NOT_ASSIGNED_EXISTS_SQL)
     );
   }
 
+  const buildWhereFromConditions = (conditions) => {
+    const result = { ...where };
+    if (conditions.length > 0) {
+      result[db.Sequelize.Op.and] = conditions;
+    }
+    return result;
+  };
 
-  if (andConditions.length > 0) {
-    where[db.Sequelize.Op.and] = andConditions;
+  const baseWhere = buildWhereFromConditions(baseAndConditions);
+  const listWhere = buildWhereFromConditions(listAndConditions);
+  const fieldOfficerAssignedWhere = buildWhereFromConditions([
+    ...baseAndConditions,
+    db.sequelize.literal(FIELD_OFFICER_ASSIGNED_EXISTS_SQL),
+  ]);
+  const fieldOfficerUnassignedWhere = buildWhereFromConditions([
+    ...baseAndConditions,
+    db.sequelize.literal(FIELD_OFFICER_NOT_ASSIGNED_EXISTS_SQL),
+  ]);
+
+  const listIncludes = [
+    {
+      model: db.districts,
+      as: "district",
+      attributes: ["name"],
+      required: !!stateName,
+      include: [
+        {
+          model: db.states,
+          as: "state",
+          attributes: ["name"],
+          required: !!stateName,
+          where: stateName ? {
+            name: {
+              [db.Sequelize.Op.iLike]: `%${stateName.trim()}%`
+            }
+          } : undefined
+        },
+      ],
+    },
+    {
+      model: db.financialYears,
+      as: "approvalFinancialYear",
+      attributes: ["value"],
+    },
+    {
+      model: db.projectFinancialDetails,
+      as: "financialDetails",
+      attributes: ["centralSupport", "totalCentralUcReceived", "total_billed_amount", "totalProjectCost"],
+      required: false,
+    },
+  ];
+
+  const [
+    { count, rows },
+    matchingProjectRows,
+    fieldOfficerAssignedCount,
+    fieldOfficerUnassignedCount,
+  ] = await Promise.all([
+    projects.findAndCountAll({
+      attributes: [
+        "Id",
+        "projectUniqueId",
+        [
+          db.sequelize.literal(
+            `TRIM(REPLACE(REPLACE(REPLACE("projects"."projectName", '_x000D_', ''), chr(13), ''), chr(10), ' '))`
+          ),
+          "projectName",
+        ],
+        [
+          db.sequelize.literal(
+            `(COALESCE("financialDetails"."centralSupport", 0) - (COALESCE("financialDetails"."totalCentralUcReceived", 0) + COALESCE("financialDetails"."total_billed_amount", 0)))`
+          ),
+          "maxEligibleAmt",
+        ],
+        [
+          db.sequelize.literal(
+            `(SELECT b."name" FROM "projectUnitDetails" pud JOIN "blocks" b ON pud."blockId" = b."Id" WHERE pud."projectId" = "projects"."Id" LIMIT 1)`
+          ),
+          "blockName",
+        ],
+      ],
+      where: listWhere,
+      include: listIncludes,
+      order: [
+        [
+          db.sequelize.literal(
+            `TRIM(REPLACE(REPLACE(REPLACE("projects"."projectName", '_x000D_', ''), chr(13), ''), chr(10), ' '))`
+          ),
+          "ASC",
+        ],
+      ],
+      limit: limitNum,
+      offset,
+      distinct: true,
+      logging: console.log
+    }),
+    projects.findAll({
+      attributes: ["Id", "nUnits"],
+      where: listWhere,
+      include: listIncludes,
+      distinct: true,
+      col: "projects.Id",
+      raw: true,
+    }),
+    projects.findAndCountAll({
+      attributes: ["Id"],
+      where: fieldOfficerAssignedWhere,
+      include: listIncludes,
+      distinct: true,
+    }).then(({ count: assignedCount }) => assignedCount),
+    projects.findAndCountAll({
+      attributes: ["Id"],
+      where: fieldOfficerUnassignedWhere,
+      include: listIncludes,
+      distinct: true,
+    }).then(({ count: unassignedCount }) => unassignedCount),
+  ]);
+
+  const totalUnitCount = matchingProjectRows.reduce(
+    (sum, row) => sum + Number(row.nUnits || 0),
+    0
+  );
+
+  const matchingProjectIds = matchingProjectRows.map((row) => row.Id);
+  let totalDroppedUnits = 0;
+  if (matchingProjectIds.length > 0) {
+    totalDroppedUnits = Number(
+      (await db.projectUnitDetails.sum("droppedUnit", {
+        where: {
+          projectId: { [db.Sequelize.Op.in]: matchingProjectIds },
+          refStatusId: 1,
+          [db.Sequelize.Op.or]: [{ isDeleted: 0 }, { isDeleted: null }],
+        },
+      })) || 0
+    );
   }
 
-  const { count, rows } = await projects.findAndCountAll({
-    attributes: [
-      "Id",
-      "projectUniqueId",
-      [
-        db.sequelize.literal(
-          `TRIM(REPLACE(REPLACE(REPLACE("projects"."projectName", '_x000D_', ''), chr(13), ''), chr(10), ' '))`
-        ),
-        "projectName",
-      ],
-      [
-        db.sequelize.literal(
-          `(COALESCE("financialDetails"."centralSupport", 0) - (COALESCE("financialDetails"."totalCentralUcReceived", 0) + COALESCE("financialDetails"."total_billed_amount", 0)))`
-        ),
-        "maxEligibleAmt",
-      ],
-      [
-        db.sequelize.literal(
-          `(SELECT b."name" FROM "projectUnitDetails" pud JOIN "blocks" b ON pud."blockId" = b."Id" WHERE pud."projectId" = "projects"."Id" LIMIT 1)`
-        ),
-        "blockName",
-      ],
-    ],
-    where,
-    include: [
-      {
-        model: db.districts,
-        as: "district",
-        attributes: ["name"],
-        required: !!stateName,
-        include: [
-          {
-            model: db.states,
-            as: "state",
-            attributes: ["name"],
-            required: !!stateName,
-            where: stateName ? {
-              name: {
-                [db.Sequelize.Op.iLike]: `%${stateName.trim()}%`
-              }
-            } : undefined
-          },
-        ],
-      },
-      {
-        model: db.financialYears,
-        as: "approvalFinancialYear",
-        attributes: ["value"],
-      },
-      {
-        model: db.projectFinancialDetails,
-        as: "financialDetails",
-        attributes: ["centralSupport", "totalCentralUcReceived", "total_billed_amount", "totalProjectCost"],
-        required: false,
-      },
-    ],
-    order: [
-      [
-        db.sequelize.literal(
-          `TRIM(REPLACE(REPLACE(REPLACE("projects"."projectName", '_x000D_', ''), chr(13), ''), chr(10), ' '))`
-        ),
-        "ASC",
-      ],
-    ],
-    limit: limitNum,
-    offset,
-    distinct: true,
-    logging: console.log
-  });
+  const totalEffectiveUnits = Math.max(0, totalUnitCount - totalDroppedUnits);
 
   let assignmentsByProjectId = null;
   if (shouldIncludeAssignments) {
@@ -753,6 +822,11 @@ const getProjectList = async (
     limit: limitNum,
     total: count,
     totalPages: Math.ceil(count / limitNum),
+    totalUnitCount,
+    totalDroppedUnits,
+    totalEffectiveUnits,
+    fieldOfficerAssignedCount,
+    fieldOfficerUnassignedCount,
   };
   await redisService.set(cacheKey, result, 600);
   return result;

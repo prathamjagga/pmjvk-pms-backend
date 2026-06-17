@@ -13,7 +13,7 @@ routes.get("/getProjectByStatus",authMiddleware,mobileController.getProjectsBySt
 routes.get("/getProjectNotVisited",authMiddleware,mobileController.projectsNotVisitedFor3Months);
 routes.get("/getAllAssignedProjects",authMiddleware,mobileController.getAllAssignedProjects);
 routes.get("/getAllAssignedProjects",authMiddleware,mobileController.getAllAssignedProjects);
-routes.post("/uploadMilestoneFiles", getMulterUpload(), mobileController.uploadMilestoneFiles);
+routes.post("/uploadMilestoneFiles", getMulterUpload(), authMiddleware,mobileController.uploadMilestoneFiles);
 routes.post("/updateLatLng", authMiddleware, mobileController.updateLatLng);
 
 module.exports = routes;

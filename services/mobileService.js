@@ -829,17 +829,13 @@ const getAllAssignedProjects = async (
 //     return savedAttachments;
 // }
 
-const uploadMilestoneFiles = async (files, req, res) => {
-  const { projectId, projectStatus, lat, lng, progress, remarks } = req.body;
+const uploadMilestoneFiles = async (files, req) => {
+   const { projectId, projectStatus, lat, lng, progress, remarks } = req.body;
   const userId = req.user?.userId;
-  if (!userId)
-    return resNotFound(res, { message: "User is required" });
 
-  if (!projectId)
-    return resNotFound(res, { message: "projectId is required" });
-
-  if (!files || Object.keys(files).length === 0)
-    return resNotFound(res, { message: "No files uploaded" });
+  if (!userId) throw new Error("User is required");
+  if (!projectId) throw new Error("projectId is required");
+  if (!files || Object.keys(files).length === 0) throw new Error("No files uploaded");
 
   const attachments = [];
 

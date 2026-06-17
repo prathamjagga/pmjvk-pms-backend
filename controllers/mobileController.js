@@ -107,7 +107,7 @@ const uploadMilestoneFiles = async (req, res) => {
     console.log("files------------", files)
 
     // Service handles the logic, controller handles response
-    const savedAttachments = await mobileService.uploadMilestoneFiles(files, req, res);
+    const savedAttachments = await mobileService.uploadMilestoneFiles(files, req);
 
     return resDocCreated(res, {
       message: "Files uploaded successfully",
@@ -115,12 +115,13 @@ const uploadMilestoneFiles = async (req, res) => {
       data: savedAttachments
     });
   } catch (error) {
-    console.error(error);
-    if (error.message === "projectId and milestoneId are required" || error.message === "No files uploaded") {
-      return res.status(400).json({ message: error.message });
-    }
-    return resServerError(res, "Server Error")
+  console.error(error);
+  const badRequest = ["User is required", "projectId is required", "No files uploaded"];
+  if (badRequest.includes(error.message)) {
+    return res.status(400).json({ message: error.message });
   }
+  return resServerError(res, "Server Error");
+}
 };
 
 const updateLatLng = async (req, res) => {

@@ -603,34 +603,39 @@ class UserService {
     const currentPage = parseInt(page, 10) || 1;
     const offset = (currentPage - 1) * limit;
 
-    const { count, rows } = await db.users.findAndCountAll({
-      where,
-      include: [
-        {
-          model: db.roles,
-          as: "role",
-          attributes: ["name"],
-        },
-        {
-          model: db.states,
-          as: "state",
-          attributes: ["name"],
-        },
-        {
-          model: db.districts,
-          as: "district",
-          attributes: ["name"],
-        },
-        {
-          model: db.blocks,
-          as: "block",
-          attributes: ["name"],
-        },
-      ],
-      order: [["createdAt", "DESC"]],
-      limit,
-      offset,
-    });
+    const activeWhere = { ...where, isActive: true };
+
+    const [{ count, rows }, totalActiveUsers] = await Promise.all([
+      db.users.findAndCountAll({
+        where,
+        include: [
+          {
+            model: db.roles,
+            as: "role",
+            attributes: ["name"],
+          },
+          {
+            model: db.states,
+            as: "state",
+            attributes: ["name"],
+          },
+          {
+            model: db.districts,
+            as: "district",
+            attributes: ["name"],
+          },
+          {
+            model: db.blocks,
+            as: "block",
+            attributes: ["name"],
+          },
+        ],
+        order: [["createdAt", "DESC"]],
+        limit,
+        offset,
+      }),
+      db.users.count({ where: activeWhere }),
+    ]);
 
     const data = await Promise.all(
       rows.map(async (user) => ({
@@ -653,6 +658,7 @@ class UserService {
     return {
       data,
       total: count,
+      totalActiveUsers,
       page: currentPage,
       size: limit,
     };

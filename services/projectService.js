@@ -684,6 +684,11 @@ const getProjectList = async (
       attributes: ["value"],
     },
     {
+      model: db.sectors,
+      as: "sector",
+      attributes: ["name"],
+    },
+    {
       model: db.projectFinancialDetails,
       as: "financialDetails",
       attributes: ["centralSupport", "totalCentralUcReceived", "total_billed_amount", "totalProjectCost"],
@@ -807,6 +812,7 @@ const getProjectList = async (
       maxEligibleAmt: project.getDataValue("maxEligibleAmt"),
       totalProjectCost: project.financialDetails?.totalProjectCost || 0,
       utilizationPercentage,
+      sectorName: project?.sector?.name || null,
     };
 
     if (shouldIncludeAssignments) {

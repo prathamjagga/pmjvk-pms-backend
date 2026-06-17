@@ -3978,6 +3978,7 @@ const getPmjvkLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
   const countQuery = `
     SELECT COUNT(pud."Id")::int AS "total"
     FROM "projectUnitDetails" pud
+    INNER JOIN pmjvk_uc_legacy ucl ON ucl.id = pud."pmjvkUcLegacyId"
     WHERE COALESCE(pud."isDeleted", 0) = 0
       AND pud."pmjvkUcLegacyId" IN (${filterQuery})
       -- Filter 1: excludeIay

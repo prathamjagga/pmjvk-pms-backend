@@ -741,7 +741,7 @@ const appendPmjvkYearFilter = (
 };
 
 const PMJVK_APPROVED_REF_STATUS_ID = 1;
-const PMJVK_MIN_UNIT_COST_LAKHS = 5;
+const PMJVK_MIN_UNIT_COST_LAKHS = 20;
 const PMJVK_GREATER_THAN_150_CR_COST = 15000; // lakhs (150 crore)
 
 const getPmjvkApprovedProjectCondition = (alias = "p") =>
@@ -928,7 +928,7 @@ const PMJVK_TEMPORARY_BACKEND_FILTERS = [
       `NOT (COALESCE(${alias}."refSubItemsName", '') = 'Cybergram')`,
   },
   {
-    id: "excludeUnitsWithCostLessThan5Lakh",
+    id: "excludeUnitsWithCostLessThan20Lakh",
     applyOn: "unit",
     condition: (alias) =>
       `COALESCE(${alias}."unitCost", 0) >= ${PMJVK_MIN_UNIT_COST_LAKHS}`,
@@ -3645,10 +3645,31 @@ const getPmjvkLegacyYearwiseUcStatus = async (filters = {}) => {
       SUM(number_of_units) AS "sanctioned",
       SUM(unit_dropped) AS "dropped",
       SUM(number_of_units - unit_dropped) AS "net",
-      SUM(units_completed) AS "completed",
-      SUM(work_in_progress_units) AS "wip",
-      SUM(units_not_started) AS "notStarted",
-      SUM(units_to_be_dropped) AS "tbd",
+      SUM(
+        CASE
+          WHEN project_physical_status = 'Not Complete' AND work_in_progress_units > 0
+          THEN work_in_progress_units
+          ELSE 0
+        END
+      ) AS "wip",
+      SUM(
+        CASE
+          WHEN project_physical_status = 'Not Complete'
+            AND units_completed = 0
+            AND work_in_progress_units = 0
+          THEN units_not_started
+          ELSE 0
+        END
+      ) AS "notStarted",
+      SUM(
+        CASE
+          WHEN project_physical_status = 'Not Complete'
+            AND units_completed = 0
+            AND work_in_progress_units = 0
+          THEN units_to_be_dropped_active
+          ELSE 0
+        END
+      ) AS "tbd",
       SUM(total_cost) AS "totalProjectCost",
       SUM(central_share) AS "totalCentralSupport",
       SUM(state_share) AS "totalStateSupport",
@@ -3666,10 +3687,10 @@ const getPmjvkLegacyYearwiseUcStatus = async (filters = {}) => {
     const sanctioned = Number(row.sanctioned || 0);
     const dropped = Number(row.dropped || 0);
     const net = Number(row.net || 0);
-    const completed = Number(row.completed || 0);
     const wip = Number(row.wip || 0);
     const notStarted = Number(row.notStarted || 0);
     const tbd = Number(row.tbd || 0);
+    const completed = Math.max(0, net - wip - notStarted - tbd);
 
     const totalCentralSupport = Number(row.totalCentralSupport || 0);
     const totalStateSupport = Number(row.totalStateSupport || 0);
@@ -3955,8 +3976,8 @@ const getPmjvkLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
           -- Filter 3: excludeCybergram
           AND (p_excl."refSubItemsName" NOT ILIKE 'Cybergram' OR p_excl."refSubItemsName" IS NULL)
       )
-      -- Filter 4: excludeUnitsWithCostLessThan5Lakh
-      AND (pud."unitCost" = 0 OR pud."unitCost" >= 0.05)
+      -- Filter 4: excludeUnitsWithCostLessThan20Lakh
+      AND (pud."unitCost" = 0 OR pud."unitCost" >= 0.20)
   `;
 
   const listQuery = `
@@ -4029,8 +4050,8 @@ const getPmjvkLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
           -- Filter 3: excludeCybergram
           AND (p_excl."refSubItemsName" NOT ILIKE 'Cybergram' OR p_excl."refSubItemsName" IS NULL)
       )
-      -- Filter 4: excludeUnitsWithCostLessThan5Lakh
-      AND (pud."unitCost" = 0 OR pud."unitCost" >= 0.05)
+      -- Filter 4: excludeUnitsWithCostLessThan20Lakh
+      AND (pud."unitCost" = 0 OR pud."unitCost" >= 0.20)
     ORDER BY pud."createdAt" DESC
     LIMIT :limit OFFSET :offset
   `;
@@ -4594,8 +4615,8 @@ const getPmjvkDashboardProjectUnitsPaginated = async (filters = {}) => {
     )
     -- Filter 3: excludeCybergram
     AND (p."refSubItemsName" NOT ILIKE 'Cybergram' OR p."refSubItemsName" IS NULL)
-    -- Filter 4: excludeUnitsWithCostLessThan5Lakh
-    AND (pud."unitCost" = 0 OR pud."unitCost" >= 0.05)
+    -- Filter 4: excludeUnitsWithCostLessThan20Lakh
+    AND (pud."unitCost" = 0 OR pud."unitCost" >= 0.20)
   `;
 
   const listQuery = `
@@ -4694,8 +4715,8 @@ const getPmjvkDashboardProjectUnitsPaginated = async (filters = {}) => {
     )
     -- Filter 3: excludeCybergram
     AND (p."refSubItemsName" NOT ILIKE 'Cybergram' OR p."refSubItemsName" IS NULL)
-    -- Filter 4: excludeUnitsWithCostLessThan5Lakh
-    AND (pud."unitCost" = 0 OR pud."unitCost" >= 0.05)
+    -- Filter 4: excludeUnitsWithCostLessThan20Lakh
+    AND (pud."unitCost" = 0 OR pud."unitCost" >= 0.20)
 
     ORDER BY pud."createdAt" DESC
 

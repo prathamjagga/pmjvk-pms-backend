@@ -13,6 +13,7 @@ const getPmjvkQueryFilters = (query) => {
     isNigrani,
     greaterThan150Cr,
     specialStatus,
+    amount,
     page,
     size,
   } = query;
@@ -32,6 +33,7 @@ const getPmjvkQueryFilters = (query) => {
     isNigrani,
     greaterThan150Cr,
     specialStatus,
+    amount,
     page,
     size,
   };

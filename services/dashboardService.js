@@ -679,6 +679,24 @@ const shouldApplyPmjvkTemporaryBackendFilters = (filters = {}) =>
 const parseGreaterThan150Cr = (greaterThan150Cr) =>
   String(greaterThan150Cr) === "true";
 
+const parseAmountFilter = (amount) => {
+  if (!hasFilterValue(amount)) return null;
+  const parsedAmount = Number(amount);
+  if (!Number.isFinite(parsedAmount) || parsedAmount < 0) {
+    const error = new Error("Invalid amount filter. Please provide a non-negative number.");
+    error.statusCode = 400;
+    throw error;
+  }
+  return parsedAmount;
+};
+
+const resolveMinProjectCostLakhsFilter = (filters = {}) => {
+  if (hasFilterValue(filters.amountInLakhs)) {
+    return parseAmountFilter(filters.amountInLakhs);
+  }
+  return parseAmountFilter(filters.amount);
+};
+
 const resolveSpecialStatusFilter = async (specialStatus) => {
   if (!hasFilterValue(specialStatus)) return null;
 
@@ -3944,6 +3962,9 @@ const getPmjvkLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
   const page = Math.max(1, parseInt(filters.page, 10) || 1);
   const size = Math.min(100000, Math.max(1, parseInt(filters.size, 10) || 1000));
   const offset = (page - 1) * size;
+  const amountFilter = resolveMinProjectCostLakhsFilter(filters);
+  const minProjectCostLakhs = amountFilter ?? 20;
+  const projectCostCondition = `COALESCE(ucl.total_cost, 0) >= :minProjectCostLakhs`;
 
   const { whereConditions, replacements } = await buildLegacyRawFilters(filters);
   const uclWhereClause = whereConditions.length > 0 ? ` WHERE ${whereConditions.join(" AND ")} ` : "";
@@ -3976,8 +3997,8 @@ const getPmjvkLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
           -- Filter 3: excludeCybergram
           AND (p_excl."refSubItemsName" NOT ILIKE 'Cybergram' OR p_excl."refSubItemsName" IS NULL)
       )
-      -- Filter 4: excludeUnitsWithCostLessThan20Lakh
-      AND (pud."unitCost" = 0 OR pud."unitCost" >= 0.20)
+      -- Filter 4: excludeProjectsWithCostLessThan20Lakh
+      AND ${projectCostCondition}
   `;
 
   const listQuery = `
@@ -4050,17 +4071,18 @@ const getPmjvkLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
           -- Filter 3: excludeCybergram
           AND (p_excl."refSubItemsName" NOT ILIKE 'Cybergram' OR p_excl."refSubItemsName" IS NULL)
       )
-      -- Filter 4: excludeUnitsWithCostLessThan20Lakh
-      AND (pud."unitCost" = 0 OR pud."unitCost" >= 0.20)
+      -- Filter 4: excludeProjectsWithCostLessThan20Lakh
+      AND ${projectCostCondition}
     ORDER BY pud."createdAt" DESC
     LIMIT :limit OFFSET :offset
   `;
 
-  const queryReplacements = { ...replacements, limit: size, offset };
+  const baseReplacements = { ...replacements, minProjectCostLakhs };
+  const queryReplacements = { ...baseReplacements, limit: size, offset };
 
   const [countRows, listResults] = await Promise.all([
     db.sequelize.query(countQuery, {
-      replacements,
+      replacements: baseReplacements,
       type: db.Sequelize.QueryTypes.SELECT,
     }),
     db.sequelize.query(listQuery, {
@@ -4579,6 +4601,9 @@ const getPmjvkDashboardSectorWise = async (filters = {}) => {
 const getPmjvkDashboardProjectUnitsPaginated = async (filters = {}) => {
   const isMsdp = parseIsMsdp(filters.isMsdp);
   const isNigrani = parseIsNigrani(filters.isNigrani);
+  const amountFilter = resolveMinProjectCostLakhsFilter(filters);
+  const minProjectCostLakhs = amountFilter ?? 20;
+  const projectCostCondition = `COALESCE(pfd."totalProjectCost", 0) >= :minProjectCostLakhs`;
   if (isMsdp === false) {
     return getPmjvkLegacyDashboardProjectUnitsPaginated(filters);
   }
@@ -4615,8 +4640,8 @@ const getPmjvkDashboardProjectUnitsPaginated = async (filters = {}) => {
     )
     -- Filter 3: excludeCybergram
     AND (p."refSubItemsName" NOT ILIKE 'Cybergram' OR p."refSubItemsName" IS NULL)
-    -- Filter 4: excludeUnitsWithCostLessThan20Lakh
-    AND (pud."unitCost" = 0 OR pud."unitCost" >= 0.20)
+    -- Filter 4: excludeProjectsWithCostLessThan20Lakh
+    AND ${projectCostCondition}
   `;
 
   const listQuery = `
@@ -4715,19 +4740,20 @@ const getPmjvkDashboardProjectUnitsPaginated = async (filters = {}) => {
     )
     -- Filter 3: excludeCybergram
     AND (p."refSubItemsName" NOT ILIKE 'Cybergram' OR p."refSubItemsName" IS NULL)
-    -- Filter 4: excludeUnitsWithCostLessThan20Lakh
-    AND (pud."unitCost" = 0 OR pud."unitCost" >= 0.20)
+    -- Filter 4: excludeProjectsWithCostLessThan20Lakh
+    AND ${projectCostCondition}
 
     ORDER BY pud."createdAt" DESC
 
     LIMIT :limit OFFSET :offset
   `;
 
-  const queryReplacements = { ...replacements, limit: size, offset };
+  const baseReplacements = { ...replacements, minProjectCostLakhs };
+  const queryReplacements = { ...baseReplacements, limit: size, offset };
 
   const [countRows, listResults] = await Promise.all([
     db.sequelize.query(countQuery, {
-      replacements,
+      replacements: baseReplacements,
       type: db.Sequelize.QueryTypes.SELECT,
       
     }),

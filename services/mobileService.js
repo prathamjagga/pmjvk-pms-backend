@@ -831,6 +831,7 @@ const getAllAssignedProjects = async (
 
 const uploadMilestoneFiles = async (files, req) => {
    const { projectId, projectStatus, lat, lng, progress, remarks } = req.body;
+   console.log("user00----------",req?.user);
   const userId = req.user?.userId;
 
   if (!userId) throw new Error("User is required");

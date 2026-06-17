@@ -368,5 +368,31 @@ router.get("/states", verifyServiceKey, async (req, res) => {
   }
 });
 
+// Route: POST /api/internal/cache/invalidate
+// Clears dashboard and project caches after direct DB updates or bulk imports
+router.post("/cache/invalidate", verifyServiceKey, async (req, res) => {
+  try {
+    const { invalidateDashboardCache, invalidateProjectCaches } = require("../utils/cacheInvalidation");
+    const { projectId, scope = "all" } = req.body || {};
+
+    if (scope === "dashboard") {
+      await invalidateDashboardCache();
+    } else {
+      await invalidateProjectCaches(projectId || null);
+    }
+
+    return res.status(200).json({
+      status: "success",
+      message: "Cache invalidated",
+    });
+  } catch (error) {
+    console.error("Internal API /cache/invalidate Error:", error.message);
+    return res.status(500).json({
+      status: "error",
+      message: "Failed to invalidate cache",
+    });
+  }
+});
+
 module.exports = router;
 

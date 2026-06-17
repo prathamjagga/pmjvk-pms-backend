@@ -3,26 +3,9 @@ const projects = db.projects;
 const { generateProjectUniqueId } = require("../utils/projectUniqueId");
 const { genrateUUI } = require("../utils/generateUniqueId");
 const redisService = require("../utils/redisService");
+const { invalidateProjectCaches } = require("../utils/cacheInvalidation");
 
-async function invalidateProjectCache(projectId) {
-  try {
-    if (projectId) {
-      await redisService.del(`pms:project:detail:${projectId}`);
-      await redisService.del(`pms:project:financial_info:${projectId}`);
-      await redisService.del(`fms:project:${projectId}`);
-      await redisService.delPattern(`fms:project_voucher:${projectId}`);
-    }
-    await redisService.delPattern("pms:project:list:*");
-    await redisService.delPattern("pms:project:listv2:*");
-    await redisService.delPattern("pms:project:incomplete:*");
-    await redisService.delPattern("pms:project:all:*");
-    await redisService.delPattern("fms:project:*");
-    await redisService.delPattern("fms:project_voucher:*");
-    await redisService.delPattern("pms:dashboard:*");
-  } catch (err) {
-    console.error("Failed to invalidate project cache:", err.message);
-  }
-}
+const invalidateProjectCache = invalidateProjectCaches;
 
 async function getSimilarStateIds(stateId) {
   if (!stateId) return [];
@@ -2246,6 +2229,7 @@ const submitProject = async (projectId, actorId, remarks) => {
     });
 
     await transaction.commit();
+    await invalidateProjectCache(projectId);
 
     return {
       Id: projectId,
@@ -2341,6 +2325,10 @@ const approveOrRejectProject = async (
     transaction,
   });
 
+  if (!transaction) {
+    await invalidateProjectCache(projectId);
+  }
+
   return {
     Id: projectId,
     currentLevelIndex: levelIndex,
@@ -2370,6 +2358,7 @@ const sendForFinancialPlanning = async (projectId, actorId, remarks) => {
     );
 
     await transaction.commit();
+    await invalidateProjectCache(projectId);
 
     return {
       ...approveResult,
@@ -2443,6 +2432,8 @@ const saveFinancialPlanning = async (payload, actorId) => {
     },
     { where: { Id: financialDetails.Id } }
   );
+
+  await invalidateProjectCache(projectId);
 
   return {
     projectId,
@@ -2645,6 +2636,7 @@ const submitProjectBatch = async (payload, actorId) => {
     );
 
     await transaction.commit();
+    await Promise.all(projectIds.map((id) => invalidateProjectCache(id)));
 
     return {
       Id: batch.Id,

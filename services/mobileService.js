@@ -8,6 +8,7 @@ const {
 } = require("../utils/crypto");
 const userService = require("./userService");
 const path = require("path");
+const { invalidateProjectCaches } = require("../utils/cacheInvalidation");
 
 // const getDashboardData = async (req,userId) => {
 
@@ -956,6 +957,8 @@ const uploadMilestoneFiles = async (files, req) => {
   );
 }
 
+  await invalidateProjectCaches();
+
   return savedAttachments;
 };
 
@@ -970,6 +973,7 @@ const updateProposalLatLng = async (body, res) => {
   if (!project) return resErrorOccured(res, { message: "Project not found" });
 
   await project.update({ lat, lng });
+  await invalidateProjectCaches();
 
   return { success: true }; // ← flag
 };

@@ -36,6 +36,13 @@ Object.keys(db).forEach((modelName) => {
     db[modelName].associate(db);
   }
 });
+
+const {
+  registerDashboardCacheHooks,
+  registerSequelizeMutationHook,
+} = require("../utils/cacheInvalidation");
+registerDashboardCacheHooks(db);
+registerSequelizeMutationHook(sequelize);
 sequelize.authenticate()
   .then(() => console.log('DB connected'))
   .catch(err => {

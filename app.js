@@ -3,12 +3,20 @@ let db = require("./models");
 let routes = require("./routes");
 const express = require("express");
 const { initRedis } = require("./utils/redisService");
+const { startDbCacheListener } = require("./utils/dbCacheListener");
 
 // Initialize Redis Cache connection — stored so warm-up can await it
 const redisReady = initRedis().catch(err => {
   console.warn("Redis initialization failed:", err.message);
   return null;
 });
+
+const dbCacheListenerReady = redisReady
+  .then(() => startDbCacheListener())
+  .catch((err) => {
+    console.warn("DB cache listener initialization failed:", err.message);
+    return null;
+  });
 
 const app = express();
 const cors = require("cors");

@@ -54,6 +54,13 @@ const decryptOfficerUserForResponse = async (officer) => {
 
   const decrypted = { ...officer };
 
+  decrypted.firstName = await userService.decryptFieldIfEncrypted(
+    decrypted.firstName
+  );
+  decrypted.lastName = await userService.decryptFieldIfEncrypted(
+    decrypted.lastName
+  );
+  decrypted.name = await userService.decryptFieldIfEncrypted(decrypted.name);
   decrypted.email = await userService.decryptFieldIfEncrypted(decrypted.email);
   decrypted.phoneNumber = await userService.decryptFieldIfEncrypted(
     decrypted.phoneNumber
@@ -421,6 +428,16 @@ const FIELD_OFFICER_ROLE_NAME = "Field Officer";
 const DISTRICT_OFFICER_ROLE_NAME = "District Officer";
 const STATE_OFFICER_ROLE_NAME = "State Officer";
 const STATE_AGENCY_ROLE_NAME = "State Agency";
+const NIGRANI_OFFICER_ROLE_ORDER = [
+  STATE_OFFICER_ROLE_NAME,
+  DISTRICT_OFFICER_ROLE_NAME,
+  FIELD_OFFICER_ROLE_NAME,
+];
+const NIGRANI_OFFICER_ROLE_NAME_SET = new Set(NIGRANI_OFFICER_ROLE_ORDER);
+const PROJECT_UNIT_OFFICER_TYPE_TO_ROLE = {
+  [PROJECT_UNIT_OFFICER_TYPES.DISTRICT_OFFICER]: DISTRICT_OFFICER_ROLE_NAME,
+  [PROJECT_UNIT_OFFICER_TYPES.FIELD_OFFICER]: FIELD_OFFICER_ROLE_NAME,
+};
 const ROLE_BASED_LISTING_STATE_ROLES = [STATE_AGENCY_ROLE_NAME, STATE_OFFICER_ROLE_NAME];
 const ROLE_BASED_LISTING_DISTRICT_ROLES = [DISTRICT_OFFICER_ROLE_NAME, FIELD_OFFICER_ROLE_NAME];
 
@@ -4388,14 +4405,384 @@ const UNIT_IMAGE_ATTACHMENT_TYPES = [
   "image",
 ];
 
+const NIGRANI_IMAGE_ENTITY_TYPES = ["PROJECT_UNIT_IMAGE", "image"];
+
 const isUnitImageAttachment = (attachment) => {
   if (!attachment) return false;
-  if (attachment.entityType === "PROJECT_UNIT_IMAGE") return true;
+  if (NIGRANI_IMAGE_ENTITY_TYPES.includes(attachment.entityType)) {
+    const type = String(attachment.attachmentType || "").toLowerCase();
+    return type === "image" || type === "";
+  }
   const type = String(attachment.attachmentType || "").toLowerCase();
   return UNIT_IMAGE_ATTACHMENT_TYPES.some(
     (imageType) => imageType.toLowerCase() === type
   );
 };
+
+const unitImageAttachmentWhereClause = () => ({
+  [Op.or]: [
+    { entityType: { [Op.in]: NIGRANI_IMAGE_ENTITY_TYPES } },
+    { attachmentType: { [Op.in]: UNIT_IMAGE_ATTACHMENT_TYPES } },
+  ],
+});
+
+const buildUnitEntityIdLookup = (units) => {
+  const entityIdToUnitId = new Map();
+  const entityIds = new Set();
+
+  for (const unit of units) {
+    entityIdToUnitId.set(unit.Id, unit.Id);
+    entityIds.add(unit.Id);
+    if (unit.unitCode) {
+      entityIdToUnitId.set(unit.unitCode, unit.Id);
+      entityIds.add(unit.unitCode);
+    }
+    if (unit.unitId) {
+      entityIdToUnitId.set(unit.unitId, unit.Id);
+      entityIds.add(unit.unitId);
+    }
+  }
+
+  return { entityIdToUnitId, entityIds: [...entityIds] };
+};
+
+const resolveUnitIdsForNigraniAttachment = (
+  attachment,
+  units,
+  projectUniqueId,
+  entityIdToUnitId
+) => {
+  const plain =
+    attachment?.get ? attachment.get({ plain: true }) : attachment;
+  if (!plain) return [];
+
+  const fromEntity = entityIdToUnitId.get(plain.entityId);
+  if (fromEntity) return [fromEntity];
+
+  const path = String(plain.path || "");
+  if (!path || !projectUniqueId || !path.includes(projectUniqueId)) {
+    return [];
+  }
+
+  for (const unit of units) {
+    const suffix = unit.unitCode?.includes("/")
+      ? unit.unitCode.split("/").slice(1).join("/")
+      : null;
+    if (!suffix) continue;
+
+    const unitMarker = `${projectUniqueId}/${suffix}`;
+    if (
+      path.includes(unitMarker) ||
+      path.includes(`${projectUniqueId}%2F${suffix}`)
+    ) {
+      return [unit.Id];
+    }
+  }
+
+  if (units.length === 1) return [units[0].Id];
+
+  const isProjectLevelNigraniPath =
+    /\/Image\//i.test(path) ||
+    (plain.entityType === "image" && plain.attachmentType === "image") ||
+    plain.entityType === "PROJECT_UNIT_IMAGE";
+
+  if (isProjectLevelNigraniPath) {
+    return units.map((unit) => unit.Id);
+  }
+
+  return [];
+};
+
+const fetchUnitImageAttachmentsForProject = async ({
+  units,
+  projectUniqueId,
+  entityIdToUnitId,
+  entityIds,
+}) => {
+  if (!entityIds.length) return new Map();
+
+  const whereClauses = [
+    {
+      entityId: { [Op.in]: entityIds },
+      ...unitImageAttachmentWhereClause(),
+    },
+  ];
+
+  if (projectUniqueId) {
+    whereClauses.push({
+      path: { [Op.iLike]: `%${projectUniqueId}%` },
+      ...unitImageAttachmentWhereClause(),
+    });
+  }
+
+  const rows = await db.attachments.findAll({
+    where: { [Op.or]: whereClauses },
+    attributes: [
+      "Id",
+      "entityId",
+      "entityType",
+      "attachmentType",
+      "name",
+      "path",
+      "createdBy",
+      "updatedBy",
+      "createdAt",
+      "updatedAt",
+    ],
+    order: [["createdAt", "DESC"], ["name", "ASC"]],
+  });
+
+  const seen = new Set();
+  const attachmentsByUnitId = new Map();
+
+  for (const row of rows) {
+    const plain = row.get ? row.get({ plain: true }) : row;
+    if (!isUnitImageAttachment(plain)) continue;
+    if (seen.has(plain.Id)) continue;
+    seen.add(plain.Id);
+
+    const resolvedUnitIds = resolveUnitIdsForNigraniAttachment(
+      plain,
+      units,
+      projectUniqueId,
+      entityIdToUnitId
+    );
+    if (resolvedUnitIds.length === 0) continue;
+
+    for (const unitId of resolvedUnitIds) {
+      const list = attachmentsByUnitId.get(unitId) || [];
+      list.push(plain);
+      attachmentsByUnitId.set(unitId, list);
+    }
+  }
+
+  return attachmentsByUnitId;
+};
+
+const collectUnitIdsFromNigraniAttachments = async (
+  units,
+  projectUniqueId,
+  entityIdToUnitId,
+  entityIds
+) => {
+  const unitIds = new Set();
+  const indexed = await fetchUnitImageAttachmentsForProject({
+    units,
+    projectUniqueId,
+    entityIdToUnitId,
+    entityIds,
+  });
+
+  for (const resolvedUnitId of indexed.keys()) {
+    unitIds.add(resolvedUnitId);
+  }
+
+  return unitIds;
+};
+
+const emptyOfficerHierarchy = () => ({
+  stateOfficers: [],
+  districtOfficers: [],
+  fieldOfficers: [],
+});
+
+const resolveOfficerRoleName = (roleName, officerType = null) => {
+  const normalizedRole = String(roleName || "").trim();
+  if (normalizedRole) {
+    const matchedRole = NIGRANI_OFFICER_ROLE_ORDER.find(
+      (knownRole) => knownRole.toLowerCase() === normalizedRole.toLowerCase()
+    );
+    if (matchedRole) return matchedRole;
+  }
+
+  if (officerType && PROJECT_UNIT_OFFICER_TYPE_TO_ROLE[officerType]) {
+    return PROJECT_UNIT_OFFICER_TYPE_TO_ROLE[officerType];
+  }
+
+  return null;
+};
+
+const ACTIVE_USER_PROJECT_WHERE = {
+  [Op.or]: [{ isActive: true }, { isActive: null }],
+};
+
+const mapUserProjectToOfficerEntry = (assignment, scope) => {
+  const plain = assignment?.get ? assignment.get({ plain: true }) : assignment;
+  const roleName = resolveOfficerRoleName(plain.user?.role?.name);
+  if (!roleName) return null;
+
+  return {
+    source: "userProjects",
+    scope,
+    assignmentId: plain.Id,
+    userId: plain.userId,
+    projectId: plain.projectId,
+    status: plain.status,
+    remarks: plain.remarks,
+    createdAt: plain.createdAt,
+    updatedAt: plain.updatedAt,
+    roleName,
+    user: plain.user || null,
+  };
+};
+
+const mapProjectUnitOfficerToOfficerEntry = (officer) => {
+  const plain = officer?.get ? officer.get({ plain: true }) : officer;
+  const roleName = resolveOfficerRoleName(null, plain.officerType);
+  if (!roleName) return null;
+
+  return {
+    source: "projectUnitOfficers",
+    scope: "unit",
+    assignmentId: plain.Id,
+    userId: plain.officerId,
+    projectUnitId: plain.projectUnitId,
+    status: plain.isActive ? "ASSIGNED" : "INACTIVE",
+    remarks: plain.remarks,
+    createdAt: plain.createdAt,
+    updatedAt: plain.updatedAt,
+    roleName,
+    officerType: plain.officerType,
+    user: plain.officer || null,
+  };
+};
+
+const dedupeOfficerEntries = (entries) => {
+  const seen = new Set();
+  const deduped = [];
+
+  for (const entry of entries) {
+    if (!entry) continue;
+    const key = `${entry.roleName}:${entry.userId}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    deduped.push(entry);
+  }
+
+  return deduped;
+};
+
+const buildOfficerHierarchyForUnit = ({
+  projectLevelAssignments = [],
+  unitLevelAssignments = [],
+  projectUnitOfficers = [],
+  attachmentUploaders = [],
+}) => {
+  const entries = dedupeOfficerEntries([
+    ...projectLevelAssignments
+      .map((assignment) => mapUserProjectToOfficerEntry(assignment, "project"))
+      .filter(Boolean),
+    ...unitLevelAssignments
+      .map((assignment) => mapUserProjectToOfficerEntry(assignment, "unit"))
+      .filter(Boolean),
+    ...projectUnitOfficers
+      .map((officer) => mapProjectUnitOfficerToOfficerEntry(officer))
+      .filter(Boolean),
+    ...attachmentUploaders,
+  ]);
+
+  const officerHierarchy = emptyOfficerHierarchy();
+
+  for (const entry of entries) {
+    if (entry.roleName === STATE_OFFICER_ROLE_NAME) {
+      officerHierarchy.stateOfficers.push(entry);
+    } else if (entry.roleName === DISTRICT_OFFICER_ROLE_NAME) {
+      officerHierarchy.districtOfficers.push(entry);
+    } else if (entry.roleName === FIELD_OFFICER_ROLE_NAME) {
+      officerHierarchy.fieldOfficers.push(entry);
+    }
+  }
+
+  const officers = [
+    ...officerHierarchy.stateOfficers,
+    ...officerHierarchy.districtOfficers,
+    ...officerHierarchy.fieldOfficers,
+  ];
+
+  return { officerHierarchy, officers };
+};
+
+const buildAssignedUsersFromOfficers = (officers, unitId) =>
+  officers.map((officer) => ({
+    Id: officer.assignmentId || null,
+    userId: officer.userId,
+    projectId: unitId,
+    status: officer.status || "ASSIGNED",
+    remarks: officer.remarks || null,
+    createdAt: officer.createdAt || null,
+    updatedAt: officer.updatedAt || null,
+    roleName: officer.roleName,
+    source: officer.source,
+    scope: officer.scope || "unit",
+    user: officer.user || null,
+  }));
+
+const buildAttachmentUploaderOfficers = (attachments, usersById) => {
+  const uploaders = new Map();
+
+  for (const attachment of attachments) {
+    if (!attachment?.createdBy || uploaders.has(attachment.createdBy)) continue;
+
+    const user = usersById.get(attachment.createdBy);
+    if (!user) continue;
+
+    const roleName =
+      resolveOfficerRoleName(user.role?.name) || FIELD_OFFICER_ROLE_NAME;
+
+    uploaders.set(attachment.createdBy, {
+      source: "attachments",
+      scope: "unit",
+      assignmentId: null,
+      userId: attachment.createdBy,
+      status: "ASSIGNED",
+      remarks: null,
+      createdAt: attachment.createdAt || null,
+      updatedAt: attachment.updatedAt || null,
+      roleName,
+      user,
+    });
+  }
+
+  return [...uploaders.values()];
+};
+
+const splitUserProjectsByScope = (rows, projectId, unitIds) => {
+  const unitIdSet = new Set(unitIds);
+  const projectLevelAssignments = [];
+  const unitLevelByUnitId = new Map();
+
+  for (const row of rows) {
+    const plain = row.get ? row.get({ plain: true }) : row;
+    if (plain.projectId === projectId) {
+      projectLevelAssignments.push(row);
+      continue;
+    }
+    if (!unitIdSet.has(plain.projectId)) continue;
+
+    const list = unitLevelByUnitId.get(plain.projectId) || [];
+    list.push(row);
+    unitLevelByUnitId.set(plain.projectId, list);
+  }
+
+  return { projectLevelAssignments, unitLevelByUnitId };
+};
+
+const USER_PROJECT_OFFICER_INCLUDE = [
+  {
+    model: db.users,
+    attributes: [
+      "Id",
+      "firstName",
+      "lastName",
+      "name",
+      "username",
+      "email",
+      "phoneNumber",
+      "designation",
+    ],
+    include: [{ model: db.roles, as: "role", attributes: ["name", "label"] }],
+  },
+];
 
 const UNIT_WORK_STATUS_LABELS = {
   Completed: "Completed",
@@ -4406,17 +4793,25 @@ const UNIT_WORK_STATUS_LABELS = {
 const formatUnitWorkStatusLabel = (statusKey) =>
   UNIT_WORK_STATUS_LABELS[statusKey] || statusKey;
 
-const resolveUnitWorkStatusKey = (unit) => {
+const resolveUnitWorkStatusKey = (unit, project = null) => {
   const completed = Number(unit.noOfUnitsCompleted || 0);
   const wip = Number(unit.noOfUnitsWorkInProgress || 0);
 
   if (completed > 0) return "Completed";
   if (wip > 0) return "WIP";
+
+  if (project && completed === 0 && wip === 0) {
+    const projectCompleted = Number(project.unitsCompleted || 0);
+    const projectWip = Number(project.workInProgressUnits || 0);
+    if (projectCompleted > 0) return "Completed";
+    if (projectWip > 0) return "WIP";
+  }
+
   return "NotStarted";
 };
 
-const resolveUnitWorkStatus = (unit) =>
-  formatUnitWorkStatusLabel(resolveUnitWorkStatusKey(unit));
+const resolveUnitWorkStatus = (unit, project = null) =>
+  formatUnitWorkStatusLabel(resolveUnitWorkStatusKey(unit, project));
 
 const resolveProjectWorkStatusKey = (project) => {
   const completed = Number(project?.unitsCompleted || 0);
@@ -4434,8 +4829,8 @@ const resolveProjectWorkStatus = (project) => {
   return statusKey ? formatUnitWorkStatusLabel(statusKey) : null;
 };
 
-const enrichUnitWorkStatus = (unit) => {
-  unit.status = resolveUnitWorkStatus(unit);
+const enrichUnitWorkStatus = (unit, project = null) => {
+  unit.status = resolveUnitWorkStatus(unit, project);
   return unit;
 };
 
@@ -4458,12 +4853,12 @@ const emptyGroupedUnitsByStatus = () => ({
   Completed: { Units: [] },
 });
 
-const groupUnitsByWorkStatus = (units) => {
+const groupUnitsByWorkStatus = (units, project = null) => {
   const grouped = emptyGroupedUnitsByStatus();
 
   for (const unit of units) {
-    enrichUnitWorkStatus(unit);
-    const statusKey = resolveUnitWorkStatusKey(unit);
+    enrichUnitWorkStatus(unit, project);
+    const statusKey = resolveUnitWorkStatusKey(unit, project);
     grouped[statusKey].Units.push(unit);
   }
 
@@ -4521,7 +4916,7 @@ const resolveProjectIdsForAttachmentUsersSearch = async ({
   if (trimmedSearch) {
     const exactMatch = await projects.findOne({
       where: {
-        projectUniqueId: trimmedSearch,
+        projectUniqueId: { [Op.iLike]: trimmedSearch },
         ...stateFilter,
       },
       attributes: ["Id"],
@@ -4531,27 +4926,42 @@ const resolveProjectIdsForAttachmentUsersSearch = async ({
     }
 
     const searchPattern = `%${trimmedSearch}%`;
+    const searchWhere =
+      trimmedSearch.length < 4
+        ? {
+            ...stateFilter,
+            projectName: { [Op.iLike]: searchPattern },
+          }
+        : {
+            ...stateFilter,
+            [Op.or]: [
+              { projectName: { [Op.iLike]: searchPattern } },
+              { projectUniqueId: { [Op.iLike]: searchPattern } },
+              {
+                "$unitDetails.titleOrProjectName$": {
+                  [Op.iLike]: searchPattern,
+                },
+              },
+            ],
+          };
+
     const projectRows = await projects.findAll({
-      where: {
-        ...stateFilter,
-        [Op.or]: [
-          { projectName: { [Op.iLike]: searchPattern } },
-          { projectUniqueId: { [Op.iLike]: searchPattern } },
-          { "$unitDetails.titleOrProjectName$": { [Op.iLike]: searchPattern } },
-        ],
-      },
+      where: searchWhere,
       attributes: ["Id"],
-      include: [
-        {
-          model: db.projectUnitDetails,
-          as: "unitDetails",
-          attributes: [],
-          required: false,
-          where: { [Op.or]: [{ isDeleted: 0 }, { isDeleted: null }] },
-        },
-      ],
+      include:
+        trimmedSearch.length < 4
+          ? []
+          : [
+              {
+                model: db.projectUnitDetails,
+                as: "unitDetails",
+                attributes: [],
+                required: false,
+                where: { [Op.or]: [{ isDeleted: 0 }, { isDeleted: null }] },
+              },
+            ],
       order: [["createdAt", "DESC"]],
-      limit: 50,
+      limit: 1,
       distinct: true,
       subQuery: false,
     });
@@ -4563,7 +4973,7 @@ const resolveProjectIdsForAttachmentUsersSearch = async ({
     where: stateFilter,
     attributes: ["Id"],
     order: [["createdAt", "DESC"]],
-    limit: 50,
+    limit: 1,
   });
 
   return { projectIds: projectRows.map((row) => row.Id) };
@@ -4603,55 +5013,65 @@ const getAttachmentUsersUnitSelection = async (
     return { unitIds: allUnits.map((unit) => unit.Id) };
   }
 
-  const entityIdToUnitId = new Map();
-  const allEntityIds = new Set();
-
-  for (const unit of allUnits) {
-    entityIdToUnitId.set(unit.Id, unit.Id);
-    allEntityIds.add(unit.Id);
-    if (unit.unitCode) {
-      entityIdToUnitId.set(unit.unitCode, unit.Id);
-      allEntityIds.add(unit.unitCode);
-    }
-    if (unit.unitId) {
-      entityIdToUnitId.set(unit.unitId, unit.Id);
-      allEntityIds.add(unit.unitId);
-    }
-  }
-
   const unitIds = allUnits.map((unit) => unit.Id);
+  const { entityIdToUnitId, entityIds } = buildUnitEntityIdLookup(allUnits);
 
-  const [attachmentRows, userProjectRows, officerRows] = await Promise.all([
-    db.attachments.findAll({
-      where: {
-        entityId: { [Op.in]: [...allEntityIds] },
-        [Op.or]: [
-          { entityType: "PROJECT_UNIT_IMAGE" },
-          { attachmentType: { [Op.in]: UNIT_IMAGE_ATTACHMENT_TYPES } },
+  const projectRow = await projects.findByPk(projectId, {
+    attributes: ["projectUniqueId"],
+    raw: true,
+  });
+
+  const [unitsWithAttachmentsFromLookup, userProjectRows, officerRows] =
+    await Promise.all([
+      collectUnitIdsFromNigraniAttachments(
+        allUnits,
+        projectRow?.projectUniqueId,
+        entityIdToUnitId,
+        entityIds
+      ),
+      db.userProjects.findAll({
+        where: {
+          [Op.or]: [
+            { projectId: { [Op.in]: unitIds } },
+            { projectId },
+          ],
+          ...ACTIVE_USER_PROJECT_WHERE,
+        },
+        attributes: ["projectId"],
+        include: [
+          {
+            model: db.users,
+            attributes: [],
+            include: [{ model: db.roles, as: "role", attributes: ["name"] }],
+          },
         ],
-      },
-      attributes: ["entityId"],
-      raw: true,
-    }),
-    db.userProjects.findAll({
-      where: { projectId: { [Op.in]: unitIds } },
-      attributes: ["projectId"],
-      raw: true,
-    }),
-    db.projectUnitOfficers.findAll({
-      where: { projectUnitId: { [Op.in]: unitIds }, isActive: true },
-      attributes: ["projectUnitId"],
-      raw: true,
-    }),
-  ]);
+      }),
+      db.projectUnitOfficers.findAll({
+        where: { projectUnitId: { [Op.in]: unitIds }, isActive: true },
+        attributes: ["projectUnitId"],
+        raw: true,
+      }),
+    ]);
 
-  const unitsWithAttachments = new Set();
-  for (const row of attachmentRows) {
-    const resolvedUnitId = entityIdToUnitId.get(row.entityId);
-    if (resolvedUnitId) unitsWithAttachments.add(resolvedUnitId);
-  }
+  const hasProjectLevelNigraniOfficer = userProjectRows.some((row) => {
+    const plain = row.get ? row.get({ plain: true }) : row;
+    return (
+      plain.projectId === projectId &&
+      resolveOfficerRoleName(plain.user?.role?.name)
+    );
+  });
 
-  const unitsWithUsers = new Set(userProjectRows.map((row) => row.projectId));
+  const unitsWithUsers = new Set(
+    userProjectRows
+      .filter((row) => {
+        const plain = row.get ? row.get({ plain: true }) : row;
+        return (
+          unitIds.includes(plain.projectId) &&
+          resolveOfficerRoleName(plain.user?.role?.name)
+        );
+      })
+      .map((row) => row.projectId)
+  );
   const unitsWithOfficers = new Set(
     officerRows.map((row) => row.projectUnitId)
   );
@@ -4659,9 +5079,10 @@ const getAttachmentUsersUnitSelection = async (
   const selectedUnitIds = allUnits
     .filter(
       (unit) =>
-        unitsWithAttachments.has(unit.Id) ||
+        unitsWithAttachmentsFromLookup.has(unit.Id) ||
         unitsWithUsers.has(unit.Id) ||
-        unitsWithOfficers.has(unit.Id)
+        unitsWithOfficers.has(unit.Id) ||
+        hasProjectLevelNigraniOfficer
     )
     .map((unit) => unit.Id);
 
@@ -4719,79 +5140,71 @@ const buildProjectUnitAttachmentUsersPayload = async (projectId, options = {}) =
     .filter(Boolean);
 
   const unitIds = orderedUnitRecords.map((unit) => unit.Id);
-  const entityIdToUnitId = new Map();
+  const { entityIdToUnitId, entityIds } =
+    buildUnitEntityIdLookup(orderedUnitRecords);
 
-  for (const unit of orderedUnitRecords) {
-    entityIdToUnitId.set(unit.Id, unit.Id);
-    if (unit.unitCode) entityIdToUnitId.set(unit.unitCode, unit.Id);
-    if (unit.unitId) entityIdToUnitId.set(unit.unitId, unit.Id);
+  const attachmentsByUnitId = await fetchUnitImageAttachmentsForProject({
+    units: orderedUnitRecords,
+    projectUniqueId: plainProject.projectUniqueId,
+    entityIdToUnitId,
+    entityIds,
+  });
+
+  const attachmentCreatorIds = new Set();
+  for (const attachmentList of attachmentsByUnitId.values()) {
+    for (const attachment of attachmentList) {
+      if (attachment?.createdBy) attachmentCreatorIds.add(attachment.createdBy);
+    }
   }
 
-  const attachmentRows = unitIds.length
-    ? await db.attachments.findAll({
-        where: {
-          entityId: [...entityIdToUnitId.keys()],
-          [Op.or]: [
-            { entityType: "PROJECT_UNIT_IMAGE" },
-            {
-              attachmentType: {
-                [Op.in]: UNIT_IMAGE_ATTACHMENT_TYPES,
-              },
-            },
-          ],
-        },
+  const attachmentCreatorUsers = attachmentCreatorIds.size
+    ? await db.users.findAll({
+        where: { Id: [...attachmentCreatorIds] },
         attributes: [
           "Id",
-          "entityId",
-          "entityType",
-          "attachmentType",
+          "firstName",
+          "lastName",
           "name",
-          "path",
-          "createdBy",
-          "updatedBy",
-          "createdAt",
-          "updatedAt",
+          "username",
+          "email",
+          "phoneNumber",
+          "designation",
         ],
-        order: [["createdAt", "DESC"], ["name", "ASC"]],
+        include: [{ model: db.roles, as: "role", attributes: ["name", "label"] }],
       })
     : [];
 
-  const attachmentsByUnitId = new Map();
-  for (const attachment of attachmentRows) {
-    const plainAttachment = attachment.get
-      ? attachment.get({ plain: true })
-      : attachment;
-    if (!isUnitImageAttachment(plainAttachment)) continue;
-
-    const resolvedUnitId = entityIdToUnitId.get(plainAttachment.entityId);
-    if (!resolvedUnitId) continue;
-
-    const list = attachmentsByUnitId.get(resolvedUnitId) || [];
-    list.push(plainAttachment);
-    attachmentsByUnitId.set(resolvedUnitId, list);
-  }
+  const attachmentCreatorUserMap = new Map(
+    attachmentCreatorUsers.map((user) => {
+      const plain = user.get ? user.get({ plain: true }) : user;
+      return [plain.Id, plain];
+    })
+  );
 
   const userProjectRows = unitIds.length
     ? await db.userProjects.findAll({
-        where: { projectId: unitIds },
-        attributes: ["Id", "userId", "projectId", "status", "createdAt", "updatedAt"],
-        include: [
-          {
-            model: db.users,
-            attributes: [
-              "Id",
-              "firstName",
-              "lastName",
-              "name",
-              "username",
-              "email",
-              "phoneNumber",
-              "designation",
-            ],
-          },
+        where: {
+          [Op.or]: [
+            { projectId: { [Op.in]: unitIds } },
+            { projectId },
+          ],
+          ...ACTIVE_USER_PROJECT_WHERE,
+        },
+        attributes: [
+          "Id",
+          "userId",
+          "projectId",
+          "status",
+          "remarks",
+          "createdAt",
+          "updatedAt",
         ],
+        include: USER_PROJECT_OFFICER_INCLUDE,
       })
     : [];
+
+  const { projectLevelAssignments, unitLevelByUnitId } =
+    splitUserProjectsByScope(userProjectRows, projectId, unitIds);
 
   const officerRows = unitIds.length
     ? await db.projectUnitOfficers.findAll({
@@ -4818,14 +5231,6 @@ const buildProjectUnitAttachmentUsersPayload = async (projectId, options = {}) =
       })
     : [];
 
-  const userProjectsByUnitId = new Map();
-  for (const row of userProjectRows) {
-    const plain = row.get ? row.get({ plain: true }) : row;
-    const list = userProjectsByUnitId.get(plain.projectId) || [];
-    list.push(plain);
-    userProjectsByUnitId.set(plain.projectId, list);
-  }
-
   const officersByUnitId = new Map();
   for (const row of officerRows) {
     const plain = row.get ? row.get({ plain: true }) : row;
@@ -4840,32 +5245,51 @@ const buildProjectUnitAttachmentUsersPayload = async (projectId, options = {}) =
   for (const unitRecord of orderedUnitRecords) {
     const plainUnit = unitRecord.get({ plain: true });
     const attachments = attachmentsByUnitId.get(plainUnit.Id) || [];
+    const unitLevelAssignments = unitLevelByUnitId.get(plainUnit.Id) || [];
+    const unitProjectOfficers = officersByUnitId.get(plainUnit.Id) || [];
+    const attachmentUploaders = buildAttachmentUploaderOfficers(
+      attachments,
+      attachmentCreatorUserMap
+    );
+    let { officerHierarchy, officers: hierarchicalOfficers } =
+      buildOfficerHierarchyForUnit({
+        projectLevelAssignments,
+        unitLevelAssignments,
+        projectUnitOfficers: unitProjectOfficers,
+        attachmentUploaders,
+      });
 
     attachments.forEach((attachment) => {
       if (attachment?.createdBy) allUserIds.add(attachment.createdBy);
     });
 
-    const unitUserProjects = userProjectsByUnitId.get(plainUnit.Id) || [];
-    unitUserProjects.forEach((assignment) => {
-      if (assignment.userId) allUserIds.add(assignment.userId);
+    unitLevelAssignments.forEach((assignment) => {
+      const plain = assignment.get ? assignment.get({ plain: true }) : assignment;
+      if (plain.userId) allUserIds.add(plain.userId);
     });
-
-    const unitOfficers = officersByUnitId.get(plainUnit.Id) || [];
-    unitOfficers.forEach((officer) => {
-      if (officer.officerId) allUserIds.add(officer.officerId);
+    projectLevelAssignments.forEach((assignment) => {
+      const plain = assignment.get ? assignment.get({ plain: true }) : assignment;
+      if (plain.userId) allUserIds.add(plain.userId);
+    });
+    hierarchicalOfficers.forEach((officer) => {
+      if (officer.userId) allUserIds.add(officer.userId);
     });
 
     units.push({
       ...plainUnit,
       attachments,
-      assignedUsers: unitUserProjects,
-      officers: unitOfficers,
+      assignedUsers: buildAssignedUsersFromOfficers(
+        hierarchicalOfficers,
+        plainUnit.Id
+      ),
+      officerHierarchy,
+      officers: hierarchicalOfficers,
     });
   }
 
   for (const unit of units) {
     applyUnitDisplayFallbacks(unit, plainProject);
-    enrichUnitWorkStatus(unit);
+    enrichUnitWorkStatus(unit, plainProject);
   }
 
   const users = allUserIds.size
@@ -4908,18 +5332,39 @@ const buildProjectUnitAttachmentUsersPayload = async (projectId, options = {}) =
           : userMap.get(assignment.userId) || null,
       }))
     );
-    unit.officers = await Promise.all(
-      unit.officers.map(async (officer) => ({
-        ...officer,
-        user: officer.officer
-          ? await decryptOfficerUserForResponse(officer.officer)
-          : userMap.get(officer.officerId) || null,
-      }))
-    );
+
+    const decryptOfficerEntries = async (entries) =>
+      Promise.all(
+        entries.map(async (entry) => ({
+          ...entry,
+          user: entry.user
+            ? await decryptOfficerUserForResponse(entry.user)
+            : userMap.get(entry.userId) || null,
+        }))
+      );
+
+    unit.officers = await decryptOfficerEntries(unit.officers);
+    unit.officerHierarchy = {
+      stateOfficers: await decryptOfficerEntries(
+        unit.officerHierarchy.stateOfficers
+      ),
+      districtOfficers: await decryptOfficerEntries(
+        unit.officerHierarchy.districtOfficers
+      ),
+      fieldOfficers: await decryptOfficerEntries(
+        unit.officerHierarchy.fieldOfficers
+      ),
+    };
   }
 
   const unitDetails = units.map(
-    ({ attachments, assignedUsers, officers, ...unit }) => unit
+    ({
+      attachments,
+      assignedUsers,
+      officers,
+      officerHierarchy,
+      ...unit
+    }) => unit
   );
   plainProject.unitDetails = unitDetails;
   applyProjectDisplayFallbacks(plainProject);
@@ -4933,7 +5378,7 @@ const buildProjectUnitAttachmentUsersPayload = async (projectId, options = {}) =
 
   return {
     project,
-    ...groupUnitsByWorkStatus(units),
+    ...groupUnitsByWorkStatus(units, project),
   };
 };
 
@@ -4960,22 +5405,10 @@ const searchProjectUnitAttachmentUsers = async ({
 
   if (projectIds.length === 0) return null;
 
-  const results = [];
-  for (const projectId of projectIds) {
-    const payload = await buildProjectUnitAttachmentUsersPayload(projectId, {
-      unitCode,
-      includeAllUnits,
-    });
-    if (payload) results.push(payload);
-  }
-
-  if (results.length === 0) return null;
-  if (results.length === 1) return results[0];
-
-  return {
-    total: results.length,
-    results,
-  };
+  return buildProjectUnitAttachmentUsersPayload(projectIds[0], {
+    unitCode,
+    includeAllUnits,
+  });
 };
 
 const getProjectUnitAttachmentUsersByUniqueId = async (projectUniqueId) =>

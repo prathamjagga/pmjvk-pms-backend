@@ -139,6 +139,7 @@ routes.get(
 
 // New route for returning incomplete projects by state
 routes.get("/getProjectByState", checkPermission("project-onboarding", "view_projects_onboarding"), projectController.getIncompleteProjectsByState);
+routes.get("/unit-attachments", projectController.getProjectUnitAttachments);
 routes.get("/get/:id(*)", projectController.getProject);
 
 module.exports = routes;

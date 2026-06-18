@@ -115,7 +115,7 @@ const verifyOtp = async (req, res) => {
     const userData = user.toJSON ? user.toJSON() : { ...user };
     delete userData.passwordHash;
 
-    const decryptedFields = ["firstName", "lastName", "name", "username", "email", "phoneNumber"];
+    const decryptedFields = ["username", "email", "phoneNumber"];
     for (const field of decryptedFields) {
       if (userData[field] && typeof userData[field] === "string" && userData[field].startsWith("eyJ")) {
         try {

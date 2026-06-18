@@ -230,9 +230,6 @@ const encryptUserField = async (value) => {
 };
 
 const SENSITIVE_USER_FIELDS = [
-  "firstName",
-  "lastName",
-  "name",
   "email",
   "phoneNumber",
   "username"
@@ -388,9 +385,6 @@ class UserService {
     const normalizedFirstName = normalize(firstName);
     const normalizedLastName = normalize(lastName);
     const normalizedPhoneNumber = normalize(phoneNumber);
-    const encryptedFirstName = await encryptUserField(normalizedFirstName);
-    const encryptedLastName = await encryptUserField(normalizedLastName);
-    const encryptedName = await encryptUserField(fullName);
     const encryptedEmail = normalizedEmail
       ? await encryptUserField(normalizedEmail)
       : null;
@@ -402,9 +396,9 @@ class UserService {
     try {
       const user = await db.users.create(
         {
-          firstName: encryptedFirstName,
-          lastName: encryptedLastName,
-          name: encryptedName,
+          firstName: normalizedFirstName,
+          lastName: normalizedLastName,
+          name: fullName,
           email: encryptedEmail,
           phoneNumber: encryptedPhoneNumber,
           passwordHash,
@@ -440,7 +434,7 @@ class UserService {
         );
       }
 
-      const dec = decryptUserFieldsForResponse(user);
+      const dec = await decryptUserFieldsForResponse(user);
       return dec;
     } catch (error) {
       await transaction.rollback();
@@ -526,9 +520,9 @@ class UserService {
     const transaction = await db.sequelize.transaction();
 
     try {
-      user.firstName = await encryptUserField(firstName);
-      user.lastName = await encryptUserField(lastName);
-      user.name = await encryptUserField(fullName);
+      user.firstName = normalize(firstName);
+      user.lastName = normalize(lastName);
+      user.name = fullName;
       if (normalizedEmail) {
         user.email = await encryptUserField(normalizedEmail);
       }
@@ -623,7 +617,6 @@ class UserService {
     const currentPage = parseInt(page, 10) || 1;
     const offset = (currentPage - 1) * limit;
 
-    console.log(actorId)
     const scopeFilter = await buildViewableUsersScopeFilter(actorId, { roleId });
 
     if (!scopeFilter) {
@@ -646,13 +639,12 @@ class UserService {
     }
 
     if (search) {
-      const like = `%${search}%`;
+      const like = `%${search.trim()}%`;
       andConditions.push({
         [Op.or]: [
-          { firstName: { [Op.like]: like } },
-          { lastName: { [Op.like]: like } },
-          { email: { [Op.like]: like } },
-          { username: { [Op.like]: like } },
+          db.sequelize.literal(
+            `TRIM(CONCAT(COALESCE("users"."firstName", ''), ' ', COALESCE("users"."lastName", ''))) ILIKE ${db.sequelize.escape(like)}`
+          ),
         ],
       });
     }
@@ -702,9 +694,9 @@ class UserService {
 
     const data = await Promise.all(
       rows.map(async (user) => ({
-        firstName: await decryptFieldIfEncrypted(user.firstName),
-        lastName: await decryptFieldIfEncrypted(user.lastName),
-        name: await decryptFieldIfEncrypted(user.name),
+        firstName: user.firstName,
+        lastName: user.lastName,
+        name: user.name,
         isActive: user.isActive,
         roleName: await decryptFieldIfEncrypted(user.role ? user.role.name : null),
         email: await decryptFieldIfEncrypted(user.email),

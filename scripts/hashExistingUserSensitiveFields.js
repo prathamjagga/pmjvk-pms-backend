@@ -4,12 +4,9 @@ const db = require("../models");
 const { hashSensitiveValue, normalize } = require("../utils/userSensitiveFields");
 
 const SENSITIVE_FIELDS = [
-  "name",
   "email",
   "username",
   "phoneNumber",
-  "firstName",
-  "lastName",
 ];
 
 const BCRYPT_HASH_REGEX = /^\$2[aby]?\$\d{2}\$.{53}$/;

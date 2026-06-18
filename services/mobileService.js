@@ -268,9 +268,6 @@ const projectsNotVisitedFor3Months = Number(
 };
 
 const SENSITIVE_USER_FIELDS = [
-  "firstName",
-  "lastName",
-  "name",
   "email",
   "phoneNumber",
   "username"

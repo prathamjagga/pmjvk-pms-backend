@@ -4014,9 +4014,16 @@ const getProjectById = async (projectId) => {
     if (plainResult.unitDetails?.length) {
       for (const unit of plainResult.unitDetails) {
         applyUnitDisplayFallbacks(unit, plainResult);
+        enrichUnitWorkStatus(unit);
       }
     }
     applyProjectDisplayFallbacks(plainResult, { matchedUnitId: projectId });
+    if (!plainResult.status) {
+      plainResult.status = resolveOverallUnitStatus(
+        plainResult,
+        plainResult.unitDetails || []
+      );
+    }
   }
 
   await redisService.set(cacheKey, plainResult, 600);
@@ -4300,8 +4307,12 @@ const applyProjectDisplayFallbacks = (plainProject, { matchedUnitId = null } = {
           fallbackUnit.whetherLandAvailable ?? null;
       }
       if (!plainProject.status) {
+        const derivedWorkStatus = resolveProjectWorkStatus(plainProject);
         plainProject.status =
-          fallbackUnit.stateOfWork || plainProject.currentLevelStatus || null;
+          derivedWorkStatus ||
+          fallbackUnit.stateOfWork ||
+          plainProject.currentLevelStatus ||
+          null;
       }
     }
   }
@@ -4350,6 +4361,79 @@ const isUnitImageAttachment = (attachment) => {
   return UNIT_IMAGE_ATTACHMENT_TYPES.some(
     (imageType) => imageType.toLowerCase() === type
   );
+};
+
+const UNIT_WORK_STATUS_LABELS = {
+  Completed: "Completed",
+  WIP: "Work in progress",
+  NotStarted: "Not Started",
+};
+
+const formatUnitWorkStatusLabel = (statusKey) =>
+  UNIT_WORK_STATUS_LABELS[statusKey] || statusKey;
+
+const resolveUnitWorkStatusKey = (unit) => {
+  const completed = Number(unit.noOfUnitsCompleted || 0);
+  const wip = Number(unit.noOfUnitsWorkInProgress || 0);
+
+  if (completed > 0) return "Completed";
+  if (wip > 0) return "WIP";
+  return "NotStarted";
+};
+
+const resolveUnitWorkStatus = (unit) =>
+  formatUnitWorkStatusLabel(resolveUnitWorkStatusKey(unit));
+
+const resolveProjectWorkStatusKey = (project) => {
+  const completed = Number(project?.unitsCompleted || 0);
+  const wip = Number(project?.workInProgressUnits || 0);
+  const notStarted = Number(project?.unitsNotStarted || 0);
+
+  if (completed > 0) return "Completed";
+  if (wip > 0) return "WIP";
+  if (notStarted > 0) return "NotStarted";
+  return null;
+};
+
+const resolveProjectWorkStatus = (project) => {
+  const statusKey = resolveProjectWorkStatusKey(project);
+  return statusKey ? formatUnitWorkStatusLabel(statusKey) : null;
+};
+
+const enrichUnitWorkStatus = (unit) => {
+  unit.status = resolveUnitWorkStatus(unit);
+  return unit;
+};
+
+const resolveOverallUnitStatus = (project, units = []) => {
+  const fromProject = resolveProjectWorkStatusKey(project);
+  if (fromProject) return formatUnitWorkStatusLabel(fromProject);
+  if (units.length === 1) return resolveUnitWorkStatus(units[0]);
+  if (units.some((unit) => resolveUnitWorkStatusKey(unit) === "Completed")) {
+    return formatUnitWorkStatusLabel("Completed");
+  }
+  if (units.some((unit) => resolveUnitWorkStatusKey(unit) === "WIP")) {
+    return formatUnitWorkStatusLabel("WIP");
+  }
+  return units.length > 0 ? formatUnitWorkStatusLabel("NotStarted") : null;
+};
+
+const emptyGroupedUnitsByStatus = () => ({
+  NotStarted: { Units: [] },
+  WIP: { Units: [] },
+  Completed: { Units: [] },
+});
+
+const groupUnitsByWorkStatus = (units) => {
+  const grouped = emptyGroupedUnitsByStatus();
+
+  for (const unit of units) {
+    enrichUnitWorkStatus(unit);
+    const statusKey = resolveUnitWorkStatusKey(unit);
+    grouped[statusKey].Units.push(unit);
+  }
+
+  return grouped;
 };
 
 const PROJECT_ATTACHMENT_USER_INCLUDES = [
@@ -4553,8 +4637,11 @@ const buildProjectUnitAttachmentUsersPayload = async (projectId, options = {}) =
     const { unitDetails: _unitDetails, matchedUnit: _matchedUnit, ...project } =
       plainProject;
     return {
-      project,
-      units: [],
+      project: {
+        ...project,
+        status: resolveProjectWorkStatus(project),
+      },
+      ...emptyGroupedUnitsByStatus(),
     };
   }
 
@@ -4724,6 +4811,7 @@ const buildProjectUnitAttachmentUsersPayload = async (projectId, options = {}) =
 
   for (const unit of units) {
     applyUnitDisplayFallbacks(unit, plainProject);
+    enrichUnitWorkStatus(unit);
   }
 
   const users = allUserIds.size
@@ -4785,9 +4873,13 @@ const buildProjectUnitAttachmentUsersPayload = async (projectId, options = {}) =
   const { unitDetails: _unitDetails, matchedUnit: _matchedUnit, ...project } =
     plainProject;
 
+  if (!project.status) {
+    project.status = resolveOverallUnitStatus(project, units);
+  }
+
   return {
     project,
-    units,
+    ...groupUnitsByWorkStatus(units),
   };
 };
 

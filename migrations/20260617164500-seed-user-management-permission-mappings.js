@@ -194,8 +194,8 @@ const MAPPINGS = [
   },
   {
     actor: 'State Officer',
-    createTargets: ['District Officer'],
-    viewTargets: ['District Officer'],
+    createTargets: ['District Officer', 'Field Officer'],
+    viewTargets: ['District Officer', 'Field Officer'],
     scopeType: 'same_state'
   },
 ];

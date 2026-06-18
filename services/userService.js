@@ -623,6 +623,7 @@ class UserService {
     const currentPage = parseInt(page, 10) || 1;
     const offset = (currentPage - 1) * limit;
 
+    console.log(actorId)
     const scopeFilter = await buildViewableUsersScopeFilter(actorId, { roleId });
 
     if (!scopeFilter) {

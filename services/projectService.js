@@ -496,6 +496,68 @@ const getFirstGeoTaggedUnitsByProjectId = async (projectIds) => {
   return unitsByProjectId;
 };
 
+const ACTIVE_UNIT_DETAIL_WHERE = {
+  refStatusId: 1,
+  [Op.or]: [{ isDeleted: 0 }, { isDeleted: null }],
+};
+
+const getProjectUnitStatsByProjectId = async (projectIds) => {
+  if (!projectIds.length) {
+    return new Map();
+  }
+
+  const [droppedRows, geoTaggedRows] = await Promise.all([
+    db.projectUnitDetails.findAll({
+      attributes: [
+        "projectId",
+        [db.sequelize.fn("SUM", db.sequelize.col("droppedUnit")), "totalDroppedUnits"],
+      ],
+      where: {
+        projectId: { [Op.in]: projectIds },
+        ...ACTIVE_UNIT_DETAIL_WHERE,
+      },
+      group: ["projectId"],
+      raw: true,
+    }),
+    db.projectUnitDetails.findAll({
+      attributes: [
+        "projectId",
+        [db.sequelize.fn("COUNT", db.sequelize.col("Id")), "totalGeoTaggedUnits"],
+      ],
+      where: {
+        projectId: { [Op.in]: projectIds },
+        lat: { [Op.ne]: null },
+        lng: { [Op.ne]: null },
+      },
+      group: ["projectId"],
+      raw: true,
+    }),
+  ]);
+
+  const statsByProjectId = new Map(
+    projectIds.map((projectId) => [
+      projectId,
+      { totalDroppedUnits: 0, totalGeoTaggedUnits: 0 },
+    ])
+  );
+
+  for (const row of droppedRows) {
+    const stats = statsByProjectId.get(row.projectId);
+    if (stats) {
+      stats.totalDroppedUnits = Number(row.totalDroppedUnits || 0);
+    }
+  }
+
+  for (const row of geoTaggedRows) {
+    const stats = statsByProjectId.get(row.projectId);
+    if (stats) {
+      stats.totalGeoTaggedUnits = Number(row.totalGeoTaggedUnits || 0);
+    }
+  }
+
+  return statsByProjectId;
+};
+
 const PROJECT_UNIT_ASSIGN_FILTERS = {
   ALL: "ALL",
   DISTRICT_OFFICER_UNASSIGNED: "DISTRICT_OFFICER_UNASSIGNED",
@@ -1123,6 +1185,7 @@ const getProjectListByRole = async (
       attributes: [
         "Id",
         "projectUniqueId",
+        "nUnits",
         [
           db.sequelize.literal(
             `TRIM(REPLACE(REPLACE(REPLACE("projects"."projectName", '_x000D_', ''), chr(13), ''), chr(10), ' '))`
@@ -1200,9 +1263,11 @@ const getProjectListByRole = async (
 
   const totalEffectiveUnits = Math.max(0, totalUnitCount - totalDroppedUnits);
 
-  const geoTaggedUnitsByProjectId = await getFirstGeoTaggedUnitsByProjectId(
-    rows.map((project) => project.Id)
-  );
+  const pageProjectIds = rows.map((project) => project.Id);
+  const [geoTaggedUnitsByProjectId, unitStatsByProjectId] = await Promise.all([
+    getFirstGeoTaggedUnitsByProjectId(pageProjectIds),
+    getProjectUnitStatsByProjectId(pageProjectIds),
+  ]);
 
   let assignmentsByProjectId = null;
   if (shouldIncludeAssignments) {
@@ -1222,6 +1287,13 @@ const getProjectListByRole = async (
       ? parseFloat(Math.min(100, (totalCentralUcReceived / centralShare) * 100).toFixed(2))
       : 0;
 
+    const totalUnits = Number(project.nUnits || 0);
+    const unitStats = unitStatsByProjectId.get(project.Id) || {
+      totalDroppedUnits: 0,
+      totalGeoTaggedUnits: 0,
+    };
+    const totalDroppedUnitsForProject = unitStats.totalDroppedUnits;
+
     const item = {
       Id: project.Id,
       projectName: project.getDataValue("projectName"),
@@ -1234,6 +1306,10 @@ const getProjectListByRole = async (
       totalProjectCost: project.financialDetails?.totalProjectCost || 0,
       utilizationPercentage,
       sectorName: project?.sector?.name || null,
+      totalUnits,
+      totalDroppedUnits: totalDroppedUnitsForProject,
+      totalGeoTaggedUnits: unitStats.totalGeoTaggedUnits,
+      totalEffectiveUnits: Math.max(0, totalUnits - totalDroppedUnitsForProject),
     };
 
     const geoTaggedUnit = geoTaggedUnitsByProjectId.get(project.Id);

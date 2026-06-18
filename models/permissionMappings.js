@@ -31,6 +31,10 @@ module.exports = (sequelize, DataTypes) => {
         type: DataTypes.STRING(15),
         allowNull: false,
       },
+      scopeType: {
+        type: DataTypes.STRING(20),
+        allowNull: false,
+      },
     },
     {
       sequelize,

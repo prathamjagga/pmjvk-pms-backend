@@ -63,6 +63,7 @@ routes.get(
 );
 // New route for project list dropdown (onboarding + State Analytics export uses this API)
 routes.get("/list", checkPermission.any(PERMS_PROJECT_READ_OR_ANALYTICS), projectController.getProjectList);
+routes.get("/list-by-role", checkPermission.any(PERMS_PROJECT_READ_OR_ANALYTICS), projectController.getProjectListByRole);
 routes.get(
   "/list-v2",
   checkPermission("project-onboarding", "view_projects_onboarding"),
@@ -105,6 +106,16 @@ routes.get(
   projectController.getMilestoneList
 );
 
+routes.post(
+  "/assign-officer",
+  checkPermission("officer-assignment", "project_assignment"),
+  projectController.assignOfficer
+);
+routes.post(
+  "/remove-officers",
+  checkPermission("officer-assignment", "project_assignment"),
+  projectController.removeOfficers
+);
 routes.post(
   "/assign-field-officer",
   checkPermission("officer-assignment", "project_assignment"),

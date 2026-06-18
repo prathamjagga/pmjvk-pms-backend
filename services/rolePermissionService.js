@@ -491,6 +491,7 @@ module.exports = {
     getAllRoles,
     getAllModules,
     getPermissionsByModule,
+    getUserManagementTargetRoleIds,
     updateRole,
     deleteRole,
     updateModule,

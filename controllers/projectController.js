@@ -50,7 +50,11 @@ const getProjectList = async (req, res) => {
       bypassCache = "false",
       fieldOfficerAssigned,
       includeProjectAssignments = "false",
+      stateOfficerAssigned,
+      districtOfficerAssigned,
+      roleBasedListing = "false",
     } = req.query;
+    const actorId = resolveActorId(req);
     const projects = await projectService.getProjectList(
       search,
       page,
@@ -63,13 +67,61 @@ const getProjectList = async (req, res) => {
       amount,
       bypassCache,
       fieldOfficerAssigned,
-      includeProjectAssignments
+      includeProjectAssignments,
+      stateOfficerAssigned,
+      districtOfficerAssigned,
+      roleBasedListing,
+      actorId
     );
     return resFound(res, projects);
   } catch (error) {
     return resServerError(res, error);
   }
 };
+
+const getProjectListByRole = async (req, res) => {
+  try {
+    const {
+      search = "",
+      page = 1,
+      limit = 100,
+      onlyIncludeEligibleAmtProjects = "false",
+      stateName,
+      stateId,
+      districtId,
+      billDate,
+      amount,
+      bypassCache = "false",
+      fieldOfficerAssigned,
+      includeProjectAssignments = "false",
+      stateOfficerAssigned,
+      districtOfficerAssigned,
+    } = req.query;
+    const roleBasedListing = "true";
+    const actorId = resolveActorId(req);
+    const projects = await projectService.getProjectListByRole(
+      search,
+      page,
+      limit,
+      onlyIncludeEligibleAmtProjects,
+      stateName,
+      stateId,
+      districtId,
+      billDate,
+      amount,
+      bypassCache,
+      fieldOfficerAssigned,
+      includeProjectAssignments,
+      stateOfficerAssigned,
+      districtOfficerAssigned,
+      roleBasedListing,
+      actorId
+    );
+    return resFound(res, projects);
+  } catch (error) {
+    return resServerError(res, error);
+  }
+}
 
 const getProjectListV2 = async (req, res) => {
   try {
@@ -573,6 +625,65 @@ const assignFieldOfficer = async (req, res) => {
   }
 };
 
+const assignOfficer = async (req, res) => {
+  try {
+    const { projectIds, userId, remarks } = req.body || {};
+
+    if (!userId) {
+      return resReqError(res, "userId is required");
+    }
+
+    if (projectIds !== undefined && projectIds !== null && !Array.isArray(projectIds)) {
+      return resReqError(res, "projectIds must be an array when provided");
+    }
+
+    const actorId = resolveActorId(req);
+    const result = await projectService.assignOfficer({
+      projectIds,
+      userId,
+      remarks,
+      actorId,
+    });
+
+    return resDocCreated(res, result);
+  } catch (error) {
+    if (error.statusCode === 400) return resReqError(res, error.message);
+    if (error.statusCode === 404) return resNotFound(res, error.message);
+    if (error.statusCode === 403) {
+      return res.status(403).json({
+        status: "error",
+        message: error.message,
+      });
+    }
+    return resServerError(res, error);
+  }
+};
+
+const removeOfficers = async (req, res) => {
+  try {
+    const { projectIds, userIds } = req.body || {};
+
+    if (!Array.isArray(projectIds) || projectIds.length === 0) {
+      return resReqError(res, "projectIds (non-empty array) is required");
+    }
+
+    if (!Array.isArray(userIds) || userIds.length === 0) {
+      return resReqError(res, "userIds (non-empty array) is required");
+    }
+
+    const result = await projectService.removeOfficers({
+      projectIds,
+      userIds,
+    });
+
+    return resDocUpdated(res, result);
+  } catch (error) {
+    if (error.statusCode === 400) return resReqError(res, error.message);
+    if (error.statusCode === 404) return resNotFound(res, error.message);
+    return resServerError(res, error);
+  }
+};
+
 const editFieldOfficer = async (req, res) => {
   try {
     const { projectId, userId, remarks } = req.body || {};
@@ -723,10 +834,13 @@ module.exports = {
   getIncompleteProjectsByState,
   getProjectMilestones,
   getMilestoneList,
+  assignOfficer,
+  removeOfficers,
   assignFieldOfficer,
   editFieldOfficer,
   getProjectAssignments,
   getAssignmentsForUser,
   getProject,
+  getProjectListByRole,
   getProjectUnitAttachments,
 };

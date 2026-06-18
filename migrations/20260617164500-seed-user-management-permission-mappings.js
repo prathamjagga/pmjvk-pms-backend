@@ -16,6 +16,7 @@ const MAPPINGS = [
       'State Officer',
       'District Officer'
     ],
+    scopeType: 'same_state'
   },
   {
     actor: 'PMU Line Ministry',
@@ -41,6 +42,7 @@ const MAPPINGS = [
       'Ministry Admin',
       'State Officer',
     ],
+    scopeType: 'all'
   },
   {
     actor: 'Line Ministry',
@@ -68,6 +70,7 @@ const MAPPINGS = [
       'Ministry Admin',
       'State Officer',
     ],
+    scopeType: 'all'
   },
   {
     actor: 'PMU Ministry Agency',
@@ -93,33 +96,51 @@ const MAPPINGS = [
       'Ministry Agency',
       'State Officer',
     ],
+    scopeType: 'all'
   },
   {
     actor: 'Admin',
     createTargets: [
-      'District Agency',
-      'District Officer',
-      'Field Officer',
-      'PMU District Agency',
+      'Ministry Admin',
+      'Cubastion Admin',
       'State Agency',
-      'PMU State Agency',
-      'PMU Ministry Agency',
-      'Ministry Agency',
-      'State Officer',
+      'District Agency',
+      'Implementing Agency',
       'Admin',
+      'Field Officer',
+      'TEST',
+      'CGO( Central Government Organization)',
+      'Line Ministry',
+      'District Officer',
+      'Ministry Agency',
+      'PMU Line Ministry',
+      'PMU State Agency',
+      'PMU Implementing Agency',
+      'PMU District Agency',
+      'PMU Ministry Agency',
+      'State Officer'
     ],
     viewTargets: [
-      'District Agency',
-      'District Officer',
-      'Field Officer',
-      'PMU District Agency',
+      'Ministry Admin',
+      'Cubastion Admin',
       'State Agency',
-      'PMU State Agency',
-      'PMU Ministry Agency',
-      'Ministry Agency',
-      'State Officer',
+      'District Agency',
+      'Implementing Agency',
       'Admin',
+      'Field Officer',
+      'TEST',
+      'CGO( Central Government Organization)',
+      'Line Ministry',
+      'District Officer',
+      'Ministry Agency',
+      'PMU Line Ministry',
+      'PMU State Agency',
+      'PMU Implementing Agency',
+      'PMU District Agency',
+      'PMU Ministry Agency',
+      'State Officer'
     ],
+    scopeType: 'all'
   },
   {
     actor: 'Ministry Admin',
@@ -145,11 +166,13 @@ const MAPPINGS = [
       'Ministry Agency',
       'Ministry Admin',
     ],
+    scopeType: 'all'
   },
   {
     actor: 'District Officer',
     createTargets: ['Field Officer'],
     viewTargets: ['Field Officer'],
+    scopeType: 'same_district'
   },
   {
     actor: 'Ministry Agency',
@@ -177,16 +200,19 @@ const MAPPINGS = [
       'Ministry Admin',
       'State Officer',
     ],
+    scopeType: 'all'
   },
   {
     actor: 'PMU State Agency',
     createTargets: ['District Officer', 'State Officer'],
     viewTargets: ['District Officer', 'State Officer'],
+    scopeType: 'same_state'
   },
   {
     actor: 'State Officer',
-    createTargets: ['District Officer'],
-    viewTargets: ['District Officer'],
+    createTargets: ['District Officer', 'Field Officer'],
+    viewTargets: ['District Officer', 'Field Officer'],
+    scopeType: 'same_state'
   },
 ];
 
@@ -226,6 +252,8 @@ const buildRows = (permissionBySlug, roleByDisplayName, now) => {
       continue;
     }
 
+    const scopeType = mapping.scopeType;
+
     for (const targetName of mapping.viewTargets) {
       const targetRoleId = roleByDisplayName[targetName];
       if (!targetRoleId) {
@@ -237,6 +265,7 @@ const buildRows = (permissionBySlug, roleByDisplayName, now) => {
         permissionId: permissionBySlug.view_users,
         actorRoleId,
         targetRoleId,
+        scopeType,
         createdAt: now,
         updatedAt: now,
       });
@@ -254,6 +283,7 @@ const buildRows = (permissionBySlug, roleByDisplayName, now) => {
           permissionId: permissionBySlug[slug],
           actorRoleId,
           targetRoleId,
+          scopeType,
           createdAt: now,
           updatedAt: now,
         });

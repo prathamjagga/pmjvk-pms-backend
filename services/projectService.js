@@ -3120,68 +3120,827 @@ const getProjectById = async (projectId) => {
   const plainResult = result ? (result.get ? result.get({ plain: true }) : result) : null;
 
   if (plainResult) {
-    // 1. Find matched unit (by unitId, unitCode, or primary key Id)
-    let matchedUnit = null;
-    if (plainResult.unitDetails && plainResult.unitDetails.length > 0) {
-      matchedUnit = plainResult.unitDetails.find(u => 
-        (u.unitId && u.unitId === projectId) || 
-        (u.unitCode && u.unitCode === projectId) || 
-        (u.Id && u.Id === projectId)
-      );
-
-      const fallbackUnit = matchedUnit || plainResult.unitDetails[0];
-
-      if (fallbackUnit) {
-        if (!plainResult.projectName) plainResult.projectName = fallbackUnit.titleOrProjectName || null;
-        if (!plainResult.address) plainResult.address = fallbackUnit.completeAddress || fallbackUnit.address || null;
-        if (!plainResult.pincode) plainResult.pincode = fallbackUnit.pincode || null;
-        if (!plainResult.lat) plainResult.lat = fallbackUnit.lat || null;
-        if (!plainResult.lng) plainResult.lng = fallbackUnit.lng || null;
-        if (!plainResult.blockTownName) plainResult.blockTownName = fallbackUnit.blockTownName || (fallbackUnit.block && fallbackUnit.block.name) || null;
-        if (!plainResult.districtName) plainResult.districtName = fallbackUnit.unitDistrictName || (fallbackUnit.district && fallbackUnit.district.name) || null;
-        if (!plainResult.stateName) plainResult.stateName = fallbackUnit.unitStateName || (fallbackUnit.state && fallbackUnit.state.name) || null;
-        if (!plainResult.proposingDeptName) plainResult.proposingDeptName = fallbackUnit.proposingDeptName || fallbackUnit.organization || fallbackUnit.departmentName || null;
-        if (!plainResult.unit_cost) plainResult.unit_cost = fallbackUnit.unitCost ? parseFloat(fallbackUnit.unitCost) : null;
-        if (!plainResult.projectDurationMonths) plainResult.projectDurationMonths = fallbackUnit.projectDurationMonths || (fallbackUnit.projectDuration ? parseInt(fallbackUnit.projectDuration, 10) : null);
-        if (!plainResult.expectedCompletionDate) plainResult.expectedCompletionDate = fallbackUnit.expectedDateOfCompletion || null;
-        if (plainResult.whetherNewProject === null || plainResult.whetherNewProject === undefined) {
-          plainResult.whetherNewProject = fallbackUnit.whetherNewProject ?? null;
-        }
-        if (plainResult.whetherLandAvailable === null || plainResult.whetherLandAvailable === undefined) {
-          plainResult.whetherLandAvailable = fallbackUnit.whetherLandAvailable ?? null;
-        }
-        if (!plainResult.status) plainResult.status = fallbackUnit.stateOfWork || plainResult.currentLevelStatus || null;
+    if (plainResult.unitDetails?.length) {
+      for (const unit of plainResult.unitDetails) {
+        applyUnitDisplayFallbacks(unit, plainResult);
       }
     }
-
-    // 2. Relation fallbacks for district and state names if they are still null
-    if (!plainResult.districtName && plainResult.district) {
-      plainResult.districtName = plainResult.district.districtName || plainResult.district.name || null;
-    }
-    if (!plainResult.stateName && plainResult.state) {
-      plainResult.stateName = plainResult.state.name || null;
-    }
-
-    // 3. Fallback for year from approvalFinancialYear
-    if (!plainResult.year && plainResult.approvalFinancialYear) {
-      plainResult.year = plainResult.approvalFinancialYear.value || null;
-    }
-
-    // 4. Fallback for unitCount and howManyLocations if null
-    if (!plainResult.unitCount) {
-      plainResult.unitCount = (plainResult.unitDetails && plainResult.unitDetails.length) || (plainResult.nUnits ? parseFloat(plainResult.nUnits) : null);
-    }
-    if (!plainResult.howManyLocations) {
-      plainResult.howManyLocations = plainResult.unitDetails ? String(plainResult.unitDetails.length) : null;
-    }
-
-    // 5. Expose the matched unit details at the root level of the response
-    plainResult.matchedUnit = matchedUnit || null;
+    applyProjectDisplayFallbacks(plainResult, { matchedUnitId: projectId });
   }
 
   await redisService.set(cacheKey, plainResult, 600);
   return plainResult;
 };
+
+const firstNonEmptyText = (...values) => {
+  for (const value of values) {
+    if (value === null || value === undefined) continue;
+    const text = String(value).trim();
+    if (text) return text;
+  }
+  return null;
+};
+
+const composeGeoAddress = (unit, project) => {
+  const parts = [
+    firstNonEmptyText(
+      unit.blockTownName,
+      unit.block?.name,
+      project?.blockTownName,
+      project?.block?.name
+    ),
+    firstNonEmptyText(
+      unit.district?.districtName,
+      unit.district?.name,
+      project?.districtName,
+      project?.district?.districtName,
+      project?.district?.name
+    ),
+    firstNonEmptyText(unit.state?.name, project?.stateName, project?.state?.name),
+  ].filter(Boolean);
+
+  return parts.length ? parts.join(", ") : null;
+};
+
+const formatProjectSharingRatio = (sharingRatio) => {
+  if (!sharingRatio) return null;
+  const central = Number(sharingRatio.central_share);
+  const stateShare = Number(sharingRatio.state_share);
+  if (!Number.isFinite(central) || !Number.isFinite(stateShare)) return null;
+
+  const total = central + stateShare;
+  if (!total) return null;
+
+  const centralPct = Math.round((central / total) * 100);
+  const statePct = Math.round((stateShare / total) * 100);
+  return `${centralPct}:${statePct}`;
+};
+
+const applyUnitDisplayFallbacks = (unit, project) => {
+  if (!unit) return unit;
+
+  const geoAddress = composeGeoAddress(unit, project);
+  const resolvedAddress = firstNonEmptyText(
+    unit.completeAddress12092025,
+    unit.completeAddress,
+    unit.address,
+    project?.address,
+    geoAddress
+  );
+
+  if (!firstNonEmptyText(unit.address)) {
+    unit.address = resolvedAddress;
+  }
+  if (!firstNonEmptyText(unit.completeAddress)) {
+    unit.completeAddress = resolvedAddress;
+  }
+
+  if (!firstNonEmptyText(unit.blockTownName)) {
+    unit.blockTownName = firstNonEmptyText(
+      unit.block?.name,
+      project?.blockTownName,
+      project?.block?.name
+    );
+  }
+
+  if (!firstNonEmptyText(unit.proposingDeptName)) {
+    unit.proposingDeptName = firstNonEmptyText(
+      unit.organization,
+      unit.departmentName,
+      unit.nameOfTheExecutingDepartment,
+      project?.proposingDeptName
+    );
+  }
+
+  if (!firstNonEmptyText(unit.departmentName)) {
+    unit.departmentName = firstNonEmptyText(
+      unit.proposingDeptName,
+      unit.organization,
+      unit.nameOfTheExecutingDepartment,
+      project?.proposingDeptName
+    );
+  }
+
+  if (!firstNonEmptyText(unit.nameOfTheExecutingDepartment)) {
+    unit.nameOfTheExecutingDepartment = firstNonEmptyText(
+      unit.organization,
+      unit.departmentName,
+      unit.proposingDeptName,
+      project?.proposingDeptName
+    );
+  }
+
+  if (unit.pincode == null || unit.pincode === "") {
+    unit.pincode = project?.pincode ?? unit.pincode;
+  }
+
+  if (!firstNonEmptyText(unit.titleOrProjectName)) {
+    unit.titleOrProjectName = project?.projectName ?? null;
+  }
+
+  if (!firstNonEmptyText(unit.beneficiaryDetail)) {
+    unit.beneficiaryDetail = project?.beneficiaryDetail ?? null;
+  }
+
+  if (unit.likelyNoBeneficiariesProposedFacility == null) {
+    unit.likelyNoBeneficiariesProposedFacility =
+      project?.likelyNumberOfBeneficaries ?? null;
+  }
+
+  if (unit.likelyNoEmploymentGeneratedFromProposed == null) {
+    unit.likelyNoEmploymentGeneratedFromProposed =
+      project?.likelyNumberOfEmployeementGenerated ?? null;
+  }
+
+  if (unit.whetherLandAvailable == null) {
+    unit.whetherLandAvailable = project?.whetherLandAvailable ?? null;
+  }
+
+  if (!unit.projectDurationMonths && project?.projectDurationMonths) {
+    unit.projectDurationMonths = project.projectDurationMonths;
+  }
+
+  if (!firstNonEmptyText(unit.projectDuration)) {
+    unit.projectDuration =
+      unit.projectDurationMonths != null
+        ? String(unit.projectDurationMonths)
+        : project?.projectDurationMonths != null
+          ? String(project.projectDurationMonths)
+          : null;
+  }
+
+  if (!unit.expectedDateOfCompletion) {
+    unit.expectedDateOfCompletion =
+      project?.expectedCompletionDate || project?.projectEndDate || null;
+  }
+
+  if (!firstNonEmptyText(unit.femaleCentricProjects)) {
+    unit.femaleCentricProjects = project?.whetherGirlsCentric ?? null;
+  }
+
+  if (!firstNonEmptyText(unit.sharingRatio)) {
+    unit.sharingRatio = formatProjectSharingRatio(project?.sharingRatio);
+  }
+
+  if (!firstNonEmptyText(unit.typeString)) {
+    unit.typeString = firstNonEmptyText(
+      project?.typeString,
+      project?.infrastructureType
+    );
+  }
+
+  if (!firstNonEmptyText(unit.stateOfWork)) {
+    unit.stateOfWork = firstNonEmptyText(
+      project?.status,
+      project?.currentLevelStatus
+    );
+  }
+
+  for (const field of [
+    "stateRemarks",
+    "stateDeptRemarks",
+    "momaRemarks",
+    "pmuRemarks",
+    "scRemarks",
+  ]) {
+    if (!firstNonEmptyText(unit[field])) {
+      unit[field] = project?.[field] ?? null;
+    }
+  }
+
+  if (unit.noOfUnitsFunctional == null) {
+    unit.noOfUnitsFunctional = project?.unitsFunctional ?? null;
+  }
+
+  if (unit.noOfUnitsCompletedNotFunctional == null) {
+    unit.noOfUnitsCompletedNotFunctional =
+      project?.completedNotFunctionalUnits ?? null;
+  }
+
+  return unit;
+};
+
+const applyProjectDisplayFallbacks = (plainProject, { matchedUnitId = null } = {}) => {
+  if (!plainProject) return plainProject;
+
+  const unitDetails = plainProject.unitDetails || [];
+  let matchedUnit = null;
+
+  if (unitDetails.length > 0) {
+    if (matchedUnitId) {
+      matchedUnit = unitDetails.find(
+        (unit) =>
+          (unit.unitId && unit.unitId === matchedUnitId) ||
+          (unit.unitCode && unit.unitCode === matchedUnitId) ||
+          (unit.Id && unit.Id === matchedUnitId)
+      );
+    }
+
+    const fallbackUnit = matchedUnit || unitDetails[0];
+
+    if (fallbackUnit) {
+      if (!plainProject.projectName) {
+        plainProject.projectName = fallbackUnit.titleOrProjectName || null;
+      }
+      if (!plainProject.address) {
+        plainProject.address =
+          fallbackUnit.completeAddress12092025 ||
+          fallbackUnit.completeAddress ||
+          fallbackUnit.address ||
+          null;
+      }
+      if (!plainProject.pincode) {
+        plainProject.pincode = fallbackUnit.pincode || null;
+      }
+      if (!plainProject.lat) plainProject.lat = fallbackUnit.lat || null;
+      if (!plainProject.lng) plainProject.lng = fallbackUnit.lng || null;
+      if (!plainProject.blockTownName) {
+        plainProject.blockTownName =
+          fallbackUnit.blockTownName ||
+          (fallbackUnit.block && fallbackUnit.block.name) ||
+          null;
+      }
+      if (!plainProject.districtName) {
+        plainProject.districtName =
+          fallbackUnit.unitDistrictName ||
+          (fallbackUnit.district && fallbackUnit.district.name) ||
+          null;
+      }
+      if (!plainProject.stateName) {
+        plainProject.stateName =
+          fallbackUnit.unitStateName ||
+          (fallbackUnit.state && fallbackUnit.state.name) ||
+          null;
+      }
+      if (!plainProject.proposingDeptName) {
+        plainProject.proposingDeptName =
+          fallbackUnit.proposingDeptName ||
+          fallbackUnit.organization ||
+          fallbackUnit.departmentName ||
+          null;
+      }
+      if (!plainProject.unit_cost) {
+        plainProject.unit_cost = fallbackUnit.unitCost
+          ? parseFloat(fallbackUnit.unitCost)
+          : null;
+      }
+      if (!plainProject.projectDurationMonths) {
+        plainProject.projectDurationMonths =
+          fallbackUnit.projectDurationMonths ||
+          (fallbackUnit.projectDuration
+            ? parseInt(fallbackUnit.projectDuration, 10)
+            : null);
+      }
+      if (!plainProject.expectedCompletionDate) {
+        plainProject.expectedCompletionDate =
+          fallbackUnit.expectedDateOfCompletion || null;
+      }
+      if (
+        plainProject.whetherNewProject === null ||
+        plainProject.whetherNewProject === undefined
+      ) {
+        plainProject.whetherNewProject = fallbackUnit.whetherNewProject ?? null;
+      }
+      if (
+        plainProject.whetherLandAvailable === null ||
+        plainProject.whetherLandAvailable === undefined
+      ) {
+        plainProject.whetherLandAvailable =
+          fallbackUnit.whetherLandAvailable ?? null;
+      }
+      if (!plainProject.status) {
+        plainProject.status =
+          fallbackUnit.stateOfWork || plainProject.currentLevelStatus || null;
+      }
+    }
+  }
+
+  if (!plainProject.districtName && plainProject.district) {
+    plainProject.districtName =
+      plainProject.district.districtName || plainProject.district.name || null;
+  }
+  if (!plainProject.stateName && plainProject.state) {
+    plainProject.stateName = plainProject.state.name || null;
+  }
+  if (!plainProject.blockTownName && plainProject.block) {
+    plainProject.blockTownName = plainProject.block.name || null;
+  }
+  if (!plainProject.year && plainProject.approvalFinancialYear) {
+    plainProject.year = plainProject.approvalFinancialYear.value || null;
+  }
+  if (!plainProject.unitCount) {
+    plainProject.unitCount =
+      (plainProject.nUnits ? parseFloat(plainProject.nUnits) : null) ||
+      (unitDetails.length > 0 ? unitDetails.length : null);
+  }
+  if (!plainProject.howManyLocations) {
+    plainProject.howManyLocations = plainProject.nUnits
+      ? String(parseFloat(plainProject.nUnits))
+      : unitDetails.length
+        ? String(unitDetails.length)
+        : null;
+  }
+
+  plainProject.matchedUnit = matchedUnit || unitDetails[0] || null;
+  return plainProject;
+};
+
+const UNIT_IMAGE_ATTACHMENT_TYPES = [
+  "PHOTO1",
+  "PHOTO2",
+  "UNIT_PHOTO",
+  "image",
+];
+
+const isUnitImageAttachment = (attachment) => {
+  if (!attachment) return false;
+  if (attachment.entityType === "PROJECT_UNIT_IMAGE") return true;
+  const type = String(attachment.attachmentType || "").toLowerCase();
+  return UNIT_IMAGE_ATTACHMENT_TYPES.some(
+    (imageType) => imageType.toLowerCase() === type
+  );
+};
+
+const PROJECT_ATTACHMENT_USER_INCLUDES = [
+  ALLOWED_INCLUDES.projectMilestones,
+  ALLOWED_INCLUDES.financialDetails,
+  ALLOWED_INCLUDES.landDetails,
+  ALLOWED_INCLUDES.contactDetails,
+  ALLOWED_INCLUDES.tenderDetails,
+  ALLOWED_INCLUDES.contractor,
+  ALLOWED_INCLUDES.fundingPartners,
+  ALLOWED_INCLUDES.sector,
+  ALLOWED_INCLUDES.projectType,
+  ALLOWED_INCLUDES.district,
+  ALLOWED_INCLUDES.state,
+  ALLOWED_INCLUDES.block,
+  { model: db.financialYears, as: "approvalFinancialYear", required: false },
+  { model: db.projectBatches, as: "batch", required: false },
+  { model: db.sharingRatios, as: "sharingRatio", required: false },
+  { model: db.projectSchemes, as: "projectScheme", required: false },
+  { model: db.pqProjectTypes, as: "pqProjectType", required: false },
+  { model: db.projectSubTypes, as: "projectSubType", required: false },
+];
+
+const resolveProjectIdsForAttachmentUsersSearch = async ({
+  projectUniqueId,
+  projectName,
+  stateId,
+}) => {
+  const trimmedUniqueId = projectUniqueId?.trim();
+  const trimmedName = projectName?.trim();
+  const trimmedStateId = stateId?.trim();
+
+  if (!trimmedUniqueId && !trimmedName && !trimmedStateId) {
+    return null;
+  }
+
+  if (trimmedUniqueId) {
+    const where = { projectUniqueId: trimmedUniqueId };
+    if (trimmedStateId) where.stateId = trimmedStateId;
+
+    const project = await projects.findOne({
+      where,
+      attributes: ["Id"],
+    });
+    return { projectIds: project ? [project.Id] : [] };
+  }
+
+  const where = {};
+  if (trimmedStateId) {
+    where.stateId = trimmedStateId;
+  }
+
+  const include = [];
+  if (trimmedName) {
+    const searchPattern = `%${trimmedName}%`;
+    where[Op.or] = [
+      { projectName: { [Op.iLike]: searchPattern } },
+      { projectUniqueId: { [Op.iLike]: searchPattern } },
+      { "$unitDetails.titleOrProjectName$": { [Op.iLike]: searchPattern } },
+    ];
+    include.push({
+      model: db.projectUnitDetails,
+      as: "unitDetails",
+      attributes: [],
+      required: false,
+      where: { [Op.or]: [{ isDeleted: 0 }, { isDeleted: null }] },
+    });
+  }
+
+  const projectRows = await projects.findAll({
+    where,
+    attributes: ["Id"],
+    include,
+    order: [["createdAt", "DESC"]],
+    limit: 50,
+    ...(include.length ? { distinct: true, subQuery: false } : {}),
+  });
+
+  return { projectIds: projectRows.map((row) => row.Id) };
+};
+
+const parseIncludeAllUnits = (value) => {
+  if (value === undefined || value === null || value === "") return false;
+  const normalized = String(value).toLowerCase().trim();
+  return normalized === "true" || normalized === "1" || normalized === "yes";
+};
+
+const getAttachmentUsersUnitSelection = async (
+  projectId,
+  { unitCode, includeAllUnits = false } = {}
+) => {
+  const unitWhere = {
+    projectId,
+    [Op.or]: [{ isDeleted: 0 }, { isDeleted: null }],
+  };
+
+  const trimmedUnitCode = unitCode?.trim();
+  if (trimmedUnitCode) {
+    unitWhere.unitCode = trimmedUnitCode;
+  }
+
+  const allUnits = await db.projectUnitDetails.findAll({
+    where: unitWhere,
+    attributes: ["Id", "unitCode", "unitId", "createdAt"],
+    order: [
+      ["createdAt", "ASC"],
+      ["unitCode", "ASC"],
+    ],
+    raw: true,
+  });
+
+  if (includeAllUnits || allUnits.length === 0) {
+    return { unitIds: allUnits.map((unit) => unit.Id) };
+  }
+
+  const entityIdToUnitId = new Map();
+  const allEntityIds = new Set();
+
+  for (const unit of allUnits) {
+    entityIdToUnitId.set(unit.Id, unit.Id);
+    allEntityIds.add(unit.Id);
+    if (unit.unitCode) {
+      entityIdToUnitId.set(unit.unitCode, unit.Id);
+      allEntityIds.add(unit.unitCode);
+    }
+    if (unit.unitId) {
+      entityIdToUnitId.set(unit.unitId, unit.Id);
+      allEntityIds.add(unit.unitId);
+    }
+  }
+
+  const unitIds = allUnits.map((unit) => unit.Id);
+
+  const [attachmentRows, userProjectRows, officerRows] = await Promise.all([
+    db.attachments.findAll({
+      where: {
+        entityId: { [Op.in]: [...allEntityIds] },
+        [Op.or]: [
+          { entityType: "PROJECT_UNIT_IMAGE" },
+          { attachmentType: { [Op.in]: UNIT_IMAGE_ATTACHMENT_TYPES } },
+        ],
+      },
+      attributes: ["entityId"],
+      raw: true,
+    }),
+    db.userProjects.findAll({
+      where: { projectId: { [Op.in]: unitIds } },
+      attributes: ["projectId"],
+      raw: true,
+    }),
+    db.projectUnitOfficers.findAll({
+      where: { projectUnitId: { [Op.in]: unitIds }, isActive: true },
+      attributes: ["projectUnitId"],
+      raw: true,
+    }),
+  ]);
+
+  const unitsWithAttachments = new Set();
+  for (const row of attachmentRows) {
+    const resolvedUnitId = entityIdToUnitId.get(row.entityId);
+    if (resolvedUnitId) unitsWithAttachments.add(resolvedUnitId);
+  }
+
+  const unitsWithUsers = new Set(userProjectRows.map((row) => row.projectId));
+  const unitsWithOfficers = new Set(
+    officerRows.map((row) => row.projectUnitId)
+  );
+
+  const selectedUnitIds = allUnits
+    .filter(
+      (unit) =>
+        unitsWithAttachments.has(unit.Id) ||
+        unitsWithUsers.has(unit.Id) ||
+        unitsWithOfficers.has(unit.Id)
+    )
+    .map((unit) => unit.Id);
+
+  return { unitIds: selectedUnitIds };
+};
+
+const buildProjectUnitAttachmentUsersPayload = async (projectId, options = {}) => {
+  const projectRecord = await projects.findByPk(projectId, {
+    include: PROJECT_ATTACHMENT_USER_INCLUDES,
+  });
+
+  if (!projectRecord) return null;
+
+  const plainProject = projectRecord.get({ plain: true });
+
+  const includeAllUnits = parseIncludeAllUnits(options.includeAllUnits);
+  const { unitIds: selectedUnitIds } = await getAttachmentUsersUnitSelection(
+    projectId,
+    {
+      unitCode: options.unitCode,
+      includeAllUnits,
+    }
+  );
+
+  if (selectedUnitIds.length === 0) {
+    applyProjectDisplayFallbacks(plainProject);
+    const { unitDetails: _unitDetails, matchedUnit: _matchedUnit, ...project } =
+      plainProject;
+    return {
+      project,
+      units: [],
+    };
+  }
+
+  const unitRecords = await db.projectUnitDetails.findAll({
+    where: {
+      Id: selectedUnitIds,
+      projectId,
+      [Op.or]: [{ isDeleted: 0 }, { isDeleted: null }],
+    },
+    include: [
+      { model: db.blocks, as: "block", required: false },
+      { model: db.districts, as: "district", required: false },
+      { model: db.states, as: "state", required: false },
+      { model: db.areaTypes, as: "areaType", required: false },
+    ],
+  });
+
+  const unitRecordById = new Map(unitRecords.map((unit) => [unit.Id, unit]));
+  const orderedUnitRecords = selectedUnitIds
+    .map((unitId) => unitRecordById.get(unitId))
+    .filter(Boolean);
+
+  const unitIds = orderedUnitRecords.map((unit) => unit.Id);
+  const entityIdToUnitId = new Map();
+
+  for (const unit of orderedUnitRecords) {
+    entityIdToUnitId.set(unit.Id, unit.Id);
+    if (unit.unitCode) entityIdToUnitId.set(unit.unitCode, unit.Id);
+    if (unit.unitId) entityIdToUnitId.set(unit.unitId, unit.Id);
+  }
+
+  const attachmentRows = unitIds.length
+    ? await db.attachments.findAll({
+        where: {
+          entityId: [...entityIdToUnitId.keys()],
+          [Op.or]: [
+            { entityType: "PROJECT_UNIT_IMAGE" },
+            {
+              attachmentType: {
+                [Op.in]: UNIT_IMAGE_ATTACHMENT_TYPES,
+              },
+            },
+          ],
+        },
+        attributes: [
+          "Id",
+          "entityId",
+          "entityType",
+          "attachmentType",
+          "name",
+          "path",
+          "createdBy",
+          "updatedBy",
+          "createdAt",
+          "updatedAt",
+        ],
+        order: [["createdAt", "DESC"], ["name", "ASC"]],
+      })
+    : [];
+
+  const attachmentsByUnitId = new Map();
+  for (const attachment of attachmentRows) {
+    const plainAttachment = attachment.get
+      ? attachment.get({ plain: true })
+      : attachment;
+    if (!isUnitImageAttachment(plainAttachment)) continue;
+
+    const resolvedUnitId = entityIdToUnitId.get(plainAttachment.entityId);
+    if (!resolvedUnitId) continue;
+
+    const list = attachmentsByUnitId.get(resolvedUnitId) || [];
+    list.push(plainAttachment);
+    attachmentsByUnitId.set(resolvedUnitId, list);
+  }
+
+  const userProjectRows = unitIds.length
+    ? await db.userProjects.findAll({
+        where: { projectId: unitIds },
+        attributes: ["Id", "userId", "projectId", "status", "createdAt", "updatedAt"],
+        include: [
+          {
+            model: db.users,
+            attributes: [
+              "Id",
+              "firstName",
+              "lastName",
+              "name",
+              "username",
+              "email",
+              "phoneNumber",
+              "designation",
+            ],
+          },
+        ],
+      })
+    : [];
+
+  const officerRows = unitIds.length
+    ? await db.projectUnitOfficers.findAll({
+        where: {
+          projectUnitId: unitIds,
+          isActive: true,
+        },
+        include: [
+          {
+            model: db.users,
+            as: "officer",
+            attributes: [
+              "Id",
+              "firstName",
+              "lastName",
+              "name",
+              "username",
+              "email",
+              "phoneNumber",
+              "designation",
+            ],
+          },
+        ],
+      })
+    : [];
+
+  const userProjectsByUnitId = new Map();
+  for (const row of userProjectRows) {
+    const plain = row.get ? row.get({ plain: true }) : row;
+    const list = userProjectsByUnitId.get(plain.projectId) || [];
+    list.push(plain);
+    userProjectsByUnitId.set(plain.projectId, list);
+  }
+
+  const officersByUnitId = new Map();
+  for (const row of officerRows) {
+    const plain = row.get ? row.get({ plain: true }) : row;
+    const list = officersByUnitId.get(plain.projectUnitId) || [];
+    list.push(plain);
+    officersByUnitId.set(plain.projectUnitId, list);
+  }
+
+  const allUserIds = new Set();
+  const units = [];
+
+  for (const unitRecord of orderedUnitRecords) {
+    const plainUnit = unitRecord.get({ plain: true });
+    const attachments = attachmentsByUnitId.get(plainUnit.Id) || [];
+
+    attachments.forEach((attachment) => {
+      if (attachment?.createdBy) allUserIds.add(attachment.createdBy);
+    });
+
+    const unitUserProjects = userProjectsByUnitId.get(plainUnit.Id) || [];
+    unitUserProjects.forEach((assignment) => {
+      if (assignment.userId) allUserIds.add(assignment.userId);
+    });
+
+    const unitOfficers = officersByUnitId.get(plainUnit.Id) || [];
+    unitOfficers.forEach((officer) => {
+      if (officer.officerId) allUserIds.add(officer.officerId);
+    });
+
+    units.push({
+      ...plainUnit,
+      attachments,
+      assignedUsers: unitUserProjects,
+      officers: unitOfficers,
+    });
+  }
+
+  for (const unit of units) {
+    applyUnitDisplayFallbacks(unit, plainProject);
+  }
+
+  const users = allUserIds.size
+    ? await db.users.findAll({
+        where: { Id: [...allUserIds] },
+        attributes: [
+          "Id",
+          "firstName",
+          "lastName",
+          "name",
+          "username",
+          "email",
+          "phoneNumber",
+          "designation",
+        ],
+      })
+    : [];
+
+  const userMap = new Map();
+  for (const user of users) {
+    const plainUser = user.get ? user.get({ plain: true }) : user;
+    userMap.set(
+      plainUser.Id,
+      await decryptOfficerUserForResponse(plainUser)
+    );
+  }
+
+  for (const unit of units) {
+    unit.attachments = unit.attachments.map((attachment) => ({
+      ...attachment,
+      uploadedBy: attachment.createdBy
+        ? userMap.get(attachment.createdBy) || null
+        : null,
+    }));
+    unit.assignedUsers = await Promise.all(
+      unit.assignedUsers.map(async (assignment) => ({
+        ...assignment,
+        user: assignment.user
+          ? await decryptOfficerUserForResponse(assignment.user)
+          : userMap.get(assignment.userId) || null,
+      }))
+    );
+    unit.officers = await Promise.all(
+      unit.officers.map(async (officer) => ({
+        ...officer,
+        user: officer.officer
+          ? await decryptOfficerUserForResponse(officer.officer)
+          : userMap.get(officer.officerId) || null,
+      }))
+    );
+  }
+
+  const unitDetails = units.map(
+    ({ attachments, assignedUsers, officers, ...unit }) => unit
+  );
+  plainProject.unitDetails = unitDetails;
+  applyProjectDisplayFallbacks(plainProject);
+
+  const { unitDetails: _unitDetails, matchedUnit: _matchedUnit, ...project } =
+    plainProject;
+
+  return {
+    project,
+    units,
+  };
+};
+
+const searchProjectUnitAttachmentUsers = async ({
+  projectUniqueId,
+  projectName,
+  stateId,
+  unitCode,
+  includeAllUnits,
+} = {}) => {
+  const resolved = await resolveProjectIdsForAttachmentUsersSearch({
+    projectUniqueId,
+    projectName,
+    stateId,
+  });
+
+  if (resolved === null) {
+    return { error: "MISSING_SEARCH_PARAMS" };
+  }
+
+  const projectIds = resolved.projectIds || [];
+
+  if (projectIds.length === 0) return null;
+
+  const results = [];
+  for (const projectId of projectIds) {
+    const payload = await buildProjectUnitAttachmentUsersPayload(projectId, {
+      unitCode,
+      includeAllUnits,
+    });
+    if (payload) results.push(payload);
+  }
+
+  if (results.length === 0) return null;
+  if (results.length === 1) return results[0];
+
+  return {
+    total: results.length,
+    results,
+  };
+};
+
+const getProjectUnitAttachmentUsersByUniqueId = async (projectUniqueId) =>
+  searchProjectUnitAttachmentUsers({ projectUniqueId });
 
 module.exports = {
   getAllProjects,
@@ -3206,6 +3965,8 @@ module.exports = {
   PROJECT_UNIT_OFFICER_TYPES,
   PROJECT_UNIT_ASSIGN_FILTERS,
   getProjectById,
+  getProjectUnitAttachmentUsersByUniqueId,
+  searchProjectUnitAttachmentUsers,
   checkProjectsFilled,
   invalidateProjectCache
 };

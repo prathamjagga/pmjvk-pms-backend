@@ -665,6 +665,46 @@ const getProject = async (req, res) => {
   }
 };
 
+const getProjectUnitAttachments = async (req, res) => {
+  try {
+    const projectUniqueId = req.query.projectUniqueId;
+    const projectName = req.query.projectName || req.query.projectByName;
+    const stateId = req.query.stateId;
+    const unitCode = req.query.unitCode;
+    const includeAllUnits = req.query.includeAllUnits;
+
+    if (!projectUniqueId && !projectName && !stateId) {
+      return resReqError(
+        res,
+        "At least one of projectUniqueId, projectName, or stateId is required"
+      );
+    }
+
+    const result = await projectService.searchProjectUnitAttachmentUsers({
+      projectUniqueId,
+      projectName,
+      stateId,
+      unitCode,
+      includeAllUnits,
+    });
+
+    if (result?.error === "MISSING_SEARCH_PARAMS") {
+      return resReqError(
+        res,
+        "At least one of projectUniqueId, projectName, or stateId is required"
+      );
+    }
+
+    if (!result) {
+      return resNotFound(res, "Project not found");
+    }
+
+    return resFound(res, result);
+  } catch (error) {
+    return resServerError(res, error);
+  }
+};
+
 module.exports = {
   getAllProjects,
   saveProjectSection,
@@ -687,5 +727,6 @@ module.exports = {
   editFieldOfficer,
   getProjectAssignments,
   getAssignmentsForUser,
-  getProject
+  getProject,
+  getProjectUnitAttachments,
 };

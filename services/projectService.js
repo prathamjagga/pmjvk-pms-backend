@@ -53,13 +53,6 @@ const decryptOfficerUserForResponse = async (officer) => {
 
   const decrypted = { ...officer };
 
-  decrypted.firstName = await userService.decryptFieldIfEncrypted(
-    decrypted.firstName
-  );
-  decrypted.lastName = await userService.decryptFieldIfEncrypted(
-    decrypted.lastName
-  );
-  decrypted.name = await userService.decryptFieldIfEncrypted(decrypted.name);
   decrypted.email = await userService.decryptFieldIfEncrypted(decrypted.email);
   decrypted.phoneNumber = await userService.decryptFieldIfEncrypted(
     decrypted.phoneNumber
@@ -3825,8 +3818,8 @@ const getProjectAssignments = async (projectIds) => {
         updatedAt: plain.updatedAt,
         user: {
           Id: user.Id,
-          firstName: await userService.decryptFieldIfEncrypted(user.firstName),
-          lastName: await userService.decryptFieldIfEncrypted(user.lastName),
+          firstName: user.firstName,
+          lastName: user.lastName,
           email: await userService.decryptFieldIfEncrypted(user.email),
           phone: await userService.decryptFieldIfEncrypted(user.phoneNumber),
           username: await userService.decryptFieldIfEncrypted(user.username),

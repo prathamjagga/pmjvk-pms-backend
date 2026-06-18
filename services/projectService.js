@@ -4,6 +4,7 @@ const { generateProjectUniqueId } = require("../utils/projectUniqueId");
 const { genrateUUI } = require("../utils/generateUniqueId");
 const redisService = require("../utils/redisService");
 const { invalidateProjectCaches } = require("../utils/cacheInvalidation");
+const { literal } = require('sequelize');
 
 const invalidateProjectCache = invalidateProjectCaches;
 
@@ -174,6 +175,39 @@ const resolveListV2ActorContext = async (actorId) => {
     allowedCreatorRoleIds: creatorRoles.map((role) => role.Id),
     additionalScopeChecks,
   };
+};
+
+const searchProjects = async (searchTerm) => {
+  const escaped = searchTerm.replace(/[%_]/g, (m) => `\\${m}`);
+
+  const results = await db.projects.findAll({
+    attributes: [
+      'Id',
+      'projectUniqueId',
+      'projectName',
+      [
+        literal(`
+          CASE
+            WHEN "projectUniqueId" ILIKE '${escaped}' OR "projectName" ILIKE '${escaped}' THEN 1
+            WHEN "projectUniqueId" ILIKE '${escaped}%' OR "projectName" ILIKE '${escaped}%' THEN 2
+            ELSE 3
+          END
+        `),
+        'match_rank',
+      ],
+    ],
+    where: {
+      [Op.or]: [
+        { projectUniqueId: { [Op.iLike]: `%${escaped}%` } },
+        { projectName: { [Op.iLike]: `%${escaped}%` } },
+      ],
+    },
+    order: [[literal('match_rank'), 'ASC'], ['projectUniqueId', 'ASC']],
+    limit: 50,
+    raw: true,
+  });
+
+  return results;
 };
 
 const applyListV2VisibilityFilters = async ({
@@ -4977,5 +5011,6 @@ module.exports = {
   searchProjectUnitAttachmentUsers,
   checkProjectsFilled,
   invalidateProjectCache,
-  getProjectListByRole
+  getProjectListByRole,
+  searchProjects
 };

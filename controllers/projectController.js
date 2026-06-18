@@ -775,6 +775,25 @@ const getProject = async (req, res) => {
     return resServerError(res, error);
   }
 };
+const searchProjects = async (req, res) => {
+  try {
+    const { search } = req.query;
+
+    if (!search || !search.trim()) {
+      return resDocCreated(res, { total: 0, results: [] });
+    }
+
+    const results = await projectService.searchProjects(search.trim());
+
+    return resDocCreated(res, {
+      total: results.length,
+      results: results.map((project) => ({ project })),
+    });
+  } catch (error) {
+    console.error(error);
+    return resServerError(res, 'Server Error');
+  }
+};
 
 const getProjectUnitAttachments = async (req, res) => {
   try {
@@ -846,4 +865,5 @@ module.exports = {
   getProject,
   getProjectListByRole,
   getProjectUnitAttachments,
+  searchProjects,
 };

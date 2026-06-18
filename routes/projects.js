@@ -16,6 +16,7 @@ const PERMS_PROJECT_READ_OR_ANALYTICS = [
 ];
 
 routes.get("/findAllProjects", checkPermission("project-onboarding", "view_projects_onboarding"), projectController.getAllProjects);
+routes.get("/filterProject", projectController.searchProjects);
 routes.patch(
   "/:id/saveSection",
   checkPermission("project-onboarding", "edit_project"),

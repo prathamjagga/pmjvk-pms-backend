@@ -4457,59 +4457,79 @@ const PROJECT_ATTACHMENT_USER_INCLUDES = [
   { model: db.projectSubTypes, as: "projectSubType", required: false },
 ];
 
+const normalizeAttachmentSearchTerm = (value) => {
+  if (value === undefined || value === null || value === "") return null;
+  const normalized = String(value)
+    .replace(/,/g, " ")
+    .trim()
+    .replace(/\s+/g, " ");
+  return normalized || null;
+};
+
 const resolveProjectIdsForAttachmentUsersSearch = async ({
+  search,
   projectUniqueId,
   projectName,
   stateId,
 }) => {
-  const trimmedUniqueId = projectUniqueId?.trim();
-  const trimmedName = projectName?.trim();
+  const trimmedSearch =
+    normalizeAttachmentSearchTerm(search) ||
+    normalizeAttachmentSearchTerm(projectUniqueId) ||
+    normalizeAttachmentSearchTerm(projectName);
   const trimmedStateId = stateId?.trim();
 
-  if (!trimmedUniqueId && !trimmedName && !trimmedStateId) {
+  if (!trimmedSearch && !trimmedStateId) {
     return null;
   }
 
-  if (trimmedUniqueId) {
-    const where = { projectUniqueId: trimmedUniqueId };
-    if (trimmedStateId) where.stateId = trimmedStateId;
+  const stateFilter = trimmedStateId ? { stateId: trimmedStateId } : {};
 
-    const project = await projects.findOne({
-      where,
+  if (trimmedSearch) {
+    const exactMatch = await projects.findOne({
+      where: {
+        projectUniqueId: trimmedSearch,
+        ...stateFilter,
+      },
       attributes: ["Id"],
     });
-    return { projectIds: project ? [project.Id] : [] };
-  }
+    if (exactMatch) {
+      return { projectIds: [exactMatch.Id] };
+    }
 
-  const where = {};
-  if (trimmedStateId) {
-    where.stateId = trimmedStateId;
-  }
-
-  const include = [];
-  if (trimmedName) {
-    const searchPattern = `%${trimmedName}%`;
-    where[Op.or] = [
-      { projectName: { [Op.iLike]: searchPattern } },
-      { projectUniqueId: { [Op.iLike]: searchPattern } },
-      { "$unitDetails.titleOrProjectName$": { [Op.iLike]: searchPattern } },
-    ];
-    include.push({
-      model: db.projectUnitDetails,
-      as: "unitDetails",
-      attributes: [],
-      required: false,
-      where: { [Op.or]: [{ isDeleted: 0 }, { isDeleted: null }] },
+    const searchPattern = `%${trimmedSearch}%`;
+    const projectRows = await projects.findAll({
+      where: {
+        ...stateFilter,
+        [Op.or]: [
+          { projectName: { [Op.iLike]: searchPattern } },
+          { projectUniqueId: { [Op.iLike]: searchPattern } },
+          { "$unitDetails.titleOrProjectName$": { [Op.iLike]: searchPattern } },
+        ],
+      },
+      attributes: ["Id"],
+      include: [
+        {
+          model: db.projectUnitDetails,
+          as: "unitDetails",
+          attributes: [],
+          required: false,
+          where: { [Op.or]: [{ isDeleted: 0 }, { isDeleted: null }] },
+        },
+      ],
+      order: [["createdAt", "DESC"]],
+      limit: 50,
+      distinct: true,
+      subQuery: false,
     });
+
+    return { projectIds: projectRows.map((row) => row.Id) };
   }
 
   const projectRows = await projects.findAll({
-    where,
+    where: stateFilter,
     attributes: ["Id"],
-    include,
     order: [["createdAt", "DESC"]],
     limit: 50,
-    ...(include.length ? { distinct: true, subQuery: false } : {}),
   });
 
   return { projectIds: projectRows.map((row) => row.Id) };
@@ -4884,6 +4904,7 @@ const buildProjectUnitAttachmentUsersPayload = async (projectId, options = {}) =
 };
 
 const searchProjectUnitAttachmentUsers = async ({
+  search,
   projectUniqueId,
   projectName,
   stateId,
@@ -4891,6 +4912,7 @@ const searchProjectUnitAttachmentUsers = async ({
   includeAllUnits,
 } = {}) => {
   const resolved = await resolveProjectIdsForAttachmentUsersSearch({
+    search,
     projectUniqueId,
     projectName,
     stateId,

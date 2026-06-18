@@ -778,22 +778,25 @@ const getProject = async (req, res) => {
 
 const getProjectUnitAttachments = async (req, res) => {
   try {
-    const projectUniqueId = req.query.projectUniqueId;
-    const projectName = req.query.projectName || req.query.projectByName;
+    const search =
+      req.query.search ||
+      req.query.q ||
+      req.query.projectUniqueId ||
+      req.query.projectName ||
+      req.query.projectByName;
     const stateId = req.query.stateId;
     const unitCode = req.query.unitCode;
     const includeAllUnits = req.query.includeAllUnits;
 
-    if (!projectUniqueId && !projectName && !stateId) {
+    if (!search && !stateId) {
       return resReqError(
         res,
-        "At least one of projectUniqueId, projectName, or stateId is required"
+        "search (projectUniqueId or projectName) is required"
       );
     }
 
     const result = await projectService.searchProjectUnitAttachmentUsers({
-      projectUniqueId,
-      projectName,
+      search,
       stateId,
       unitCode,
       includeAllUnits,
@@ -802,7 +805,7 @@ const getProjectUnitAttachments = async (req, res) => {
     if (result?.error === "MISSING_SEARCH_PARAMS") {
       return resReqError(
         res,
-        "At least one of projectUniqueId, projectName, or stateId is required"
+        "search (projectUniqueId or projectName) is required"
       );
     }
 

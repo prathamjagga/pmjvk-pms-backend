@@ -23,6 +23,7 @@ async function invalidateProjectCaches(projectId = null) {
       await redisService.delPattern(`fms:project_voucher:${projectId}`);
     }
     await redisService.delPattern("pms:project:list:*");
+    await redisService.delPattern("pms:project:listbyrole:*");
     await redisService.delPattern("pms:project:listv2:*");
     await redisService.delPattern("pms:project:incomplete:*");
     await redisService.delPattern("pms:project:all:*");

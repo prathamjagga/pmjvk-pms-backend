@@ -392,7 +392,12 @@ const APPROVAL_PIPELINE_TEMPLATES = {
 const PROJECT_UNIT_OFFICER_TYPE_VALUES = Object.values(PROJECT_UNIT_OFFICER_TYPES);
 const FIELD_OFFICER_ROLE_NAME = "Field Officer";
 const DISTRICT_OFFICER_ROLE_NAME = "District Officer";
-const FIELD_OFFICER_ASSIGNED_EXISTS_SQL = `
+const STATE_OFFICER_ROLE_NAME = "State Officer";
+const STATE_AGENCY_ROLE_NAME = "State Agency";
+const ROLE_BASED_LISTING_STATE_ROLES = [STATE_AGENCY_ROLE_NAME, STATE_OFFICER_ROLE_NAME];
+const ROLE_BASED_LISTING_DISTRICT_ROLES = [DISTRICT_OFFICER_ROLE_NAME, FIELD_OFFICER_ROLE_NAME];
+
+const buildOfficerAssignmentExistsSql = (roleName) => `
   EXISTS (
     SELECT 1
     FROM "userProjects" up
@@ -400,10 +405,12 @@ const FIELD_OFFICER_ASSIGNED_EXISTS_SQL = `
     INNER JOIN "roles" r ON r."Id" = u."roleId"
     INNER JOIN "projectUnitDetails" pud ON up."projectId" = pud."Id"
     WHERE pud."projectId" = "projects"."Id"
-      AND r."name" = '${FIELD_OFFICER_ROLE_NAME}'
+      AND r."name" = '${roleName}'
+      AND up."isActive" = true
   )
 `;
-const FIELD_OFFICER_NOT_ASSIGNED_EXISTS_SQL = `
+
+const buildOfficerAssignmentNotExistsSql = (roleName) => `
   NOT EXISTS (
     SELECT 1
     FROM "userProjects" up
@@ -411,9 +418,84 @@ const FIELD_OFFICER_NOT_ASSIGNED_EXISTS_SQL = `
     INNER JOIN "roles" r ON r."Id" = u."roleId"
     INNER JOIN "projectUnitDetails" pud ON up."projectId" = pud."Id"
     WHERE pud."projectId" = "projects"."Id"
-      AND r."name" = '${FIELD_OFFICER_ROLE_NAME}'
+      AND r."name" = '${roleName}'
+      AND up."isActive" = true
   )
 `;
+
+const FIELD_OFFICER_ASSIGNED_EXISTS_SQL = buildOfficerAssignmentExistsSql(FIELD_OFFICER_ROLE_NAME);
+const FIELD_OFFICER_NOT_ASSIGNED_EXISTS_SQL = buildOfficerAssignmentNotExistsSql(FIELD_OFFICER_ROLE_NAME);
+const STATE_OFFICER_ASSIGNED_EXISTS_SQL = buildOfficerAssignmentExistsSql(STATE_OFFICER_ROLE_NAME);
+const STATE_OFFICER_NOT_ASSIGNED_EXISTS_SQL = buildOfficerAssignmentNotExistsSql(STATE_OFFICER_ROLE_NAME);
+const DISTRICT_OFFICER_ASSIGNED_EXISTS_SQL = buildOfficerAssignmentExistsSql(DISTRICT_OFFICER_ROLE_NAME);
+const DISTRICT_OFFICER_NOT_ASSIGNED_EXISTS_SQL = buildOfficerAssignmentNotExistsSql(DISTRICT_OFFICER_ROLE_NAME);
+
+const ELIGIBLE_GEO_TAGGED_UNIT_WHERE = {
+  refStatusId: 1,
+  lat: { [Op.ne]: null },
+  lng: { [Op.ne]: null },
+  [Op.and]: [
+    { [Op.or]: [{ droppedUnit: null }, { droppedUnit: { [Op.lte]: 0 } }] },
+    { [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }] },
+  ],
+};
+
+const applyOfficerAssignmentFilter = (conditions, assignedFlag, assignedSql, unassignedSql) => {
+  if (assignedFlag === "1" || assignedFlag === 1) {
+    conditions.push(db.sequelize.literal(assignedSql));
+  } else if (assignedFlag === "0" || assignedFlag === 0) {
+    conditions.push(db.sequelize.literal(unassignedSql));
+  }
+};
+
+const applyRoleBasedListingScope = async (where, actorId) => {
+  if (!actorId) {
+    return;
+  }
+
+  const actor = await db.users.findByPk(actorId, {
+    attributes: ["stateId", "districtId"],
+    include: [{ model: db.roles, as: "role", attributes: ["name"] }],
+  });
+
+  if (!actor?.role?.name) {
+    return;
+  }
+
+  if (ROLE_BASED_LISTING_STATE_ROLES.includes(actor.role.name) && actor.stateId) {
+    where.stateId = { [db.Sequelize.Op.in]: [actor.stateId] };
+    return;
+  }
+
+  if (ROLE_BASED_LISTING_DISTRICT_ROLES.includes(actor.role.name) && actor.districtId) {
+    where.districtId = { [db.Sequelize.Op.in]: [actor.districtId] };
+  }
+};
+
+const getFirstGeoTaggedUnitsByProjectId = async (projectIds) => {
+  if (!projectIds.length) {
+    return new Map();
+  }
+
+  const units = await db.projectUnitDetails.findAll({
+    where: {
+      projectId: { [Op.in]: projectIds },
+      ...ELIGIBLE_GEO_TAGGED_UNIT_WHERE,
+    },
+    attributes: ["Id", "projectId", "unitId", "unitCode", "lat", "lng"],
+    order: [["Id", "ASC"]],
+  });
+
+  const unitsByProjectId = new Map();
+  for (const unit of units) {
+    if (!unitsByProjectId.has(unit.projectId)) {
+      unitsByProjectId.set(unit.projectId, unit);
+    }
+  }
+
+  return unitsByProjectId;
+};
+
 const PROJECT_UNIT_ASSIGN_FILTERS = {
   ALL: "ALL",
   DISTRICT_OFFICER_UNASSIGNED: "DISTRICT_OFFICER_UNASSIGNED",
@@ -508,10 +590,15 @@ const getProjectList = async (
   amount = null,
   bypassCache = "false",
   fieldOfficerAssigned = null,
-  includeProjectAssignments = "false"
+  includeProjectAssignments = "false",
+  stateOfficerAssigned = null,
+  districtOfficerAssigned = null,
+  roleBasedListing = "false",
+  actorId = null
 ) => {
   const shouldIncludeAssignments = includeProjectAssignments === "true";
-  const cacheKey = `pms:project:list:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${billDate || ""}:${amount || ""}:${fieldOfficerAssigned ?? ""}:${includeProjectAssignments}`;
+  const shouldApplyRoleBasedListing = roleBasedListing === "true";
+  const cacheKey = `pms:project:list:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${billDate || ""}:${amount || ""}:${fieldOfficerAssigned ?? ""}:${stateOfficerAssigned ?? ""}:${districtOfficerAssigned ?? ""}:${includeProjectAssignments}:${roleBasedListing}:${actorId || ""}`;
   let cached = null;
   if (bypassCache !== "true") {
     cached = await redisService.get(cacheKey);
@@ -598,9 +685,13 @@ const getProjectList = async (
     where.stateId = { [db.Sequelize.Op.in]: similarStateIds };
   }
   if (districtId) {
-  const similarDistrictIds = await getSimilarDistrictIds(districtId);
-  where.districtId = { [db.Sequelize.Op.in]: similarDistrictIds };
-}
+    const similarDistrictIds = await getSimilarDistrictIds(districtId);
+    where.districtId = { [db.Sequelize.Op.in]: similarDistrictIds };
+  }
+
+  if (shouldApplyRoleBasedListing) {
+    await applyRoleBasedListingScope(where, actorId);
+  }
 
   // only show approved projects (upstream fix) - support NULL for local DB
   andConditions.push(
@@ -612,15 +703,24 @@ const getProjectList = async (
   const baseAndConditions = [...andConditions];
   const listAndConditions = [...baseAndConditions];
 
-  if (fieldOfficerAssigned === "1" || fieldOfficerAssigned === 1) {
-    listAndConditions.push(
-      db.sequelize.literal(FIELD_OFFICER_ASSIGNED_EXISTS_SQL)
-    );
-  } else if (fieldOfficerAssigned === "0" || fieldOfficerAssigned === 0) {
-    listAndConditions.push(
-      db.sequelize.literal(FIELD_OFFICER_NOT_ASSIGNED_EXISTS_SQL)
-    );
-  }
+  applyOfficerAssignmentFilter(
+    listAndConditions,
+    fieldOfficerAssigned,
+    FIELD_OFFICER_ASSIGNED_EXISTS_SQL,
+    FIELD_OFFICER_NOT_ASSIGNED_EXISTS_SQL
+  );
+  applyOfficerAssignmentFilter(
+    listAndConditions,
+    stateOfficerAssigned,
+    STATE_OFFICER_ASSIGNED_EXISTS_SQL,
+    STATE_OFFICER_NOT_ASSIGNED_EXISTS_SQL
+  );
+  applyOfficerAssignmentFilter(
+    listAndConditions,
+    districtOfficerAssigned,
+    DISTRICT_OFFICER_ASSIGNED_EXISTS_SQL,
+    DISTRICT_OFFICER_NOT_ASSIGNED_EXISTS_SQL
+  );
 
   const buildWhereFromConditions = (conditions) => {
     const result = { ...where };
@@ -766,6 +866,10 @@ const getProjectList = async (
 
   const totalEffectiveUnits = Math.max(0, totalUnitCount - totalDroppedUnits);
 
+  const geoTaggedUnitsByProjectId = await getFirstGeoTaggedUnitsByProjectId(
+    rows.map((project) => project.Id)
+  );
+
   let assignmentsByProjectId = null;
   if (shouldIncludeAssignments) {
     const projectIds = rows.map((project) => project.Id);
@@ -797,6 +901,352 @@ const getProjectList = async (
       utilizationPercentage,
       sectorName: project?.sector?.name || null,
     };
+
+    const geoTaggedUnit = geoTaggedUnitsByProjectId.get(project.Id);
+    item.isGeoTagged = !!geoTaggedUnit;
+    item.firstGeoTaggedUnit = geoTaggedUnit
+      ? {
+          Id: geoTaggedUnit.Id,
+          unitId: geoTaggedUnit.unitId,
+          unitCode: geoTaggedUnit.unitCode,
+          lat: geoTaggedUnit.lat,
+          lng: geoTaggedUnit.lng,
+        }
+      : null;
+
+    if (shouldIncludeAssignments) {
+      item.assignments = assignmentsByProjectId.get(project.Id) || [];
+    }
+
+    return item;
+  });
+
+  const result = {
+    data,
+    page: pageNum,
+    limit: limitNum,
+    total: count,
+    totalPages: Math.ceil(count / limitNum),
+    totalUnitCount,
+    totalDroppedUnits,
+    totalEffectiveUnits,
+    fieldOfficerAssignedCount,
+    fieldOfficerUnassignedCount,
+  };
+  await redisService.set(cacheKey, result, 600);
+  return result;
+};
+
+const getProjectListByRole = async (
+  search = "",
+  page = 1,
+  limit = 100,
+  onlyIncludeEligibleAmtProjects = "false",
+  stateName = null,
+  stateId = null,
+  districtId = null,
+  billDate = null,
+  amount = null,
+  bypassCache = "false",
+  fieldOfficerAssigned = null,
+  includeProjectAssignments = "false",
+  stateOfficerAssigned = null,
+  districtOfficerAssigned = null,
+  roleBasedListing = "false",
+  actorId = null
+) => {
+  const shouldIncludeAssignments = includeProjectAssignments === "true";
+  const shouldApplyRoleBasedListing = roleBasedListing === "true";
+  const cacheKey = `pms:project:listbyrole:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${billDate || ""}:${amount || ""}:${fieldOfficerAssigned ?? ""}:${stateOfficerAssigned ?? ""}:${districtOfficerAssigned ?? ""}:${includeProjectAssignments}:${roleBasedListing}:${actorId || ""}`;
+  let cached = null;
+  if (bypassCache !== "true") {
+    cached = await redisService.get(cacheKey);
+  }
+  if (cached) return cached;
+  const pageNum = Math.max(1, parseInt(page, 10) || 1);
+  const limitNum = Math.max(1, parseInt(limit, 10) || 100);
+  const offset = (pageNum - 1) * limitNum;
+  const shouldOnlyIncludeEligible = onlyIncludeEligibleAmtProjects === "true";
+  const searchPattern = search ? `%${search.trim()}%` : null;
+
+  const where = {};
+  const andConditions = [];
+  if (searchPattern) {
+    where[db.Sequelize.Op.or] = [
+      { projectName: { [db.Sequelize.Op.iLike]: searchPattern } },
+      { projectUniqueId: { [db.Sequelize.Op.iLike]: searchPattern } }
+    ];
+  }
+
+  // 3. If bill date 2026 or equal is before only pmjvk project else all
+  if (billDate) {
+    const dateParsed = new Date(billDate);
+    if (!isNaN(dateParsed.getTime())) {
+      const year = dateParsed.getFullYear();
+      if (year >= 2026) {
+        // Only include PMJVK scheme projects
+        const pmjvkScheme = await db.projectSchemes.findOne({
+          where: {
+            [db.Sequelize.Op.or]: [
+              { name: 'PMJVK' },
+              { label: 'PMJVK' }
+            ]
+          }
+        });
+        if (pmjvkScheme) {
+          where.projectSchemeId = pmjvkScheme.Id;
+        }
+      }
+    }
+  }
+
+  // 4. Maximum eligibility amount / check with amount
+  if (amount && !isNaN(parseFloat(amount))) {
+    const amtNum = parseFloat(amount);
+    andConditions.push(
+      db.sequelize.literal(
+        `(("financialDetails"."centralSupport") - (COALESCE("financialDetails"."totalCentralUcReceived", 0) + COALESCE("financialDetails"."total_billed_amount", 0))) >= ${amtNum}`
+      )
+    );
+  } else if (shouldOnlyIncludeEligible) {
+    andConditions.push(
+      db.sequelize.literal(
+        `(("financialDetails"."centralSupport") - (COALESCE("financialDetails"."totalCentralUcReceived", 0) + COALESCE("financialDetails"."total_billed_amount", 0))) > 0`
+      )
+    );
+  }
+
+  if (stateId) {
+    where.stateId = { [db.Sequelize.Op.in]: [stateId] };
+  }
+  if (districtId) {
+    where.districtId = { [db.Sequelize.Op.in]: [districtId] };
+  }
+
+  if (shouldApplyRoleBasedListing) {
+    await applyRoleBasedListingScope(where, actorId);
+  }
+
+  // only show approved projects (upstream fix) - support NULL for local DB
+  andConditions.push(
+    db.sequelize.literal(
+      `("projects"."refStatusId" = 1 AND ("projects"."isDeleted" IS NULL or "projects"."isDeleted" = 0))`
+    )
+  );
+
+  const baseAndConditions = [...andConditions];
+  const listAndConditions = [...baseAndConditions];
+
+  applyOfficerAssignmentFilter(
+    listAndConditions,
+    fieldOfficerAssigned,
+    FIELD_OFFICER_ASSIGNED_EXISTS_SQL,
+    FIELD_OFFICER_NOT_ASSIGNED_EXISTS_SQL
+  );
+  applyOfficerAssignmentFilter(
+    listAndConditions,
+    stateOfficerAssigned,
+    STATE_OFFICER_ASSIGNED_EXISTS_SQL,
+    STATE_OFFICER_NOT_ASSIGNED_EXISTS_SQL
+  );
+  applyOfficerAssignmentFilter(
+    listAndConditions,
+    districtOfficerAssigned,
+    DISTRICT_OFFICER_ASSIGNED_EXISTS_SQL,
+    DISTRICT_OFFICER_NOT_ASSIGNED_EXISTS_SQL
+  );
+
+  const buildWhereFromConditions = (conditions) => {
+    const result = { ...where };
+    if (conditions.length > 0) {
+      result[db.Sequelize.Op.and] = conditions;
+    }
+    return result;
+  };
+
+  const baseWhere = buildWhereFromConditions(baseAndConditions);
+  const listWhere = buildWhereFromConditions(listAndConditions);
+  const fieldOfficerAssignedWhere = buildWhereFromConditions([
+    ...baseAndConditions,
+    db.sequelize.literal(FIELD_OFFICER_ASSIGNED_EXISTS_SQL),
+  ]);
+  const fieldOfficerUnassignedWhere = buildWhereFromConditions([
+    ...baseAndConditions,
+    db.sequelize.literal(FIELD_OFFICER_NOT_ASSIGNED_EXISTS_SQL),
+  ]);
+
+  const listIncludes = [
+    {
+      model: db.districts,
+      as: "district",
+      attributes: ["name"],
+      required: !!stateName,
+      include: [
+        {
+          model: db.states,
+          as: "state",
+          attributes: ["name"],
+          required: !!stateName,
+          where: stateName ? {
+            name: {
+              [db.Sequelize.Op.iLike]: `%${stateName.trim()}%`
+            }
+          } : undefined
+        },
+      ],
+    },
+    {
+      model: db.financialYears,
+      as: "approvalFinancialYear",
+      attributes: ["value"],
+    },
+    {
+      model: db.sectors,
+      as: "sector",
+      attributes: ["name"],
+    },
+    {
+      model: db.projectFinancialDetails,
+      as: "financialDetails",
+      attributes: ["centralSupport", "totalCentralUcReceived", "total_billed_amount", "totalProjectCost"],
+      required: false,
+    },
+  ];
+
+  const [
+    { count, rows },
+    matchingProjectRows,
+    fieldOfficerAssignedCount,
+    fieldOfficerUnassignedCount,
+  ] = await Promise.all([
+    projects.findAndCountAll({
+      attributes: [
+        "Id",
+        "projectUniqueId",
+        [
+          db.sequelize.literal(
+            `TRIM(REPLACE(REPLACE(REPLACE("projects"."projectName", '_x000D_', ''), chr(13), ''), chr(10), ' '))`
+          ),
+          "projectName",
+        ],
+        [
+          db.sequelize.literal(
+            `(COALESCE("financialDetails"."centralSupport", 0) - (COALESCE("financialDetails"."totalCentralUcReceived", 0) + COALESCE("financialDetails"."total_billed_amount", 0)))`
+          ),
+          "maxEligibleAmt",
+        ],
+        [
+          db.sequelize.literal(
+            `(SELECT b."name" FROM "projectUnitDetails" pud JOIN "blocks" b ON pud."blockId" = b."Id" WHERE pud."projectId" = "projects"."Id" LIMIT 1)`
+          ),
+          "blockName",
+        ],
+      ],
+      where: listWhere,
+      include: listIncludes,
+      order: [
+        [
+          db.sequelize.literal(
+            `TRIM(REPLACE(REPLACE(REPLACE("projects"."projectName", '_x000D_', ''), chr(13), ''), chr(10), ' '))`
+          ),
+          "ASC",
+        ],
+      ],
+      limit: limitNum,
+      offset,
+      distinct: true,
+      logging: console.log
+    }),
+    projects.findAll({
+      attributes: ["Id", "nUnits"],
+      where: listWhere,
+      include: listIncludes,
+      distinct: true,
+      col: "projects.Id",
+      raw: true,
+    }),
+    projects.findAndCountAll({
+      attributes: ["Id"],
+      where: fieldOfficerAssignedWhere,
+      include: listIncludes,
+      distinct: true,
+    }).then(({ count: assignedCount }) => assignedCount),
+    projects.findAndCountAll({
+      attributes: ["Id"],
+      where: fieldOfficerUnassignedWhere,
+      include: listIncludes,
+      distinct: true,
+    }).then(({ count: unassignedCount }) => unassignedCount),
+  ]);
+
+  const totalUnitCount = matchingProjectRows.reduce(
+    (sum, row) => sum + Number(row.nUnits || 0),
+    0
+  );
+
+  const matchingProjectIds = matchingProjectRows.map((row) => row.Id);
+  let totalDroppedUnits = 0;
+  if (matchingProjectIds.length > 0) {
+    totalDroppedUnits = Number(
+      (await db.projectUnitDetails.sum("droppedUnit", {
+        where: {
+          projectId: { [db.Sequelize.Op.in]: matchingProjectIds },
+          refStatusId: 1,
+          [db.Sequelize.Op.or]: [{ isDeleted: 0 }, { isDeleted: null }],
+        },
+      })) || 0
+    );
+  }
+
+  const totalEffectiveUnits = Math.max(0, totalUnitCount - totalDroppedUnits);
+
+  const geoTaggedUnitsByProjectId = await getFirstGeoTaggedUnitsByProjectId(
+    rows.map((project) => project.Id)
+  );
+
+  let assignmentsByProjectId = null;
+  if (shouldIncludeAssignments) {
+    const projectIds = rows.map((project) => project.Id);
+    const assignmentGroups =
+      projectIds.length > 0 ? await getProjectAssignments(projectIds) : [];
+    assignmentsByProjectId = new Map(
+      assignmentGroups.map(({ projectId, assignments }) => [projectId, assignments])
+    );
+  }
+
+  // Transform to flat structure for backward compatibility
+  const data = rows.map((project) => {
+    const centralShare = Number(project.financialDetails?.centralSupport || 0);
+    const totalCentralUcReceived = Number(project.financialDetails?.totalCentralUcReceived || 0);
+    const utilizationPercentage = centralShare > 0
+      ? parseFloat(Math.min(100, (totalCentralUcReceived / centralShare) * 100).toFixed(2))
+      : 0;
+
+    const item = {
+      Id: project.Id,
+      projectName: project.getDataValue("projectName"),
+      stateName: project.district?.state?.name || null,
+      districtName: project.district?.name || null,
+      yearOfApproval: project.approvalFinancialYear?.value || null,
+      blockName: project.getDataValue("blockName"),
+      projectUniqueId: project.projectUniqueId,
+      maxEligibleAmt: project.getDataValue("maxEligibleAmt"),
+      totalProjectCost: project.financialDetails?.totalProjectCost || 0,
+      utilizationPercentage,
+      sectorName: project?.sector?.name || null,
+    };
+
+    const geoTaggedUnit = geoTaggedUnitsByProjectId.get(project.Id);
+    item.isAnyUnitGeoTagged = !!geoTaggedUnit;
+    item.firstGeoTaggedUnit = geoTaggedUnit
+      ? {
+          Id: geoTaggedUnit.Id,
+          unitId: geoTaggedUnit.unitId,
+          unitCode: geoTaggedUnit.unitCode,
+          lat: geoTaggedUnit.lat,
+          lng: geoTaggedUnit.lng,
+        }
+      : null;
 
     if (shouldIncludeAssignments) {
       item.assignments = assignmentsByProjectId.get(project.Id) || [];
@@ -2795,6 +3245,378 @@ const syncFieldOfficerUnitAssignments = async ({
   };
 };
 
+const ASSIGNABLE_OFFICER_ROLE_NAMES = [
+  FIELD_OFFICER_ROLE_NAME,
+  DISTRICT_OFFICER_ROLE_NAME,
+  STATE_OFFICER_ROLE_NAME,
+];
+
+const CREATE_USER_API_TRIGGER = "create-user-api";
+
+const getEligibleProjectIdsByScope = async ({ stateId, districtId }, transaction) => {
+  const where = {
+    refStatusId: 1,
+    [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }],
+  };
+
+  if (stateId) {
+    where.stateId = stateId;
+  } else if (districtId) {
+    where.districtId = districtId;
+  } else {
+    return [];
+  }
+
+  const foundProjects = await projects.findAll({
+    where,
+    attributes: ["Id"],
+    transaction,
+  });
+
+  return foundProjects.map((project) => project.Id);
+};
+
+const getProjectUnitsForProjects = async (projectIds, transaction) => {
+  if (!projectIds.length) {
+    return { allUnitIds: [], eligibleUnitIds: [] };
+  }
+
+  const allUnits = await db.projectUnitDetails.findAll({
+    where: { projectId: { [Op.in]: projectIds } },
+    attributes: ["Id"],
+    transaction,
+  });
+
+  const eligibleUnits = await db.projectUnitDetails.findAll({
+    where: {
+      projectId: { [Op.in]: projectIds },
+      refStatusId: 1,
+      [Op.and]: [
+        { [Op.or]: [{ droppedUnit: null }, { droppedUnit: { [Op.lte]: 0 } }] },
+        { [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }] },
+      ],
+    },
+    attributes: ["Id"],
+    transaction,
+  });
+
+  return {
+    allUnitIds: allUnits.map((unit) => unit.Id),
+    eligibleUnitIds: eligibleUnits.map((unit) => unit.Id),
+  };
+};
+
+const deactivateAssignmentsForUserOnUnits = async (userId, unitIds, transaction) => {
+  if (!userId || !unitIds.length) {
+    return 0;
+  }
+
+  const [affectedCount] = await db.userProjects.update(
+    { isActive: false },
+    {
+      where: {
+        userId,
+        projectId: { [Op.in]: unitIds },
+        isActive: true,
+      },
+      transaction,
+    }
+  );
+
+  return Number(affectedCount || 0);
+};
+
+const deactivateAssignmentsForUsersOnUnits = async (userIds, unitIds, transaction) => {
+  if (!userIds.length || !unitIds.length) {
+    return 0;
+  }
+
+  const [affectedCount] = await db.userProjects.update(
+    { isActive: false },
+    {
+      where: {
+        userId: { [Op.in]: userIds },
+        projectId: { [Op.in]: unitIds },
+        isActive: true,
+      },
+      transaction,
+    }
+  );
+
+  return Number(affectedCount || 0);
+};
+
+const createAssignmentsForUserOnUnits = async ({
+  userId,
+  unitIds,
+  remarks,
+  transaction,
+}) => {
+  if (!unitIds.length) {
+    return [];
+  }
+
+  return db.userProjects.bulkCreate(
+    unitIds.map((unitId) => ({
+      userId,
+      projectId: unitId,
+      status: "ASSIGNED",
+      isActive: true,
+      remarks: remarks ?? null,
+    })),
+    { transaction, returning: true }
+  );
+};
+
+const assignOfficer = async ({
+  projectIds,
+  userId,
+  remarks,
+  actorId = null,
+  transaction: externalTransaction = null,
+  trigger = null,
+}) => {
+  if (!userId) {
+    const error = new Error("userId is required");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const ids = Array.isArray(projectIds)
+    ? [...new Set(projectIds.filter(Boolean))]
+    : [];
+  const hasExplicitProjects = ids.length > 0;
+  const ownsTransaction = !externalTransaction;
+  const transaction = externalTransaction || (await db.sequelize.transaction());
+
+  try {
+    const [targetUser, actorUser] = await Promise.all([
+      db.users.findByPk(userId, {
+        attributes: ["Id", "stateId", "districtId"],
+        include: [{ model: db.roles, as: "role", attributes: ["name"] }],
+        transaction,
+      }),
+      actorId
+        ? db.users.findByPk(actorId, {
+            attributes: ["Id"],
+            include: [{ model: db.roles, as: "role", attributes: ["name"] }],
+            transaction,
+          })
+        : Promise.resolve(null),
+    ]);
+
+    if (!targetUser) {
+      const error = new Error("User not found");
+      error.statusCode = 404;
+      throw error;
+    }
+
+    const targetRoleName = targetUser.role?.name;
+    if (!ASSIGNABLE_OFFICER_ROLE_NAMES.includes(targetRoleName)) {
+      const error = new Error(
+        "User must have one of these roles: Field Officer, District Officer, State Officer"
+      );
+      error.statusCode = 400;
+      throw error;
+    }
+
+    let projectIdsToUse = ids;
+    if (hasExplicitProjects) {
+      const foundProjects = await projects.findAll({
+        where: { Id: { [Op.in]: ids } },
+        attributes: ["Id"],
+        transaction,
+      });
+
+      if (foundProjects.length !== ids.length) {
+        const foundIds = new Set(foundProjects.map((project) => project.Id));
+        const missingIds = ids.filter((id) => !foundIds.has(id));
+        const error = new Error(
+          `Project not found for Id(s): ${missingIds.join(", ")}`
+        );
+        error.statusCode = 404;
+        throw error;
+      }
+    } else {
+      const actorRoleName = actorUser?.role?.name;
+
+      if (
+        trigger === CREATE_USER_API_TRIGGER &&
+        actorRoleName === DISTRICT_OFFICER_ROLE_NAME &&
+        targetRoleName === FIELD_OFFICER_ROLE_NAME
+      ) {
+        const skippedResult = {
+          userId,
+          projectIds: [],
+          deactivatedCount: 0,
+          createdCount: 0,
+          assignments: [],
+          skipped: true,
+        };
+
+        if (ownsTransaction) {
+          await transaction.commit();
+        }
+
+        return skippedResult;
+      }
+
+      if (
+        actorRoleName === STATE_AGENCY_ROLE_NAME &&
+        targetRoleName === STATE_OFFICER_ROLE_NAME
+      ) {
+        projectIdsToUse = await getEligibleProjectIdsByScope(
+          { stateId: targetUser.stateId },
+          transaction
+        );
+      } else if (
+        actorRoleName === STATE_AGENCY_ROLE_NAME &&
+        targetRoleName === DISTRICT_OFFICER_ROLE_NAME
+      ) {
+        projectIdsToUse = await getEligibleProjectIdsByScope(
+          { districtId: targetUser.districtId },
+          transaction
+        );
+      } else if (
+        actorRoleName === STATE_OFFICER_ROLE_NAME &&
+        targetRoleName === DISTRICT_OFFICER_ROLE_NAME
+      ) {
+        projectIdsToUse = await getEligibleProjectIdsByScope(
+          { districtId: targetUser.districtId },
+          transaction
+        );
+      } else if (
+        actorRoleName === STATE_OFFICER_ROLE_NAME &&
+        targetRoleName === FIELD_OFFICER_ROLE_NAME
+      ) {
+        projectIdsToUse = await getEligibleProjectIdsByScope(
+          { stateId: targetUser.stateId },
+          transaction
+        );
+      } else if (
+        actorRoleName === DISTRICT_OFFICER_ROLE_NAME &&
+        targetRoleName === FIELD_OFFICER_ROLE_NAME
+      ) {
+        projectIdsToUse = await getEligibleProjectIdsByScope(
+          { districtId: targetUser.districtId },
+          transaction
+        );
+      } else {
+        const error = new Error(
+          "projectIds is required unless actor-target role mapping is allowed for auto-assignment"
+        );
+        error.statusCode = 400;
+        throw error;
+      }
+    }
+
+    const { allUnitIds, eligibleUnitIds } = await getProjectUnitsForProjects(
+      projectIdsToUse,
+      transaction
+    );
+
+    let deactivatedCount = 0;
+    if (targetRoleName === FIELD_OFFICER_ROLE_NAME) {
+      deactivatedCount = await softDeleteFieldOfficerAssignmentsForUnits(
+        allUnitIds,
+        transaction
+      );
+    } else {
+      deactivatedCount = await deactivateAssignmentsForUserOnUnits(
+        userId,
+        allUnitIds,
+        transaction
+      );
+    }
+
+    const created = await createAssignmentsForUserOnUnits({
+      userId,
+      unitIds: eligibleUnitIds,
+      remarks,
+      transaction,
+    });
+
+    if (ownsTransaction) {
+      await transaction.commit();
+      await Promise.all(projectIdsToUse.map((id) => invalidateProjectCache(id)));
+    }
+
+    return {
+      userId,
+      projectIds: projectIdsToUse,
+      deactivatedCount,
+      createdCount: created.length,
+      assignments: created,
+    };
+  } catch (error) {
+    if (ownsTransaction) {
+      await transaction.rollback();
+    }
+    throw error;
+  }
+};
+
+const removeOfficers = async ({ projectIds, userIds }) => {
+  const ids = Array.isArray(projectIds)
+    ? [...new Set(projectIds.filter(Boolean))]
+    : [];
+  const officerUserIds = Array.isArray(userIds)
+    ? [...new Set(userIds.filter(Boolean))]
+    : [];
+
+  if (!ids.length) {
+    const error = new Error("projectIds must be a non-empty array");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  if (!officerUserIds.length) {
+    const error = new Error("userIds must be a non-empty array");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const transaction = await db.sequelize.transaction();
+
+  try {
+    const foundProjects = await projects.findAll({
+      where: { Id: { [Op.in]: ids } },
+      attributes: ["Id"],
+      transaction,
+    });
+
+    if (foundProjects.length !== ids.length) {
+      const foundIdSet = new Set(foundProjects.map((project) => project.Id));
+      const missingIds = ids.filter((id) => !foundIdSet.has(id));
+      const error = new Error(
+        `Project not found for Id(s): ${missingIds.join(", ")}`
+      );
+      error.statusCode = 404;
+      throw error;
+    }
+
+    const { eligibleUnitIds } = await getProjectUnitsForProjects(ids, transaction);
+
+    const deactivatedCount = await deactivateAssignmentsForUsersOnUnits(
+      officerUserIds,
+      eligibleUnitIds,
+      transaction
+    );
+
+    await transaction.commit();
+    await Promise.all(ids.map((id) => invalidateProjectCache(id)));
+
+    return {
+      projectIds: ids,
+      userIds: officerUserIds,
+      deactivatedCount,
+    };
+  } catch (error) {
+    await transaction.rollback();
+    throw error;
+  }
+};
+
 const assignFieldOfficer = async ({ projectIds, userId, remarks, actorId = null }) => {
   const ids = Array.isArray(projectIds)
     ? [...new Set(projectIds.filter(Boolean))]
@@ -3199,6 +4021,9 @@ module.exports = {
   getProjectDynamicFields,
   getIncompleteProjectsByStateId,
   getMilestoneList,
+  assignOfficer,
+  CREATE_USER_API_TRIGGER,
+  removeOfficers,
   assignFieldOfficer,
   editFieldOfficer,
   getProjectAssignments,
@@ -3207,5 +4032,6 @@ module.exports = {
   PROJECT_UNIT_ASSIGN_FILTERS,
   getProjectById,
   checkProjectsFilled,
-  invalidateProjectCache
+  invalidateProjectCache,
+  getProjectListByRole
 };

@@ -11,6 +11,18 @@ const {
   isValidEmail,
   normalize,
 } = require("../utils/userSensitiveFields");
+const USER_MANAGEMENT_COUNT_PERMISSIONS = ["view_users", "create_user", "edit_user"];
+
+const parseIsActiveFilter = (value) => {
+  if (value === undefined || value === null || String(value).trim() === "") {
+    return undefined;
+  }
+
+  const normalized = String(value).toLowerCase().trim();
+  if (normalized === "true") return true;
+  if (normalized === "false") return false;
+  return undefined;
+};
 
 const hashPassword = async (password) => {
   if (!password) return null;
@@ -83,17 +95,24 @@ const assertUserManagementPermissionMapping = async (
   }
 };
 
-const getViewableTargetRoleIds = async (actorId) => {
+const SCOPE_ALL = "all";
+const SCOPE_SAME_STATE = "same_state";
+const SCOPE_SAME_DISTRICT = "same_district";
+
+const buildViewableUsersScopeFilter = async (
+  actorId,
+  { roleId: filterRoleId, permissionSlugs = ["view_users"] } = {}
+) => {
   if (!actorId) {
-    return [];
+    return null;
   }
 
   const actor = await db.users.findByPk(actorId, {
-    attributes: ["roleId"],
+    attributes: ["roleId", "stateId", "districtId"],
   });
 
   if (!actor?.roleId) {
-    return [];
+    return null;
   }
 
   const module = await db.appModules.findOne({
@@ -102,143 +121,89 @@ const getViewableTargetRoleIds = async (actorId) => {
   });
 
   if (!module) {
-    return [];
+    return null;
   }
 
-  const permission = await db.appPermissions.findOne({
-    where: { slug: "view_users", moduleId: module.Id, isActive: true },
+  const permissions = await db.appPermissions.findAll({
+    where: {
+      slug: { [Op.in]: permissionSlugs },
+      moduleId: module.Id,
+      isActive: true,
+    },
     attributes: ["Id"],
   });
 
-  if (!permission) {
-    return [];
+  if (!permissions.length) {
+    return null;
   }
 
-  const mappings = await db.permissionMappings.findAll({
+  let mappings = await db.permissionMappings.findAll({
     where: {
       actorRoleId: actor.roleId,
-      permissionId: permission.Id,
+      permissionId: { [Op.in]: permissions.map((permission) => permission.Id) },
     },
-    attributes: ["targetRoleId"],
+    attributes: ["targetRoleId", "scopeType"],
   });
 
-  return [...new Set(mappings.map((mapping) => mapping.targetRoleId))];
+  if (filterRoleId) {
+    mappings = mappings.filter((mapping) => mapping.targetRoleId === filterRoleId);
+  }
+
+  if (!mappings.length) {
+    return null;
+  }
+
+  const rolesByScope = {
+    [SCOPE_ALL]: [],
+    [SCOPE_SAME_STATE]: [],
+    [SCOPE_SAME_DISTRICT]: [],
+  };
+
+  for (const mapping of mappings) {
+    const scopeRoles = rolesByScope[mapping.scopeType];
+    if (!scopeRoles || scopeRoles.includes(mapping.targetRoleId)) {
+      continue;
+    }
+    scopeRoles.push(mapping.targetRoleId);
+  }
+
+  const scopeConditions = [];
+
+  if (rolesByScope[SCOPE_ALL].length) {
+    scopeConditions.push({
+      roleId: { [Op.in]: rolesByScope[SCOPE_ALL] },
+    });
+  }
+
+  if (rolesByScope[SCOPE_SAME_STATE].length && actor.stateId) {
+    scopeConditions.push({
+      roleId: { [Op.in]: rolesByScope[SCOPE_SAME_STATE] },
+      stateId: actor.stateId,
+    });
+  }
+
+  if (rolesByScope[SCOPE_SAME_DISTRICT].length && actor.districtId) {
+    scopeConditions.push({
+      roleId: { [Op.in]: rolesByScope[SCOPE_SAME_DISTRICT] },
+      districtId: actor.districtId,
+    });
+  }
+
+  if (!scopeConditions.length) {
+    return null;
+  }
+
+  if (scopeConditions.length === 1) {
+    return scopeConditions[0];
+  }
+
+  return { [Op.or]: scopeConditions };
 };
 
 const OFFICER_ROLE_NAMES = ["District Officer", "Field Officer", "State Officer"];
-const STATE_OFFICER_ROLE_NAME = "State Officer";
-const DISTRICT_OFFICER_ROLE_NAME = "District Officer";
-const FIELD_OFFICER_ROLE_NAME = "Field Officer";
 
 const isOfficerRole = (role) =>
   !!role && OFFICER_ROLE_NAMES.includes(role.name);
-
-const getEligibleProjectIds = async ({ stateId, districtId }, transaction) => {
-  const where = {
-    refStatusId: 1,
-    [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }],
-  };
-
-  if (stateId) {
-    where.stateId = stateId;
-  } else if (districtId) {
-    where.districtId = districtId;
-  } else {
-    return [];
-  }
-
-  const projects = await db.projects.findAll({
-    where,
-    attributes: ["Id"],
-    transaction,
-  });
-
-  return projects.map((project) => project.Id);
-};
-
-const getEligibleUnitIdsForProjects = async (projectIds, transaction) => {
-  if (!projectIds.length) {
-    return [];
-  }
-
-  const units = await db.projectUnitDetails.findAll({
-    where: {
-      projectId: { [Op.in]: projectIds },
-      refStatusId: 1,
-      [Op.and]: [
-        { [Op.or]: [{ droppedUnit: null }, { droppedUnit: { [Op.lte]: 0 } }] },
-        { [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }] },
-      ],
-    },
-    attributes: ["Id"],
-    transaction,
-  });
-
-  return units.map((unit) => unit.Id);
-};
-
-const createUserProjectAssignments = async (userId, unitIds, transaction) => {
-  if (!unitIds.length) {
-    return;
-  }
-
-  await db.userProjects.bulkCreate(
-    unitIds.map((unitId) => ({
-      userId,
-      projectId: unitId,
-      status: "ASSIGNED",
-      isActive: true,
-      remarks: null,
-    })),
-    { transaction }
-  );
-};
-
-const deactivateActiveUnitAssignments = async (unitIds, transaction) => {
-  if (!unitIds.length) {
-    return;
-  }
-
-  await db.userProjects.update(
-    { isActive: false },
-    {
-      where: {
-        projectId: { [Op.in]: unitIds },
-        isActive: true,
-      },
-      transaction,
-    }
-  );
-};
-
-const assignOfficerUnitsOnUserCreate = async ({
-  userId,
-  roleName,
-  stateId,
-  districtId,
-  transaction,
-}) => {
-  if (roleName === STATE_OFFICER_ROLE_NAME) {
-    const projectIds = await getEligibleProjectIds({ stateId }, transaction);
-    const unitIds = await getEligibleUnitIdsForProjects(projectIds, transaction);
-    await createUserProjectAssignments(userId, unitIds, transaction);
-    return;
-  }
-
-  if (
-    roleName === DISTRICT_OFFICER_ROLE_NAME ||
-    roleName === FIELD_OFFICER_ROLE_NAME
-  ) {
-    const projectIds = await getEligibleProjectIds({ districtId }, transaction);
-    const unitIds = await getEligibleUnitIdsForProjects(projectIds, transaction);
-
-    if (roleName === FIELD_OFFICER_ROLE_NAME) {
-      await deactivateActiveUnitAssignments(unitIds, transaction);
-    }
-
-    await createUserProjectAssignments(userId, unitIds, transaction);
-  }
-};
 
 const resolveOfficerUsername = (phoneNumber, firstName, lastName) => {
   const phone = normalize(phoneNumber);
@@ -452,15 +417,28 @@ class UserService {
         { transaction }
       );
 
-      await assignOfficerUnitsOnUserCreate({
-        userId: user.Id,
-        roleName: targetRole?.name,
-        stateId,
-        districtId,
-        transaction,
-      });
+      let assignResult = null;
+      if (isOfficer) {
+        const {
+          assignOfficer,
+          CREATE_USER_API_TRIGGER,
+        } = require("./projectService");
+        assignResult = await assignOfficer({
+          userId: user.Id,
+          actorId,
+          transaction,
+          trigger: CREATE_USER_API_TRIGGER,
+        });
+      }
 
       await transaction.commit();
+
+      if (assignResult?.projectIds?.length) {
+        const { invalidateProjectCaches } = require("../utils/cacheInvalidation");
+        await Promise.all(
+          assignResult.projectIds.map((projectId) => invalidateProjectCaches(projectId))
+        );
+      }
 
       const dec = decryptUserFieldsForResponse(user);
       return dec;
@@ -595,14 +573,31 @@ class UserService {
     return { isActive: user.isActive };
   }
 
-  async getCountsByRole() {
+  async getCountsByRole(actorId = null, { isActive } = {}) {
     const { Sequelize } = db;
+    const scopeFilter = await buildViewableUsersScopeFilter(actorId, {
+      permissionSlugs: USER_MANAGEMENT_COUNT_PERMISSIONS,
+    });
+
+    if (!scopeFilter) {
+      return [];
+    }
+
+    const andConditions = [scopeFilter];
+    const isActiveFilter = parseIsActiveFilter(isActive);
+    if (isActiveFilter !== undefined) {
+      andConditions.push({ isActive: isActiveFilter });
+    }
+
+    const where =
+      andConditions.length === 1 ? andConditions[0] : { [Op.and]: andConditions };
 
     const rows = await db.users.findAll({
       attributes: [
         "roleId",
         [Sequelize.fn("COUNT", Sequelize.col("users.Id")), "count"],
       ],
+      where,
       include: [
         {
           model: db.roles,
@@ -623,16 +618,14 @@ class UserService {
     );
   }
 
-  async getAllUsers({ page = 1, size = 10, search, roleId, stateId, districtId, actorId }) {
-    const { Op } = db.Sequelize;
-
+  async getAllUsers({ page = 1, size = 10, search, roleId, stateId, districtId, isActive, actorId }) {
     const limit = parseInt(size, 10) || 10;
     const currentPage = parseInt(page, 10) || 1;
     const offset = (currentPage - 1) * limit;
 
-    const viewableRoleIds = await getViewableTargetRoleIds(actorId);
+    const scopeFilter = await buildViewableUsersScopeFilter(actorId, { roleId });
 
-    if (!viewableRoleIds.length) {
+    if (!scopeFilter) {
       return {
         data: [],
         total: 0,
@@ -642,42 +635,37 @@ class UserService {
       };
     }
 
-    let effectiveRoleIds = viewableRoleIds;
-    if (roleId) {
-      if (!viewableRoleIds.includes(roleId)) {
-        return {
-          data: [],
-          total: 0,
-          totalActiveUsers: 0,
-          page: currentPage,
-          size: limit,
-        };
-      }
-      effectiveRoleIds = [roleId];
-    }
-
-    const where = {
-      roleId: { [Op.in]: effectiveRoleIds },
-    };
+    const andConditions = [scopeFilter];
 
     if (stateId) {
-      where.stateId = stateId;
+      andConditions.push({ stateId });
     }
     if (districtId) {
-      where.districtId = districtId;
+      andConditions.push({ districtId });
     }
 
     if (search) {
       const like = `%${search}%`;
-      where[Op.or] = [
-        { firstName: { [Op.like]: like } },
-        { lastName: { [Op.like]: like } },
-        { email: { [Op.like]: like } },
-        { username: { [Op.like]: like } },
-      ];
+      andConditions.push({
+        [Op.or]: [
+          { firstName: { [Op.like]: like } },
+          { lastName: { [Op.like]: like } },
+          { email: { [Op.like]: like } },
+          { username: { [Op.like]: like } },
+        ],
+      });
     }
 
-    const activeWhere = { ...where, isActive: true };
+    const isActiveFilter = parseIsActiveFilter(isActive);
+    const baseConditions = [...andConditions];
+    if (isActiveFilter !== undefined) {
+      andConditions.push({ isActive: isActiveFilter });
+    }
+
+    const where =
+      andConditions.length === 1 ? andConditions[0] : { [Op.and]: andConditions };
+
+    const activeWhere = { [Op.and]: [...baseConditions, { isActive: true }] };
 
     const [{ count, rows }, totalActiveUsers] = await Promise.all([
       db.users.findAndCountAll({

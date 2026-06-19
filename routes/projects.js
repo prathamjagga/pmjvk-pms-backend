@@ -12,7 +12,6 @@ const PERMS_PROJECT_READ_OR_ANALYTICS = [
   ["state-analytics", "export_reports_analytics"],
   ["vouchers", "add_voucher"],
   ["vouchers", "edit_voucher"],
-  ["officer-assignment", "view_project_officer_assignment"],
 ];
 
 routes.get("/findAllProjects", checkPermission("project-onboarding", "view_projects_onboarding"), projectController.getAllProjects);
@@ -63,8 +62,8 @@ routes.get(
   projectController.getProjectDynamicFields
 );
 // New route for project list dropdown (onboarding + State Analytics export uses this API)
-routes.get("/list", checkPermission.any(PERMS_PROJECT_READ_OR_ANALYTICS), projectController.getProjectList);
-routes.get("/list-by-role", checkPermission.any(PERMS_PROJECT_READ_OR_ANALYTICS), projectController.getProjectListByRole);
+routes.get("/list", projectController.getProjectList);
+routes.get("/list-by-role", projectController.getProjectListByRole);
 routes.get(
   "/list-v2",
   checkPermission("project-onboarding", "view_projects_onboarding"),
@@ -79,7 +78,6 @@ routes.get(
 // New route for project financial info (same callers as /list for analytics flows)
 routes.get(
   "/financial-info",
-  checkPermission.any(PERMS_PROJECT_READ_OR_ANALYTICS),
   projectController.getProjectFinancialInfo
 );
 

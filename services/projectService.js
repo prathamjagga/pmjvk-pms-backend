@@ -4499,22 +4499,51 @@ const UNIT_IMAGE_ATTACHMENT_TYPES = [
 
 const NIGRANI_IMAGE_ENTITY_TYPES = ["PROJECT_UNIT_IMAGE", "image"];
 
+const isBhuvanImagePath = (path) => {
+  const normalized = String(path || "").toLowerCase();
+  return (
+    normalized.includes("bhuvan") ||
+    /\/photo[12]_/i.test(normalized) ||
+    /\.(jpe?g|png|gif|webp)(\?|$)/i.test(normalized)
+  );
+};
+
 const isUnitImageAttachment = (attachment) => {
   if (!attachment) return false;
   if (NIGRANI_IMAGE_ENTITY_TYPES.includes(attachment.entityType)) {
     const type = String(attachment.attachmentType || "").toLowerCase();
     return type === "image" || type === "";
   }
+
   const type = String(attachment.attachmentType || "").toLowerCase();
-  return UNIT_IMAGE_ATTACHMENT_TYPES.some(
-    (imageType) => imageType.toLowerCase() === type
-  );
+  if (
+    UNIT_IMAGE_ATTACHMENT_TYPES.some(
+      (imageType) => imageType.toLowerCase() === type
+    )
+  ) {
+    return true;
+  }
+
+  // Legacy Bhuvan rows store attachmentType as PROJECT_UNIT (same as entityType).
+  if (
+    attachment.entityType === "PROJECT_UNIT" &&
+    type === "project_unit" &&
+    isBhuvanImagePath(attachment.path)
+  ) {
+    return true;
+  }
+
+  return false;
 };
 
 const unitImageAttachmentWhereClause = () => ({
   [Op.or]: [
     { entityType: { [Op.in]: NIGRANI_IMAGE_ENTITY_TYPES } },
     { attachmentType: { [Op.in]: UNIT_IMAGE_ATTACHMENT_TYPES } },
+    {
+      entityType: "PROJECT_UNIT",
+      attachmentType: "PROJECT_UNIT",
+    },
   ],
 });
 

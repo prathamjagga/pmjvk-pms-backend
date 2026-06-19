@@ -139,6 +139,121 @@ router.get("/projects/:projectId", verifyServiceKey, async (req, res) => {
   }
 });
 
+// Route: PATCH /api/internal/projects/:projectId/uc-reconciliation
+// Called by FMS on UC reconciliation submit to update projectFinancialDetails UC amounts (₹ Lakhs).
+router.patch("/projects/:projectId/uc-reconciliation", verifyServiceKey, async (req, res) => {
+  const transaction = await db.sequelize.transaction();
+  try {
+    const { projectId } = req.params;
+    const {
+      centralUcAmount = 0,
+      stateUcAmount = 0,
+      reconciliationId,
+      updatedBy,
+      projectUniqueId: bodyProjectUniqueId,
+    } = req.body || {};
+
+    const centralAdd = Number(centralUcAmount) || 0;
+    const stateAdd = Number(stateUcAmount) || 0;
+
+    if (centralAdd <= 0 && stateAdd <= 0) {
+      await transaction.rollback();
+      return res.status(400).json({
+        status: "error",
+        statusMessage: "At least one UC amount must be greater than 0",
+      });
+    }
+
+    const project = await db.projects.findOne({
+      where: {
+        [db.Sequelize.Op.or]: [{ Id: projectId }, { projectUniqueId: projectId }],
+      },
+      include: [
+        {
+          model: db.projectFinancialDetails,
+          as: "financialDetails",
+        },
+      ],
+      transaction,
+    });
+
+    if (!project) {
+      await transaction.rollback();
+      return res.status(404).json({
+        status: "error",
+        statusMessage: "Project not found",
+      });
+    }
+
+    const fin = project.financialDetails;
+    if (!fin) {
+      await transaction.rollback();
+      return res.status(404).json({
+        status: "error",
+        statusMessage: "Project financial details not found",
+      });
+    }
+
+    const previousCentralUc = Number(fin.totalCentralUcReceived) || 0;
+    const previousStateUc = Number(fin.totalStateUcReceived) || 0;
+    const centralSupport = Number(fin.centralSupport) || 0;
+    const stateSupport = Number(fin.stateSupport) || 0;
+    const newCentralUc = previousCentralUc + centralAdd;
+    const newStateUc = previousStateUc + stateAdd;
+
+    if (centralAdd > 0 && centralSupport > 0 && newCentralUc > centralSupport) {
+      await transaction.rollback();
+      return res.status(400).json({
+        status: "error",
+        statusMessage: `Central UC cannot exceed central support (${centralSupport} Lakhs)`,
+      });
+    }
+
+    if (stateAdd > 0 && stateSupport > 0 && newStateUc > stateSupport) {
+      await transaction.rollback();
+      return res.status(400).json({
+        status: "error",
+        statusMessage: `State UC cannot exceed state support (${stateSupport} Lakhs)`,
+      });
+    }
+
+    await fin.update(
+      {
+        totalCentralUcReceived: newCentralUc,
+        totalStateUcReceived: newStateUc,
+        updatedBy: updatedBy || null,
+      },
+      { transaction }
+    );
+
+    await transaction.commit();
+
+    const { invalidateProjectCaches } = require("../utils/cacheInvalidation");
+    await invalidateProjectCaches(project.Id);
+
+    return res.status(200).json({
+      status: "success",
+      data: {
+        projectId: project.Id,
+        projectUniqueId: project.projectUniqueId || bodyProjectUniqueId || null,
+        reconciliationId: reconciliationId || null,
+        previousCentralUc,
+        newCentralUc,
+        previousStateUc,
+        newStateUc,
+        updatedUcAmount: centralAdd,
+      },
+    });
+  } catch (error) {
+    await transaction.rollback();
+    console.error("Internal API /projects/:projectId/uc-reconciliation Error:", error.message);
+    return res.status(500).json({
+      status: "error",
+      statusMessage: "Internal server error during UC reconciliation update",
+    });
+  }
+});
+
 // Route: GET /api/internal/projects/:projectId/milestones/:milestoneId
 // Validates and returns the milestone for a project
 router.get("/projects/:projectId/milestones/:milestoneId", verifyServiceKey, async (req, res) => {

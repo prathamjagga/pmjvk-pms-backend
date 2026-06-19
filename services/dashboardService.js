@@ -1853,37 +1853,47 @@ const getNigraniLegacyCteSqlAndReplacements = async (filters = {}) => {
 
 const getPmjvkLegacyDashboard = async (filters = {}) => {
   const { cte, replacements, statusFilterSql, stateNameFilterSql } = await getLegacyCteSqlAndReplacements(filters);
+  
+  const statusUnitExpr = (() => {
+    if (!filters.status || filters.status === 'All') return `number_of_units - unit_dropped`;
+    if (filters.status === 'Completed') return `CASE WHEN project_physical_status = 'Complete' THEN number_of_units - unit_dropped ELSE 0 END`;
+    if (filters.status === 'WIP') return `work_in_progress_units`;
+    if (filters.status === 'Not Started') return `units_not_started`;
+    if (filters.status === 'TBD') return `units_to_be_dropped_active`;
+    return `number_of_units - unit_dropped`;
+  })();
   const query = `
     ${cte}
     SELECT
       COUNT(*) AS "totalProjects",
       SUM(number_of_units) AS "totalUnits",
-      SUM(geotagged) AS "totalGeoTaggedUnits",
-      SUM(non_geotagged) AS "totalNonGeoTaggedUnits",
+      SUM(${statusUnitExpr}) AS "totalStatusUnits",
+      SUM(CASE WHEN (${statusUnitExpr}) > 0 THEN geotagged ELSE 0 END) AS "totalGeoTaggedUnits",
+      SUM(CASE WHEN (${statusUnitExpr}) > 0 THEN non_geotagged ELSE 0 END) AS "totalNonGeoTaggedUnits",
       SUM(unit_dropped) AS "totalDroppedUnits",
-      SUM(CASE WHEN COALESCE(pq_project_type, '') <> 'Non Civil works- Bicycle/ furniture/ Equipment/ Training' THEN number_of_units - unit_dropped ELSE 0 END) AS "infraUnits",
-      SUM(CASE WHEN pq_project_type = 'Non Civil works- Bicycle/ furniture/ Equipment/ Training' THEN number_of_units - unit_dropped ELSE 0 END) AS "nonInfraUnits",
-      SUM(total_cost) AS "totalProjectCostSum",
-      SUM(CASE WHEN COALESCE(pq_project_type, '') <> 'Non Civil works- Bicycle/ furniture/ Equipment/ Training' THEN total_cost ELSE 0 END) AS "totalInfraProjectCostSum",
-      SUM(CASE WHEN pq_project_type = 'Non Civil works- Bicycle/ furniture/ Equipment/ Training' THEN total_cost ELSE 0 END) AS "totalNonInfraProjectCostSum",
-      SUM(total_cost) AS "totalProjectCost",
-      SUM(total_cost) AS "totalProjectCostForUnits",
-      SUM(CASE WHEN COALESCE(pq_project_type, '') <> 'Non Civil works- Bicycle/ furniture/ Equipment/ Training' THEN total_cost ELSE 0 END) AS "totalInfraProjectCostSumForUnits",
-      SUM(CASE WHEN pq_project_type = 'Non Civil works- Bicycle/ furniture/ Equipment/ Training' THEN total_cost ELSE 0 END) AS "totalNonInfraProjectCostSumForUnits",
-      SUM(central_share) AS "totalCentralSupport",
-      SUM(central_share) AS "totalCentralSupportForUnits",
-      SUM(state_share) AS "totalStateSupport",
-      SUM(state_share) AS "totalStateSupportForUnits",
-      SUM(total_uc_received) AS "total_central_uc_received",
-      SUM(total_uc_received_state) AS "total_state_uc_received",
-      SUM(central_share - total_uc_received) AS "total_central_uc_pending",
-      SUM(state_share - total_uc_received_state) AS "total_state_uc_pending",
-      SUM(total_uc_submitted) AS "total_central_uc_submitted",
-      0 AS "total_state_uc_submitted",
-      SUM(central_share - total_uc_submitted) AS "total_central_uc_yet_to_submit",
-      SUM(state_share) AS "total_state_uc_yet_to_submit",
-      SUM(total_central_release) AS "totalCentralShareReleased",
-      SUM(total_state_release) AS "totalStateShareReleased",
+      SUM(CASE WHEN COALESCE(pq_project_type, '') <> 'Non Civil works- Bicycle/ furniture/ Equipment/ Training' THEN ${statusUnitExpr} ELSE 0 END) AS "infraUnits",
+      SUM(CASE WHEN pq_project_type = 'Non Civil works- Bicycle/ furniture/ Equipment/ Training' THEN ${statusUnitExpr} ELSE 0 END) AS "nonInfraUnits",
+      SUM(CASE WHEN (${statusUnitExpr}) > 0 THEN total_cost * (${statusUnitExpr})::numeric / NULLIF(number_of_units - unit_dropped, 0) ELSE 0 END) AS "totalProjectCostSum",
+SUM(CASE WHEN (${statusUnitExpr}) > 0 AND COALESCE(pq_project_type, '') <> 'Non Civil works- Bicycle/ furniture/ Equipment/ Training' THEN total_cost * (${statusUnitExpr})::numeric / NULLIF(number_of_units - unit_dropped, 0) ELSE 0 END) AS "totalInfraProjectCostSum",
+SUM(CASE WHEN (${statusUnitExpr}) > 0 AND pq_project_type = 'Non Civil works- Bicycle/ furniture/ Equipment/ Training' THEN total_cost * (${statusUnitExpr})::numeric / NULLIF(number_of_units - unit_dropped, 0) ELSE 0 END) AS "totalNonInfraProjectCostSum",
+SUM(CASE WHEN (${statusUnitExpr}) > 0 THEN total_cost * (${statusUnitExpr})::numeric / NULLIF(number_of_units - unit_dropped, 0) ELSE 0 END) AS "totalProjectCost",
+SUM(CASE WHEN (${statusUnitExpr}) > 0 THEN total_cost * (${statusUnitExpr})::numeric / NULLIF(number_of_units - unit_dropped, 0) ELSE 0 END) AS "totalProjectCostForUnits",
+SUM(CASE WHEN (${statusUnitExpr}) > 0 AND COALESCE(pq_project_type, '') <> 'Non Civil works- Bicycle/ furniture/ Equipment/ Training' THEN total_cost * (${statusUnitExpr})::numeric / NULLIF(number_of_units - unit_dropped, 0) ELSE 0 END) AS "totalInfraProjectCostSumForUnits",
+SUM(CASE WHEN (${statusUnitExpr}) > 0 AND pq_project_type = 'Non Civil works- Bicycle/ furniture/ Equipment/ Training' THEN total_cost * (${statusUnitExpr})::numeric / NULLIF(number_of_units - unit_dropped, 0) ELSE 0 END) AS "totalNonInfraProjectCostSumForUnits",
+SUM(CASE WHEN (${statusUnitExpr}) > 0 THEN central_share * (${statusUnitExpr})::numeric / NULLIF(number_of_units - unit_dropped, 0) ELSE 0 END) AS "totalCentralSupport",
+SUM(CASE WHEN (${statusUnitExpr}) > 0 THEN central_share * (${statusUnitExpr})::numeric / NULLIF(number_of_units - unit_dropped, 0) ELSE 0 END) AS "totalCentralSupportForUnits",
+SUM(CASE WHEN (${statusUnitExpr}) > 0 THEN state_share * (${statusUnitExpr})::numeric / NULLIF(number_of_units - unit_dropped, 0) ELSE 0 END) AS "totalStateSupport",
+SUM(CASE WHEN (${statusUnitExpr}) > 0 THEN state_share * (${statusUnitExpr})::numeric / NULLIF(number_of_units - unit_dropped, 0) ELSE 0 END) AS "totalStateSupportForUnits",
+SUM(CASE WHEN (${statusUnitExpr}) > 0 THEN total_uc_received * (${statusUnitExpr})::numeric / NULLIF(number_of_units - unit_dropped, 0) ELSE 0 END) AS "total_central_uc_received",
+SUM(CASE WHEN (${statusUnitExpr}) > 0 THEN total_uc_received_state * (${statusUnitExpr})::numeric / NULLIF(number_of_units - unit_dropped, 0) ELSE 0 END) AS "total_state_uc_received",
+SUM(CASE WHEN (${statusUnitExpr}) > 0 THEN (central_share - total_uc_received) * (${statusUnitExpr})::numeric / NULLIF(number_of_units - unit_dropped, 0) ELSE 0 END) AS "total_central_uc_pending",
+SUM(CASE WHEN (${statusUnitExpr}) > 0 THEN (state_share - total_uc_received_state) * (${statusUnitExpr})::numeric / NULLIF(number_of_units - unit_dropped, 0) ELSE 0 END) AS "total_state_uc_pending",
+SUM(CASE WHEN (${statusUnitExpr}) > 0 THEN total_uc_submitted * (${statusUnitExpr})::numeric / NULLIF(number_of_units - unit_dropped, 0) ELSE 0 END) AS "total_central_uc_submitted",
+0 AS "total_state_uc_submitted",
+SUM(CASE WHEN (${statusUnitExpr}) > 0 THEN (central_share - total_uc_submitted) * (${statusUnitExpr})::numeric / NULLIF(number_of_units - unit_dropped, 0) ELSE 0 END) AS "total_central_uc_yet_to_submit",
+SUM(CASE WHEN (${statusUnitExpr}) > 0 THEN state_share * (${statusUnitExpr})::numeric / NULLIF(number_of_units - unit_dropped, 0) ELSE 0 END) AS "total_state_uc_yet_to_submit",
+SUM(CASE WHEN (${statusUnitExpr}) > 0 THEN total_central_release * (${statusUnitExpr})::numeric / NULLIF(number_of_units - unit_dropped, 0) ELSE 0 END) AS "totalCentralShareReleased",
+SUM(CASE WHEN (${statusUnitExpr}) > 0 THEN total_state_release * (${statusUnitExpr})::numeric / NULLIF(number_of_units - unit_dropped, 0) ELSE 0 END) AS "totalStateShareReleased",
       SUM(
         CASE
           WHEN project_physical_status = 'Not Complete' AND work_in_progress_units > 0
@@ -1894,8 +1904,10 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
       SUM(
         CASE
           WHEN project_physical_status = 'Not Complete'
-            AND units_completed = 0
             AND work_in_progress_units = 0
+            AND units_completed = 0
+            AND units_to_be_dropped_active = 0
+            AND units_not_started > 0
           THEN units_not_started
           ELSE 0
         END
@@ -1903,8 +1915,9 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
       SUM(
         CASE
           WHEN project_physical_status = 'Not Complete'
-            AND units_completed = 0
             AND work_in_progress_units = 0
+            AND units_completed = 0
+            AND units_to_be_dropped_active > 0
           THEN units_to_be_dropped_active
           ELSE 0
         END
@@ -1962,16 +1975,14 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
 
   const row = rows[0] || {};
   const specialRow = specialRows[0] || {};
+const totalDroppedUnits = Number(row.totalDroppedUnits || 0);
+const totalProjects = Number(row.totalUnits || 0);
+const totalUnits = Number(row.totalStatusUnits || 0); // ← status-aware
 
-  const totalDroppedUnits = Number(row.totalDroppedUnits || 0);
-  const totalProjects = Number(row.totalUnits || 0);
-  const totalUnits = Math.max(0, totalProjects - totalDroppedUnits);
-
-  const wip = Number(row.wip || 0);
-  const notStarted = Number(row.notStarted || 0);
-  const tbd = Number(row.tbd || 0);
-  const completed = Math.max(0, totalUnits - wip - notStarted - tbd);
-
+const wip = Number(row.wip || 0);
+const notStarted = Number(row.notStarted || 0);
+const tbd = Number(row.tbd || 0);
+const completed = Math.max(0, totalUnits - wip - notStarted - tbd);
   const totalCentralSupport = Number(row.totalCentralSupport || 0);
   const totalStateSupport = Number(row.totalStateSupport || 0);
   const totalCentralUcReceived = Number(row.total_central_uc_received || 0);
@@ -2021,15 +2032,15 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
     central_share_utilization_percentage,
     state_share_utilization_percentage,
     statusCounts: {
-      totalProjects: totalUnits,
-      totalGeoTaggedUnits: Number(row.totalGeoTaggedUnits || 0),
-      totalNonGeoTaggedUnits: Number(row.totalNonGeoTaggedUnits || 0),
-      Completed: completed,
-      WIP: wip,
-      "Not Started": notStarted,
-      TBD: tbd,
-      Overdue: 0,
-    },
+  totalProjects: totalUnits,
+  totalGeoTaggedUnits: Number(row.totalGeoTaggedUnits || 0),
+  totalNonGeoTaggedUnits: Number(row.totalNonGeoTaggedUnits || 0),
+  Completed: !filters.status || filters.status === 'Completed' ? completed : 0,
+  WIP: !filters.status || filters.status === 'WIP' ? wip : 0,
+  "Not Started": !filters.status || filters.status === 'Not Started' ? notStarted : 0,
+  TBD: !filters.status || filters.status === 'TBD' ? tbd : 0,
+  Overdue: 0,
+},
     specialStatusCounts: {
       totalProjects: totalUnits,
       totalGeoTaggedUnits: Number(row.totalGeoTaggedUnits || 0),

@@ -807,6 +807,8 @@ const getProjectUnitAttachments = async (req, res) => {
       req.query.projectByName;
     const stateId = req.query.stateId;
     const unitCode = req.query.unitCode;
+    const includeAllUnits =
+      req.query.includeAllUnits ?? req.query.includedAllUnits;
 
     if (!search && !stateId) {
       return resReqError(

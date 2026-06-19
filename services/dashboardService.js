@@ -1465,10 +1465,13 @@ const getLegacyStatusCondition = (status) => {
     return " AND project_physical_status = 'Complete' ";
   }
   if (status === "WIP") {
-    return " AND project_physical_status = 'Not Complete' AND work_in_progress_units > 0 ";
-  }
+  return " AND project_physical_status = 'Not Complete' AND work_in_progress_units > 0 ";
+}
   if (status === "Not Started") {
-    return " AND project_physical_status = 'Not Complete' AND units_completed = 0 AND work_in_progress_units = 0 ";
+    return " AND project_physical_status = 'Not Complete' AND units_completed = 0 AND work_in_progress_units = 0 AND units_not_started > 0 "; // ← added units_not_started > 0
+  }
+  if (status === "TBD") { // ← new case
+    return " AND project_physical_status = 'Not Complete' AND units_completed = 0 AND work_in_progress_units = 0 AND units_to_be_dropped_active > 0 ";
   }
   if (status === "Overdue") {
     return " AND FALSE ";

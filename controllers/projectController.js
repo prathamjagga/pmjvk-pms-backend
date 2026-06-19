@@ -777,13 +777,13 @@ const getProject = async (req, res) => {
 };
 const searchProjects = async (req, res) => {
   try {
-    const { search } = req.query;
+    const { search, stateId } = req.query;
 
     if (!search || !search.trim()) {
       return resDocCreated(res, { total: 0, results: [] });
     }
 
-    const results = await projectService.searchProjects(search.trim());
+    const results = await projectService.searchProjects(search.trim(), stateId);
 
     return resDocCreated(res, {
       total: results.length,
@@ -805,7 +805,6 @@ const getProjectUnitAttachments = async (req, res) => {
       req.query.projectByName;
     const stateId = req.query.stateId;
     const unitCode = req.query.unitCode;
-    const includeAllUnits = req.query.includeAllUnits;
 
     if (!search && !stateId) {
       return resReqError(

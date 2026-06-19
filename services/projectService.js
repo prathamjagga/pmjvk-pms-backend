@@ -184,8 +184,20 @@ const resolveListV2ActorContext = async (actorId) => {
   };
 };
 
-const searchProjects = async (searchTerm) => {
+const searchProjects = async (searchTerm, stateId = null) => {
   const escaped = searchTerm.replace(/[%_]/g, (m) => `\\${m}`);
+
+  const where = {
+    [Op.or]: [
+      { projectUniqueId: { [Op.iLike]: `%${escaped}%` } },
+      { projectName: { [Op.iLike]: `%${escaped}%` } },
+    ],
+  };
+
+  if (stateId) {
+    const similarStateIds = await getSimilarStateIds(stateId);
+    where.stateId = { [Op.in]: similarStateIds };
+  }
 
   const results = await db.projects.findAll({
     attributes: [
@@ -203,12 +215,7 @@ const searchProjects = async (searchTerm) => {
         'match_rank',
       ],
     ],
-    where: {
-      [Op.or]: [
-        { projectUniqueId: { [Op.iLike]: `%${escaped}%` } },
-        { projectName: { [Op.iLike]: `%${escaped}%` } },
-      ],
-    },
+    where,
     order: [[literal('match_rank'), 'ASC'], ['projectUniqueId', 'ASC']],
     limit: 50,
     raw: true,

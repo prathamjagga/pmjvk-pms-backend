@@ -31,6 +31,10 @@ router.get("/modules-list", checkPermission("roles-admin", "view_roles"), rolePe
 router.get("/permissions-list", checkPermission("roles-admin", "view_roles"), rolePermissionController.getPermissions);
 router.get("/full-matrix/:roleId", checkPermission("roles-admin", "view_roles"), rolePermissionController.getRoleFullMatrix);
 
+router.get("/all-roles", checkPermission("roles-admin", "view_roles"), rolePermissionController.getAllRolesUnfiltered);
+router.get("/permission-mappings", checkPermission("roles-admin", "view_roles"), rolePermissionController.getPermissionMappings);
+router.put("/permission-mappings", checkPermission("roles-admin", "assign_permissions"), rolePermissionController.updatePermissionMappings);
+
 router.post("/modules", checkPermission("roles-admin", "manage_roles"), rolePermissionController.createModule);
 router.put("/modules/:moduleId", checkPermission("roles-admin", "manage_roles"), rolePermissionController.updateModule);
 router.delete("/modules/:moduleId", checkPermission("roles-admin", "manage_roles"), rolePermissionController.deleteModule);

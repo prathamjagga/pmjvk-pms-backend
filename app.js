@@ -43,6 +43,11 @@ app.use("/api/v1/pms/roles", routes.roles);
 app.use("/api/v1/pms/contractor", routes.contractors);
 app.use("/api/v1/pms/notification", routes.notifications);
 
+const roleMappingPage = path.join(__dirname, "public/admin/role-to-role-mapping.html");
+app.get("/api/v1/pms/role-to-role-mapping", (req, res) => {
+  res.sendFile(roleMappingPage);
+});
+
 if (isDevAdminEnabled()) {
   const adminPage = path.join(__dirname, "public/admin/role-permissions.html");
   app.get("/dev-admin", devAdminOnly, (req, res) => {
@@ -65,6 +70,9 @@ process.on('unhandledRejection', (err) => {
 app.listen(PORT, HOST, () => {
   console.log(
     `Pmjvk backend server is running on port http://${HOST}:${PORT}`
+  );
+  console.log(
+    `Role mapping UI: http://${HOST === "0.0.0.0" ? "localhost" : HOST}:${PORT}/api/v1/pms/role-to-role-mapping`
   );
   if (isDevAdminEnabled()) {
     console.log(

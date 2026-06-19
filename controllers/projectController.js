@@ -96,6 +96,7 @@ const getProjectListByRole = async (req, res) => {
       includeProjectAssignments = "false",
       stateOfficerAssigned,
       districtOfficerAssigned,
+      onlyIncludeGeoTagEligibleProjects,
     } = req.query;
     const roleBasedListing = "true";
     const actorId = resolveActorId(req);
@@ -115,7 +116,8 @@ const getProjectListByRole = async (req, res) => {
       stateOfficerAssigned,
       districtOfficerAssigned,
       roleBasedListing,
-      actorId
+      actorId,
+      onlyIncludeGeoTagEligibleProjects
     );
     return resFound(res, projects);
   } catch (error) {

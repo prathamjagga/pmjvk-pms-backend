@@ -10,11 +10,13 @@ const MAPPINGS = [
     actor: 'State Agency',
     createTargets: [
       'State Officer',
-      'District Officer'
+      'District Officer',
+      'Field Officer'
     ],
     viewTargets: [
       'State Officer',
-      'District Officer'
+      'District Officer',
+      'Field Officer'
     ],
     scopeType: 'same_state'
   },
@@ -30,6 +32,7 @@ const MAPPINGS = [
       'Ministry Agency',
       'Ministry Admin',
       'State Officer',
+      
     ],
     viewTargets: [
       'District Officer',

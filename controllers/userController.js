@@ -170,9 +170,9 @@ const getUserById = async (req, res) => {
 
 const getCountsByRole = async (req, res) => {
   try {
-    const { isActive } = req.query;
+    const { isActive, officer } = req.query;
     const actorId = req?.user?.userId || req?.user?.id || null;
-    const data = await userService.getCountsByRole(actorId, { isActive });
+    const data = await userService.getCountsByRole(actorId, { isActive, officer });
     // const encryptedData = await encryptObject(
     //   data,
     //   process.env.LOGIN_CREDENTIALS_ENCRYPTION_PUBLIC_KEY
@@ -186,7 +186,7 @@ const getCountsByRole = async (req, res) => {
 
 const getAllUsers = async (req, res) => {
   try {
-    const { page = 1, size = 10, search, roleId, stateId, districtId, isActive } = req.query;
+    const { page = 1, size = 10, search, roleId, stateId, districtId, isActive, officer } = req.query;
     const actorId = req?.user?.userId || req?.user?.id || null;
 
     const result = await userService.getAllUsers({
@@ -197,6 +197,7 @@ const getAllUsers = async (req, res) => {
       stateId,
       districtId,
       isActive,
+      officer,
       actorId,
     });
 

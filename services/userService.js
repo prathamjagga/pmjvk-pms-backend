@@ -12,6 +12,7 @@ const {
   normalize,
 } = require("../utils/userSensitiveFields");
 const USER_MANAGEMENT_COUNT_PERMISSIONS = ["view_users", "create_user", "edit_user"];
+const OFFICER_ROLE_NAMES = ["District Officer", "Field Officer", "State Officer"];
 
 const parseIsActiveFilter = (value) => {
   if (value === undefined || value === null || String(value).trim() === "") {
@@ -22,6 +23,94 @@ const parseIsActiveFilter = (value) => {
   if (normalized === "true") return true;
   if (normalized === "false") return false;
   return undefined;
+};
+
+const parseOfficerFilter = parseIsActiveFilter;
+
+const getOfficerRoleIds = async () => {
+  const officerRoles = await db.roles.findAll({
+    where: { name: { [Op.in]: OFFICER_ROLE_NAMES } },
+    attributes: ["Id"],
+  });
+
+  return officerRoles.map((role) => role.Id);
+};
+
+const buildOfficerRoleIdFilter = async (officer) => {
+  const officerFilter = parseOfficerFilter(officer);
+  if (officerFilter === undefined) {
+    return null;
+  }
+
+  const officerRoleIds = await getOfficerRoleIds();
+  if (officerFilter) {
+    return { roleId: { [Op.in]: officerRoleIds.length ? officerRoleIds : [""] } };
+  }
+
+  if (!officerRoleIds.length) {
+    return null;
+  }
+
+  return { roleId: { [Op.notIn]: officerRoleIds } };
+};
+
+const ELIGIBLE_PROJECT_WHERE = {
+  refStatusId: 1,
+  [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }],
+};
+
+const getAssignedProjectCountsByUserId = async (userIds) => {
+  if (!userIds.length) {
+    return new Map();
+  }
+
+  const rows = await db.sequelize.query(
+    `
+    SELECT
+      up."userId",
+      COUNT(DISTINCT pud."projectId")::int AS "totalAssignedProjects"
+    FROM "userProjects" up
+    INNER JOIN "projectUnitDetails" pud ON up."projectId" = pud."Id"
+    WHERE up."userId" IN (:userIds)
+      AND up."isActive" = true
+    GROUP BY up."userId"
+    `,
+    {
+      replacements: { userIds },
+      type: db.Sequelize.QueryTypes.SELECT,
+    }
+  );
+
+  return new Map(
+    rows.map((row) => [row.userId, Number(row.totalAssignedProjects || 0)])
+  );
+};
+
+const getEligibleProjectCountsByGeoIds = async (fieldName, geoIds) => {
+  const uniqueIds = [...new Set(geoIds.filter(Boolean))];
+  if (!uniqueIds.length) {
+    return new Map();
+  }
+
+  const rows = await db.projects.findAll({
+    attributes: [
+      fieldName,
+      [db.sequelize.fn("COUNT", db.sequelize.col("projects.Id")), "count"],
+    ],
+    where: {
+      [fieldName]: { [Op.in]: uniqueIds },
+      ...ELIGIBLE_PROJECT_WHERE,
+    },
+    group: [fieldName],
+    raw: true,
+  });
+
+  const counts = new Map(uniqueIds.map((id) => [id, 0]));
+  for (const row of rows) {
+    counts.set(row[fieldName], Number(row.count || 0));
+  }
+
+  return counts;
 };
 
 const hashPassword = async (password) => {
@@ -199,8 +288,6 @@ const buildViewableUsersScopeFilter = async (
 
   return { [Op.or]: scopeConditions };
 };
-
-const OFFICER_ROLE_NAMES = ["District Officer", "Field Officer", "State Officer"];
 
 const isOfficerRole = (role) =>
   !!role && OFFICER_ROLE_NAMES.includes(role.name);
@@ -567,7 +654,7 @@ class UserService {
     return { isActive: user.isActive };
   }
 
-  async getCountsByRole(actorId = null, { isActive } = {}) {
+  async getCountsByRole(actorId = null, { isActive, officer } = {}) {
     const { Sequelize } = db;
     const scopeFilter = await buildViewableUsersScopeFilter(actorId, {
       permissionSlugs: USER_MANAGEMENT_COUNT_PERMISSIONS,
@@ -581,6 +668,11 @@ class UserService {
     const isActiveFilter = parseIsActiveFilter(isActive);
     if (isActiveFilter !== undefined) {
       andConditions.push({ isActive: isActiveFilter });
+    }
+
+    const officerRoleFilter = await buildOfficerRoleIdFilter(officer);
+    if (officerRoleFilter) {
+      andConditions.push(officerRoleFilter);
     }
 
     const where =
@@ -612,7 +704,7 @@ class UserService {
     );
   }
 
-  async getAllUsers({ page = 1, size = 10, search, roleId, stateId, districtId, isActive, actorId }) {
+  async getAllUsers({ page = 1, size = 10, search, roleId, stateId, districtId, isActive, officer, actorId }) {
     const limit = parseInt(size, 10) || 10;
     const currentPage = parseInt(page, 10) || 1;
     const offset = (currentPage - 1) * limit;
@@ -647,6 +739,11 @@ class UserService {
           ),
         ],
       });
+    }
+
+    const officerRoleFilter = await buildOfficerRoleIdFilter(officer);
+    if (officerRoleFilter) {
+      andConditions.push(officerRoleFilter);
     }
 
     const isActiveFilter = parseIsActiveFilter(isActive);
@@ -692,22 +789,69 @@ class UserService {
       db.users.count({ where: activeWhere }),
     ]);
 
+    const userIds = rows.map((user) => user.Id);
+    const [totalAssignedProjectsByUserId, districtProjectCounts, stateProjectCounts] =
+      await Promise.all([
+        getAssignedProjectCountsByUserId(userIds),
+        getEligibleProjectCountsByGeoIds(
+          "districtId",
+          rows.map((user) => user.districtId)
+        ),
+        getEligibleProjectCountsByGeoIds(
+          "stateId",
+          rows.map((user) => user.stateId)
+        ),
+      ]);
+
     const data = await Promise.all(
-      rows.map(async (user) => ({
-        firstName: user.firstName,
-        lastName: user.lastName,
-        name: user.name,
-        isActive: user.isActive,
-        roleName: await decryptFieldIfEncrypted(user.role ? user.role.name : null),
-        email: await decryptFieldIfEncrypted(user.email),
-        phoneNumber: await decryptFieldIfEncrypted(user.phoneNumber),
-        state: await decryptFieldIfEncrypted(user.state ? user.state.name : null),
-        district: await decryptFieldIfEncrypted(user.district ? user.district.name : null),
-        block: await decryptFieldIfEncrypted(user.block ? user.block.name : null),
-        createdAt: user.createdAt,
-        updatedAt: user.updatedAt,
-        Id: user.Id
-      }))
+      rows.map(async (user) => {
+        const roleName = await decryptFieldIfEncrypted(user.role ? user.role.name : null);
+        const totalAssignedProjects = totalAssignedProjectsByUserId.get(user.Id) || 0;
+        const totalProjectsInDistrict = user.districtId
+          ? districtProjectCounts.get(user.districtId) || 0
+          : 0;
+        const totalProjectsInState = user.stateId
+          ? stateProjectCounts.get(user.stateId) || 0
+          : 0;
+
+        let totalAssignableProjects = 0;
+        let totalUnassignedProjects = 0;
+
+        if (roleName === "Field Officer" || roleName === "District Officer") {
+          totalAssignableProjects = totalProjectsInDistrict;
+          totalUnassignedProjects = Math.max(
+            0,
+            totalProjectsInDistrict - totalAssignedProjects
+          );
+        } else if (roleName === "State Officer") {
+          totalAssignableProjects = totalProjectsInState;
+          totalUnassignedProjects = Math.max(
+            0,
+            totalProjectsInState - totalAssignedProjects
+          );
+        }
+
+        return {
+          firstName: user.firstName,
+          lastName: user.lastName,
+          name: user.name,
+          isActive: user.isActive,
+          roleName,
+          email: await decryptFieldIfEncrypted(user.email),
+          phoneNumber: await decryptFieldIfEncrypted(user.phoneNumber),
+          state: await decryptFieldIfEncrypted(user.state ? user.state.name : null),
+          district: await decryptFieldIfEncrypted(user.district ? user.district.name : null),
+          block: await decryptFieldIfEncrypted(user.block ? user.block.name : null),
+          totalAssignedProjects,
+          totalProjectsInDistrict,
+          totalProjectsInState,
+          totalAssignableProjects,
+          totalUnassignedProjects,
+          createdAt: user.createdAt,
+          updatedAt: user.updatedAt,
+          Id: user.Id,
+        };
+      })
     );
 
     return {
@@ -775,6 +919,8 @@ class UserService {
 const userService = new UserService();
 userService.decryptUserFieldsForResponse = decryptUserFieldsForResponse;
 userService.decryptFieldIfEncrypted = decryptFieldIfEncrypted;
+userService.parseOfficerFilter = parseOfficerFilter;
+userService.OFFICER_ROLE_NAMES = OFFICER_ROLE_NAMES;
 
 module.exports = userService;
 

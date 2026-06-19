@@ -779,13 +779,25 @@ const getProject = async (req, res) => {
 };
 const searchProjects = async (req, res) => {
   try {
-    const { search, stateId } = req.query;
+    const { search, stateId, minUcPercentage, maxUcPercentage } = req.query;
 
-    if (!search || !search.trim()) {
-      return resDocCreated(res, { total: 0, results: [] });
+    const trimmedSearch = search?.trim() || null;
+    const hasUcFilter =
+      minUcPercentage != null && String(minUcPercentage).trim() !== "";
+
+    if (!trimmedSearch && !hasUcFilter) {
+      return resReqError(
+        res,
+        "search or minUcPercentage query param is required"
+      );
     }
 
-    const results = await projectService.searchProjects(search.trim(), stateId);
+    const results = await projectService.searchProjects({
+      search: trimmedSearch,
+      stateId,
+      minUcPercentage,
+      maxUcPercentage,
+    });
 
     return resDocCreated(res, {
       total: results.length,

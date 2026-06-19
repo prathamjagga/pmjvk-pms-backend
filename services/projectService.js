@@ -4,7 +4,6 @@ const { generateProjectUniqueId } = require("../utils/projectUniqueId");
 const { genrateUUI } = require("../utils/generateUniqueId");
 const redisService = require("../utils/redisService");
 const { invalidateProjectCaches } = require("../utils/cacheInvalidation");
-const { literal } = require('sequelize');
 
 const invalidateProjectCache = invalidateProjectCaches;
 
@@ -184,44 +183,119 @@ const resolveListV2ActorContext = async (actorId) => {
   };
 };
 
-const searchProjects = async (searchTerm, stateId = null) => {
-  const escaped = searchTerm.replace(/[%_]/g, (m) => `\\${m}`);
+const searchProjects = async (options = {}) => {
+  const {
+    search = null,
+    stateId = null,
+    minUcPercentage = null,
+    maxUcPercentage = null,
+  } = options;
 
-  const where = {
-    [Op.or]: [
-      { projectUniqueId: { [Op.iLike]: `%${escaped}%` } },
-      { projectName: { [Op.iLike]: `%${escaped}%` } },
-    ],
-  };
+  const parsedMinUc =
+    minUcPercentage != null && minUcPercentage !== ""
+      ? Number(minUcPercentage)
+      : null;
+  const parsedMaxUc =
+    maxUcPercentage != null && maxUcPercentage !== ""
+      ? Number(maxUcPercentage)
+      : 100;
+  const applyUcFilter =
+    parsedMinUc != null && !Number.isNaN(parsedMinUc) && parsedMaxUc > parsedMinUc;
+
+  const andConditions = [];
+
+  if (search) {
+    const escaped = search.replace(/[%_]/g, (m) => `\\${m}`);
+    andConditions.push({
+      [Op.or]: [
+        { projectUniqueId: { [Op.iLike]: `%${escaped}%` } },
+        { projectName: { [Op.iLike]: `%${escaped}%` } },
+      ],
+    });
+  }
 
   if (stateId) {
     const similarStateIds = await getSimilarStateIds(stateId);
-    where.stateId = { [Op.in]: similarStateIds };
+    andConditions.push({ stateId: { [Op.in]: similarStateIds } });
   }
 
-  const results = await db.projects.findAll({
-    attributes: [
-      'Id',
-      'projectUniqueId',
-      'projectName',
-      [
-        literal(`
-          CASE
-            WHEN "projectUniqueId" ILIKE '${escaped}' OR "projectName" ILIKE '${escaped}' THEN 1
-            WHEN "projectUniqueId" ILIKE '${escaped}%' OR "projectName" ILIKE '${escaped}%' THEN 2
-            ELSE 3
-          END
-        `),
-        'match_rank',
-      ],
-    ],
-    where,
-    order: [[literal('match_rank'), 'ASC'], ['projectUniqueId', 'ASC']],
-    limit: 50,
-    raw: true,
-  });
+  if (andConditions.length === 0 && !applyUcFilter) {
+    return [];
+  }
 
-  return results;
+  const queryOptions = {
+    attributes: ["Id", "projectUniqueId", "projectName"],
+    ...(andConditions.length > 0 ? { where: { [Op.and]: andConditions } } : {}),
+  };
+
+  if (applyUcFilter) {
+    queryOptions.include = [
+      {
+        model: db.projectFinancialDetails,
+        as: "financialDetails",
+        required: true,
+        attributes: ["centralSupport", "totalCentralUcReceived"],
+        where: {
+          centralSupport: { [Op.gt]: 0 },
+          [Op.and]: [
+            db.Sequelize.where(
+              db.Sequelize.fn(
+                "COALESCE",
+                db.Sequelize.col("totalCentralUcReceived"),
+                0
+              ),
+              Op.lt,
+              db.Sequelize.col("centralSupport")
+            ),
+          ],
+        },
+      },
+    ];
+  }
+
+  const rows = await db.projects.findAll(queryOptions);
+  const searchLower = search ? search.toLowerCase() : null;
+
+  const getMatchRank = (project) => {
+    if (!searchLower) return 1;
+    const id = (project.projectUniqueId || "").toLowerCase();
+    const name = (project.projectName || "").toLowerCase();
+    if (id === searchLower || name === searchLower) return 1;
+    if (id.startsWith(searchLower) || name.startsWith(searchLower)) return 2;
+    return 3;
+  };
+
+  const getUtilizationPercentage = (financialDetails) => {
+    const centralShare = Number(financialDetails?.centralSupport || 0);
+    const ucReceived = Number(financialDetails?.totalCentralUcReceived || 0);
+    if (centralShare <= 0) return 0;
+    return Math.min(100, (ucReceived / centralShare) * 100);
+  };
+
+  let filteredRows = rows;
+  if (applyUcFilter) {
+    filteredRows = rows.filter((project) => {
+      const pct = getUtilizationPercentage(project.financialDetails);
+      return pct >= parsedMinUc && pct < parsedMaxUc;
+    });
+  }
+
+  return filteredRows
+    .sort((a, b) => {
+      const rankDiff = getMatchRank(a) - getMatchRank(b);
+      if (rankDiff !== 0) return rankDiff;
+      return (a.projectUniqueId || "").localeCompare(b.projectUniqueId || "");
+    })
+    .slice(0, 50)
+    .map((project) => ({
+      Id: project.Id,
+      projectUniqueId: project.projectUniqueId,
+      projectName: project.projectName,
+      ...(search ? { match_rank: getMatchRank(project) } : {}),
+      ...(applyUcFilter
+        ? { utilizationPercentage: getUtilizationPercentage(project.financialDetails) }
+        : {}),
+    }));
 };
 
 const applyListV2VisibilityFilters = async ({

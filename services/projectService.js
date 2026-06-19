@@ -428,6 +428,7 @@ const FIELD_OFFICER_ROLE_NAME = "Field Officer";
 const DISTRICT_OFFICER_ROLE_NAME = "District Officer";
 const STATE_OFFICER_ROLE_NAME = "State Officer";
 const STATE_AGENCY_ROLE_NAME = "State Agency";
+const DISTRICT_AGENCY_ROLE_NAME = "District Agency";
 const NIGRANI_OFFICER_ROLE_ORDER = [
   STATE_OFFICER_ROLE_NAME,
   DISTRICT_OFFICER_ROLE_NAME,
@@ -473,6 +474,39 @@ const STATE_OFFICER_ASSIGNED_EXISTS_SQL = buildOfficerAssignmentExistsSql(STATE_
 const STATE_OFFICER_NOT_ASSIGNED_EXISTS_SQL = buildOfficerAssignmentNotExistsSql(STATE_OFFICER_ROLE_NAME);
 const DISTRICT_OFFICER_ASSIGNED_EXISTS_SQL = buildOfficerAssignmentExistsSql(DISTRICT_OFFICER_ROLE_NAME);
 const DISTRICT_OFFICER_NOT_ASSIGNED_EXISTS_SQL = buildOfficerAssignmentNotExistsSql(DISTRICT_OFFICER_ROLE_NAME);
+
+const NIGRANI_OFFICER_ROLE_NAMES_SQL = NIGRANI_OFFICER_ROLE_ORDER.map(
+  (roleName) => `'${roleName}'`
+).join(", ");
+
+const buildAnyOfficerAssignmentExistsSql = () => `
+  EXISTS (
+    SELECT 1
+    FROM "userProjects" up
+    INNER JOIN "users" u ON u."Id" = up."userId"
+    INNER JOIN "roles" r ON r."Id" = u."roleId"
+    INNER JOIN "projectUnitDetails" pud ON up."projectId" = pud."Id"
+    WHERE pud."projectId" = "projects"."Id"
+      AND r."name" IN (${NIGRANI_OFFICER_ROLE_NAMES_SQL})
+      AND up."isActive" = true
+  )
+`;
+
+const buildAnyOfficerAssignmentNotExistsSql = () => `
+  NOT EXISTS (
+    SELECT 1
+    FROM "userProjects" up
+    INNER JOIN "users" u ON u."Id" = up."userId"
+    INNER JOIN "roles" r ON r."Id" = u."roleId"
+    INNER JOIN "projectUnitDetails" pud ON up."projectId" = pud."Id"
+    WHERE pud."projectId" = "projects"."Id"
+      AND r."name" IN (${NIGRANI_OFFICER_ROLE_NAMES_SQL})
+      AND up."isActive" = true
+  )
+`;
+
+const ANY_OFFICER_ASSIGNED_EXISTS_SQL = buildAnyOfficerAssignmentExistsSql();
+const ANY_OFFICER_NOT_ASSIGNED_EXISTS_SQL = buildAnyOfficerAssignmentNotExistsSql();
 
 const ELIGIBLE_GEO_TAGGED_UNIT_WHERE = {
   refStatusId: 1,
@@ -1180,6 +1214,30 @@ const getProjectListByRole = async (
     ...baseAndConditions,
     db.sequelize.literal(FIELD_OFFICER_NOT_ASSIGNED_EXISTS_SQL),
   ]);
+  const stateOfficerAssignedWhere = buildWhereFromConditions([
+    ...baseAndConditions,
+    db.sequelize.literal(STATE_OFFICER_ASSIGNED_EXISTS_SQL),
+  ]);
+  const stateOfficerUnassignedWhere = buildWhereFromConditions([
+    ...baseAndConditions,
+    db.sequelize.literal(STATE_OFFICER_NOT_ASSIGNED_EXISTS_SQL),
+  ]);
+  const districtOfficerAssignedWhere = buildWhereFromConditions([
+    ...baseAndConditions,
+    db.sequelize.literal(DISTRICT_OFFICER_ASSIGNED_EXISTS_SQL),
+  ]);
+  const districtOfficerUnassignedWhere = buildWhereFromConditions([
+    ...baseAndConditions,
+    db.sequelize.literal(DISTRICT_OFFICER_NOT_ASSIGNED_EXISTS_SQL),
+  ]);
+  const atLeastOneOfficerAssignedWhere = buildWhereFromConditions([
+    ...baseAndConditions,
+    db.sequelize.literal(ANY_OFFICER_ASSIGNED_EXISTS_SQL),
+  ]);
+  const noOfficerAssignedWhere = buildWhereFromConditions([
+    ...baseAndConditions,
+    db.sequelize.literal(ANY_OFFICER_NOT_ASSIGNED_EXISTS_SQL),
+  ]);
 
   const listIncludes = [
     {
@@ -1219,11 +1277,25 @@ const getProjectListByRole = async (
     },
   ];
 
+  const countProjects = (projectWhere) =>
+    projects.findAndCountAll({
+      attributes: ["Id"],
+      where: projectWhere,
+      include: listIncludes,
+      distinct: true,
+    }).then(({ count: projectCount }) => projectCount);
+
   const [
     { count, rows },
     matchingProjectRows,
     fieldOfficerAssignedCount,
     fieldOfficerUnassignedCount,
+    stateOfficerAssignedCount,
+    stateOfficerUnassignedCount,
+    districtOfficerAssignedCount,
+    districtOfficerUnassignedCount,
+    atLeastOneOfficerAssignedCount,
+    noOfficerAssignedCount,
   ] = await Promise.all([
     projects.findAndCountAll({
       attributes: [
@@ -1272,18 +1344,14 @@ const getProjectListByRole = async (
       col: "projects.Id",
       raw: true,
     }),
-    projects.findAndCountAll({
-      attributes: ["Id"],
-      where: fieldOfficerAssignedWhere,
-      include: listIncludes,
-      distinct: true,
-    }).then(({ count: assignedCount }) => assignedCount),
-    projects.findAndCountAll({
-      attributes: ["Id"],
-      where: fieldOfficerUnassignedWhere,
-      include: listIncludes,
-      distinct: true,
-    }).then(({ count: unassignedCount }) => unassignedCount),
+    countProjects(fieldOfficerAssignedWhere),
+    countProjects(fieldOfficerUnassignedWhere),
+    countProjects(stateOfficerAssignedWhere),
+    countProjects(stateOfficerUnassignedWhere),
+    countProjects(districtOfficerAssignedWhere),
+    countProjects(districtOfficerUnassignedWhere),
+    countProjects(atLeastOneOfficerAssignedWhere),
+    countProjects(noOfficerAssignedWhere),
   ]);
 
   const totalUnitCount = matchingProjectRows.reduce(
@@ -1386,6 +1454,12 @@ const getProjectListByRole = async (
     totalEffectiveUnits,
     fieldOfficerAssignedCount,
     fieldOfficerUnassignedCount,
+    stateOfficerAssignedCount,
+    stateOfficerUnassignedCount,
+    districtOfficerAssignedCount,
+    districtOfficerUnassignedCount,
+    atLeastOneOfficerAssignedCount,
+    noOfficerAssignedCount,
   };
   await redisService.set(cacheKey, result, 600);
   return result;
@@ -3615,13 +3689,31 @@ const assignOfficer = async ({
         );
       } else if (
         actorRoleName === DISTRICT_OFFICER_ROLE_NAME &&
-        targetRoleName === FIELD_OFFICER_ROLE_NAME
+        targetRoleName === FIELD_OFFICER_ROLE_NAME && trigger != CREATE_USER_API_TRIGGER
       ) {
         projectIdsToUse = await getEligibleProjectIdsByScope(
           { districtId: targetUser.districtId },
           transaction
         );
-      } else {
+      } else if (actorRoleName === STATE_AGENCY_ROLE_NAME && targetRoleName === FIELD_OFFICER_ROLE_NAME) {
+        projectIdsToUse = await getEligibleProjectIdsByScope(
+          { districtId: targetUser.districtId },
+          transaction
+        );
+      }
+      else if (actorRoleName === DISTRICT_AGENCY_ROLE_NAME && targetRoleName === FIELD_OFFICER_ROLE_NAME) {
+        projectIdsToUse = await getEligibleProjectIdsByScope(
+          { districtId: targetUser.districtId },
+          transaction
+        );
+      }
+      else if (actorRoleName === DISTRICT_AGENCY_ROLE_NAME && targetRoleName === FIELD_OFFICER_ROLE_NAME) {
+        projectIdsToUse = await getEligibleProjectIdsByScope(
+          { districtId: targetUser.districtId },
+          transaction
+        );
+      }
+      else {
         const error = new Error(
           "projectIds is required unless actor-target role mapping is allowed for auto-assignment"
         );

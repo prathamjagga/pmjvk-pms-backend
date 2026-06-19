@@ -3,9 +3,11 @@
 const { appModules, appPermissions, rolePermissions, roles, users, permissionMappings, Sequelize } = require("../models");
 const { Op } = require("sequelize");
 const utils = require("../utils/generateUniqueId");
+const userService = require("./userService");
 
 const USER_MANAGEMENT_MODULE_SLUG = "user-management";
 const USER_MANAGEMENT_ROLE_LIST_PERMISSIONS = ["view_users", "create_user", "edit_user"];
+const OFFICER_ROLE_NAMES = userService.OFFICER_ROLE_NAMES;
 
 const getUserManagementTargetRoleIds = async (actorId) => {
     if (!actorId) {
@@ -314,16 +316,24 @@ const createPermission = async (data) => {
 /**
  * Get roles the actor can view, create, or edit users for.
  */
-const getAllRoles = async (actorId) => {
-    console.log("ACTOR", actorId)
+const getAllRoles = async (actorId, { officer } = {}) => {
     const targetRoleIds = await getUserManagementTargetRoleIds(actorId);
 
     if (!targetRoleIds.length) {
         return [];
     }
 
+    const where = { Id: { [Op.in]: targetRoleIds } };
+    const officerFilter = userService.parseOfficerFilter(officer);
+
+    if (officerFilter !== undefined) {
+        where.name = officerFilter
+            ? { [Op.in]: OFFICER_ROLE_NAMES }
+            : { [Op.notIn]: OFFICER_ROLE_NAMES };
+    }
+
     return await roles.findAll({
-        where: { Id: { [Op.in]: targetRoleIds } },
+        where,
         order: [["label", "ASC"]],
     });
 };

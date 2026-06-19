@@ -169,8 +169,9 @@ const createPermission = async (req, res) => {
  */
 const getRoles = async (req, res) => {
     try {
+        const { officer } = req.query;
         const actorId = req?.user?.userId || req?.user?.id || null;
-        const roles = await rolePermissionService.getAllRoles(actorId);
+        const roles = await rolePermissionService.getAllRoles(actorId, { officer });
         return resFound(res, roles);
     } catch (error) {
         console.error(error);

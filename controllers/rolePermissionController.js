@@ -386,6 +386,54 @@ const getUserPermissions = async (req, res) => {
     }
 };
 
+const getAllRolesUnfiltered = async (req, res) => {
+    try {
+        const rolesList = await rolePermissionService.getAllRolesUnfiltered();
+        return resFound(res, rolesList);
+    } catch (error) {
+        console.error(error);
+        return res.status(500).json({ status: "error", message: error.message || "Server Error", error: error });
+    }
+};
+
+const getPermissionMappings = async (req, res) => {
+    try {
+        const { actorRoleId, permissionId } = req.query;
+        const mappings = await rolePermissionService.getPermissionMappings({
+            actorRoleId,
+            permissionId,
+        });
+        return resFound(res, mappings);
+    } catch (error) {
+        console.error(error);
+        return res.status(500).json({ status: "error", message: error.message || "Server Error", error: error });
+    }
+};
+
+const updatePermissionMappings = async (req, res) => {
+    try {
+        const { actorRoleId, permissionId } = req.query;
+        const { mappings } = req.body;
+
+        if (!actorRoleId || !permissionId) {
+            return res.status(400).json({
+                status: "error",
+                message: "actorRoleId and permissionId query params are required",
+            });
+        }
+
+        const result = await rolePermissionService.updatePermissionMappings(
+            actorRoleId,
+            permissionId,
+            mappings || []
+        );
+        return resDocUpdated(res, result);
+    } catch (error) {
+        console.error(error);
+        return res.status(500).json({ status: "error", message: error.message || "Server Error", error: error });
+    }
+};
+
 module.exports = {
     getPermissionsConfig,
     getRolePermissions,
@@ -404,4 +452,7 @@ module.exports = {
     updatePermission,
     deletePermission,
     getUserPermissions,
+    getAllRolesUnfiltered,
+    getPermissionMappings,
+    updatePermissionMappings,
 };

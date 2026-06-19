@@ -7,6 +7,7 @@ const userService = require("./userService");
 
 const USER_MANAGEMENT_MODULE_SLUG = "user-management";
 const USER_MANAGEMENT_ROLE_LIST_PERMISSIONS = ["view_users", "create_user", "edit_user"];
+const PERMISSION_MAPPING_SCOPE_TYPES = ["all", "same_state", "same_district"];
 const OFFICER_ROLE_NAMES = userService.OFFICER_ROLE_NAMES;
 
 const getUserManagementTargetRoleIds = async (actorId) => {
@@ -490,6 +491,114 @@ const getUserPermissions = async (userId) => {
     };
 };
 
+const getAllRolesUnfiltered = async () => {
+    return await roles.findAll({
+        order: [["label", "ASC"], ["name", "ASC"]],
+        attributes: ["Id", "name", "label"],
+    });
+};
+
+const getPermissionMappings = async ({ actorRoleId, permissionId } = {}) => {
+    const where = {};
+    if (actorRoleId) {
+        where.actorRoleId = actorRoleId;
+    }
+    if (permissionId) {
+        where.permissionId = permissionId;
+    }
+
+    return await permissionMappings.findAll({
+        where,
+        include: [
+            { model: roles, as: "actorRole", attributes: ["Id", "name", "label"] },
+            { model: roles, as: "targetRole", attributes: ["Id", "name", "label"] },
+            { model: appPermissions, as: "permission", attributes: ["Id", "name", "slug"] },
+        ],
+        order: [["targetRoleId", "ASC"]],
+    });
+};
+
+const updatePermissionMappings = async (actorRoleId, permissionId, mappings = []) => {
+    if (!actorRoleId || !permissionId) {
+        throw new Error("actorRoleId and permissionId are required");
+    }
+
+    if (!Array.isArray(mappings)) {
+        throw new Error("mappings must be an array");
+    }
+
+    const actorRole = await roles.findByPk(actorRoleId, { attributes: ["Id"] });
+    if (!actorRole) {
+        throw new Error("Actor role not found");
+    }
+
+    const permission = await appPermissions.findByPk(permissionId, { attributes: ["Id"] });
+    if (!permission) {
+        throw new Error("Permission not found");
+    }
+
+    const seenTargetRoleIds = new Set();
+    const normalizedMappings = [];
+
+    for (const mapping of mappings) {
+        const targetRoleId = mapping?.targetRoleId;
+        const scopeType = mapping?.scopeType;
+
+        if (!targetRoleId) {
+            throw new Error("Each mapping must include targetRoleId");
+        }
+        if (!PERMISSION_MAPPING_SCOPE_TYPES.includes(scopeType)) {
+            throw new Error(
+                `Invalid scopeType "${scopeType}". Allowed: ${PERMISSION_MAPPING_SCOPE_TYPES.join(", ")}`
+            );
+        }
+        if (seenTargetRoleIds.has(targetRoleId)) {
+            throw new Error("Duplicate target role in mappings");
+        }
+        seenTargetRoleIds.add(targetRoleId);
+
+        const targetRole = await roles.findByPk(targetRoleId, { attributes: ["Id"] });
+        if (!targetRole) {
+            throw new Error(`Target role not found: ${targetRoleId}`);
+        }
+
+        normalizedMappings.push({ targetRoleId, scopeType });
+    }
+
+    const transaction = await Sequelize.transaction();
+    try {
+        await permissionMappings.destroy({
+            where: { actorRoleId, permissionId },
+            transaction,
+        });
+
+        if (normalizedMappings.length) {
+            await permissionMappings.bulkCreate(
+                normalizedMappings.map((mapping) => ({
+                    Id: utils.genrateUUI(),
+                    actorRoleId,
+                    permissionId,
+                    targetRoleId: mapping.targetRoleId,
+                    scopeType: mapping.scopeType,
+                })),
+                { transaction }
+            );
+        }
+
+        await transaction.commit();
+    } catch (error) {
+        await transaction.rollback();
+        throw error;
+    }
+
+    return {
+        message: "Permission mappings updated successfully",
+        actorRoleId,
+        permissionId,
+        count: normalizedMappings.length,
+    };
+};
+
 module.exports = {
     getPermissionsConfig,
     getRoleFullMatrix,
@@ -508,4 +617,8 @@ module.exports = {
     deleteModule,
     updatePermission,
     deletePermission,
+    getAllRolesUnfiltered,
+    getPermissionMappings,
+    updatePermissionMappings,
+    PERMISSION_MAPPING_SCOPE_TYPES,
 };

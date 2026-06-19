@@ -2179,7 +2179,7 @@ const upsertOneToOneByProject = async (Model, projectId, fields, actorId, transa
 };
 
 const propagateProjectAssignmentsToUnit = async (projectId, unitId, transaction) => {
-  // Find all assignments for this project in userProjects
+  // Find all assignments for this project in userProjects...
   const assignments = await db.userProjects.findAll({
     where: { projectId },
     include: [
@@ -4723,6 +4723,7 @@ const fetchUnitImageAttachmentsForProject = async ({
       "attachmentType",
       "name",
       "path",
+      "remarks",
       "createdBy",
       "updatedBy",
       "createdAt",
@@ -5518,7 +5519,17 @@ const buildProjectUnitAttachmentUsersPayload = async (projectId, options = {}) =
 
   for (const unit of units) {
     unit.attachments = unit.attachments.map((attachment) => ({
-      ...attachment,
+      Id: attachment.Id,
+      entityId: attachment.entityId,
+      entityType: attachment.entityType,
+      attachmentType: attachment.attachmentType,
+      name: attachment.name ?? null,
+      path: attachment.path,
+      remarks: attachment.remarks ?? null,
+      createdBy: attachment.createdBy ?? null,
+      updatedBy: attachment.updatedBy ?? null,
+      createdAt: attachment.createdAt,
+      updatedAt: attachment.updatedAt,
       uploadedBy: attachment.createdBy
         ? userMap.get(attachment.createdBy) || null
         : null,

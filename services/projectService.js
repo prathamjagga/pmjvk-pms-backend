@@ -1373,16 +1373,27 @@ const getProjectListByRole = async (
 
   const matchingProjectIds = matchingProjectRows.map((row) => row.Id);
   let totalDroppedUnits = 0;
+  let totalGeoTaggedUnits = 0;
   if (matchingProjectIds.length > 0) {
-    totalDroppedUnits = Number(
-      (await db.projectUnitDetails.sum("droppedUnit", {
+    [totalDroppedUnits, totalGeoTaggedUnits] = await Promise.all([
+      db.projectUnitDetails.sum("droppedUnit", {
         where: {
           projectId: { [db.Sequelize.Op.in]: matchingProjectIds },
           refStatusId: 1,
           [db.Sequelize.Op.or]: [{ isDeleted: 0 }, { isDeleted: null }],
         },
-      })) || 0
-    );
+      }),
+      db.projectUnitDetails.count({
+        where: {
+          projectId: { [db.Sequelize.Op.in]: matchingProjectIds },
+          lat: { [Op.ne]: null },
+          lng: { [Op.ne]: null },
+        },
+      }),
+    ]).then(([dropped, geoTagged]) => [
+      Number(dropped || 0),
+      Number(geoTagged || 0),
+    ]);
   }
 
   const totalEffectiveUnits = Math.max(0, totalUnitCount - totalDroppedUnits);
@@ -1463,6 +1474,7 @@ const getProjectListByRole = async (
     totalPages: Math.ceil(count / limitNum),
     totalUnitCount,
     totalDroppedUnits,
+    totalGeoTaggedUnits,
     totalEffectiveUnits,
     fieldOfficerAssignedCount,
     fieldOfficerUnassignedCount,

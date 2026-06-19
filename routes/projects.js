@@ -107,7 +107,6 @@ routes.get(
 
 routes.post(
   "/assign-officer",
-  checkPermission("officer-assignment", "project_assignment"),
   projectController.assignOfficer
 );
 routes.post(

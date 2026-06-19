@@ -3762,7 +3762,7 @@ const assignOfficer = async ({
         targetRoleName === FIELD_OFFICER_ROLE_NAME
       ) {
         projectIdsToUse = await getEligibleProjectIdsByScope(
-          { stateId: targetUser.stateId },
+          { stateId: targetUser.districtId },
           transaction
         );
       } else if (

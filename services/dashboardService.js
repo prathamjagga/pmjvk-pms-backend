@@ -1868,11 +1868,9 @@ const isFiltered = !!(filters.status && filters.status !== 'All');
 const financialUnitExpr = (() => {
   if (!filters.status || filters.status === 'All') return `number_of_units - unit_dropped`;
   if (filters.status === 'Completed') return `
-    CASE 
-      WHEN project_physical_status = 'Complete' THEN number_of_units - unit_dropped
-      WHEN project_physical_status = 'Not Complete' AND units_completed > 0 THEN units_completed
-      ELSE 0 
-    END
+    GREATEST(0, 
+      number_of_units - unit_dropped - work_in_progress_units - units_not_started - units_to_be_dropped_active
+    )
   `;
   if (filters.status === 'WIP') return `work_in_progress_units`;
   if (filters.status === 'Not Started') return `units_not_started`;
@@ -2011,7 +2009,6 @@ ${financialExpr('total_state_release')} AS "totalStateShareReleased",
     ${specialYearCond}
     ${specialStateCond}
   `;
-
   const [rows, specialRows] = await Promise.all([
     runLegacyQuery(query, replacements),
     db.sequelize.query(specialQuery, {
@@ -2024,12 +2021,23 @@ ${financialExpr('total_state_release')} AS "totalStateShareReleased",
   const specialRow = specialRows[0] || {};
 const totalDroppedUnits = Number(row.totalDroppedUnits || 0);
 const totalProjects = Number(row.totalUnits || 0);
-const totalUnits = Number(row.totalStatusUnits || 0);
+let totalUnits;
 
 const wip = Number(row.wip || 0);
 const notStarted = Number(row.notStarted || 0);
 const tbd = Number(row.tbd || 0);
-const completed = Math.max(0, totalUnits - wip - notStarted - tbd);
+if (filters.status === 'Completed') {
+  // derive completed the same way as no-filter case
+  const allUnits = Number(row.totalStatusUnits || 0);
+  totalUnits = Math.max(0, allUnits - wip - notStarted - tbd);
+} else {
+  totalUnits = Number(row.totalStatusUnits || 0);
+}
+
+const completed = filters.status === 'Completed'
+  ? totalUnits
+  : Math.max(0, totalUnits - wip - notStarted - tbd);
+
   const totalCentralSupport = Number(row.totalCentralSupport || 0);
   const totalStateSupport = Number(row.totalStateSupport || 0);
   const totalCentralUcReceived = Number(row.total_central_uc_received || 0);

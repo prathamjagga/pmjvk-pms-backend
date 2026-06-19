@@ -5814,6 +5814,7 @@ const getPmjvkStatewiseGeotaggedBreakdown = async (filters = {}) => {
   const results = await db.sequelize.query(query, {
     replacements,
     type: db.Sequelize.QueryTypes.SELECT,
+    logging: console.log
   });
 
   let totalGeoTagged = 0;
@@ -5822,6 +5823,7 @@ const getPmjvkStatewiseGeotaggedBreakdown = async (filters = {}) => {
   const stateWise = results.map((row) => {
     const geoTagged = parseInt(row.geoTagged || 0, 10);
     const nonGeoTagged = parseInt(row.nonGeoTagged || 0, 10);
+    console.log("non geo tagged", nonGeoTagged)
     const total = parseInt(row.total || 0, 10);
     const percentageGeoTagged = total > 0 ? Number(((geoTagged / total) * 100).toFixed(2)) : 0;
     const percentageNonGeoTagged = total > 0 ? Number(((nonGeoTagged / total) * 100).toFixed(2)) : 0;

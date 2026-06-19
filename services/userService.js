@@ -92,15 +92,30 @@ const getEligibleProjectCountsByGeoIds = async (fieldName, geoIds) => {
     return new Map();
   }
 
+  const {
+    getExcludedAssignablePqProjectTypeIds,
+    buildExcludedAssignablePqProjectTypeCondition,
+  } = require("./projectService");
+  const excludedPqProjectTypeIds = await getExcludedAssignablePqProjectTypeIds();
+  const pqProjectTypeCondition = buildExcludedAssignablePqProjectTypeCondition(
+    excludedPqProjectTypeIds
+  );
+
+  const where = {
+    [fieldName]: { [Op.in]: uniqueIds },
+    ...ELIGIBLE_PROJECT_WHERE,
+  };
+
+  if (pqProjectTypeCondition) {
+    where[Op.and] = [pqProjectTypeCondition];
+  }
+
   const rows = await db.projects.findAll({
     attributes: [
       fieldName,
       [db.sequelize.fn("COUNT", db.sequelize.col("projects.Id")), "count"],
     ],
-    where: {
-      [fieldName]: { [Op.in]: uniqueIds },
-      ...ELIGIBLE_PROJECT_WHERE,
-    },
+    where,
     group: [fieldName],
     raw: true,
   });

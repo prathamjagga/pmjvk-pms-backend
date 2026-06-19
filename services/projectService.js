@@ -440,7 +440,7 @@ const PROJECT_UNIT_OFFICER_TYPE_TO_ROLE = {
   [PROJECT_UNIT_OFFICER_TYPES.FIELD_OFFICER]: FIELD_OFFICER_ROLE_NAME,
 };
 const ROLE_BASED_LISTING_STATE_ROLES = [STATE_AGENCY_ROLE_NAME, STATE_OFFICER_ROLE_NAME];
-const ROLE_BASED_LISTING_DISTRICT_ROLES = [DISTRICT_OFFICER_ROLE_NAME, FIELD_OFFICER_ROLE_NAME];
+const ROLE_BASED_LISTING_DISTRICT_ROLES = [DISTRICT_OFFICER_ROLE_NAME, FIELD_OFFICER_ROLE_NAME, DISTRICT_AGENCY_ROLE_NAME];
 
 const buildOfficerAssignmentExistsSql = (roleName) => `
   EXISTS (
@@ -1093,11 +1093,13 @@ const getProjectListByRole = async (
   stateOfficerAssigned = null,
   districtOfficerAssigned = null,
   roleBasedListing = "false",
-  actorId = null
+  actorId = null,
+  onlyIncludeGeoTagEligibleProjects = "false"
 ) => {
   const shouldIncludeAssignments = includeProjectAssignments === "true";
   const shouldApplyRoleBasedListing = roleBasedListing === "true";
-  const cacheKey = `pms:project:listbyrole:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${billDate || ""}:${amount || ""}:${fieldOfficerAssigned ?? ""}:${stateOfficerAssigned ?? ""}:${districtOfficerAssigned ?? ""}:${includeProjectAssignments}:${roleBasedListing}:${actorId || ""}`;
+  const shouldOnlyIncludeGeoTagEligibleProjects = onlyIncludeGeoTagEligibleProjects === "true";
+  const cacheKey = `pms:project:listbyrole:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${billDate || ""}:${amount || ""}:${fieldOfficerAssigned ?? ""}:${stateOfficerAssigned ?? ""}:${districtOfficerAssigned ?? ""}:${includeProjectAssignments}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}`;
   let cached = null;
   if (bypassCache !== "true") {
     cached = await redisService.get(cacheKey);
@@ -1173,6 +1175,16 @@ const getProjectListByRole = async (
       `("projects"."refStatusId" = 1 AND ("projects"."isDeleted" IS NULL or "projects"."isDeleted" = 0))`
     )
   );
+
+  if (shouldOnlyIncludeGeoTagEligibleProjects) {
+    const excludedPqProjectTypeIds = await getExcludedAssignablePqProjectTypeIds();
+    const pqProjectTypeCondition = buildExcludedAssignablePqProjectTypeCondition(
+      excludedPqProjectTypeIds
+    );
+    if (pqProjectTypeCondition) {
+      andConditions.push(pqProjectTypeCondition);
+    }
+  }
 
   const baseAndConditions = [...andConditions];
   const listAndConditions = [...baseAndConditions];
@@ -3447,10 +3459,57 @@ const ASSIGNABLE_OFFICER_ROLE_NAMES = [
 
 const CREATE_USER_API_TRIGGER = "create-user-api";
 
+const EXCLUDED_ASSIGNABLE_PQ_PROJECT_TYPE_NAMES = [
+  "HandPump",
+  "IAY",
+  "Non Civil works- Bicycle/ furniture/ Equipment/ Training",
+];
+
+let excludedAssignablePqProjectTypeIdsPromise = null;
+
+const getExcludedAssignablePqProjectTypeIds = async () => {
+  if (!excludedAssignablePqProjectTypeIdsPromise) {
+    excludedAssignablePqProjectTypeIdsPromise = db.pqProjectTypes
+      .findAll({
+        where: { name: { [Op.in]: EXCLUDED_ASSIGNABLE_PQ_PROJECT_TYPE_NAMES } },
+        attributes: ["Id"],
+        raw: true,
+      })
+      .then((rows) => rows.map((row) => row.Id));
+  }
+
+  return excludedAssignablePqProjectTypeIdsPromise;
+};
+
+const buildExcludedAssignablePqProjectTypeCondition = (excludedPqProjectTypeIds) => {
+  if (!excludedPqProjectTypeIds?.length) {
+    return null;
+  }
+
+  return {
+    [Op.or]: [
+      { pqProjectTypeId: null },
+      { pqProjectTypeId: { [Op.notIn]: excludedPqProjectTypeIds } },
+    ],
+  };
+};
+
 const getEligibleProjectIdsByScope = async ({ stateId, districtId }, transaction) => {
+  const excludedPqProjectTypeIds = await getExcludedAssignablePqProjectTypeIds();
+  const andConditions = [
+    { [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }] },
+  ];
+
+  const pqProjectTypeCondition = buildExcludedAssignablePqProjectTypeCondition(
+    excludedPqProjectTypeIds
+  );
+  if (pqProjectTypeCondition) {
+    andConditions.push(pqProjectTypeCondition);
+  }
+
   const where = {
     refStatusId: 1,
-    [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }],
+    [Op.and]: andConditions,
   };
 
   if (stateId) {
@@ -5537,5 +5596,7 @@ module.exports = {
   checkProjectsFilled,
   invalidateProjectCache,
   getProjectListByRole,
-  searchProjects
+  searchProjects,
+  getExcludedAssignablePqProjectTypeIds,
+  buildExcludedAssignablePqProjectTypeCondition,
 };

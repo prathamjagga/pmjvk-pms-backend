@@ -3415,7 +3415,7 @@ const getPmjvkLegacyStatewiseGeotaggedBreakdown = async (filters = {}) => {
     FROM final
     WHERE TRUE ${statusFilterSql} ${stateNameFilterSql}
       AND (project_type NOT ILIKE 'IAY' OR project_type IS NULL)
-      AND (pq_project_type NOT IN ('Non Civil works- Bicycle/ furniture/ Equipment/ Training', 'HandPump') OR pq_project_type IS NULL)
+      AND (pq_project_type NOT IN ('Non Civil works- Bicycle/ furniture/ Equipment/ Training', 'HandPump','IAY') OR pq_project_type IS NULL)
     GROUP BY state_name
   `;
 

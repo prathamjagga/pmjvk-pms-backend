@@ -9,6 +9,7 @@ const {
 } = require("../utils/response");
 
 routes.get("/dashboard",authMiddleware,mobileController.getDashboard);
+routes.get("/getOfficerDetails",authMiddleware,mobileController.getFieldOfficerDetails);
 routes.get("/getProjectByStatus",authMiddleware,mobileController.getProjectsByStatus);
 routes.get("/getProjectNotVisited",authMiddleware,mobileController.projectsNotVisitedFor3Months);
 routes.get("/getAllAssignedProjects",authMiddleware,mobileController.getAllAssignedProjects);

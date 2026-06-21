@@ -14,6 +14,10 @@ module.exports = (sequelize, DataTypes) => {
         foreignKey: "entityId",
                 as: "attachments",
       });
+      attachments.belongsTo(models.users, {
+        foreignKey: "createdBy",
+                as: "uploadedBy",
+      });
     }
   }
 

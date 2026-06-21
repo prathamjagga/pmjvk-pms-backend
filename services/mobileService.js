@@ -440,7 +440,7 @@ if (userData?.role?.name === 'State Officer') {
         [Op.notIn]: activeIds.length > 0 ? activeIds : ['']
       }
     },
-    attributes: ['Id', 'firstName', 'lastName', 'name', 'username', 'email', 'phoneNumber'],
+    attributes: ['Id', 'firstName', 'lastName', 'name', 'username', 'email', 'phoneNumber','profilePath'],
     include: {
       model: db.roles,
       as: 'role',
@@ -453,7 +453,17 @@ if (userData?.role?.name === 'State Officer') {
   });
 
   fieldOfficersNotVisited = await Promise.all(
-    rawOfficers.map((officer) => decryptUserFieldsForResponse(officer.toJSON()))
+    rawOfficers.map(async (officer) => {
+      const officerJson = officer.toJSON();
+      if (officerJson.profilePath) {
+        officerJson.profilePath = officerJson.profilePath.replace(
+          "/home/sadmin/pmjvk-pms-backend",
+          baseUrl
+        );
+      }
+
+      return decryptUserFieldsForResponse(officerJson);
+    })
   );
 }
 

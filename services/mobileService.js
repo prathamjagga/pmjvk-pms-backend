@@ -221,13 +221,79 @@ const projectsNotVisitedFor3Months = Number(
 );
 
   const userData = await db.users.findOne({
-    where: { Id: userId },
-    attributes: { exclude: ["passwordHash"] },
-    include:{
-      model:db.states,
-      as:"state"
+  where: { Id: userId },
+  attributes: { exclude: ["passwordHash"] },
+  include: [
+    {
+      model: db.states,
+      as: "state"
+    },
+    {
+      model: db.roles,
+      as: "role",
+      attributes:["Id","name"]
+    }
+  ]
+});
+let totalAssignedFieldOfficers = 0;
+if(userData?.role.name == 'State Officer'){
+ totalAssignedFieldOfficers = await db.users.count({
+  where: {
+    stateId: userData?.state?.Id
+  },
+  include: {
+    model: db.roles,
+    as: "role",
+    where: {
+      name: "Field Officer"
+    },
+    required: true
+  }
+});
+}
+let fieldOfficersNotVisited = [];
+
+if (userData?.role?.name === 'State Officer') {
+  const activeOfficerIds = await db.attachments.findAll({
+    attributes: [[db.Sequelize.fn('DISTINCT', db.Sequelize.col('createdBy')), 'createdBy']],
+    where: {
+      entityType: 'PROJECT_UNIT_IMAGE',
+      createdAt: {
+        [Op.gte]: new Date(new Date() - 30 * 24 * 60 * 60 * 1000)
+      },
+      createdBy: {
+        [Op.ne]: null
+      }
+    },
+    raw: true
+  });
+
+  const activeIds = activeOfficerIds.map(a => a.createdBy);
+
+  const rawOfficers = await db.users.findAll({
+    where: {
+      stateId: userData?.state?.Id,
+      Id: {
+        [Op.notIn]: activeIds.length > 0 ? activeIds : ['']
+      }
+    },
+    attributes: ['Id', 'firstName', 'lastName', 'name', 'username', 'email', 'phoneNumber'],
+    include: {
+      model: db.roles,
+      as: 'role',
+      where: {
+        name: 'Field Officer'
+      },
+      required: true,
+      attributes: []
     }
   });
+
+  fieldOfficersNotVisited = await Promise.all(
+    rawOfficers.map((officer) => decryptUserFieldsForResponse(officer.toJSON()))
+  );
+}
+
   console.log("userData---------",userData)
 
   const profilePath = userData?.profilePath
@@ -258,12 +324,185 @@ const projectsNotVisitedFor3Months = Number(
     user,
     totalAssigned,
     totalAssignedProposals,
+    totalAssignedFieldOfficers,
     inProgress,
     notStarted,
     totalCompleted,
     geoTagged,
     nonGeoTagged,
     projectsNotVisitedFor3Months,
+    fieldOfficersNotVisited,
+  };
+};
+
+const getStateDashboardData = async (req, userId) => {
+  const baseUrl = `${req.protocol}://${req.get("host")}`;
+
+  const totalAssigned = await db.userProjects.count({
+    where: { userId },
+  });
+
+  const inProgress = await db.userProjects.count({
+    where: { userId, status: "In Progress" },
+  });
+
+  const notStarted = await db.userProjects.count({
+    where: { userId, status: "Assigned" },
+  });
+
+  const totalCompleted = await db.userProjects.count({
+    where: { userId, status: "Completed" },
+  });
+
+  const geoTagged = await db.userProjects.count({
+    where: { userId },
+    include: [
+      {
+        model: db.projectUnitDetails,
+        as:"unitDetails",
+        required: true,
+        where: {
+          lat: { [Op.ne]: null },
+          lng: { [Op.ne]: null },
+        },
+      },
+    ],
+  });
+
+  const nonGeoTagged = await db.userProjects.count({
+    where: { userId },
+    include: [
+      {
+       model: db.projectUnitDetails,
+        as:"unitDetails",
+        required: true,
+        where: {
+          [Op.or]: [{ lat: null }, { lng: null }],
+        },
+      },
+    ],
+  });
+
+  const userData = await db.users.findOne({
+  where: { Id: userId },
+  attributes: { exclude: ["passwordHash"] },
+  include: [
+    {
+      model: db.states,
+      as: "state"
+    },
+    {
+      model: db.roles,
+      as: "role",
+      attributes:["Id","name"]
+    }
+  ]
+});
+let totalAssignedFieldOfficers = 0;
+if(userData?.role.name == 'State Officer'){
+ totalAssignedFieldOfficers = await db.users.count({
+  where: {
+    stateId: userData?.state?.Id
+  },
+  include: {
+    model: db.roles,
+    as: "role",
+    where: {
+      name: "Field Officer"
+    },
+    required: true
+  }
+});
+}
+let fieldOfficersNotVisited = [];
+
+if (userData?.role?.name === 'State Officer') {
+  const activeOfficerIds = await db.attachments.findAll({
+    attributes: [[db.Sequelize.fn('DISTINCT', db.Sequelize.col('createdBy')), 'createdBy']],
+    where: {
+      entityType: 'PROJECT_UNIT_IMAGE',
+      createdAt: {
+        [Op.gte]: new Date(new Date() - 30 * 24 * 60 * 60 * 1000)
+      },
+      createdBy: {
+        [Op.ne]: null
+      }
+    },
+    raw: true
+  });
+
+  const activeIds = activeOfficerIds.map(a => a.createdBy);
+
+  const rawOfficers = await db.users.findAll({
+    where: {
+      stateId: userData?.state?.Id,
+      Id: {
+        [Op.notIn]: activeIds.length > 0 ? activeIds : ['']
+      }
+    },
+    attributes: ['Id', 'firstName', 'lastName', 'name', 'username', 'email', 'phoneNumber','profilePath'],
+    include: {
+      model: db.roles,
+      as: 'role',
+      where: {
+        name: 'Field Officer'
+      },
+      required: true,
+      attributes: []
+    }
+  });
+
+  fieldOfficersNotVisited = await Promise.all(
+    rawOfficers.map(async (officer) => {
+      const officerJson = officer.toJSON();
+      if (officerJson.profilePath) {
+        officerJson.profilePath = officerJson.profilePath.replace(
+          "/home/sadmin/pmjvk-pms-backend",
+          baseUrl
+        );
+      }
+
+      return decryptUserFieldsForResponse(officerJson);
+    })
+  );
+}
+//
+  console.log("userData---------",userData)
+
+  const profilePath = userData?.profilePath
+    ? userData?.profilePath.replace(
+        "/home/sadmin/pmjvk-pms-backend",
+        baseUrl
+      )
+    : null;
+
+  const user = await decryptUserFieldsForResponse({
+    Id: userData?.Id,
+    firstName: userData?.firstName,
+    lastName: userData?.lastName,
+    name: userData?.name,
+    username: userData?.username,
+    email: userData?.email,
+    phoneNumber: userData?.phoneNumber,
+    isActive: userData?.isActive,
+    roleId: userData?.roleId,
+    stateId: userData?.stateId,
+    state:userData?.state?.name,
+    districtId: userData?.districtId,
+    blockId: userData?.blockId,
+    profilePath,
+  });
+
+  return {
+    user,
+    totalAssigned,
+    totalAssignedFieldOfficers,
+    inProgress,
+    notStarted,
+    totalCompleted,
+    geoTagged,
+    nonGeoTagged,
+    fieldOfficersNotVisited,
   };
 };
 
@@ -272,7 +511,92 @@ const SENSITIVE_USER_FIELDS = [
   "phoneNumber",
   "username"
 ];
+const getFieldOfficerDetails = async (userId) => {
+  //const baseUrl = `${req.protocol}://${req.get("host")}`;
 
+  const userData = await db.users.findOne({
+    where: { Id: userId },
+    attributes: { exclude: ['passwordHash'] },
+    include: [
+      {
+        model: db.states,
+        as: 'state'
+      },
+      {
+        model: db.roles,
+        as: 'role',
+        attributes: ['Id', 'name']
+      }
+    ]
+  });
+
+  // const profilePath = userData?.profilePath
+  //   ? userData?.profilePath.replace(
+  //       "/home/sadmin/pmjvk-pms-backend",
+  //       baseUrl
+  //     )
+  //   : null;
+
+  const user = await decryptUserFieldsForResponse({
+    Id: userData?.Id,
+    firstName: userData?.firstName,
+    lastName: userData?.lastName,
+    name: userData?.name,
+    username: userData?.username,
+    email: userData?.email,
+    phoneNumber: userData?.phoneNumber,
+    isActive: userData?.isActive,
+    roleId: userData?.roleId,
+    stateId: userData?.stateId,
+    state: userData?.state?.name,
+    districtId: userData?.districtId,
+    blockId: userData?.blockId,
+    //profilePath,
+    role: userData?.role
+  });
+
+  const userProjects = await db.userProjects.findAll({
+    where: { userId },
+    include: [
+      {
+        model: db.projectUnitDetails,
+        as: 'unitDetails',
+        include: [
+          {
+            model: db.attachments,
+            as: 'attachments',
+            where: {
+              entityType: 'PROJECT_UNIT_IMAGE'
+            },
+            required: false,
+            attributes: ['Id', 'path', 'createdAt', 'createdBy']
+          }
+        ]
+      }
+    ]
+  });
+
+  const projectsWithLastVisit = userProjects.map((up) => {
+    const upJson = up.toJSON();
+    const attachments = upJson?.unitDetails?.attachments || [];
+
+    const lastVisitedDate = attachments.length > 0
+      ? attachments.reduce((latest, a) => {
+          return new Date(a.createdAt) > new Date(latest) ? a.createdAt : latest;
+        }, attachments[0].createdAt)
+      : "";
+
+    return {
+      ...upJson,
+      lastVisitedDate
+    };
+  });
+
+  return {
+    user,
+    projects: projectsWithLastVisit
+  };
+};
 const decryptUserFieldsForResponse = async (userRecord) => {
   const userData = userRecord?.toJSON ? userRecord.toJSON() : { ...userRecord };
 
@@ -624,6 +948,63 @@ const getProjectsByStatus = async (userId, query, protocol, host) => {
     projects,
   };
 };
+const getStateProjectsByStatus = async (userId, query, protocol, host) => {
+  const { status} = query;
+
+  if (!userId) {
+    throw new Error("User not authenticated");
+  }
+
+  const BASE_URL = `${protocol}://${host}`;
+
+  // -----------------------------
+  // Field Officers Status
+  // -----------------------------
+  if (status && status.toLowerCase() === "field officers") {
+    const userData = await db.users.findOne({
+      where: { Id: userId },
+      include: [
+        {
+          model: db.states,
+          as: "state"
+        }
+      ]
+    });
+
+    const fieldOfficers = await db.users.findAll({
+      where: {
+        stateId: userData?.state?.Id
+      },
+      attributes: { exclude: ["passwordHash"] },
+      include: [
+        {
+          model: db.roles,
+          as: "role",
+          where: {
+            name: "Field Officer"
+          },
+          required: true,
+          attributes: ["Id", "name"]
+        },
+        {
+          model: db.states,
+          as: "state",
+          attributes: ["Id", "name"]
+        }
+      ]
+    });
+
+    const decryptedOfficers = await Promise.all(
+      fieldOfficers.map((officer) => decryptUserFieldsForResponse(officer.toJSON()))
+    );
+
+    return {
+      status: "Field Officers",
+      fieldOfficers: decryptedOfficers
+    };
+  }
+
+}
 
 const getAllAssignedProjects = async (
   userId,
@@ -1034,5 +1415,8 @@ module.exports = {
     getAllAssignedProjects,
     uploadMilestoneFiles,
     updateProposalLatLng,
-    projectsNotVisited
+    projectsNotVisited,
+    getFieldOfficerDetails,
+    getStateDashboardData,
+    getStateProjectsByStatus
 };

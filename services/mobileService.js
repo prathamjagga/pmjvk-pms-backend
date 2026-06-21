@@ -434,23 +434,53 @@ if (userData?.role?.name === 'State Officer') {
   const activeIds = activeOfficerIds.map(a => a.createdBy);
 
   const rawOfficers = await db.users.findAll({
-    where: {
-      stateId: userData?.state?.Id,
-      Id: {
-        [Op.notIn]: activeIds.length > 0 ? activeIds : ['']
-      }
+  where: {
+    stateId: userData?.state?.Id,
+    Id: {
+      [Op.notIn]: activeIds.length > 0 ? activeIds : [""],
     },
-    attributes: ['Id', 'firstName', 'lastName', 'name', 'username', 'email', 'phoneNumber','profilePath'],
-    include: {
+  },
+  attributes: [
+    "Id",
+    "firstName",
+    "lastName",
+    "name",
+    "username",
+    "email",
+    "phoneNumber",
+    "profilePath",
+    "stateId",
+    "districtId",
+    "blockId",
+  ],
+  include: [
+    {
       model: db.roles,
-      as: 'role',
-      where: {
-        name: 'Field Officer'
-      },
+      as: "role",
+      where: { name: "Field Officer" },
       required: true,
-      attributes: []
-    }
-  });
+      attributes: [],
+    },
+    {
+      model: db.states,
+      as: "state",
+      attributes: ["Id", "name"],
+      required: false,
+    },
+    {
+      model: db.districts,
+      as: "district",
+      attributes: ["Id", "name"],
+      required: false,
+    },
+    {
+      model: db.blocks,
+      as: "block",
+      attributes: ["Id", "name"],
+      required: false,
+    },
+  ],
+});
 
   fieldOfficersNotVisited = await Promise.all(
     rawOfficers.map(async (officer) => {
@@ -989,6 +1019,16 @@ const getStateProjectsByStatus = async (userId, query, protocol, host) => {
         {
           model: db.states,
           as: "state",
+          attributes: ["Id", "name"]
+        },
+        {
+          model: db.districts,
+          as: "district",
+          attributes: ["Id", "name"]
+        },
+        {
+          model: db.blocks,
+          as: "block",
           attributes: ["Id", "name"]
         }
       ]

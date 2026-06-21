@@ -40,7 +40,7 @@ module.exports = (sequelize, DataTypes) => {
 
       status: {
         type: DataTypes.STRING(25),
-        defaultValue: "ASSIGNED",
+        defaultValue: "Assigned",
       },
       isActive: {
         type: DataTypes.BOOLEAN,

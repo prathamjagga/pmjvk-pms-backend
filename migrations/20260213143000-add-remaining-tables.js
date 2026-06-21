@@ -420,7 +420,7 @@ module.exports = {
                 onUpdate: "CASCADE",
                 onDelete: "CASCADE",
             },
-            status: { type: Sequelize.STRING(25), defaultValue: "ASSIGNED" },
+            status: { type: Sequelize.STRING(25), defaultValue: "Assigned" },
             createdAt: { type: Sequelize.DATE, allowNull: false },
             updatedAt: { type: Sequelize.DATE, allowNull: false },
         });

@@ -2097,7 +2097,7 @@ const propagateProjectAssignmentsToUnit = async (projectId, unitId, transaction)
       payloads.push({
         projectId: unitId, // Storing unit ID in projectId
         userId: assignment.userId,
-        status: "ASSIGNED",
+        status: "Assigned",
         remarks: assignment.remarks ?? null,
       });
     }
@@ -3348,7 +3348,7 @@ const syncFieldOfficerUnitAssignments = async ({
       eligibleUnits.map((unit) => ({
         userId,
         projectId: unit.Id,
-        status: "ASSIGNED",
+        status: "Assigned",
         isActive: true,
         remarks: remarks ?? null,
       })),
@@ -3480,7 +3480,7 @@ const createAssignmentsForUserOnUnits = async ({
     unitIds.map((unitId) => ({
       userId,
       projectId: unitId,
-      status: "ASSIGNED",
+      status: "Assigned",
       isActive: true,
       remarks: remarks ?? null,
     })),
@@ -4637,7 +4637,7 @@ const mapProjectUnitOfficerToOfficerEntry = (officer) => {
     assignmentId: plain.Id,
     userId: plain.officerId,
     projectUnitId: plain.projectUnitId,
-    status: plain.isActive ? "ASSIGNED" : "INACTIVE",
+    status: plain.isActive ? "Assigned" : "INACTIVE",
     remarks: plain.remarks,
     createdAt: plain.createdAt,
     updatedAt: plain.updatedAt,
@@ -4707,7 +4707,7 @@ const buildAssignedUsersFromOfficers = (officers, unitId) =>
     Id: officer.assignmentId || null,
     userId: officer.userId,
     projectId: unitId,
-    status: officer.status || "ASSIGNED",
+    status: officer.status || "Assigned",
     remarks: officer.remarks || null,
     createdAt: officer.createdAt || null,
     updatedAt: officer.updatedAt || null,
@@ -4734,7 +4734,7 @@ const buildAttachmentUploaderOfficers = (attachments, usersById) => {
       scope: "unit",
       assignmentId: null,
       userId: attachment.createdBy,
-      status: "ASSIGNED",
+      status: "Assigned",
       remarks: null,
       createdAt: attachment.createdAt || null,
       updatedAt: attachment.updatedAt || null,

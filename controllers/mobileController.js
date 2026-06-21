@@ -20,6 +20,20 @@ const getDashboard = async (req, res) => {
   }
 };
 
+const getStateDashboard = async (req, res) => {
+  try {
+    const userId = req?.user?.userId;
+    if (!userId) return resReqError(res, "User not authenticated");
+
+    const data = await mobileService.getStateDashboardData(req,userId);
+    return resFound(res, data);
+
+  } catch (error) {
+    console.error(error);
+    return resServerError(res, error);
+  }
+};
+
 const projectsNotVisitedFor3Months = async (req, res) => {
   try {
     const userId = req?.user?.userId;
@@ -36,10 +50,10 @@ const projectsNotVisitedFor3Months = async (req, res) => {
 
 const getFieldOfficerDetails = async (req, res) => {
   try {
-    const userId = req?.query?.userId;
+    const userId = req?.user?.userId;
     if (!userId) return resReqError(res, "User not authenticated");
 
-    const data = await mobileService.getFieldOfficerDetails(userId);
+    const data = await mobileService.getFieldOfficerDetails(req?.query?.userId);
     return resFound(res, data);
 
   } catch (error) {
@@ -57,6 +71,27 @@ const getProjectsByStatus = async (req, res) => {
     const host = req.get("host");
 
     const data = await mobileService.getProjectsByStatus(userId, req.query, protocol, host);
+    return resFound(res, data);
+
+  } catch (error) {
+    console.error(error);
+    // Handling the specific error thrown by service
+    if (error.message === "Status is required") {
+      return resReqError(res, error.message);
+    }
+    return resServerError(res, error);
+  }
+};
+
+const getStateProjectsByStatus = async (req, res) => {
+  try {
+    const userId = req?.user?.userId;
+    if (!userId) return resReqError(res, "User not authenticated");
+
+    const protocol = req.protocol;
+    const host = req.get("host");
+
+    const data = await mobileService.getStateProjectsByStatus(userId, req.query, protocol, host);
     return resFound(res, data);
 
   } catch (error) {
@@ -152,4 +187,4 @@ const updateLatLng = async (req, res) => {
   }
 };
 
-module.exports = { getDashboard, getProjectsByStatus,getFieldOfficerDetails, getAllAssignedProjects, uploadMilestoneFiles,updateLatLng,projectsNotVisitedFor3Months };
+module.exports = { getDashboard, getStateDashboard,getProjectsByStatus,getStateProjectsByStatus,getFieldOfficerDetails, getAllAssignedProjects, uploadMilestoneFiles,updateLatLng,projectsNotVisitedFor3Months };

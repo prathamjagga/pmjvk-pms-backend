@@ -1,6 +1,6 @@
 "use strict";
 
-const { appModules, appPermissions, rolePermissions, roles, users, permissionMappings, Sequelize } = require("../models");
+const { appModules, appPermissions, rolePermissions, roles, users, permissionMappings, sequelize } = require("../models");
 const { Op } = require("sequelize");
 const utils = require("../utils/generateUniqueId");
 const userService = require("./userService");
@@ -565,7 +565,7 @@ const updatePermissionMappings = async (actorRoleId, permissionId, mappings = []
         normalizedMappings.push({ targetRoleId, scopeType });
     }
 
-    const transaction = await Sequelize.transaction();
+    const transaction = await sequelize.transaction();
     try {
         await permissionMappings.destroy({
             where: { actorRoleId, permissionId },

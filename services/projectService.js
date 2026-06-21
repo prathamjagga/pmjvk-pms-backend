@@ -3713,27 +3713,6 @@ const assignOfficer = async ({
       const actorRoleName = actorUser?.role?.name;
 
       if (
-        trigger === CREATE_USER_API_TRIGGER &&
-        actorRoleName === DISTRICT_OFFICER_ROLE_NAME &&
-        targetRoleName === FIELD_OFFICER_ROLE_NAME
-      ) {
-        const skippedResult = {
-          userId,
-          projectIds: [],
-          deactivatedCount: 0,
-          createdCount: 0,
-          assignments: [],
-          skipped: true,
-        };
-
-        if (ownsTransaction) {
-          await transaction.commit();
-        }
-
-        return skippedResult;
-      }
-
-      if (
         actorRoleName === STATE_AGENCY_ROLE_NAME &&
         targetRoleName === STATE_OFFICER_ROLE_NAME
       ) {
@@ -3759,7 +3738,7 @@ const assignOfficer = async ({
         );
       } else if (
         actorRoleName === STATE_OFFICER_ROLE_NAME &&
-        targetRoleName === FIELD_OFFICER_ROLE_NAME
+        targetRoleName === FIELD_OFFICER_ROLE_NAME && trigger !== CREATE_USER_API_TRIGGER
       ) {
         projectIdsToUse = await getEligibleProjectIdsByScope(
           { stateId: targetUser.districtId },
@@ -3773,30 +3752,39 @@ const assignOfficer = async ({
           { districtId: targetUser.districtId },
           transaction
         );
-      } else if (actorRoleName === STATE_AGENCY_ROLE_NAME && targetRoleName === FIELD_OFFICER_ROLE_NAME) {
+      } else if (actorRoleName === STATE_AGENCY_ROLE_NAME && targetRoleName === FIELD_OFFICER_ROLE_NAME && trigger !== CREATE_USER_API_TRIGGER) {
         projectIdsToUse = await getEligibleProjectIdsByScope(
           { districtId: targetUser.districtId },
           transaction
         );
       }
-      else if (actorRoleName === DISTRICT_AGENCY_ROLE_NAME && targetRoleName === FIELD_OFFICER_ROLE_NAME) {
+      else if (actorRoleName === DISTRICT_AGENCY_ROLE_NAME && targetRoleName === FIELD_OFFICER_ROLE_NAME && trigger !== CREATE_USER_API_TRIGGER) {
         projectIdsToUse = await getEligibleProjectIdsByScope(
           { districtId: targetUser.districtId },
           transaction
         );
       }
-      else if (actorRoleName === DISTRICT_AGENCY_ROLE_NAME && targetRoleName === FIELD_OFFICER_ROLE_NAME) {
+      else if (actorRoleName === DISTRICT_AGENCY_ROLE_NAME && targetRoleName === FIELD_OFFICER_ROLE_NAME && trigger !== CREATE_USER_API_TRIGGER) {
         projectIdsToUse = await getEligibleProjectIdsByScope(
           { districtId: targetUser.districtId },
           transaction
         );
       }
       else {
-        const error = new Error(
-          "projectIds is required unless actor-target role mapping is allowed for auto-assignment"
-        );
-        error.statusCode = 400;
-        throw error;
+        const skippedResult = {
+          userId,
+          projectIds: [],
+          deactivatedCount: 0,
+          createdCount: 0,
+          assignments: [],
+          skipped: true,
+        };
+
+        if (ownsTransaction) {
+          await transaction.commit();
+        }
+
+        return skippedResult;
       }
     }
 

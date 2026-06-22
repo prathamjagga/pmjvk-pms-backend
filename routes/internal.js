@@ -99,6 +99,39 @@ router.post("/projects/batch", verifyServiceKey, async (req, res) => {
   }
 });
 
+// Route: GET /api/internal/projects/all-financials
+// Fetches all projects with their financial and sharing ratio details
+router.get("/projects/all-financials", verifyServiceKey, async (req, res) => {
+  try {
+    const projects = await db.projects.findAll({
+      attributes: ["Id", "projectUniqueId", "projectName", "stateId", "sharingRatioId"],
+      include: [
+        {
+          model: db.projectFinancialDetails,
+          as: "financialDetails",
+          attributes: ["totalProjectCost", "centralSupport", "stateSupport", "totalCentralUcReceived", "total_billed_amount"],
+        },
+        {
+          model: db.sharingRatios,
+          as: "sharingRatio",
+          attributes: ["central_share", "state_share"],
+        },
+      ]
+    });
+
+    return res.status(200).json({
+      status: "success",
+      data: projects,
+    });
+  } catch (error) {
+    console.error("Internal API /projects/all-financials Error:", error.message);
+    return res.status(500).json({
+      status: "error",
+      message: "Internal server error during fetching all projects financials",
+    });
+  }
+});
+
 // Route: GET /api/internal/projects/:projectId
 // Legacy singular endpoint for FMS backwards compatibility
 router.get("/projects/:projectId", verifyServiceKey, async (req, res) => {

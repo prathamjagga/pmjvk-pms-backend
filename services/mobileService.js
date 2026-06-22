@@ -347,7 +347,7 @@ const getStateDashboardData = async (req, userId) => {
   });
 
   const notStarted = await db.userProjects.count({
-    where: { userId, status: "Assigned" },
+    where: { userId, status: "Not Started" },
   });
 
   const totalCompleted = await db.userProjects.count({

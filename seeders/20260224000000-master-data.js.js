@@ -192,7 +192,7 @@ module.exports = {
       Id: randomId(),
       userId: user.Id,
       projectId: p.Id,
-      status: "ASSIGNED",
+      status: "Assigned",
       createdAt: now,
       updatedAt: now
     }));

@@ -557,7 +557,7 @@ const DISTRICT_OFFICER_ASSIGNED_EXISTS_SQL = buildOfficerAssignmentExistsSql(DIS
 const DISTRICT_OFFICER_NOT_ASSIGNED_EXISTS_SQL = buildOfficerAssignmentNotExistsSql(DISTRICT_OFFICER_ROLE_NAME);
 
 const ELIGIBLE_GEO_TAGGED_UNIT_WHERE = {
-  refStatusId: 1,
+  // refStatusId: 1,
   lat: { [Op.ne]: null },
   lng: { [Op.ne]: null },
   [Op.and]: [
@@ -565,6 +565,16 @@ const ELIGIBLE_GEO_TAGGED_UNIT_WHERE = {
     { [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }] },
   ],
 };
+
+const GEO_TAG_ELIGIBLE_UNIT_EXISTS_SQL = `
+  EXISTS (
+    SELECT 1
+    FROM "projectUnitDetails" pud
+    WHERE pud."projectId" = "projects"."Id"
+      AND (pud."droppedUnit" IS NULL OR pud."droppedUnit" <= 0)
+      AND (pud."isDeleted" IS NULL OR pud."isDeleted" = 0)
+  )
+`;
 
 const applyOfficerAssignmentFilter = (conditions, assignedFlag, assignedSql, unassignedSql) => {
   if (assignedFlag === "1" || assignedFlag === 1) {
@@ -1335,6 +1345,7 @@ const getProjectListByRole = async (
   );
 
   if (shouldOnlyIncludeGeoTagEligibleProjects) {
+    andConditions.push(db.sequelize.literal(GEO_TAG_ELIGIBLE_UNIT_EXISTS_SQL));
     const excludedPqProjectTypeIds = await getExcludedAssignablePqProjectTypeIds();
     const pqProjectTypeCondition = buildExcludedAssignablePqProjectTypeCondition(
       excludedPqProjectTypeIds
@@ -3663,7 +3674,7 @@ const getProjectUnitsForProjects = async (projectIds, transaction) => {
   const eligibleUnits = await db.projectUnitDetails.findAll({
     where: {
       projectId: { [Op.in]: projectIds },
-      refStatusId: 1,
+      // refStatusId: 1,
       [Op.and]: [
         { [Op.or]: [{ droppedUnit: null }, { droppedUnit: { [Op.lte]: 0 } }] },
         { [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }] },

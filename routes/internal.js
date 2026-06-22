@@ -254,7 +254,104 @@ router.patch("/projects/:projectId/uc-reconciliation", verifyServiceKey, async (
   }
 });
 
+// Route: PATCH /api/internal/projects/:projectId/billed-amount
+// Called by FMS when a SPARSH bill is approved by the ministry to update total_billed_amount
+router.patch("/projects/:projectId/billed-amount", verifyServiceKey, async (req, res) => {
+  const transaction = await db.sequelize.transaction();
+  try {
+    const { projectId } = req.params;
+    const {
+      billedAmountRupees = 0,
+      updatedBy,
+    } = req.body || {};
+
+    const amountRupees = Number(billedAmountRupees) || 0;
+
+    if (amountRupees <= 0) {
+      await transaction.rollback();
+      return res.status(400).json({
+        status: "error",
+        statusMessage: "Billed amount must be greater than 0",
+      });
+    }
+
+    const project = await db.projects.findOne({
+      where: {
+        [db.Sequelize.Op.or]: [{ Id: projectId }, { projectUniqueId: projectId }],
+      },
+      include: [
+        {
+          model: db.projectFinancialDetails,
+          as: "financialDetails",
+        },
+      ],
+      transaction,
+    });
+
+    if (!project) {
+      await transaction.rollback();
+      return res.status(404).json({
+        status: "error",
+        statusMessage: "Project not found",
+      });
+    }
+
+    const fin = project.financialDetails;
+    if (!fin) {
+      await transaction.rollback();
+      return res.status(404).json({
+        status: "error",
+        statusMessage: "Project financial details not found",
+      });
+    }
+
+    const previousRupees = Number(fin.total_billed_amount_rupees) || 0;
+    const previousLakhs = Number(fin.total_billed_amount) || 0;
+
+    const addLakhs = amountRupees / 100000;
+
+    const newRupees = previousRupees + amountRupees;
+    const newLakhs = previousLakhs + addLakhs;
+
+    await fin.update(
+      {
+        total_billed_amount_rupees: newRupees,
+        total_billed_amount: newLakhs,
+        updatedBy: updatedBy || null,
+      },
+      { transaction }
+    );
+
+    await transaction.commit();
+
+    const { invalidateProjectCaches } = require("../utils/cacheInvalidation");
+    await invalidateProjectCaches(project.Id);
+
+    return res.status(200).json({
+      status: "success",
+      data: {
+        projectId: project.Id,
+        projectUniqueId: project.projectUniqueId || null,
+        previousRupees,
+        newRupees,
+        previousLakhs,
+        newLakhs,
+        addedRupees: amountRupees,
+        addedLakhs: addLakhs,
+      },
+    });
+  } catch (error) {
+    await transaction.rollback();
+    console.error("Internal API /projects/:projectId/billed-amount Error:", error.message);
+    return res.status(500).json({
+      status: "error",
+      statusMessage: "Internal server error during billed amount update",
+    });
+  }
+});
+
 // Route: GET /api/internal/projects/:projectId/milestones/:milestoneId
+
 // Validates and returns the milestone for a project
 router.get("/projects/:projectId/milestones/:milestoneId", verifyServiceKey, async (req, res) => {
   try {

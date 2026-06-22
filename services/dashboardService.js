@@ -4674,8 +4674,10 @@ const getPmjvkDashboardProjectUnitsPaginated = async (filters = {}) => {
   const amountFilter = resolveMinProjectCostLakhsFilter(filters);
   const minProjectCostLakhs = amountFilter ?? 20;
   const projectCostCondition = `COALESCE(pfd."totalProjectCost", 0) >= :minProjectCostLakhs`;
-  if (isMsdp === false) {
-    return getPmjvkLegacyDashboardProjectUnitsPaginated(filters);
+  if (isMsdp === false || isMsdp === true || isMsdp === "all") {
+    return getPmjvkLegacyDashboardProjectUnitsPaginated(
+      addLegacyYearFilter(filters, isMsdp)
+    );
   }
   if (isNigrani === true) {
     console.log("Nigrani---------------")

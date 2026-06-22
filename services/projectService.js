@@ -743,7 +743,7 @@ const getFirstGeoTaggedUnitsByProjectId = async (projectIds) => {
 };
 
 const ACTIVE_UNIT_DETAIL_WHERE = {
-  refStatusId: 1,
+  // refStatusId: 1,
   [Op.or]: [{ isDeleted: 0 }, { isDeleted: null }],
 };
 
@@ -1165,7 +1165,7 @@ const getProjectList = async (
       (await db.projectUnitDetails.sum("droppedUnit", {
         where: {
           projectId: { [db.Sequelize.Op.in]: matchingProjectIds },
-          refStatusId: 1,
+          // refStatusId: 1,
           [db.Sequelize.Op.or]: [{ isDeleted: 0 }, { isDeleted: null }],
         },
       })) || 0
@@ -1505,7 +1505,7 @@ const getProjectListByRole = async (
       db.projectUnitDetails.sum("droppedUnit", {
         where: {
           projectId: { [db.Sequelize.Op.in]: matchingProjectIds },
-          refStatusId: 1,
+          // refStatusId: 1,
           [db.Sequelize.Op.or]: [{ isDeleted: 0 }, { isDeleted: null }],
         },
       }),
@@ -3548,7 +3548,7 @@ const syncFieldOfficerUnitAssignments = async ({
   const eligibleUnits = await db.projectUnitDetails.findAll({
     where: {
       projectId: { [Op.in]: projectIds },
-      refStatusId: 1,
+      // refStatusId: 1,
       [Op.and]: [
         { [Op.or]: [{ droppedUnit: null }, { droppedUnit: { [Op.lte]: 0 } }] },
         { [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }] },

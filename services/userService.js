@@ -92,6 +92,16 @@ const getEligibleProjectCountsByGeoIds = async (fieldName, geoIds) => {
     return new Map();
   }
 
+  const GEO_TAG_ELIGIBLE_UNIT_EXISTS_SQL = `
+  EXISTS (
+    SELECT 1
+    FROM "projectUnitDetails" pud
+    WHERE pud."projectId" = "projects"."Id"
+      AND (pud."droppedUnit" IS NULL OR pud."droppedUnit" <= 0)
+      AND (pud."isDeleted" IS NULL OR pud."isDeleted" = 0)
+  )
+  `;
+
   const {
     getExcludedAssignablePqProjectTypeIds,
     buildExcludedAssignablePqProjectTypeCondition,
@@ -106,9 +116,15 @@ const getEligibleProjectCountsByGeoIds = async (fieldName, geoIds) => {
     ...ELIGIBLE_PROJECT_WHERE,
   };
 
+  const andConditions = [
+    db.sequelize.literal(GEO_TAG_ELIGIBLE_UNIT_EXISTS_SQL),
+  ]
+
   if (pqProjectTypeCondition) {
-    where[Op.and] = [pqProjectTypeCondition];
+    andConditions.push(pqProjectTypeCondition);
   }
+
+  where[Op.and] = [...andConditions];
 
   const rows = await db.projects.findAll({
     attributes: [

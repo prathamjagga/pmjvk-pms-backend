@@ -556,41 +556,8 @@ const STATE_OFFICER_NOT_ASSIGNED_EXISTS_SQL = buildOfficerAssignmentNotExistsSql
 const DISTRICT_OFFICER_ASSIGNED_EXISTS_SQL = buildOfficerAssignmentExistsSql(DISTRICT_OFFICER_ROLE_NAME);
 const DISTRICT_OFFICER_NOT_ASSIGNED_EXISTS_SQL = buildOfficerAssignmentNotExistsSql(DISTRICT_OFFICER_ROLE_NAME);
 
-const NIGRANI_OFFICER_ROLE_NAMES_SQL = NIGRANI_OFFICER_ROLE_ORDER.map(
-  (roleName) => `'${roleName}'`
-).join(", ");
-
-const buildAnyOfficerAssignmentExistsSql = () => `
-  EXISTS (
-    SELECT 1
-    FROM "userProjects" up
-    INNER JOIN "users" u ON u."Id" = up."userId"
-    INNER JOIN "roles" r ON r."Id" = u."roleId"
-    INNER JOIN "projectUnitDetails" pud ON up."projectId" = pud."Id"
-    WHERE pud."projectId" = "projects"."Id"
-      AND r."name" IN (${NIGRANI_OFFICER_ROLE_NAMES_SQL})
-      AND up."isActive" = true
-  )
-`;
-
-const buildAnyOfficerAssignmentNotExistsSql = () => `
-  NOT EXISTS (
-    SELECT 1
-    FROM "userProjects" up
-    INNER JOIN "users" u ON u."Id" = up."userId"
-    INNER JOIN "roles" r ON r."Id" = u."roleId"
-    INNER JOIN "projectUnitDetails" pud ON up."projectId" = pud."Id"
-    WHERE pud."projectId" = "projects"."Id"
-      AND r."name" IN (${NIGRANI_OFFICER_ROLE_NAMES_SQL})
-      AND up."isActive" = true
-  )
-`;
-
-const ANY_OFFICER_ASSIGNED_EXISTS_SQL = buildAnyOfficerAssignmentExistsSql();
-const ANY_OFFICER_NOT_ASSIGNED_EXISTS_SQL = buildAnyOfficerAssignmentNotExistsSql();
-
 const ELIGIBLE_GEO_TAGGED_UNIT_WHERE = {
-  refStatusId: 1,
+  // refStatusId: 1,
   lat: { [Op.ne]: null },
   lng: { [Op.ne]: null },
   [Op.and]: [
@@ -599,12 +566,132 @@ const ELIGIBLE_GEO_TAGGED_UNIT_WHERE = {
   ],
 };
 
+const GEO_TAG_ELIGIBLE_UNIT_EXISTS_SQL = `
+  EXISTS (
+    SELECT 1
+    FROM "projectUnitDetails" pud
+    WHERE pud."projectId" = "projects"."Id"
+      AND (pud."droppedUnit" IS NULL OR pud."droppedUnit" <= 0)
+      AND (pud."isDeleted" IS NULL OR pud."isDeleted" = 0)
+  )
+`;
+
 const applyOfficerAssignmentFilter = (conditions, assignedFlag, assignedSql, unassignedSql) => {
   if (assignedFlag === "1" || assignedFlag === 1) {
     conditions.push(db.sequelize.literal(assignedSql));
   } else if (assignedFlag === "0" || assignedFlag === 0) {
     conditions.push(db.sequelize.literal(unassignedSql));
   }
+};
+
+const isOfficerAssignmentFilterApplied = (assignedFlag) =>
+  assignedFlag === "1" ||
+  assignedFlag === 1 ||
+  assignedFlag === "0" ||
+  assignedFlag === 0;
+
+const EMPTY_OFFICER_ASSIGNMENT_COUNTS = {
+  fieldOfficerAssignedCount: 0,
+  fieldOfficerUnassignedCount: 0,
+  stateOfficerAssignedCount: 0,
+  stateOfficerUnassignedCount: 0,
+  districtOfficerAssignedCount: 0,
+  districtOfficerUnassignedCount: 0,
+  atLeastOneOfficerAssignedCount: 0,
+  noOfficerAssignedCount: 0,
+};
+
+const toJoinOnlyIncludes = (includes) =>
+  includes.map((include) => {
+    const joinOnly = {
+      ...include,
+      attributes: [],
+    };
+
+    if (include.include) {
+      joinOnly.include = include.include.map((nested) => ({
+        ...nested,
+        attributes: [],
+      }));
+    }
+
+    return joinOnly;
+  });
+
+const getOfficerAssignmentProjectCounts = async (
+  baseWhere,
+  listIncludes,
+  { projectIds: precomputedProjectIds = null } = {}
+) => {
+  let projectIds = precomputedProjectIds;
+
+  if (!projectIds) {
+    const filteredRows = await projects.findAll({
+      attributes: ["Id"],
+      where: baseWhere,
+      include: toJoinOnlyIncludes(listIncludes),
+      distinct: true,
+      col: "projects.Id",
+      raw: true,
+    });
+    projectIds = filteredRows.map((row) => row.Id);
+  }
+
+  const total = projectIds.length;
+  if (total === 0) {
+    return { ...EMPTY_OFFICER_ASSIGNMENT_COUNTS };
+  }
+
+  const [assignmentCounts] = await db.sequelize.query(
+    `
+      SELECT
+        COUNT(DISTINCT CASE WHEN r."name" = :fieldOfficerRole THEN pud."projectId" END)::int AS "fieldOfficerAssignedCount",
+        COUNT(DISTINCT CASE WHEN r."name" = :stateOfficerRole THEN pud."projectId" END)::int AS "stateOfficerAssignedCount",
+        COUNT(DISTINCT CASE WHEN r."name" = :districtOfficerRole THEN pud."projectId" END)::int AS "districtOfficerAssignedCount",
+        COUNT(DISTINCT pud."projectId")::int AS "atLeastOneOfficerAssignedCount"
+      FROM "userProjects" up
+      INNER JOIN "users" u ON u."Id" = up."userId"
+      INNER JOIN "roles" r ON r."Id" = u."roleId"
+      INNER JOIN "projectUnitDetails" pud ON up."projectId" = pud."Id"
+      WHERE up."isActive" = true
+        AND pud."projectId" IN (:projectIds)
+        AND r."name" IN (:nigraniOfficerRoles)
+    `,
+    {
+      replacements: {
+        fieldOfficerRole: FIELD_OFFICER_ROLE_NAME,
+        stateOfficerRole: STATE_OFFICER_ROLE_NAME,
+        districtOfficerRole: DISTRICT_OFFICER_ROLE_NAME,
+        projectIds,
+        nigraniOfficerRoles: NIGRANI_OFFICER_ROLE_ORDER,
+      },
+      type: db.Sequelize.QueryTypes.SELECT,
+    }
+  );
+
+  const fieldOfficerAssignedCount = Number(
+    assignmentCounts?.fieldOfficerAssignedCount || 0
+  );
+  const stateOfficerAssignedCount = Number(
+    assignmentCounts?.stateOfficerAssignedCount || 0
+  );
+  const districtOfficerAssignedCount = Number(
+    assignmentCounts?.districtOfficerAssignedCount || 0
+  );
+  const atLeastOneOfficerAssignedCount = Number(
+    assignmentCounts?.atLeastOneOfficerAssignedCount || 0
+  );
+
+  return {
+    fieldOfficerAssignedCount,
+    fieldOfficerUnassignedCount: total - fieldOfficerAssignedCount,
+    stateOfficerAssignedCount,
+    stateOfficerUnassignedCount: total - stateOfficerAssignedCount,
+    districtOfficerAssignedCount,
+    districtOfficerUnassignedCount: total - districtOfficerAssignedCount,
+    atLeastOneOfficerAssignedCount,
+    noOfficerAssignedCount: total - atLeastOneOfficerAssignedCount,
+  };
 };
 
 const applyRoleBasedListingScope = async (where, actorId) => {
@@ -656,7 +743,7 @@ const getFirstGeoTaggedUnitsByProjectId = async (projectIds) => {
 };
 
 const ACTIVE_UNIT_DETAIL_WHERE = {
-  refStatusId: 1,
+  // refStatusId: 1,
   [Op.or]: [{ isDeleted: 0 }, { isDeleted: null }],
 };
 
@@ -1086,7 +1173,7 @@ const getProjectList = async (
       (await db.projectUnitDetails.sum("droppedUnit", {
         where: {
           projectId: { [db.Sequelize.Op.in]: matchingProjectIds },
-          refStatusId: 1,
+          // refStatusId: 1,
           [db.Sequelize.Op.or]: [{ isDeleted: 0 }, { isDeleted: null }],
         },
       })) || 0
@@ -1285,6 +1372,7 @@ const getProjectListByRole = async (
   );
 
   if (shouldOnlyIncludeGeoTagEligibleProjects) {
+    andConditions.push(db.sequelize.literal(GEO_TAG_ELIGIBLE_UNIT_EXISTS_SQL));
     const excludedPqProjectTypeIds = await getExcludedAssignablePqProjectTypeIds();
     const pqProjectTypeCondition = buildExcludedAssignablePqProjectTypeCondition(
       excludedPqProjectTypeIds
@@ -1326,38 +1414,10 @@ const getProjectListByRole = async (
 
   const baseWhere = buildWhereFromConditions(baseAndConditions);
   const listWhere = buildWhereFromConditions(listAndConditions);
-  const fieldOfficerAssignedWhere = buildWhereFromConditions([
-    ...baseAndConditions,
-    db.sequelize.literal(FIELD_OFFICER_ASSIGNED_EXISTS_SQL),
-  ]);
-  const fieldOfficerUnassignedWhere = buildWhereFromConditions([
-    ...baseAndConditions,
-    db.sequelize.literal(FIELD_OFFICER_NOT_ASSIGNED_EXISTS_SQL),
-  ]);
-  const stateOfficerAssignedWhere = buildWhereFromConditions([
-    ...baseAndConditions,
-    db.sequelize.literal(STATE_OFFICER_ASSIGNED_EXISTS_SQL),
-  ]);
-  const stateOfficerUnassignedWhere = buildWhereFromConditions([
-    ...baseAndConditions,
-    db.sequelize.literal(STATE_OFFICER_NOT_ASSIGNED_EXISTS_SQL),
-  ]);
-  const districtOfficerAssignedWhere = buildWhereFromConditions([
-    ...baseAndConditions,
-    db.sequelize.literal(DISTRICT_OFFICER_ASSIGNED_EXISTS_SQL),
-  ]);
-  const districtOfficerUnassignedWhere = buildWhereFromConditions([
-    ...baseAndConditions,
-    db.sequelize.literal(DISTRICT_OFFICER_NOT_ASSIGNED_EXISTS_SQL),
-  ]);
-  const atLeastOneOfficerAssignedWhere = buildWhereFromConditions([
-    ...baseAndConditions,
-    db.sequelize.literal(ANY_OFFICER_ASSIGNED_EXISTS_SQL),
-  ]);
-  const noOfficerAssignedWhere = buildWhereFromConditions([
-    ...baseAndConditions,
-    db.sequelize.literal(ANY_OFFICER_NOT_ASSIGNED_EXISTS_SQL),
-  ]);
+  const hasOfficerListFilters =
+    isOfficerAssignmentFilterApplied(fieldOfficerAssigned) ||
+    isOfficerAssignmentFilterApplied(stateOfficerAssigned) ||
+    isOfficerAssignmentFilterApplied(districtOfficerAssigned);
 
   const listIncludes = [
     {
@@ -1403,25 +1463,10 @@ const getProjectListByRole = async (
     },
   ];
 
-  const countProjects = (projectWhere) =>
-    projects.findAndCountAll({
-      attributes: ["Id"],
-      where: projectWhere,
-      include: listIncludes,
-      distinct: true,
-    }).then(({ count: projectCount }) => projectCount);
-
   const [
     { count, rows },
     matchingProjectRows,
-    fieldOfficerAssignedCount,
-    fieldOfficerUnassignedCount,
-    stateOfficerAssignedCount,
-    stateOfficerUnassignedCount,
-    districtOfficerAssignedCount,
-    districtOfficerUnassignedCount,
-    atLeastOneOfficerAssignedCount,
-    noOfficerAssignedCount,
+    officerAssignmentCountsFromParallel,
   ] = await Promise.all([
     projects.findAndCountAll({
       attributes: [
@@ -1462,7 +1507,6 @@ const getProjectListByRole = async (
       limit: limitNum,
       offset,
       distinct: true,
-      logging: console.log
     }),
     projects.findAll({
       attributes: ["Id", "nUnits"],
@@ -1472,15 +1516,16 @@ const getProjectListByRole = async (
       col: "projects.Id",
       raw: true,
     }),
-    countProjects(fieldOfficerAssignedWhere),
-    countProjects(fieldOfficerUnassignedWhere),
-    countProjects(stateOfficerAssignedWhere),
-    countProjects(stateOfficerUnassignedWhere),
-    countProjects(districtOfficerAssignedWhere),
-    countProjects(districtOfficerUnassignedWhere),
-    countProjects(atLeastOneOfficerAssignedWhere),
-    countProjects(noOfficerAssignedWhere),
+    hasOfficerListFilters
+      ? getOfficerAssignmentProjectCounts(baseWhere, listIncludes)
+      : Promise.resolve(null),
   ]);
+
+  const officerAssignmentCounts = hasOfficerListFilters
+    ? officerAssignmentCountsFromParallel
+    : await getOfficerAssignmentProjectCounts(baseWhere, listIncludes, {
+        projectIds: matchingProjectRows.map((row) => row.Id),
+      });
 
   const totalUnitCount = matchingProjectRows.reduce(
     (sum, row) => sum + Number(row.nUnits || 0),
@@ -1495,7 +1540,7 @@ const getProjectListByRole = async (
       db.projectUnitDetails.sum("droppedUnit", {
         where: {
           projectId: { [db.Sequelize.Op.in]: matchingProjectIds },
-          refStatusId: 1,
+          // refStatusId: 1,
           [db.Sequelize.Op.or]: [{ isDeleted: 0 }, { isDeleted: null }],
         },
       }),
@@ -1611,14 +1656,7 @@ const getProjectListByRole = async (
     totalDroppedUnits,
     totalGeoTaggedUnits,
     totalEffectiveUnits,
-    fieldOfficerAssignedCount,
-    fieldOfficerUnassignedCount,
-    stateOfficerAssignedCount,
-    stateOfficerUnassignedCount,
-    districtOfficerAssignedCount,
-    districtOfficerUnassignedCount,
-    atLeastOneOfficerAssignedCount,
-    noOfficerAssignedCount,
+    ...officerAssignmentCounts,
   };
   await redisService.set(cacheKey, result, 600);
   return result;
@@ -3564,7 +3602,7 @@ const syncFieldOfficerUnitAssignments = async ({
   const eligibleUnits = await db.projectUnitDetails.findAll({
     where: {
       projectId: { [Op.in]: projectIds },
-      refStatusId: 1,
+      // refStatusId: 1,
       [Op.and]: [
         { [Op.or]: [{ droppedUnit: null }, { droppedUnit: { [Op.lte]: 0 } }] },
         { [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }] },
@@ -3690,7 +3728,7 @@ const getProjectUnitsForProjects = async (projectIds, transaction) => {
   const eligibleUnits = await db.projectUnitDetails.findAll({
     where: {
       projectId: { [Op.in]: projectIds },
-      refStatusId: 1,
+      // refStatusId: 1,
       [Op.and]: [
         { [Op.or]: [{ droppedUnit: null }, { droppedUnit: { [Op.lte]: 0 } }] },
         { [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }] },

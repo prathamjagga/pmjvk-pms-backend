@@ -4411,6 +4411,28 @@ const formatProjectSharingRatio = (sharingRatio) => {
   return `${centralPct}:${statePct}`;
 };
 
+const lookupStateSharingRatio = async (project) => {
+  const stateId =
+    project?.stateId ||
+    project?.state?.Id ||
+    project?.district?.stateId ||
+    project?.district?.state?.Id;
+  if (!stateId) return null;
+
+  return db.sharingRatios.findOne({
+    where: { state_id: stateId },
+    attributes: ["central_share", "state_share"],
+    raw: true,
+  });
+};
+
+const resolveProjectSharingRatio = async (project) => {
+  if (!project) return null;
+  const sharingRatioRecord =
+    project.sharingRatio || (await lookupStateSharingRatio(project));
+  return formatProjectSharingRatio(sharingRatioRecord);
+};
+
 const applyUnitDisplayFallbacks = (unit, project) => {
   if (!unit) return unit;
 
@@ -5425,11 +5447,13 @@ const buildProjectUnitAttachmentUsersPayload = async (projectId, options = {}) =
 
   if (selectedUnitIds.length === 0) {
     applyProjectDisplayFallbacks(plainProject);
-    const { unitDetails: _unitDetails, matchedUnit: _matchedUnit, ...project } =
+    const sharingRatio = await resolveProjectSharingRatio(plainProject);
+    const { unitDetails: _unitDetails, matchedUnit: _matchedUnit, sharingRatio: _sharingRatioRecord, ...project } =
       plainProject;
     return {
       project: {
         ...project,
+        sharingRatio,
         status: resolveProjectWorkStatus(project),
       },
       ...emptyGroupedUnitsByStatus(),
@@ -5695,15 +5719,29 @@ const buildProjectUnitAttachmentUsersPayload = async (projectId, options = {}) =
   plainProject.unitDetails = unitDetails;
   applyProjectDisplayFallbacks(plainProject);
 
-  const { unitDetails: _unitDetails, matchedUnit: _matchedUnit, ...project } =
-    plainProject;
+  const sharingRatio = await resolveProjectSharingRatio(plainProject);
+  for (const unit of units) {
+    if (!firstNonEmptyText(unit.sharingRatio)) {
+      unit.sharingRatio = sharingRatio;
+    }
+  }
+
+  const {
+    unitDetails: _unitDetails,
+    matchedUnit: _matchedUnit,
+    sharingRatio: _sharingRatioRecord,
+    ...project
+  } = plainProject;
 
   if (!project.status) {
     project.status = resolveOverallUnitStatus(project, units);
   }
 
   return {
-    project,
+    project: {
+      ...project,
+      sharingRatio,
+    },
     ...groupUnitsByWorkStatus(units, project),
   };
 };

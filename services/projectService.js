@@ -995,7 +995,13 @@ const getProjectList = async (
     {
       model: db.projectFinancialDetails,
       as: "financialDetails",
-      attributes: ["centralSupport", "totalCentralUcReceived", "total_billed_amount", "totalProjectCost"],
+      attributes: ["centralSupport", "stateSupport", "totalCentralUcReceived", "total_billed_amount", "totalProjectCost"],
+      required: false,
+    },
+    {
+      model: db.sharingRatios,
+      as: "sharingRatio",
+      attributes: ["central_share", "state_share"],
       required: false,
     },
   ];
@@ -1010,6 +1016,8 @@ const getProjectList = async (
       attributes: [
         "Id",
         "projectUniqueId",
+        "stateId",
+        "sharingRatioId",
         [
           db.sequelize.literal(
             `TRIM(REPLACE(REPLACE(REPLACE("projects"."projectName", '_x000D_', ''), chr(13), ''), chr(10), ' '))`
@@ -1101,9 +1109,25 @@ const getProjectList = async (
     );
   }
 
+  const stateSharingRatios = await db.sharingRatios.findAll({
+    where: { state_id: { [db.Sequelize.Op.ne]: null } }
+  });
+  const stateSRMap = new Map();
+  for (const sr of stateSharingRatios) {
+    stateSRMap.set(sr.state_id, sr);
+  }
+
   // Transform to flat structure for backward compatibility
   const data = rows.map((project) => {
     const centralShare = Number(project.financialDetails?.centralSupport || 0);
+    const stateShare = Number(project.financialDetails?.stateSupport || 0);
+
+    let sr = project.sharingRatio;
+    if (!sr && project.stateId) {
+      sr = stateSRMap.get(project.stateId);
+    }
+    const sharingRatioStr = formatProjectSharingRatio(sr);
+
     const totalCentralUcReceived = Number(project.financialDetails?.totalCentralUcReceived || 0);
     const utilizationPercentage = centralShare > 0
       ? parseFloat(Math.min(100, (totalCentralUcReceived / centralShare) * 100).toFixed(2))
@@ -1121,6 +1145,9 @@ const getProjectList = async (
       totalProjectCost: project.financialDetails?.totalProjectCost || 0,
       utilizationPercentage,
       sectorName: project?.sector?.name || null,
+      sharingRatio: sharingRatioStr,
+      centralShare,
+      stateShare,
     };
 
     const geoTaggedUnit = geoTaggedUnitsByProjectId.get(project.Id);
@@ -1365,7 +1392,13 @@ const getProjectListByRole = async (
     {
       model: db.projectFinancialDetails,
       as: "financialDetails",
-      attributes: ["centralSupport", "totalCentralUcReceived", "total_billed_amount", "totalProjectCost"],
+      attributes: ["centralSupport", "stateSupport", "totalCentralUcReceived", "total_billed_amount", "totalProjectCost"],
+      required: false,
+    },
+    {
+      model: db.sharingRatios,
+      as: "sharingRatio",
+      attributes: ["central_share", "state_share"],
       required: false,
     },
   ];
@@ -1394,6 +1427,8 @@ const getProjectListByRole = async (
       attributes: [
         "Id",
         "projectUniqueId",
+        "stateId",
+        "sharingRatioId",
         "nUnits",
         [
           db.sequelize.literal(
@@ -1496,8 +1531,24 @@ const getProjectListByRole = async (
   }
 
   // Transform to flat structure for backward compatibility
+  const stateSharingRatios = await db.sharingRatios.findAll({
+    where: { state_id: { [db.Sequelize.Op.ne]: null } }
+  });
+  const stateSRMap = new Map();
+  for (const sr of stateSharingRatios) {
+    stateSRMap.set(sr.state_id, sr);
+  }
+
   const data = rows.map((project) => {
     const centralShare = Number(project.financialDetails?.centralSupport || 0);
+    const stateShare = Number(project.financialDetails?.stateSupport || 0);
+
+    let sr = project.sharingRatio;
+    if (!sr && project.stateId) {
+      sr = stateSRMap.get(project.stateId);
+    }
+    const sharingRatioStr = formatProjectSharingRatio(sr);
+
     const totalCentralUcReceived = Number(project.financialDetails?.totalCentralUcReceived || 0);
     const utilizationPercentage = centralShare > 0
       ? parseFloat(Math.min(100, (totalCentralUcReceived / centralShare) * 100).toFixed(2))
@@ -1526,6 +1577,9 @@ const getProjectListByRole = async (
       totalDroppedUnits: totalDroppedUnitsForProject,
       totalGeoTaggedUnits: unitStats.totalGeoTaggedUnits,
       totalEffectiveUnits: Math.max(0, totalUnits - totalDroppedUnitsForProject),
+      sharingRatio: sharingRatioStr,
+      centralShare,
+      stateShare,
     };
 
     const geoTaggedUnit = geoTaggedUnitsByProjectId.get(project.Id);

@@ -974,7 +974,10 @@ const getProjectList = async (
 
   // 4. Maximum eligibility amount / check with amount
   if (amount && !isNaN(parseFloat(amount))) {
-    const amtNum = parseFloat(amount);
+    let amtNum = parseFloat(amount);
+    if (amtNum > 1000) {
+      amtNum = amtNum / 100000.0;
+    }
     andConditions.push(
       db.sequelize.literal(
         `(("financialDetails"."centralSupport") - (COALESCE("financialDetails"."totalCentralUcReceived", 0) + COALESCE("financialDetails"."total_billed_amount", 0))) >= ${amtNum}`
@@ -1220,6 +1223,9 @@ const getProjectList = async (
       ? parseFloat(Math.min(100, (totalCentralUcReceived / centralShare) * 100).toFixed(2))
       : 0;
 
+    const maxEligibleAmtLakhs = Number(project.getDataValue("maxEligibleAmt")) || 0;
+    const totalProjectCostLakhs = Number(project.financialDetails?.totalProjectCost) || 0;
+
     const item = {
       Id: project.Id,
       projectName: project.getDataValue("projectName"),
@@ -1228,13 +1234,13 @@ const getProjectList = async (
       yearOfApproval: project.approvalFinancialYear?.value || null,
       blockName: project.getDataValue("blockName"),
       projectUniqueId: project.projectUniqueId,
-      maxEligibleAmt: project.getDataValue("maxEligibleAmt"),
-      totalProjectCost: project.financialDetails?.totalProjectCost || 0,
+      maxEligibleAmt: maxEligibleAmtLakhs * 100000,
+      totalProjectCost: totalProjectCostLakhs * 100000,
       utilizationPercentage,
       sectorName: project?.sector?.name || null,
       sharingRatio: sharingRatioStr,
-      centralShare,
-      stateShare,
+      centralShare: centralShare * 100000,
+      stateShare: stateShare * 100000,
     };
 
     const geoTaggedUnit = geoTaggedUnitsByProjectId.get(project.Id);
@@ -1339,7 +1345,10 @@ const getProjectListByRole = async (
 
   // 4. Maximum eligibility amount / check with amount
   if (amount && !isNaN(parseFloat(amount))) {
-    const amtNum = parseFloat(amount);
+    let amtNum = parseFloat(amount);
+    if (amtNum > 1000) {
+      amtNum = amtNum / 100000.0;
+    }
     andConditions.push(
       db.sequelize.literal(
         `(("financialDetails"."centralSupport") - (COALESCE("financialDetails"."totalCentralUcReceived", 0) + COALESCE("financialDetails"."total_billed_amount", 0))) >= ${amtNum}`
@@ -1606,6 +1615,9 @@ const getProjectListByRole = async (
     };
     const totalDroppedUnitsForProject = unitStats.totalDroppedUnits;
 
+    const maxEligibleAmtLakhs = Number(project.getDataValue("maxEligibleAmt")) || 0;
+    const totalProjectCostLakhs = Number(project.financialDetails?.totalProjectCost) || 0;
+
     const item = {
       Id: project.Id,
       projectName: project.getDataValue("projectName"),
@@ -1614,8 +1626,8 @@ const getProjectListByRole = async (
       yearOfApproval: project.approvalFinancialYear?.value || null,
       blockName: project.getDataValue("blockName"),
       projectUniqueId: project.projectUniqueId,
-      maxEligibleAmt: project.getDataValue("maxEligibleAmt"),
-      totalProjectCost: project.financialDetails?.totalProjectCost || 0,
+      maxEligibleAmt: maxEligibleAmtLakhs * 100000,
+      totalProjectCost: totalProjectCostLakhs * 100000,
       utilizationPercentage,
       sectorName: project?.sector?.name || null,
       totalUnits,
@@ -1623,8 +1635,8 @@ const getProjectListByRole = async (
       totalGeoTaggedUnits: unitStats.totalGeoTaggedUnits,
       totalEffectiveUnits: Math.max(0, totalUnits - totalDroppedUnitsForProject),
       sharingRatio: sharingRatioStr,
-      centralShare,
-      stateShare,
+      centralShare: centralShare * 100000,
+      stateShare: stateShare * 100000,
     };
 
     const geoTaggedUnit = geoTaggedUnitsByProjectId.get(project.Id);

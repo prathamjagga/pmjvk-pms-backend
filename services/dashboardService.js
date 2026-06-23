@@ -762,34 +762,7 @@ const PMJVK_APPROVED_REF_STATUS_ID = 1;
 const PMJVK_MIN_UNIT_COST_LAKHS = 20;
 const PMJVK_GREATER_THAN_150_CR_COST = 15000; // lakhs (150 crore)
 
-const [result] = await sequelize.query(`
-  SELECT EXISTS (
-    SELECT 1
-    FROM information_schema.tables
-    WHERE table_schema = 'public'
-      AND table_name = 'refStatuses'
-  ) AS exists;
-`);
 
-const hasRefStatuses = result[0].exists;
-
-let approvedJoin = '';
-let approvedCondition = '';
-
-if (hasRefStatuses) {
-  approvedJoin = `
-    INNER JOIN "refStatuses" rs
-      ON rs."Id" = p."refStatusId"
-  `;
-
-  approvedCondition = `
-    AND UPPER(rs."name") = 'APPROVED'
-  `;
-} else {
-  approvedCondition = `
-    AND p."refStatusId" = ${PMJVK_APPROVED_REF_STATUS_ID}
-  `;
-}
 
 const getPmjvkApprovedProjectCondition = (alias = "p") =>
   `${alias}."refStatusId" = ${PMJVK_APPROVED_REF_STATUS_ID}`;
@@ -1896,7 +1869,34 @@ const getNigraniLegacyCteSqlAndReplacements = async (filters = {}) => {
 
 const getPmjvkLegacyDashboard = async (filters = {}) => {
   const { cte, replacements, statusFilterSql, stateNameFilterSql } = await getLegacyCteSqlAndReplacements(filters);
-  
+  const [result] = await sequelize.query(`
+  SELECT EXISTS (
+    SELECT 1
+    FROM information_schema.tables
+    WHERE table_schema = 'public'
+      AND table_name = 'refStatuses'
+  ) AS exists;
+`);
+
+const hasRefStatuses = result[0].exists;
+
+let approvedJoin = '';
+let approvedCondition = '';
+
+if (hasRefStatuses) {
+  approvedJoin = `
+    INNER JOIN "refStatuses" rs
+      ON rs."Id" = p."refStatusId"
+  `;
+
+  approvedCondition = `
+    AND UPPER(rs."name") = 'APPROVED'
+  `;
+} else {
+  approvedCondition = `
+    AND p."refStatusId" = ${PMJVK_APPROVED_REF_STATUS_ID}
+  `;
+}
  const statusUnitExpr = (() => {
   if (!filters.status || filters.status === 'All' || filters.status === 'Completed')
     return `number_of_units - unit_dropped`;

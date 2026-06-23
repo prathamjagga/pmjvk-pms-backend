@@ -1,5 +1,6 @@
 "use strict";
 const db = require("../models");
+const sequelize = db.sequelize;
 const { Sequelize } = require("sequelize");
 const redisService = require("../utils/redisService");
 

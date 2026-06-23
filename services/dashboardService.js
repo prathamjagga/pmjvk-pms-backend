@@ -1654,11 +1654,13 @@ const buildNigraniLegacyCteSql = (whereClause) => {
         ucl.ec_meeting_first_date AS ec_meeting_date,
         ucl.as_date AS as_date,
         MIN(p."stateId") AS state_id,
-        MIN(p."districtId") AS district_id
+        MIN(p."districtId") AS district_id,
+        MIN(fy."startYear") as approval_fy_start_year
       FROM pmjvk_uc_legacy ucl
       LEFT JOIN sectors_old so ON so.id = ucl.msdp_sector_id
       LEFT JOIN projects p ON p."legacyId" = ucl.id
       LEFT JOIN "pqProjectTypes" ppt ON ppt."Id" = p."pqProjectTypeId"
+      LEFT JOIN "financialYears" fy on fy."Id" = p."yearApproval"
       ${whereClause}
       GROUP BY ucl.id, ucl.project_id, ucl.disct_code, ucl.ec_meeting_first_date, ucl.as_date
     ),
@@ -1694,17 +1696,22 @@ SUM(CASE WHEN COALESCE(pud."noOfUnitsNotStarted",0) > 0 THEN 1 ELSE 0 END) AS no
         SUM(pud."stateRel1" + pud."stateRel2" + pud."stateRel3") AS total_state_release,
         SUM(pud."noOfUnitsNotStarted") AS units_not_started,
         SUM(pud."droppedUnit") AS unit_dropped,
-      SUM(CASE WHEN pud."isGeotagged" = 1 THEN 1 ELSE 0 END) AS geotagged,
-SUM(CASE WHEN pud."isGeotagged" = 0 THEN 1 ELSE 0 END) AS non_geotagged,
+      SUM(CASE WHEN (pud."lat" is not null and pud."lng" is not null) THEN 1 ELSE 0 END) AS geotagged,
+      SUM(CASE WHEN (pud."lat" is null or pud."lng" is null) THEN 1 ELSE 0 END) AS non_geotagged,
+      SUM(CASE WHEN r."name" = 'Field Officer' THEN 1 ELSE 0 END) as field_officer_assigned,
 MIN(leg.total_cost) AS total_cost,          
     MIN(leg.central_share) AS central_share,   
     MIN(leg.state_share) AS state_share
       FROM "projectUnitDetails" pud
       INNER JOIN pmjvk_uc_legacy leg ON leg.id = pud."pmjvkUcLegacyId"
+      LEFT JOIN "userProjects" up on up."projectId" = pud."Id"
+	    LEFT JOIN "users" u on u."Id" = up."userId"
+	    LEFT JOIN "roles" r on r."Id" = u."roleId"
       WHERE COALESCE(pud."isDeleted", 0) = 0
-        AND pud."isNigrani" = 1
         AND leg.ref_status_id = 1
         AND leg.is_deleted = 0
+        AND coalesce(pud."droppedUnit", 0) = 0
+        and pud."unitCost" > 20
       GROUP BY leg.project_id, leg.disct_code
     ),
     final AS (
@@ -1728,6 +1735,7 @@ MIN(leg.total_cost) AS total_cost,
         ua.sector_name,
         ua.pq_project_type,
         ua.project_type,
+        ua.approval_fy_start_year,
         COALESCE(pa.total_cost, 0) AS total_cost,
 COALESCE(pa.central_share, 0) AS central_share,
 COALESCE(pa.state_share, 0) AS state_share,
@@ -1745,6 +1753,7 @@ COALESCE(pa.not_started_nigrani_units, 0) AS not_started_nigrani_units,
         COALESCE(pa.units_not_started, 0) AS units_not_started,
         COALESCE(pa.geotagged, 0) AS geotagged,
         COALESCE(pa.non_geotagged, 0) AS non_geotagged,
+        COALESCE(pa.field_officer_assigned, 0) AS field_officer_assigned,
         COALESCE(ca.total_uc_received,0) / 10000000.0 AS total_uc_received,
         COALESCE(ca.total_uc_received_state,0) / 10000000.0 AS total_uc_received_state,
         COALESCE(ca.total_central_expenditure,0) AS total_central_expenditure,
@@ -3741,13 +3750,31 @@ const getNigraniLegacyStatewiseGeotaggedBreakdown = async (filters = {}) => {
       state_name AS "stateName",
       SUM(geotagged) AS "geoTagged",
       SUM(non_geotagged) AS "nonGeoTagged",
-      SUM(geotagged + non_geotagged) AS "total"
+      SUM(geotagged + non_geotagged) AS "total",
+      SUM(LEAST(
+        COALESCE(field_officer_assigned, 0),
+        COALESCE(geotagged, 0) + COALESCE(non_geotagged, 0)
+      ))::int AS "fieldOfficerAssigned"
     FROM final
     WHERE TRUE ${statusFilterSql}
-      AND (project_type NOT ILIKE 'IAY' OR project_type IS NULL)
-      AND (pq_project_type NOT IN ('Non Civil works- Bicycle/ furniture/ Equipment/ Training', 'HandPump') OR pq_project_type IS NULL)
+    AND (
+          ( 
+            approval_fy_start_year > 2017 and
+            pq_project_type not in 
+            ('Non Civil works- Bicycle/ furniture/ Equipment/ Training')
+          )
+      or (
+          approval_fy_start_year <= 2017 and
+           pq_project_type not in (
+            'IAY', 'AWC', 'HandPump', 'Drinking Water', 'Sanitation Projects',
+            'Non Civil works- Bicycle/ furniture/ Equipment/ Training',
+            'SMART Classroom/ Computer Lab/ Teaching Aid in school'
+          )
+    )
+    )
     GROUP BY state_name
   `;
+  console.log("QUERY", query)
 
   const rows = await runLegacyQuery(query, replacements);
 
@@ -3761,6 +3788,7 @@ const getNigraniLegacyStatewiseGeotaggedBreakdown = async (filters = {}) => {
     const geoTagged = parseInt(row.geoTagged || 0, 10);
     const nonGeoTagged = parseInt(row.nonGeoTagged || 0, 10);
     const total = parseInt(row.total || 0, 10);
+    const fieldOfficerAssigned = parseInt(row.fieldOfficerAssigned || 0, 10);
 
     let resolvedStateId = null;
     let resolvedStateName = row.stateName || "Unknown";
@@ -3820,6 +3848,7 @@ const getNigraniLegacyStatewiseGeotaggedBreakdown = async (filters = {}) => {
         geoTagged: 0,
         nonGeoTagged: 0,
         total: 0,
+        fieldOfficerAssigned: 0,
       });
     }
 
@@ -3827,10 +3856,12 @@ const getNigraniLegacyStatewiseGeotaggedBreakdown = async (filters = {}) => {
     acc.geoTagged += geoTagged;
     acc.nonGeoTagged += nonGeoTagged;
     acc.total += total;
+    acc.fieldOfficerAssigned += fieldOfficerAssigned;
   }
 
   let totalGeoTagged = 0;
   let totalNonGeoTagged = 0;
+  let totalFieldOfficerAssigned = 0;
 
   const stateWise = Array.from(stateMap.values()).map((acc) => {
     const geoTagged = acc.geoTagged;
@@ -3838,18 +3869,27 @@ const getNigraniLegacyStatewiseGeotaggedBreakdown = async (filters = {}) => {
     const total = acc.total;
     const percentageGeoTagged = total > 0 ? Number(((geoTagged / total) * 100).toFixed(2)) : 0;
     const percentageNonGeoTagged = total > 0 ? Number(((nonGeoTagged / total) * 100).toFixed(2)) : 0;
+    const fieldOfficerAssigned = acc.fieldOfficerAssigned;
+    const fieldOfficerNotAssigned = Math.max(0, total - fieldOfficerAssigned);
+    const percentageFieldOfficerAssigned = total > 0 ? Number(((fieldOfficerAssigned / total) * 100).toFixed(2)) : 0;
+    const percentageFieldOfficerNotAssigned = total > 0 ? Number(((fieldOfficerNotAssigned / total) * 100).toFixed(2)) : 0;
 
     totalGeoTagged += geoTagged;
     totalNonGeoTagged += nonGeoTagged;
+    totalFieldOfficerAssigned += fieldOfficerAssigned;
 
     return {
       stateId: acc.stateId,
       stateName: acc.stateName,
       geoTagged,
       nonGeoTagged,
+      fieldOfficerAssigned,
+      fieldOfficerNotAssigned,
       total,
       percentageGeoTagged,
       percentageNonGeoTagged,
+      percentageFieldOfficerAssigned,
+      percentageFieldOfficerNotAssigned,
     };
   });
 
@@ -3862,6 +3902,9 @@ const getNigraniLegacyStatewiseGeotaggedBreakdown = async (filters = {}) => {
   const overallTotal = totalGeoTagged + totalNonGeoTagged;
   const overallPercentageGeoTagged = overallTotal > 0 ? Number(((totalGeoTagged / overallTotal) * 100).toFixed(2)) : 0;
   const overallPercentageNonGeoTagged = overallTotal > 0 ? Number(((totalNonGeoTagged / overallTotal) * 100).toFixed(2)) : 0;
+  const totalFieldOfficerNotAssigned = Math.max(0, overallTotal - totalFieldOfficerAssigned);
+  const overallPercentageFieldOfficerAssigned = overallTotal > 0 ? Number(((totalFieldOfficerAssigned / overallTotal) * 100).toFixed(2)) : 0;
+  const overallPercentageFieldOfficerNotAssigned = overallTotal > 0 ? Number(((totalFieldOfficerNotAssigned / overallTotal) * 100).toFixed(2)) : 0;
 
   return {
     overall: {
@@ -3871,6 +3914,10 @@ const getNigraniLegacyStatewiseGeotaggedBreakdown = async (filters = {}) => {
       totalEligibleForGeotagging: overallTotal,
       percentageGeoTagged: overallPercentageGeoTagged,
       percentageNonGeoTagged: overallPercentageNonGeoTagged,
+      totalFieldOfficerAssignedUnits: totalFieldOfficerAssigned,
+      totalFieldOfficerNotAssigned: totalFieldOfficerNotAssigned,
+      percentageFieldOfficerAssigned: overallPercentageFieldOfficerAssigned,
+      percentageFieldOfficerNotAssigned: overallPercentageFieldOfficerNotAssigned,
     },
     stateWise,
   };
@@ -3885,11 +3932,28 @@ const getNigraniLegacyDistrictwiseGeotaggedBreakdown = async (filters = {}) => {
       disc_name AS "districtName",
       SUM(geotagged) AS "geoTagged",
       SUM(non_geotagged) AS "nonGeoTagged",
-      SUM(geotagged + non_geotagged) AS "total"
+      SUM(geotagged + non_geotagged) AS "total",
+      SUM(LEAST(
+        COALESCE(field_officer_assigned, 0),
+        COALESCE(geotagged, 0) + COALESCE(non_geotagged, 0)
+      ))::int AS "fieldOfficerAssigned"
     FROM final
     WHERE TRUE ${statusFilterSql} ${stateNameFilterSql}
-      AND (project_type NOT ILIKE 'IAY' OR project_type IS NULL)
-      AND (pq_project_type NOT IN ('Non Civil works- Bicycle/ furniture/ Equipment/ Training', 'HandPump') OR pq_project_type IS NULL)
+    AND (
+          ( 
+            approval_fy_start_year > 2017 and
+            pq_project_type not in 
+            ('Non Civil works- Bicycle/ furniture/ Equipment/ Training')
+          )
+      or (
+          approval_fy_start_year <= 2017 and
+           pq_project_type not in (
+            'IAY', 'AWC', 'HandPump', 'Drinking Water', 'Sanitation Projects',
+            'Non Civil works- Bicycle/ furniture/ Equipment/ Training',
+            'SMART Classroom/ Computer Lab/ Teaching Aid in school'
+          )
+    )
+    )
     GROUP BY disc_name
   `;
 
@@ -3906,6 +3970,7 @@ const getNigraniLegacyDistrictwiseGeotaggedBreakdown = async (filters = {}) => {
     const geoTagged = parseInt(row.geoTagged || 0, 10);
     const nonGeoTagged = parseInt(row.nonGeoTagged || 0, 10);
     const total = parseInt(row.total || 0, 10);
+    const fieldOfficerAssigned = parseInt(row.fieldOfficerAssigned || 0, 10);
 
     let resolvedDistrictId = null;
     let resolvedDistrictName = row.districtName || "Unknown";
@@ -3929,6 +3994,7 @@ const getNigraniLegacyDistrictwiseGeotaggedBreakdown = async (filters = {}) => {
         geoTagged: 0,
         nonGeoTagged: 0,
         total: 0,
+        fieldOfficerAssigned: 0,
       });
     }
 
@@ -3936,10 +4002,12 @@ const getNigraniLegacyDistrictwiseGeotaggedBreakdown = async (filters = {}) => {
     acc.geoTagged += geoTagged;
     acc.nonGeoTagged += nonGeoTagged;
     acc.total += total;
+    acc.fieldOfficerAssigned += fieldOfficerAssigned;
   }
 
   let totalGeoTagged = 0;
   let totalNonGeoTagged = 0;
+  let totalFieldOfficerAssigned = 0;
 
   const districtWise = Array.from(districtMap.values()).map((acc) => {
     const geoTagged = acc.geoTagged;
@@ -3947,18 +4015,27 @@ const getNigraniLegacyDistrictwiseGeotaggedBreakdown = async (filters = {}) => {
     const total = acc.total;
     const percentageGeoTagged = total > 0 ? Number(((geoTagged / total) * 100).toFixed(2)) : 0;
     const percentageNonGeoTagged = total > 0 ? Number(((nonGeoTagged / total) * 100).toFixed(2)) : 0;
+    const fieldOfficerAssigned = acc.fieldOfficerAssigned;
+    const fieldOfficerNotAssigned = Math.max(0, total - fieldOfficerAssigned);
+    const percentageFieldOfficerAssigned = total > 0 ? Number(((fieldOfficerAssigned / total) * 100).toFixed(2)) : 0;
+    const percentageFieldOfficerNotAssigned = total > 0 ? Number(((fieldOfficerNotAssigned / total) * 100).toFixed(2)) : 0;
 
     totalGeoTagged += geoTagged;
     totalNonGeoTagged += nonGeoTagged;
+    totalFieldOfficerAssigned += fieldOfficerAssigned;
 
     return {
       districtId: acc.districtId,
       districtName: acc.districtName,
       geoTagged,
       nonGeoTagged,
+      fieldOfficerAssigned,
+      fieldOfficerNotAssigned,
       total,
       percentageGeoTagged,
       percentageNonGeoTagged,
+      percentageFieldOfficerAssigned,
+      percentageFieldOfficerNotAssigned,
     };
   });
 
@@ -3971,6 +4048,9 @@ const getNigraniLegacyDistrictwiseGeotaggedBreakdown = async (filters = {}) => {
   const overallTotal = totalGeoTagged + totalNonGeoTagged;
   const overallPercentageGeoTagged = overallTotal > 0 ? Number(((totalGeoTagged / overallTotal) * 100).toFixed(2)) : 0;
   const overallPercentageNonGeoTagged = overallTotal > 0 ? Number(((totalNonGeoTagged / overallTotal) * 100).toFixed(2)) : 0;
+  const totalFieldOfficerNotAssigned = Math.max(0, overallTotal - totalFieldOfficerAssigned);
+  const overallPercentageFieldOfficerAssigned = overallTotal > 0 ? Number(((totalFieldOfficerAssigned / overallTotal) * 100).toFixed(2)) : 0;
+  const overallPercentageFieldOfficerNotAssigned = overallTotal > 0 ? Number(((totalFieldOfficerNotAssigned / overallTotal) * 100).toFixed(2)) : 0;
 
   return {
     overall: {
@@ -3980,6 +4060,10 @@ const getNigraniLegacyDistrictwiseGeotaggedBreakdown = async (filters = {}) => {
       totalEligibleForGeotagging: overallTotal,
       percentageGeoTagged: overallPercentageGeoTagged,
       percentageNonGeoTagged: overallPercentageNonGeoTagged,
+      totalFieldOfficerAssignedUnits: totalFieldOfficerAssigned,
+      totalFieldOfficerNotAssigned: totalFieldOfficerNotAssigned,
+      percentageFieldOfficerAssigned: overallPercentageFieldOfficerAssigned,
+      percentageFieldOfficerNotAssigned: overallPercentageFieldOfficerNotAssigned,
     },
     districtWise,
   };

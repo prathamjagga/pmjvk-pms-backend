@@ -68,6 +68,16 @@ module.exports = (sequelize, DataTypes) => {
       address: DataTypes.TEXT,
       lat: DataTypes.DECIMAL(9, 6),
       lng: DataTypes.DECIMAL(9, 6),
+      isNigrani: {
+        type: DataTypes.INTEGER,
+        allowNull: false,
+        defaultValue: 0,
+      },
+      isGeotagged: {
+        type: DataTypes.INTEGER,
+        allowNull: false,
+        defaultValue: 0,
+      },
 
       // Cost and duration for the unit
       unitCost: DataTypes.DECIMAL(20, 4),

@@ -1564,8 +1564,12 @@ const buildLegacyCteSql = (whereClause) => {
         SUM(CASE WHEN COALESCE(pud."droppedUnit", 0) = 0 THEN COALESCE(pud."noOfUnitsTobedropped", 0) ELSE 0 END) AS units_to_be_dropped_active,
         SUM(pud."droppedUnit") AS unit_dropped,
         SUM(CASE WHEN pud.lat IS NOT NULL AND pud.lng IS NOT NULL AND COALESCE(pud."droppedUnit", 0) = 0 THEN 1 ELSE 0 END) AS geotagged,
-        SUM(CASE WHEN (pud.lat IS NULL OR pud.lng IS NULL) AND COALESCE(pud."droppedUnit", 0) = 0 THEN 1 ELSE 0 END) AS non_geotagged
+        SUM(CASE WHEN (pud.lat IS NULL OR pud.lng IS NULL) AND COALESCE(pud."droppedUnit", 0) = 0 THEN 1 ELSE 0 END) AS non_geotagged,
+        SUM(CASE WHEN r."name" = 'Field Officer' THEN 1 ELSE 0 END) as field_officer_assigned
       FROM "projectUnitDetails" pud
+      LEFT JOIN "userProjects" up on up."projectId" = pud."Id"
+	    LEFT JOIN "users" u on u."Id" = up."userId"
+	    LEFT JOIN "roles" r on r."Id" = u."roleId"
       INNER JOIN pmjvk_uc_legacy leg ON leg.id = pud."pmjvkUcLegacyId"
       WHERE COALESCE(pud."isDeleted", 0) = 0
         AND leg.ref_status_id = 1
@@ -1607,6 +1611,7 @@ const buildLegacyCteSql = (whereClause) => {
         COALESCE(pa.units_not_started, 0) AS units_not_started,
         COALESCE(pa.geotagged, 0) AS geotagged,
         COALESCE(pa.non_geotagged, 0) AS non_geotagged,
+        COALESCE(pa.field_officer_assigned, 0) AS field_officer_assigned,
         COALESCE(ca.total_uc_received,0) AS total_uc_received,
         COALESCE(ca.total_uc_received_state,0) AS total_uc_received_state,
         COALESCE(ca.total_central_expenditure,0) AS total_central_expenditure,
@@ -3480,7 +3485,11 @@ const getPmjvkLegacyStatewiseGeotaggedBreakdown = async (filters = {}) => {
         COALESCE(geotagged, 0),
         GREATEST(number_of_units - unit_dropped, 0)
       ))::int AS "geoTagged",
-      SUM(GREATEST(number_of_units - unit_dropped, 0))::int AS "total"
+      SUM(GREATEST(number_of_units - unit_dropped, 0))::int AS "total",
+      SUM(LEAST(
+        COALESCE(field_officer_assigned, 0),
+        GREATEST(number_of_units - unit_dropped, 0)
+      ))::int AS "fieldOfficerAssigned"
     FROM final
     WHERE TRUE ${statusFilterSql} ${stateNameFilterSql}
       AND (project_type NOT ILIKE 'IAY' OR project_type IS NULL)
@@ -3519,6 +3528,7 @@ const getPmjvkLegacyStatewiseGeotaggedBreakdown = async (filters = {}) => {
     const key = stateId || `UNKNOWN_${normalizedStateName}`;
     const geoTagged = parseInt(row.geoTagged || 0, 10);
     const total = parseInt(row.total || 0, 10);
+    const fieldOfficerAssigned = parseInt(row.fieldOfficerAssigned || 0, 10);
 
     if (!stateMap.has(key)) {
       stateMap.set(key, {
@@ -3526,16 +3536,19 @@ const getPmjvkLegacyStatewiseGeotaggedBreakdown = async (filters = {}) => {
         stateName,
         geoTagged: 0,
         total: 0,
+        fieldOfficerAssigned: 0,
       });
     }
 
     const state = stateMap.get(key);
     state.geoTagged += geoTagged;
     state.total += total;
+    state.fieldOfficerAssigned += fieldOfficerAssigned;
   }
 
   let totalGeoTagged = 0;
   let totalNonGeoTagged = 0;
+  let totalFieldOfficerAssigned = 0;
 
   const stateWise = Array.from(stateMap.values()).map((state) => {
     const geoTagged = state.geoTagged;
@@ -3543,18 +3556,26 @@ const getPmjvkLegacyStatewiseGeotaggedBreakdown = async (filters = {}) => {
     const nonGeoTagged = Math.max(0, total - geoTagged);
     const percentageGeoTagged = total > 0 ? Number(((geoTagged / total) * 100).toFixed(2)) : 0;
     const percentageNonGeoTagged = total > 0 ? Number(((nonGeoTagged / total) * 100).toFixed(2)) : 0;
-
+    const fieldOfficerAssigned = state.fieldOfficerAssigned;
+    const fieldOfficerNotAssigned = Math.max(0, total - fieldOfficerAssigned);
+    const percentageFieldOfficerAssigned = total > 0 ? Number(((fieldOfficerAssigned / total) * 100).toFixed(2)) : 0;
+    const percentageFieldOfficerNotAssigned = total > 0 ? Number(((fieldOfficerNotAssigned / total) * 100).toFixed(2)) : 0;
     totalGeoTagged += geoTagged;
     totalNonGeoTagged += nonGeoTagged;
+    totalFieldOfficerAssigned += fieldOfficerAssigned;
 
     return {
       stateId: state.stateId,
       stateName: state.stateName,
       geoTagged,
       nonGeoTagged,
+      fieldOfficerAssigned,
+      fieldOfficerNotAssigned,
       total,
       percentageGeoTagged,
       percentageNonGeoTagged,
+      percentageFieldOfficerAssigned,
+      percentageFieldOfficerNotAssigned,
     };
   });
 
@@ -3567,6 +3588,9 @@ const getPmjvkLegacyStatewiseGeotaggedBreakdown = async (filters = {}) => {
   const overallTotal = totalGeoTagged + totalNonGeoTagged;
   const overallPercentageGeoTagged = overallTotal > 0 ? Number(((totalGeoTagged / overallTotal) * 100).toFixed(2)) : 0;
   const overallPercentageNonGeoTagged = overallTotal > 0 ? Number(((totalNonGeoTagged / overallTotal) * 100).toFixed(2)) : 0;
+  const totalFieldOfficerNotAssigned = Math.max(0, overallTotal - totalFieldOfficerAssigned);
+  const overallPercentageFieldOfficerAssigned = overallTotal > 0 ? Number(((totalFieldOfficerAssigned / overallTotal) * 100).toFixed(2)) : 0;
+  const overallPercentageFieldOfficerNotAssigned = overallTotal > 0 ? Number(((totalFieldOfficerNotAssigned / overallTotal) * 100).toFixed(2)) : 0;
 
   return {
     overall: {
@@ -3576,10 +3600,139 @@ const getPmjvkLegacyStatewiseGeotaggedBreakdown = async (filters = {}) => {
       totalEligibleForGeotagging: overallTotal,
       percentageGeoTagged: overallPercentageGeoTagged,
       percentageNonGeoTagged: overallPercentageNonGeoTagged,
+      totalFieldOfficerAssignedUnits: totalFieldOfficerAssigned,
+      totalFieldOfficerNotAssigned: totalFieldOfficerNotAssigned,
+      percentageFieldOfficerAssigned: overallPercentageFieldOfficerAssigned,
+      percentageFieldOfficerNotAssigned: overallPercentageFieldOfficerNotAssigned,
     },
     stateWise,
   };
 };
+
+const getPmjvkLegacyDistrictwiseGeotaggedBreakdown = async (filters = {}) => {
+  const { cte, replacements, statusFilterSql, stateNameFilterSql } =
+    await getLegacyCteSqlAndReplacements(filters);
+
+  const query = `
+    ${cte}
+    SELECT
+      disc_name AS "districtName",
+      SUM(LEAST(
+        COALESCE(geotagged, 0),
+        GREATEST(number_of_units - unit_dropped, 0)
+      ))::int AS "geoTagged",
+      SUM(GREATEST(number_of_units - unit_dropped, 0))::int AS "total",
+      SUM(LEAST(
+        COALESCE(field_officer_assigned, 0),
+        GREATEST(number_of_units - unit_dropped, 0)
+      ))::int AS "fieldOfficerAssigned"
+    FROM final
+    WHERE TRUE ${statusFilterSql} ${stateNameFilterSql}
+      AND (project_type NOT ILIKE 'IAY' OR project_type IS NULL)
+      AND (pq_project_type NOT IN ('Non Civil works- Bicycle/ furniture/ Equipment/ Training', 'HandPump','IAY') OR pq_project_type IS NULL)
+    GROUP BY disc_name
+  `;
+
+  const rows = await runLegacyQuery(query, replacements);
+  const allDistricts = await db.districts.findAll({
+    where: { stateId: filters.stateId },
+    attributes: ["Id", "name"],
+    raw: true,
+  });
+  const districtMap = new Map();
+
+  for (const row of rows) {
+    const rawDistrictName = row.districtName || "Unknown";
+    const normalizedDistrictName = rawDistrictName.toUpperCase().trim();
+    const resolvedDistrict = allDistricts.find(
+      (district) => district.name.toUpperCase().trim() === normalizedDistrictName
+    );
+    const districtId = resolvedDistrict?.Id || null;
+    const districtName = resolvedDistrict?.name || rawDistrictName;
+    const key = districtId || `UNKNOWN_${normalizedDistrictName}`;
+    const geoTagged = parseInt(row.geoTagged || 0, 10);
+    const total = parseInt(row.total || 0, 10);
+    const fieldOfficerAssigned = parseInt(row.fieldOfficerAssigned || 0, 10);
+
+    if (!districtMap.has(key)) {
+      districtMap.set(key, {
+        districtId,
+        districtName,
+        geoTagged: 0,
+        total: 0,
+        fieldOfficerAssigned: 0,
+      });
+    }
+
+    const district = districtMap.get(key);
+    district.geoTagged += geoTagged;
+    district.total += total;
+    district.fieldOfficerAssigned += fieldOfficerAssigned;
+  }
+
+  let totalGeoTagged = 0;
+  let totalNonGeoTagged = 0;
+  let totalFieldOfficerAssigned = 0;
+
+  const districtWise = Array.from(districtMap.values()).map((district) => {
+    const geoTagged = district.geoTagged;
+    const total = district.total;
+    const nonGeoTagged = Math.max(0, total - geoTagged);
+    const percentageGeoTagged = total > 0 ? Number(((geoTagged / total) * 100).toFixed(2)) : 0;
+    const percentageNonGeoTagged = total > 0 ? Number(((nonGeoTagged / total) * 100).toFixed(2)) : 0;
+    const fieldOfficerAssigned = district.fieldOfficerAssigned;
+    const fieldOfficerNotAssigned = Math.max(0, total - fieldOfficerAssigned);
+    const percentageFieldOfficerAssigned = total > 0 ? Number(((fieldOfficerAssigned / total) * 100).toFixed(2)) : 0;
+    const percentageFieldOfficerNotAssigned = total > 0 ? Number(((fieldOfficerNotAssigned / total) * 100).toFixed(2)) : 0;
+    totalGeoTagged += geoTagged;
+    totalNonGeoTagged += nonGeoTagged;
+    totalFieldOfficerAssigned += fieldOfficerAssigned;
+
+    return {
+      districtId: district.districtId,
+      districtName: district.districtName,
+      geoTagged,
+      nonGeoTagged,
+      fieldOfficerAssigned,
+      fieldOfficerNotAssigned,
+      total,
+      percentageGeoTagged,
+      percentageNonGeoTagged,
+      percentageFieldOfficerAssigned,
+      percentageFieldOfficerNotAssigned,
+    };
+  });
+
+  districtWise.sort((a, b) => {
+    if (a.districtName === "Unknown") return 1;
+    if (b.districtName === "Unknown") return -1;
+    return b.geoTagged - a.geoTagged;
+  });
+
+  const overallTotal = totalGeoTagged + totalNonGeoTagged;
+  const overallPercentageGeoTagged = overallTotal > 0 ? Number(((totalGeoTagged / overallTotal) * 100).toFixed(2)) : 0;
+  const overallPercentageNonGeoTagged = overallTotal > 0 ? Number(((totalNonGeoTagged / overallTotal) * 100).toFixed(2)) : 0;
+  const totalFieldOfficerNotAssigned = Math.max(0, overallTotal - totalFieldOfficerAssigned);
+  const overallPercentageFieldOfficerAssigned = overallTotal > 0 ? Number(((totalFieldOfficerAssigned / overallTotal) * 100).toFixed(2)) : 0;
+  const overallPercentageFieldOfficerNotAssigned = overallTotal > 0 ? Number(((totalFieldOfficerNotAssigned / overallTotal) * 100).toFixed(2)) : 0;
+
+  return {
+    overall: {
+      totalGeoTaggedUnits: totalGeoTagged,
+      totalNonGeoTaggedUnits: totalNonGeoTagged,
+      totalUnits: overallTotal,
+      totalEligibleForGeotagging: overallTotal,
+      percentageGeoTagged: overallPercentageGeoTagged,
+      percentageNonGeoTagged: overallPercentageNonGeoTagged,
+      totalFieldOfficerAssignedUnits: totalFieldOfficerAssigned,
+      totalFieldOfficerNotAssigned: totalFieldOfficerNotAssigned,
+      percentageFieldOfficerAssigned: overallPercentageFieldOfficerAssigned,
+      percentageFieldOfficerNotAssigned: overallPercentageFieldOfficerNotAssigned,
+    },
+    districtWise,
+  };
+};
+
 const getNigraniLegacyStatewiseGeotaggedBreakdown = async (filters = {}) => {
   const { cte, replacements, statusFilterSql } = await getNigraniLegacyCteSqlAndReplacements(filters);
   const query = `
@@ -3720,6 +3873,115 @@ const getNigraniLegacyStatewiseGeotaggedBreakdown = async (filters = {}) => {
       percentageNonGeoTagged: overallPercentageNonGeoTagged,
     },
     stateWise,
+  };
+};
+
+const getNigraniLegacyDistrictwiseGeotaggedBreakdown = async (filters = {}) => {
+  const { cte, replacements, statusFilterSql, stateNameFilterSql } =
+    await getNigraniLegacyCteSqlAndReplacements(filters);
+  const query = `
+    ${cte}
+    SELECT
+      disc_name AS "districtName",
+      SUM(geotagged) AS "geoTagged",
+      SUM(non_geotagged) AS "nonGeoTagged",
+      SUM(geotagged + non_geotagged) AS "total"
+    FROM final
+    WHERE TRUE ${statusFilterSql} ${stateNameFilterSql}
+      AND (project_type NOT ILIKE 'IAY' OR project_type IS NULL)
+      AND (pq_project_type NOT IN ('Non Civil works- Bicycle/ furniture/ Equipment/ Training', 'HandPump') OR pq_project_type IS NULL)
+    GROUP BY disc_name
+  `;
+
+  const rows = await runLegacyQuery(query, replacements);
+
+  const allDistricts = await db.districts.findAll({
+    where: { stateId: filters.stateId },
+    attributes: ["Id", "name"],
+    raw: true,
+  });
+
+  const districtMap = new Map();
+  for (const row of rows) {
+    const geoTagged = parseInt(row.geoTagged || 0, 10);
+    const nonGeoTagged = parseInt(row.nonGeoTagged || 0, 10);
+    const total = parseInt(row.total || 0, 10);
+
+    let resolvedDistrictId = null;
+    let resolvedDistrictName = row.districtName || "Unknown";
+
+    if (row.districtName) {
+      const cleanName = row.districtName.toUpperCase().trim();
+      const found = allDistricts.find(
+        (district) => district.name.toUpperCase().trim() === cleanName
+      );
+      if (found) {
+        resolvedDistrictId = found.Id;
+        resolvedDistrictName = found.name;
+      }
+    }
+
+    const key = resolvedDistrictId || `UNKNOWN_${resolvedDistrictName.toUpperCase().trim()}`;
+    if (!districtMap.has(key)) {
+      districtMap.set(key, {
+        districtId: resolvedDistrictId,
+        districtName: resolvedDistrictName,
+        geoTagged: 0,
+        nonGeoTagged: 0,
+        total: 0,
+      });
+    }
+
+    const acc = districtMap.get(key);
+    acc.geoTagged += geoTagged;
+    acc.nonGeoTagged += nonGeoTagged;
+    acc.total += total;
+  }
+
+  let totalGeoTagged = 0;
+  let totalNonGeoTagged = 0;
+
+  const districtWise = Array.from(districtMap.values()).map((acc) => {
+    const geoTagged = acc.geoTagged;
+    const nonGeoTagged = acc.nonGeoTagged;
+    const total = acc.total;
+    const percentageGeoTagged = total > 0 ? Number(((geoTagged / total) * 100).toFixed(2)) : 0;
+    const percentageNonGeoTagged = total > 0 ? Number(((nonGeoTagged / total) * 100).toFixed(2)) : 0;
+
+    totalGeoTagged += geoTagged;
+    totalNonGeoTagged += nonGeoTagged;
+
+    return {
+      districtId: acc.districtId,
+      districtName: acc.districtName,
+      geoTagged,
+      nonGeoTagged,
+      total,
+      percentageGeoTagged,
+      percentageNonGeoTagged,
+    };
+  });
+
+  districtWise.sort((a, b) => {
+    if (a.districtName === "Unknown") return 1;
+    if (b.districtName === "Unknown") return -1;
+    return b.geoTagged - a.geoTagged;
+  });
+
+  const overallTotal = totalGeoTagged + totalNonGeoTagged;
+  const overallPercentageGeoTagged = overallTotal > 0 ? Number(((totalGeoTagged / overallTotal) * 100).toFixed(2)) : 0;
+  const overallPercentageNonGeoTagged = overallTotal > 0 ? Number(((totalNonGeoTagged / overallTotal) * 100).toFixed(2)) : 0;
+
+  return {
+    overall: {
+      totalGeoTaggedUnits: totalGeoTagged,
+      totalNonGeoTaggedUnits: totalNonGeoTagged,
+      totalUnits: overallTotal,
+      totalEligibleForGeotagging: overallTotal,
+      percentageGeoTagged: overallPercentageGeoTagged,
+      percentageNonGeoTagged: overallPercentageNonGeoTagged,
+    },
+    districtWise,
   };
 };
 
@@ -5930,6 +6192,98 @@ const getPmjvkStatewiseGeotaggedBreakdown = async (filters = {}) => {
   };
 };
 
+const getPmjvkDistrictwiseGeotaggedBreakdown = async (filters = {}) => {
+  if (!hasFilterValue(filters.stateId)) {
+    const error = new Error("stateId is required");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const isMsdp = parseIsMsdp(filters.isMsdp);
+  const isNigrani = parseIsNigrani(filters.isNigrani);
+  if (isMsdp === false || isMsdp === true || isMsdp === "all") {
+    return getPmjvkLegacyDistrictwiseGeotaggedBreakdown(
+      addLegacyYearFilter(filters, isMsdp)
+    );
+  }
+  if (isNigrani === true) {
+    return getNigraniLegacyDistrictwiseGeotaggedBreakdown(filters);
+  }
+
+  const { stateId } = filters;
+  const { whereClause, replacements, filterJoins, financialJoin } =
+    await buildPmjvkDashboardFilters(filters, {
+      includeMsdpUcCertificateJoin: false,
+      includeUnitGeoJoins: true,
+    });
+
+  replacements.stateId = stateId;
+
+  const extraWhere = whereClause
+    ? `${whereClause} AND d_join."Id" IS NOT NULL AND s_join."Id" = :stateId AND COALESCE(pud."droppedUnit", 0) = 0 `
+    : ' WHERE d_join."Id" IS NOT NULL AND s_join."Id" = :stateId AND COALESCE(pud."droppedUnit", 0) = 0 ';
+
+  const query = `
+    SELECT 
+      d_join."Id" AS "districtId",
+      d_join."name" AS "districtName",
+      SUM(CASE WHEN pud."lat" IS NOT NULL AND pud."lng" IS NOT NULL THEN 1 ELSE 0 END)::int AS "geoTagged",
+      SUM(CASE WHEN pud."lat" IS NULL OR pud."lng" IS NULL THEN 1 ELSE 0 END)::int AS "nonGeoTagged",
+      COUNT(pud."Id")::int AS "total"
+    FROM "projectUnitDetails" pud
+    ${filterJoins}
+    ${financialJoin}
+    ${extraWhere}
+    GROUP BY d_join."Id", d_join."name"
+    ORDER BY "geoTagged" DESC
+  `;
+
+  const results = await db.sequelize.query(query, {
+    replacements,
+    type: db.Sequelize.QueryTypes.SELECT,
+  });
+
+  let totalGeoTagged = 0;
+  let totalNonGeoTagged = 0;
+
+  const districtWise = results.map((row) => {
+    const geoTagged = parseInt(row.geoTagged || 0, 10);
+    const nonGeoTagged = parseInt(row.nonGeoTagged || 0, 10);
+    const total = parseInt(row.total || 0, 10);
+    const percentageGeoTagged = total > 0 ? Number(((geoTagged / total) * 100).toFixed(2)) : 0;
+    const percentageNonGeoTagged = total > 0 ? Number(((nonGeoTagged / total) * 100).toFixed(2)) : 0;
+
+    totalGeoTagged += geoTagged;
+    totalNonGeoTagged += nonGeoTagged;
+
+    return {
+      districtId: row.districtId,
+      districtName: row.districtName || "Unknown",
+      geoTagged,
+      nonGeoTagged,
+      total,
+      percentageGeoTagged,
+      percentageNonGeoTagged,
+    };
+  });
+
+  const overallTotal = totalGeoTagged + totalNonGeoTagged;
+  const overallPercentageGeoTagged = overallTotal > 0 ? Number(((totalGeoTagged / overallTotal) * 100).toFixed(2)) : 0;
+  const overallPercentageNonGeoTagged = overallTotal > 0 ? Number(((totalNonGeoTagged / overallTotal) * 100).toFixed(2)) : 0;
+
+  return {
+    overall: {
+      totalGeoTaggedUnits: totalGeoTagged,
+      totalNonGeoTaggedUnits: totalNonGeoTagged,
+      totalUnits: overallTotal,
+      totalEligibleForGeotagging: overallTotal,
+      percentageGeoTagged: overallPercentageGeoTagged,
+      percentageNonGeoTagged: overallPercentageNonGeoTagged,
+    },
+    districtWise,
+  };
+};
+
 const mergeYearwiseUcStatusResults = (legacy, modern) => {
   const addNum = (a, b) => Number(((a || 0) + (b || 0)).toFixed(2));
   const yearMap = new Map();
@@ -6201,6 +6555,7 @@ module.exports = {
   getPmjvkYearwiseStatusCounts: withCaching(getPmjvkYearwiseStatusCounts, "getPmjvkYearwiseStatusCounts"),
   getPmjvkStatewiseAspirationalBlockCounts: withCaching(getPmjvkStatewiseAspirationalBlockCounts, "getPmjvkStatewiseAspirationalBlockCounts"),
   getPmjvkStatewiseGeotaggedBreakdown: withCaching(getPmjvkStatewiseGeotaggedBreakdown, "getPmjvkStatewiseGeotaggedBreakdown"),
+  getPmjvkDistrictwiseGeotaggedBreakdown: withCaching(getPmjvkDistrictwiseGeotaggedBreakdown, "getPmjvkDistrictwiseGeotaggedBreakdown"),
   getPmjvkYearwiseUcStatus: withCaching(getPmjvkYearwiseUcStatus, "getPmjvkYearwiseUcStatus"),
   VALID_PMJVK_STATUSES,
 };

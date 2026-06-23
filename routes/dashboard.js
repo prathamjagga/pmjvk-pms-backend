@@ -46,6 +46,10 @@ routes.get(
   dashboardController.getPmjvkStatewiseGeotaggedBreakdown
 );
 routes.get(
+  "/pmjvk-dashboard-districtwise-geotagged-breakdown",
+  dashboardController.getPmjvkDistrictwiseGeotaggedBreakdown
+);
+routes.get(
   "/pmjvk-dashboard-yearwise-uc-status",
   dashboardController.getPmjvkYearwiseUcStatus
 );

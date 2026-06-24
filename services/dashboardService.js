@@ -4734,6 +4734,7 @@ const getNigraniLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
     AND COALESCE(pud."droppedUnit",0) = 0
     ${geoTaggedCondition}
     ${fieldOfficerAssignedCondition}
+    ${statusFilterSql}
     ORDER BY pud."createdAt" DESC
     LIMIT :limit OFFSET :offset
   `;

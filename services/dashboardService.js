@@ -1529,6 +1529,15 @@ const buildLegacyCteSql = (whereClause) => {
       ${whereClause}
       GROUP BY ucl.id, ucl.project_id, ucl.disct_code
     ),
+    fo_agg AS (
+      SELECT
+          distinct up."projectId" as project_unit_detail_id
+      FROM "userProjects" up
+      JOIN users u ON u."Id" = up."userId"
+      JOIN roles r ON r."Id" = u."roleId"
+      WHERE r."name" = 'Field Officer'
+      and up."isActive" = true
+    ),
     cert_agg AS (
       SELECT
         p."legacyId" AS legacy_id,
@@ -1565,11 +1574,15 @@ const buildLegacyCteSql = (whereClause) => {
         SUM(pud."droppedUnit") AS unit_dropped,
         SUM(CASE WHEN pud.lat IS NOT NULL AND pud.lng IS NOT NULL AND COALESCE(pud."droppedUnit", 0) = 0 THEN 1 ELSE 0 END) AS geotagged,
         SUM(CASE WHEN (pud.lat IS NULL OR pud.lng IS NULL) AND COALESCE(pud."droppedUnit", 0) = 0 THEN 1 ELSE 0 END) AS non_geotagged,
-        SUM(CASE WHEN r."name" = 'Field Officer' THEN 1 ELSE 0 END) as field_officer_assigned
+        SUM(
+          CASE
+              WHEN fo.project_unit_detail_id IS NOT NULL
+              THEN 1
+              ELSE 0
+          END
+      ) AS field_officer_assigned
       FROM "projectUnitDetails" pud
-      LEFT JOIN "userProjects" up on up."projectId" = pud."Id"
-	    LEFT JOIN "users" u on u."Id" = up."userId"
-	    LEFT JOIN "roles" r on r."Id" = u."roleId"
+      LEFT JOIN "fo_agg" fo on fo.project_unit_detail_id = pud."Id"
       INNER JOIN pmjvk_uc_legacy leg ON leg.id = pud."pmjvkUcLegacyId"
       WHERE COALESCE(pud."isDeleted", 0) = 0
         AND leg.ref_status_id = 1
@@ -1664,6 +1677,15 @@ const buildNigraniLegacyCteSql = (whereClause) => {
       ${whereClause}
       GROUP BY ucl.id, ucl.project_id, ucl.disct_code, ucl.ec_meeting_first_date, ucl.as_date
     ),
+    fo_agg AS (
+      SELECT
+          distinct up."projectId" as project_unit_detail_id
+      FROM "userProjects" up
+      JOIN users u ON u."Id" = up."userId"
+      JOIN roles r ON r."Id" = u."roleId"
+      WHERE r."name" = 'Field Officer'
+      and up."isActive" = true
+    ),
     cert_agg AS (
       SELECT
         leg.project_id,
@@ -1687,6 +1709,7 @@ SUM(CASE WHEN COALESCE(pud."noOfUnitsWorkInProgress",0) > 0 THEN 1 ELSE 0 END) A
 SUM(CASE WHEN COALESCE(pud."noOfUnitsNotStarted",0) > 0 THEN 1 ELSE 0 END) AS not_started_nigrani_units,
         MAX(pud."titleOrProjectName") AS project_name,
         MAX(pud.organization) AS pud_organization,
+        MIN(pud."unitCost") as unit_cost,
         COALESCE(SUM(pud."noOfUnitsCompleted"),0)
           + COALESCE(SUM(pud."noOfUnitsCompletedNotFunctional"),0)
           + COALESCE(SUM(pud."noOfUnitsFunctional"),0) AS units_completed,
@@ -1698,20 +1721,23 @@ SUM(CASE WHEN COALESCE(pud."noOfUnitsNotStarted",0) > 0 THEN 1 ELSE 0 END) AS no
         SUM(pud."droppedUnit") AS unit_dropped,
       SUM(CASE WHEN (pud."lat" is not null and pud."lng" is not null) THEN 1 ELSE 0 END) AS geotagged,
       SUM(CASE WHEN (pud."lat" is null or pud."lng" is null) THEN 1 ELSE 0 END) AS non_geotagged,
-      SUM(CASE WHEN r."name" = 'Field Officer' THEN 1 ELSE 0 END) as field_officer_assigned,
+      SUM(
+          CASE
+              WHEN fo.project_unit_detail_id IS NOT NULL
+              THEN 1
+              ELSE 0
+          END
+      ) AS field_officer_assigned,
 MIN(leg.total_cost) AS total_cost,          
     MIN(leg.central_share) AS central_share,   
     MIN(leg.state_share) AS state_share
       FROM "projectUnitDetails" pud
+      LEFT JOIN "fo_agg" fo on fo.project_unit_detail_id = pud."Id"
       INNER JOIN pmjvk_uc_legacy leg ON leg.id = pud."pmjvkUcLegacyId"
-      LEFT JOIN "userProjects" up on up."projectId" = pud."Id"
-	    LEFT JOIN "users" u on u."Id" = up."userId"
-	    LEFT JOIN "roles" r on r."Id" = u."roleId"
       WHERE COALESCE(pud."isDeleted", 0) = 0
         AND leg.ref_status_id = 1
         AND leg.is_deleted = 0
         AND coalesce(pud."droppedUnit", 0) = 0
-        and pud."unitCost" > 20
       GROUP BY leg.project_id, leg.disct_code
     ),
     final AS (
@@ -1720,6 +1746,7 @@ MIN(leg.total_cost) AS total_cost,
         ua.project_id,
         ua.state_id,
         ua.district_id,
+        pa.unit_cost,
         CASE
           WHEN ua.ucl_type = 'central' THEN pa.pud_organization
           ELSE ua.state_name
@@ -1765,7 +1792,24 @@ COALESCE(pa.not_started_nigrani_units, 0) AS not_started_nigrani_units,
       FROM ucl_agg ua
       INNER  JOIN pud_agg pa ON ua.project_id = pa.project_id AND ua.disct_code = pa.disct_code
       LEFT JOIN cert_agg ca ON ua.project_id = ca.project_id
-    )
+      WHERE 1=1
+      AND (
+            ( 
+              approval_fy_start_year > 2017 and
+              pq_project_type not in 
+              ('Non Civil works- Bicycle/ furniture/ Equipment/ Training')
+            )
+            or (
+              approval_fy_start_year <= 2017 and
+              pq_project_type not in (
+                'IAY', 'AWC', 'HandPump', 'Drinking Water', 'Sanitation Projects',
+                'Non Civil works- Bicycle/ furniture/ Equipment/ Training',
+                'SMART Classroom/ Computer Lab/ Teaching Aid in school'
+              )
+              and unit_cost > 20
+            )
+          )
+      )
   `;
 };
 
@@ -3757,25 +3801,11 @@ const getNigraniLegacyStatewiseGeotaggedBreakdown = async (filters = {}) => {
       ))::int AS "fieldOfficerAssigned"
     FROM final
     WHERE TRUE ${statusFilterSql}
-    AND (
-          ( 
-            approval_fy_start_year > 2017 and
-            pq_project_type not in 
-            ('Non Civil works- Bicycle/ furniture/ Equipment/ Training')
-          )
-      or (
-          approval_fy_start_year <= 2017 and
-           pq_project_type not in (
-            'IAY', 'AWC', 'HandPump', 'Drinking Water', 'Sanitation Projects',
-            'Non Civil works- Bicycle/ furniture/ Equipment/ Training',
-            'SMART Classroom/ Computer Lab/ Teaching Aid in school'
-          )
-    )
-    )
     GROUP BY state_name
   `;
-  console.log("QUERY", query)
 
+  console.log("QUERY", query);
+  
   const rows = await runLegacyQuery(query, replacements);
 
   const allStates = await db.states.findAll({
@@ -3939,21 +3969,6 @@ const getNigraniLegacyDistrictwiseGeotaggedBreakdown = async (filters = {}) => {
       ))::int AS "fieldOfficerAssigned"
     FROM final
     WHERE TRUE ${statusFilterSql} ${stateNameFilterSql}
-    AND (
-          ( 
-            approval_fy_start_year > 2017 and
-            pq_project_type not in 
-            ('Non Civil works- Bicycle/ furniture/ Equipment/ Training')
-          )
-      or (
-          approval_fy_start_year <= 2017 and
-           pq_project_type not in (
-            'IAY', 'AWC', 'HandPump', 'Drinking Water', 'Sanitation Projects',
-            'Non Civil works- Bicycle/ furniture/ Equipment/ Training',
-            'SMART Classroom/ Computer Lab/ Teaching Aid in school'
-          )
-    )
-    )
     GROUP BY disc_name
   `;
 
@@ -4549,92 +4564,133 @@ const getPmjvkLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
 };
 
 const getNigraniLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
+  console.log("FILTERS: ", filters)
   const page = Math.max(1, parseInt(filters.page, 10) || 1);
   const size = Math.min(100000, Math.max(1, parseInt(filters.size, 10) || 1000));
   const offset = (page - 1) * size;
 
   const { whereConditions, replacements } = await buildNigraniLegacyRawFilters(filters);
   const uclWhereClause = whereConditions.length > 0 ? ` WHERE ${whereConditions.join(" AND ")} ` : "";
-  const statusFilterSql = getNIgraniLegacyStatusCondition(filters.status);
+  const cte = buildNigraniLegacyCteSql(uclWhereClause);
 
-  const filterQuery = `
-    ${buildNigraniLegacyCteSql(uclWhereClause)}
-    SELECT legacy_id FROM final WHERE TRUE ${statusFilterSql}
-  `;
+  let geoTaggedCondition = '';
+  if(filters?.isGeotagged === 'true') {
+    geoTaggedCondition = 'AND (pud."lat" is not null and pud."lng" is not null)'
+  }
+  if(filters?.isGeotagged === 'false') {
+    geoTaggedCondition = 'AND (pud."lat" is null or pud."lng" is null)'
+  }
+
+  let fieldOfficerAssignedCondition = '';
+  if(filters?.isFieldOfficerAssigned === 'true') {
+    fieldOfficerAssignedCondition = `
+      AND EXISTS (
+        SELECT 1
+        FROM "userProjects" up
+        JOIN users u
+          ON u."Id" = up."userId"
+        JOIN roles r
+          ON r."Id" = u."roleId"
+        WHERE up."projectId" = pud."Id"
+          AND up."isActive" = true
+          AND r."name" = 'Field Officer'
+      )
+    `
+  }
+  if(filters?.isFieldOfficerAssigned === 'false') {
+    fieldOfficerAssignedCondition = `
+      AND NOT EXISTS (
+        SELECT 1
+        FROM "userProjects" up
+        JOIN users u
+          ON u."Id" = up."userId"
+        JOIN roles r
+          ON r."Id" = u."roleId"
+        WHERE up."projectId" = pud."Id"
+          AND up."isActive" = true
+          AND r."name" = 'Field Officer'
+      )
+    `
+  }
+
 
   const countQuery = `
-    SELECT COUNT(pud."Id")::int AS "total"
+    ${cte}
+    SELECT count(*) as total
     FROM "projectUnitDetails" pud
-    WHERE COALESCE(pud."isDeleted", 0) = 0
-      AND pud."pmjvkUcLegacyId" IN (${filterQuery})
-      AND pud."isNigrani" = 1 
-      AND pud."lat" IS NOT NULL
-      AND pud."lng" IS NOT NULL
+    -- LEFT JOIN "fo_agg" fo on fo.project_unit_detail_id = pud."Id"
+    INNER JOIN pmjvk_uc_legacy leg
+        ON leg.id = pud."pmjvkUcLegacyId"
+    INNER JOIN final f
+        ON f.project_id = leg.project_id
+      AND f.legacy_id = leg.id
+    WHERE COALESCE(pud."isDeleted",0) = 0
+      AND COALESCE(pud."droppedUnit",0) = 0
+      ${geoTaggedCondition}
+      ${fieldOfficerAssignedCondition}
   `;
 
+
   const listQuery = `
+    ${cte}
     SELECT
-      pud."Id",
-      pud."unitId",
-      pud."unitCode",
-      pud."titleOrProjectName",
-      pud."lat",
-      pud."lng",
-      pud."pincode",
-      pud."departmentName",
-      pud."proposingDeptName",
-      pud."organization",
-      pud."nameOfTheExecutingDepartment",
-      pud."address",
-      pud."completeAddress",
-      pud."projectDurationMonths",
-      pud."projectDuration",
-      b_join."name" AS "unitBlockName",
-      d_join."name" AS "unitDistrictName",
-      s_join."name" AS "unitStateName",
-      true AS "isGeoTagged",
-      COALESCE(
-        (
-          SELECT json_agg(
-            json_build_object(
-              'Id', att."Id",
-              'entityId', att."entityId",
-              'entityType', att."entityType",
-              'attachmentType', att."attachmentType",
-              'name', att."name",
-              'path', att."path"
-            )
-            ORDER BY att."createdAt" ASC, att."name" ASC
+    pud."Id",
+    pud."unitId",
+    pud."unitCode",
+    pud."titleOrProjectName",
+    pud."lat",
+    pud."lng",
+    pud."pincode",
+    pud."departmentName",
+    pud."proposingDeptName",
+    pud."organization",
+    pud."nameOfTheExecutingDepartment",
+    pud."address",
+    pud."completeAddress",
+    pud."projectDurationMonths",
+    pud."projectDuration",
+    b_join."name" AS "unitBlockName",
+    d_join."name" AS "unitDistrictName",
+    s_join."name" AS "unitStateName",
+    COALESCE(
+      (
+        SELECT json_agg(
+          json_build_object(
+            'Id', att."Id",
+            'entityId', att."entityId",
+            'entityType', att."entityType",
+            'attachmentType', att."attachmentType",
+            'name', att."name",
+            'path', att."path"
           )
-          FROM attachments att
-          WHERE att."entityId" = pud."Id"
-            AND att."entityType" IN ('PROJECT_UNIT', 'PROJECT_UNIT_IMAGE')
-        ),
-        '[]'::json
-      ) AS "attachments",
-      ucl.project_id AS "projectId",
-      ucl.project_name AS "projectName",
-      ucl.block_town_name AS "projectBlockName",
-      ucl.district_name AS "projectDistrictName",
-      ucl.state_name AS "projectStateName",
-      ucl.total_cost AS "totalProjectCost"
+          ORDER BY att."createdAt" ASC, att."name" ASC
+        )
+        FROM attachments att
+        WHERE att."entityId" = pud."Id"
+          AND att."entityType" IN ('PROJECT_UNIT', 'PROJECT_UNIT_IMAGE')
+      ),
+      '[]'::json
+    ) AS "attachments",
+    leg."project_id" AS "projectId",
+    leg.project_name AS "projectName",
+    leg.block_town_name AS "projectBlockName",
+    leg.district_name AS "projectDistrictName",
+    leg.state_name AS "projectStateName",
+    leg.total_cost AS "totalProjectCost"
     FROM "projectUnitDetails" pud
-    INNER JOIN pmjvk_uc_legacy ucl ON ucl.id = pud."pmjvkUcLegacyId"
+    -- LEFT JOIN "fo_agg" fo on fo.project_unit_detail_id = pud."Id"
     LEFT JOIN blocks b_join ON b_join."Id" = pud."blockId"
     LEFT JOIN districts d_join ON d_join."Id" = pud."districtId"
     LEFT JOIN states s_join ON s_join."Id" = pud."stateId"
-    WHERE COALESCE(pud."isDeleted", 0) = 0
-      AND pud."pmjvkUcLegacyId" IN (${filterQuery})
-      AND pud."isNigrani" = 1 
-      AND pud."lat" IS NOT NULL
-      AND pud."lng" IS NOT NULL
-      AND EXISTS (
-    SELECT 1
-    FROM attachments att
-    WHERE att."entityId" = pud."Id"
-      AND att."entityType" IN ('PROJECT_UNIT', 'PROJECT_UNIT_IMAGE')
-      AND att."path" LIKE '/uploads/pms/%'
-    )
+    INNER JOIN pmjvk_uc_legacy leg
+    ON leg.id = pud."pmjvkUcLegacyId"
+    INNER JOIN final f
+    ON f.project_id = leg.project_id
+    AND f.legacy_id = leg.id
+    WHERE COALESCE(pud."isDeleted",0) = 0
+    AND COALESCE(pud."droppedUnit",0) = 0
+    ${geoTaggedCondition}
+    ${fieldOfficerAssignedCondition}
     ORDER BY pud."createdAt" DESC
     LIMIT :limit OFFSET :offset
   `;

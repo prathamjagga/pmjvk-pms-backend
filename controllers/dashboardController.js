@@ -16,6 +16,8 @@ const getPmjvkQueryFilters = (query) => {
     amount,
     page,
     size,
+    isGeotagged,
+    isFieldOfficerAssigned
   } = query;
 
   // Use isMsdp if provided; otherwise, fallback to isTrue
@@ -36,6 +38,8 @@ const getPmjvkQueryFilters = (query) => {
     amount,
     page,
     size,
+    isGeotagged,
+    isFieldOfficerAssigned
   };
 };
 

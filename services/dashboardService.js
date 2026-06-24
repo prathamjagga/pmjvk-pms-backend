@@ -1,5 +1,6 @@
 "use strict";
 const db = require("../models");
+const sequelize = db.sequelize;
 const { Sequelize } = require("sequelize");
 const redisService = require("../utils/redisService");
 
@@ -761,6 +762,8 @@ const appendPmjvkYearFilter = (
 const PMJVK_APPROVED_REF_STATUS_ID = 1;
 const PMJVK_MIN_UNIT_COST_LAKHS = 20;
 const PMJVK_GREATER_THAN_150_CR_COST = 15000; // lakhs (150 crore)
+
+
 
 const getPmjvkApprovedProjectCondition = (alias = "p") =>
   `${alias}."refStatusId" = ${PMJVK_APPROVED_REF_STATUS_ID}`;
@@ -1911,7 +1914,34 @@ const getNigraniLegacyCteSqlAndReplacements = async (filters = {}) => {
 
 const getPmjvkLegacyDashboard = async (filters = {}) => {
   const { cte, replacements, statusFilterSql, stateNameFilterSql } = await getLegacyCteSqlAndReplacements(filters);
-  
+  const [result] = await sequelize.query(`
+  SELECT EXISTS (
+    SELECT 1
+    FROM information_schema.tables
+    WHERE table_schema = 'public'
+      AND table_name = 'refStatuses'
+  ) AS exists;
+`);
+
+const hasRefStatuses = result[0].exists;
+
+let approvedJoin = '';
+let approvedCondition = '';
+
+if (hasRefStatuses) {
+  approvedJoin = `
+    INNER JOIN "refStatuses" rs
+      ON rs."Id" = p."refStatusId"
+  `;
+
+  approvedCondition = `
+    AND UPPER(rs."name") = 'APPROVED'
+  `;
+} else {
+  approvedCondition = `
+    AND p."refStatusId" = ${PMJVK_APPROVED_REF_STATUS_ID}
+  `;
+}
  const statusUnitExpr = (() => {
   if (!filters.status || filters.status === 'All' || filters.status === 'Completed')
     return `number_of_units - unit_dropped`;
@@ -2053,20 +2083,24 @@ ${financialExpr('total_state_release')} AS "totalStateShareReleased",
   }
 
   const specialQuery = `
-    SELECT
-      SUM(CASE WHEN '2' = ANY(string_to_array(COALESCE(p."majorInitiativeType", ''), ',')) THEN 1 ELSE 0 END)::int AS bdp,
-      SUM(CASE WHEN '4' = ANY(string_to_array(COALESCE(p."majorInitiativeType", ''), ',')) THEN 1 ELSE 0 END)::int AS "hundredDays",
-      SUM(CASE WHEN '3' = ANY(string_to_array(COALESCE(p."majorInitiativeType", ''), ',')) THEN 1 ELSE 0 END)::int AS pmo,
-      SUM(CASE WHEN EXISTS (
-        SELECT 1 FROM "projectFinancialDetails" pfd_sp WHERE pfd_sp."projectId" = p."Id"
-          AND pfd_sp."totalProjectCost" > ${PMJVK_GREATER_THAN_150_CR_COST}
-      ) THEN 1 ELSE 0 END)::int AS "gt150cr"
-    FROM projects p
-    ${specialYearJoin}
-    WHERE p."refStatusId" = ${PMJVK_APPROVED_REF_STATUS_ID}
-    ${specialYearCond}
-    ${specialStateCond}
-  `;
+  SELECT
+    SUM(CASE WHEN '2' = ANY(string_to_array(COALESCE(p."majorInitiativeType", ''), ',')) THEN 1 ELSE 0 END)::int AS bdp,
+    SUM(CASE WHEN '4' = ANY(string_to_array(COALESCE(p."majorInitiativeType", ''), ',')) THEN 1 ELSE 0 END)::int AS "hundredDays",
+    SUM(CASE WHEN '3' = ANY(string_to_array(COALESCE(p."majorInitiativeType", ''), ',')) THEN 1 ELSE 0 END)::int AS pmo,
+    SUM(CASE WHEN EXISTS (
+      SELECT 1
+      FROM "projectFinancialDetails" pfd_sp
+      WHERE pfd_sp."projectId" = p."Id"
+        AND pfd_sp."totalProjectCost" > ${PMJVK_GREATER_THAN_150_CR_COST}
+    ) THEN 1 ELSE 0 END)::int AS "gt150cr"
+  FROM projects p
+  ${approvedJoin}
+  ${specialYearJoin}
+  WHERE 1=1
+  ${approvedCondition}
+  ${specialYearCond}
+  ${specialStateCond}
+`;
   const [rows, specialRows] = await Promise.all([
     runLegacyQuery(query, replacements),
     db.sequelize.query(specialQuery, {

@@ -567,13 +567,35 @@ const ELIGIBLE_GEO_TAGGED_UNIT_WHERE = {
 };
 
 const GEO_TAG_ELIGIBLE_UNIT_EXISTS_SQL = `
-  EXISTS (
-    SELECT 1
-    FROM "projectUnitDetails" pud
-    WHERE pud."projectId" = "projects"."Id"
-      AND (pud."droppedUnit" IS NULL OR pud."droppedUnit" <= 0)
-      AND (pud."isDeleted" IS NULL OR pud."isDeleted" = 0)
-  )
+ EXISTS (
+  SELECT 1
+  FROM "projectUnitDetails" pud
+  LEFT JOIN "pqProjectTypes" ppt
+    ON ppt."Id" = "projects"."pqProjectTypeId"
+  WHERE pud."projectId" = "projects"."Id"
+    AND (pud."droppedUnit" IS NULL OR pud."droppedUnit" = 0)
+    AND (pud."isDeleted" IS NULL OR pud."isDeleted" = 0)
+    AND (
+      (
+        "projects"."isPmjvk" = 1
+        AND ppt."name" <> 'Non Civil works- Bicycle/ furniture/ Equipment/ Training'
+      )
+      OR
+      (
+        "projects"."isPmjvk" = 0
+        AND COALESCE(pud."unitCost",0) >= 20
+        AND ppt."name" NOT IN (
+          'Non Civil works- Bicycle/ furniture/ Equipment/ Training',
+          'HandPump',
+          'IAY',
+          'AWC',
+          'Drinking Water',
+          'Sanitation Projects',
+          'SMART Classroom/ Computer Lab/ Teaching Aid in school'
+        )
+      )
+    )
+)
 `;
 
 const applyOfficerAssignmentFilter = (conditions, assignedFlag, assignedSql, unassignedSql) => {
@@ -1381,15 +1403,10 @@ const getProjectListByRole = async (
   );
 
   if (shouldOnlyIncludeGeoTagEligibleProjects) {
-    andConditions.push(db.sequelize.literal(GEO_TAG_ELIGIBLE_UNIT_EXISTS_SQL));
-    const excludedPqProjectTypeIds = await getExcludedAssignablePqProjectTypeIds();
-    const pqProjectTypeCondition = buildExcludedAssignablePqProjectTypeCondition(
-      excludedPqProjectTypeIds
-    );
-    if (pqProjectTypeCondition) {
-      andConditions.push(pqProjectTypeCondition);
-    }
-  }
+  andConditions.push(
+    db.sequelize.literal(GEO_TAG_ELIGIBLE_UNIT_EXISTS_SQL)
+  );
+}
 
   const baseAndConditions = [...andConditions];
   const listAndConditions = [...baseAndConditions];
@@ -1428,7 +1445,10 @@ const getProjectListByRole = async (
     isOfficerAssignmentFilterApplied(stateOfficerAssigned) ||
     isOfficerAssignmentFilterApplied(districtOfficerAssigned);
 
+  let eligibleUnitInclude = [];
+
   const listIncludes = [
+    ...eligibleUnitInclude,
     {
       model: db.districts,
       as: "district",
@@ -1455,6 +1475,27 @@ const getProjectListByRole = async (
       where: { name: 'APPROVED' },
       attributes: []
     },
+    {
+  model: db.pqProjectTypes,
+  as: "pqProjectType",
+  attributes: [],
+  required: false,
+  where: shouldOnlyIncludeGeoTagEligibleProjects
+    ? {
+        name: {
+          [Op.notIn]: [
+            "Non Civil works- Bicycle/ furniture/ Equipment/ Training",
+            "HandPump",
+            "IAY",
+            "AWC",
+            "Drinking Water",
+            "Sanitation Projects",
+            "SMART Classroom/ Computer Lab/ Teaching Aid in school",
+          ],
+        },
+      }
+    : undefined,
+},
     {
       model: db.financialYears,
       as: "approvalFinancialYear",
@@ -1543,37 +1584,70 @@ const getProjectListByRole = async (
         projectIds: matchingProjectRows.map((row) => row.Id),
       });
 
-  const totalUnitCount = matchingProjectRows.reduce(
-    (sum, row) => sum + Number(row.nUnits || 0),
-    0
-  );
+  let totalUnitCount = 0;
+let totalDroppedUnits = 0;
+let totalGeoTaggedUnits = 0;
 
   const matchingProjectIds = matchingProjectRows.map((row) => row.Id);
-  let totalDroppedUnits = 0;
-  let totalGeoTaggedUnits = 0;
-  if (matchingProjectIds.length > 0) {
-    [totalDroppedUnits, totalGeoTaggedUnits] = await Promise.all([
-      db.projectUnitDetails.sum("droppedUnit", {
-        where: {
-          projectId: { [db.Sequelize.Op.in]: matchingProjectIds },
-          // refStatusId: 1,
-          [db.Sequelize.Op.or]: [{ isDeleted: 0 }, { isDeleted: null }],
-        },
-      }),
-      db.projectUnitDetails.count({
-        where: {
-          projectId: { [db.Sequelize.Op.in]: matchingProjectIds },
-          lat: { [Op.ne]: null },
-          lng: { [Op.ne]: null },
-        },
-      }),
-    ]).then(([dropped, geoTagged]) => [
-      Number(dropped || 0),
-      Number(geoTagged || 0),
-    ]);
-  }
 
-  const totalEffectiveUnits = Math.max(0, totalUnitCount - totalDroppedUnits);
+if (matchingProjectIds.length > 0) {
+
+  const eligibleUnitWhere = {
+    projectId: {
+      [Op.in]: matchingProjectIds
+    },
+    [Op.or]: [
+      {
+        [Op.and]: [
+          { isDeleted: { [Op.or]: [0, null] } },
+          { droppedUnit: { [Op.or]: [0, null] } }
+        ]
+      }
+    ]
+  };
+
+  totalUnitCount = await db.projectUnitDetails.count({
+    where: eligibleUnitWhere,
+    include: [
+      {
+        model: db.projects,
+        as: "project",
+        required: true,
+        include: [
+          {
+            model: db.pqProjectTypes,
+            as: "pqProjectType",
+            required: false,
+            where: {
+              name: {
+                [Op.notIn]: [
+                  "Non Civil works- Bicycle/ furniture/ Equipment/ Training",
+                  "HandPump",
+                  "IAY",
+                  "AWC",
+                  "Drinking Water",
+                  "Sanitation Projects",
+                  "SMART Classroom/ Computer Lab/ Teaching Aid in school"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    ]
+  });
+
+  totalGeoTaggedUnits = await db.projectUnitDetails.count({
+    where: {
+      ...eligibleUnitWhere,
+      lat: { [Op.ne]: null },
+      lng: { [Op.ne]: null }
+    }
+  });
+
+}
+
+  const totalEffectiveUnits = totalUnitCount;
 
   const pageProjectIds = rows.map((project) => project.Id);
   const [geoTaggedUnitsByProjectId, unitStatsByProjectId] = await Promise.all([
@@ -1664,13 +1738,43 @@ const getProjectListByRole = async (
 
     return item;
   });
+  let totalProjects = count;
+
+if (shouldOnlyIncludeGeoTagEligibleProjects) {
+  totalProjects = await db.projectUnitDetails.count({
+    distinct: true,
+    col: "projectId",
+    include: [
+      {
+        model: db.projects,
+        as: "project",
+        required: true,
+        where: {
+          Id: {
+            [Op.in]: matchingProjectIds,
+          },
+        },
+      },
+    ],
+    where: {
+      [Op.or]: [
+        {
+          [Op.and]: [
+            { isDeleted: { [Op.or]: [0, null] } },
+            { droppedUnit: { [Op.or]: [0, null] } },
+          ],
+        },
+      ],
+    },
+  });
+}
 
   const result = {
     data,
     page: pageNum,
     limit: limitNum,
-    total: count,
-    totalPages: Math.ceil(count / limitNum),
+    total: totalProjects,
+    totalPages: Math.ceil(totalProjects / limitNum),
     totalUnitCount,
     totalDroppedUnits,
     totalGeoTaggedUnits,

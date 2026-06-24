@@ -2232,13 +2232,13 @@ SUM(not_started_nigrani_units) AS "notStarted",
       SUM(central_share) AS "totalCentralSupport",
       SUM(central_share) AS "totalCentralSupportForUnits",
       SUM(state_share) AS "totalStateSupport",
-      SUM(state_share) AS "totalStateSupportForUnits",
-      SUM(total_uc_received) AS "total_central_uc_received",
-      SUM(total_uc_received_state) AS "total_state_uc_received",
-      SUM(central_share - total_uc_received) AS "total_central_uc_pending",
-      SUM(state_share - total_uc_received_state) AS "total_state_uc_pending",
-      SUM(total_central_release) AS "totalCentralShareReleased",
-      SUM(total_state_release) AS "totalStateShareReleased"
+      SUM(state_share) AS "totalStateSupportForUnits"
+      -- SUM(total_uc_received) AS "total_central_uc_received",
+      -- SUM(total_uc_received_state) AS "total_state_uc_received",
+      -- SUM(central_share - total_uc_received) AS "total_central_uc_pending",
+      -- SUM(state_share - total_uc_received_state) AS "total_state_uc_pending",
+      -- SUM(total_central_release) AS "totalCentralShareReleased",
+      -- SUM(total_state_release) AS "totalStateShareReleased"
     
     FROM final
     WHERE TRUE ${statusFilterSql} ${stateNameFilterSql}
@@ -4606,7 +4606,6 @@ const getPmjvkLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
 };
 
 const getNigraniLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
-  console.log("FILTERS: ", filters)
   const page = Math.max(1, parseInt(filters.page, 10) || 1);
   const size = Math.min(100000, Math.max(1, parseInt(filters.size, 10) || 1000));
   const offset = (page - 1) * size;
@@ -4614,6 +4613,7 @@ const getNigraniLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
   const { whereConditions, replacements } = await buildNigraniLegacyRawFilters(filters);
   const uclWhereClause = whereConditions.length > 0 ? ` WHERE ${whereConditions.join(" AND ")} ` : "";
   const cte = buildNigraniLegacyCteSql(uclWhereClause);
+  const statusFilterSql = getNIgraniLegacyStatusCondition(filters.status);
 
   let geoTaggedCondition = '';
   if(filters?.isGeotagged === 'true') {
@@ -4670,6 +4670,7 @@ const getNigraniLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
       AND COALESCE(pud."droppedUnit",0) = 0
       ${geoTaggedCondition}
       ${fieldOfficerAssignedCondition}
+      ${statusFilterSql}
   `;
 
 

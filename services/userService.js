@@ -54,8 +54,12 @@ const buildOfficerRoleIdFilter = async (officer) => {
   return { roleId: { [Op.notIn]: officerRoleIds } };
 };
 
+// const ELIGIBLE_PROJECT_WHERE = {
+//   refStatusId: 1,
+//   [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }],
+// };
+
 const ELIGIBLE_PROJECT_WHERE = {
-  refStatusId: 1,
   [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }],
 };
 
@@ -126,12 +130,25 @@ const getEligibleProjectCountsByGeoIds = async (fieldName, geoIds) => {
 
   where[Op.and] = [...andConditions];
 
+  const include = [
+    {
+      model: db.refStatuses,
+      as:"refStatus",
+      attributes: [],
+      required: true,
+      where: {
+        name: "APPROVED",
+      },
+    },
+  ];
+
   const rows = await db.projects.findAll({
     attributes: [
       fieldName,
       [db.sequelize.fn("COUNT", db.sequelize.col("projects.Id")), "count"],
     ],
     where,
+    include,
     group: [fieldName],
     raw: true,
   });

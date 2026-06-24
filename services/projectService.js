@@ -1004,12 +1004,12 @@ const getProjectList = async (
     await applyRoleBasedListingScope(where, actorId);
   }
 
-  // only show approved projects (upstream fix) - support NULL for local DB
-  andConditions.push(
-    db.sequelize.literal(
-      `("projects"."refStatusId" = 1 OR "projects"."refStatusId" IS NULL)`
-    )
-  );
+  // // only show approved projects (upstream fix) - support NULL for local DB
+  // andConditions.push(
+  //   db.sequelize.literal(
+  //     `("projects"."refStatusId" = 1 OR "projects"."refStatusId" IS NULL)`
+  //   )
+  // );
 
   const baseAndConditions = [...andConditions];
   const listAndConditions = [...baseAndConditions];
@@ -1376,7 +1376,7 @@ const getProjectListByRole = async (
   // only show approved projects (upstream fix) - support NULL for local DB
   andConditions.push(
     db.sequelize.literal(
-      `("projects"."refStatusId" = 1 AND ("projects"."isDeleted" IS NULL or "projects"."isDeleted" = 0))`
+      `(projects"."isDeleted" IS NULL or "projects"."isDeleted" = 0)`
     )
   );
 
@@ -1447,6 +1447,13 @@ const getProjectListByRole = async (
           } : undefined
         },
       ],
+    },
+    {
+      model: db.refStatuses,
+      as: 'refStatus',
+      required: true,
+      where: { name: 'APPROVED' },
+      attributes: []
     },
     {
       model: db.financialYears,
@@ -3705,7 +3712,7 @@ const getEligibleProjectIdsByScope = async ({ stateId, districtId }, transaction
   }
 
   const where = {
-    refStatusId: 1,
+    //refStatusId: 1,
     [Op.and]: andConditions,
   };
 

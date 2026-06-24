@@ -1376,7 +1376,7 @@ const getProjectListByRole = async (
   // only show approved projects (upstream fix) - support NULL for local DB
   andConditions.push(
     db.sequelize.literal(
-      `(projects"."isDeleted" IS NULL or "projects"."isDeleted" = 0)`
+      `("projects"."isDeleted" IS NULL or "projects"."isDeleted" = 0)`
     )
   );
 

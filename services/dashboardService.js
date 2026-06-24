@@ -759,14 +759,21 @@ const appendPmjvkYearFilter = (
   replacements.filterYear = parseInt(String(year), 10);
 };
 
-const PMJVK_APPROVED_REF_STATUS_ID = 1;
+// const PMJVK_APPROVED_REF_STATUS_ID = 1;
+const getPmjvkApprovedRefStatusId = async () => {
+  const refStatus = await db.refStatuses.findOne({
+    where: { name: "APPROVED" },
+    attributes: ["Id"],
+  });
+  return refStatus?.Id;
+}
 const PMJVK_MIN_UNIT_COST_LAKHS = 20;
 const PMJVK_GREATER_THAN_150_CR_COST = 15000; // lakhs (150 crore)
 
 
 
-const getPmjvkApprovedProjectCondition = (alias = "p") =>
-  `${alias}."refStatusId" = ${PMJVK_APPROVED_REF_STATUS_ID}`;
+const getPmjvkApprovedProjectCondition = async (alias = "p") =>
+  `${alias}."refStatusId" = ${await getPmjvkApprovedRefStatusId()}`;
 
 const getPmjvkMsdpUcCertificateJoinSql = (
   projectAlias = "p",
@@ -992,7 +999,7 @@ const appendPmjvkTemporaryBackendFilters = (
   }
 };
 
-const appendPmjvkProjectFilters = (
+const appendPmjvkProjectFilters = async (
   whereConditions,
   replacements,
   filters = {},
@@ -1010,25 +1017,25 @@ const appendPmjvkProjectFilters = (
       { excludePqProjectTypeFilter }
     );
   }
-  whereConditions.push(getPmjvkApprovedProjectCondition(projectAlias));
+  whereConditions.push(await getPmjvkApprovedProjectCondition(projectAlias));
   if (isMsdp !== null && isMsdp !== "all") {
     whereConditions.push(getMsdpCondition(isMsdp, projectAlias));
   }
   appendPmjvkYearFilter(whereConditions, replacements, year, projectAlias);
 };
 
-const buildPmjvkProjectJoinFilter = (filters = {}, projectAlias = "p") => {
+const buildPmjvkProjectJoinFilter = async (filters = {}, projectAlias = "p") => {
   const conditions = [];
   const replacements = {};
-  appendPmjvkProjectFilters(conditions, replacements, filters, projectAlias);
+  await appendPmjvkProjectFilters(conditions, replacements, filters, projectAlias);
   return {
     joinSql: conditions.join(" AND "),
     replacements,
   };
 };
 
-const buildPmjvkAggregatedGeoProjectJoinFilter = (filters = {}, projectAlias = "p") =>
-  buildPmjvkProjectJoinFilter(filters, projectAlias);
+const buildPmjvkAggregatedGeoProjectJoinFilter = async (filters = {}, projectAlias = "p") =>
+  await buildPmjvkProjectJoinFilter(filters, projectAlias);
 
 const getPmjvkMajorInitiativeTypeIdMap = async () => {
   const records = await db.majorInitiativeTypes.findAll({
@@ -1128,7 +1135,7 @@ const collectPmjvkDashboardConditions = async (
     replacements.districtId = districtId;
   }
 
-  appendPmjvkProjectFilters(whereConditions, replacements, filters, "p", {
+  await appendPmjvkProjectFilters(whereConditions, replacements, filters, "p", {
     excludePqProjectTypeFilter:
       forGeoJoin && shouldApplyPmjvkTemporaryBackendFilters(filters),
   });
@@ -1923,6 +1930,7 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
   ) AS exists;
 `);
 
+
 const hasRefStatuses = result[0].exists;
 
 let approvedJoin = '';
@@ -1939,7 +1947,7 @@ if (hasRefStatuses) {
   `;
 } else {
   approvedCondition = `
-    AND p."refStatusId" = ${PMJVK_APPROVED_REF_STATUS_ID}
+    AND p."refStatusId" = ${await getPmjvkApprovedRefStatusId()}
   `;
 }
  const statusUnitExpr = (() => {
@@ -5297,7 +5305,7 @@ const buildPmjvkLegacyActiveFilters = async (filters = {}, projectAlias = "p") =
   const whereConditions = [];
   const replacements = {};
 
-  whereConditions.push(`${projectAlias}."refStatusId" = 1`);
+  whereConditions.push(`${projectAlias}."refStatusId" = ${await getPmjvkApprovedRefStatusId()}`);
   whereConditions.push(`COALESCE(${projectAlias}."isDeleted", 0) = 0`);
 
   if (stateId) {

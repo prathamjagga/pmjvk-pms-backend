@@ -80,7 +80,7 @@ app.listen(PORT, HOST, () => {
     );
   }
   // Pre-warm dashboard cache so first user request is fast
-  // warmDashboardCache().catch(err => console.warn("Cache warm-up failed:", err.message));
+  warmDashboardCache().catch(err => console.warn("Cache warm-up failed:", err.message));
 });
 
 // Matches the filter object shape that getPmjvkQueryFilters() produces from req.query

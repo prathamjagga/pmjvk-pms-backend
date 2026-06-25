@@ -47,18 +47,15 @@ module.exports = (sequelize, DataTypes) => {
                 type: DataTypes.INTEGER,
                 allowNull: false,
                 primaryKey: true,
-                field: "id",
             },
 
             name: {
                 type: DataTypes.STRING(50),
                 allowNull: false,
-                field: "status_name",
             },
 
             label: {
                 type: DataTypes.STRING(50),
-                field: "status_name",
             },
 
             legacyId: {

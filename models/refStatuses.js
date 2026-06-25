@@ -70,7 +70,7 @@ module.exports = (sequelize, DataTypes) => {
         {
             sequelize,
             modelName: "refStatuses",
-            tableName: "ref_status",
+            tableName: "refStatuses",
             timestamps: false,
         }
     );

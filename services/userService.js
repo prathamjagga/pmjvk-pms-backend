@@ -61,6 +61,7 @@ const buildOfficerRoleIdFilter = async (officer) => {
 
 const ELIGIBLE_PROJECT_WHERE = {
   [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }],
+  // refStatusId: 1
 };
 
 const getAssignedProjectCountsByUserId = async (userIds) => {
@@ -100,20 +101,33 @@ const getEligibleProjectCountsByGeoIds = async (fieldName, geoIds) => {
   EXISTS (
     SELECT 1
     FROM "projectUnitDetails" pud
+    LEFT JOIN "pqProjectTypes" ppt
+      ON ppt."Id" = "projects"."pqProjectTypeId"
     WHERE pud."projectId" = "projects"."Id"
-      AND (pud."droppedUnit" IS NULL OR pud."droppedUnit" <= 0)
+      AND (pud."droppedUnit" IS NULL OR pud."droppedUnit" = 0)
       AND (pud."isDeleted" IS NULL OR pud."isDeleted" = 0)
+      AND (
+        (
+          "projects"."isPmjvk" = 1
+          AND ppt."name" <> 'Non Civil works- Bicycle/ furniture/ Equipment/ Training'
+        )
+        OR
+        (
+          "projects"."isPmjvk" = 0
+          AND COALESCE(pud."unitCost",0) >= 20
+          AND ppt."name" NOT IN (
+            'Non Civil works- Bicycle/ furniture/ Equipment/ Training',
+            'HandPump',
+            'IAY',
+            'AWC',
+            'Drinking Water',
+            'Sanitation Projects',
+            'SMART Classroom/ Computer Lab/ Teaching Aid in school'
+          )
+        )
+      )
   )
   `;
-
-  const {
-    getExcludedAssignablePqProjectTypeIds,
-    buildExcludedAssignablePqProjectTypeCondition,
-  } = require("./projectService");
-  const excludedPqProjectTypeIds = await getExcludedAssignablePqProjectTypeIds();
-  const pqProjectTypeCondition = buildExcludedAssignablePqProjectTypeCondition(
-    excludedPqProjectTypeIds
-  );
 
   const where = {
     [fieldName]: { [Op.in]: uniqueIds },
@@ -124,9 +138,6 @@ const getEligibleProjectCountsByGeoIds = async (fieldName, geoIds) => {
     db.sequelize.literal(GEO_TAG_ELIGIBLE_UNIT_EXISTS_SQL),
   ]
 
-  if (pqProjectTypeCondition) {
-    andConditions.push(pqProjectTypeCondition);
-  }
 
   where[Op.and] = [...andConditions];
 

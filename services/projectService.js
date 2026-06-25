@@ -3767,7 +3767,7 @@ const ASSIGNABLE_OFFICER_ROLE_NAMES = [
 
 const CREATE_USER_API_TRIGGER = "create-user-api";
 
-const EXCLUDED_ASSIGNABLE_PQ_PROJECT_TYPE_NAMES = [
+const EXCLUDED_ASSIGNABLE_PQ_PROJECT_TYPE_NAMES_FOR_MSDP = [
                   "Non Civil works- Bicycle/ furniture/ Equipment/ Training",
                   "HandPump",
                   "IAY",
@@ -3777,47 +3777,78 @@ const EXCLUDED_ASSIGNABLE_PQ_PROJECT_TYPE_NAMES = [
                   "SMART Classroom/ Computer Lab/ Teaching Aid in school"
 ];
 
-let excludedAssignablePqProjectTypeIdsPromise = null;
+const EXCLUDED_ASSIGNABLE_PQ_PROJECT_TYPE_NAMES_FOR_PMJVK = [
+  "Non Civil works- Bicycle/ furniture/ Equipment/ Training"
+];
 
-const getExcludedAssignablePqProjectTypeIds = async () => {
-  if (!excludedAssignablePqProjectTypeIdsPromise) {
-    excludedAssignablePqProjectTypeIdsPromise = db.pqProjectTypes
+
+let excludedAssignablePqProjectTypeIdsForMsdpPromise = null;
+let excludedAssignablePqProjectTypeIdsForPmjvkPromise = null;
+
+const getExcludedAssignablePqProjectTypeIdsForMsdp = async () => {
+  if (!excludedAssignablePqProjectTypeIdsForMsdpPromise) {
+    excludedAssignablePqProjectTypeIdsForMsdpPromise = db.pqProjectTypes
       .findAll({
-        where: { name: { [Op.in]: EXCLUDED_ASSIGNABLE_PQ_PROJECT_TYPE_NAMES } },
+        where: { name: { [Op.in]: EXCLUDED_ASSIGNABLE_PQ_PROJECT_TYPE_NAMES_FOR_MSDP } },
         attributes: ["Id"],
         raw: true,
       })
       .then((rows) => rows.map((row) => row.Id));
   }
 
-  return excludedAssignablePqProjectTypeIdsPromise;
+  return excludedAssignablePqProjectTypeIdsForMsdpPromise;
 };
-
-const buildExcludedAssignablePqProjectTypeCondition = (excludedPqProjectTypeIds) => {
-  if (!excludedPqProjectTypeIds?.length) {
-    return null;
+const getExcludedAssignablePqProjectTypeIdsForPmjvk = async () => {
+  if (!excludedAssignablePqProjectTypeIdsForPmjvkPromise) {
+    excludedAssignablePqProjectTypeIdsForPmjvkPromise = db.pqProjectTypes
+      .findAll({
+        where: { name: { [Op.in]: EXCLUDED_ASSIGNABLE_PQ_PROJECT_TYPE_NAMES_FOR_PMJVK } },
+        attributes: ["Id"],
+        raw: true,
+      })
+      .then((rows) => rows.map((row) => row.Id));
   }
 
-  return {
-    [Op.or]: [
-      { pqProjectTypeId: null },
-      { pqProjectTypeId: { [Op.notIn]: excludedPqProjectTypeIds } },
-    ],
-  };
+  return excludedAssignablePqProjectTypeIdsForPmjvkPromise;
 };
+
 
 const getEligibleProjectIdsByScope = async ({ stateId, districtId }, transaction) => {
-  const excludedPqProjectTypeIds = await getExcludedAssignablePqProjectTypeIds();
+  const excludedPqProjectTypeIdsForMsdp = await getExcludedAssignablePqProjectTypeIdsForMsdp();
+  const excludedPqProjectTypeIdsForPmjvk = await getExcludedAssignablePqProjectTypeIdsForPmjvk();
   const andConditions = [
     { [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }] },
+    {
+      [Op.or]: [
+        {
+          [Op.and]: [
+            {
+              isPmjvk: 1,
+              pqProjectTypeId: { [Op.notIn]: excludedPqProjectTypeIdsForPmjvk }
+            }
+          ]
+        },
+        {
+          [Op.and]: [
+            { isPmjvk: 0 },
+            {
+              pqProjectTypeId: { [Op.notIn]: excludedPqProjectTypeIdsForMsdp },
+            },
+            db.sequelize.literal(`
+              EXISTS (
+                SELECT 1 FROM "projectUnitDetails" pud
+                WHERE pud."projectId" = "projects"."Id"
+                  AND pud."unitCost" >= 20
+                  AND (pud."isDeleted" IS NULL OR pud."isDeleted" = 0)
+                  AND (pud."droppedUnit" IS NULL OR pud."droppedUnit" = 0)
+              )
+            `),
+          ],
+        },
+      ]
+    }
   ];
 
-  const pqProjectTypeCondition = buildExcludedAssignablePqProjectTypeCondition(
-    excludedPqProjectTypeIds
-  );
-  if (pqProjectTypeCondition) {
-    andConditions.push(pqProjectTypeCondition);
-  }
 
   const where = {
     //refStatusId: 1,
@@ -5974,7 +6005,5 @@ module.exports = {
   checkProjectsFilled,
   invalidateProjectCache,
   getProjectListByRole,
-  searchProjects,
-  getExcludedAssignablePqProjectTypeIds,
-  buildExcludedAssignablePqProjectTypeCondition,
+  searchProjects
 };

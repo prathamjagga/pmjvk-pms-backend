@@ -1,0 +1,728 @@
+"use strict";
+
+const { Sequelize } = require("sequelize");
+const db = require("../../models");
+const { getPmjvkBaseStatsData, getNigraniBaseStatsData, getStatusAndScale } = require("./baseStats");
+
+const PMJVK_GREATER_THAN_150_CR_COST = 15000; // lakhs (150 crore)
+
+/* ─────────────────────────────────────────────
+   Internal helper: getStatusCounts
+   Used by getDashboard
+───────────────────────────────────────────── */
+const getStatusCounts = async () => {
+  const totalProjects = await db.projects.count();
+  const statusRows = await db.projects.findAll({
+    attributes: [
+      "status",
+      [Sequelize.fn("COUNT", Sequelize.col("Id")), "count"],
+    ],
+    group: ["status"],
+    raw: true,
+  });
+
+  const statusCounts = statusRows.reduce((acc, row) => {
+    acc[row.status || "Unspecified"] = parseInt(row.count, 10) || 0;
+    return acc;
+  }, {});
+
+  const delayedProjects = await db.projects.count({
+    where: {
+      status: "Not Incomplete",
+      expectedCompletionDate: {
+        [db.Sequelize.Op.lt]: db.Sequelize.literal("CURRENT_DATE"),
+      },
+    },
+  });
+
+  statusCounts.delayed = delayedProjects;
+
+  return { totalProjects, statusCounts };
+};
+
+/* ─────────────────────────────────────────────
+   Internal helper: getTopStatesByCompleted
+   Used by getDashboard
+───────────────────────────────────────────── */
+const getTopStatesByCompleted = async () => {
+  const rows = await db.projects.findAll({
+    attributes: [
+      [db.Sequelize.col("district->state.Id"), "stateId"],
+      [db.Sequelize.col("district->state.name"), "stateName"],
+      [db.Sequelize.fn("COUNT", db.Sequelize.col("projects.Id")), "totalProjects"],
+      [
+        db.Sequelize.fn(
+          "SUM",
+          db.Sequelize.literal("CASE WHEN status = 'Completed' THEN 1 ELSE 0 END")
+        ),
+        "completedProjects"
+      ]
+    ],
+    include: [
+      {
+        model: db.districts,
+        as: "district",
+        attributes: [],
+        required: true,
+        include: [
+          {
+            model: db.states,
+            as: "state",
+            attributes: [],
+            required: true
+          }
+        ]
+      }
+    ],
+    group: ["district->state.Id", "district->state.name"],
+    order: [[db.Sequelize.literal('"completedProjects"'), "DESC"]],
+    raw: true
+  });
+
+  return rows.map((row, i) => ({
+    rank: i + 1,
+    stateId: row.stateId,
+    stateName: row.stateName || "Unknown",
+    totalProjects: parseInt(row.totalProjects, 10) || 0,
+    completedProjects: parseInt(row.completedProjects, 10) || 0,
+  }));
+};
+
+/* ─────────────────────────────────────────────
+   Internal helper: getSectorDistribution
+   Used by getDashboard
+───────────────────────────────────────────── */
+const getSectorDistribution = async () => {
+  const totalProjects = await db.projects.count();
+
+  const refStatus = await db.refStatuses.findOne({
+    where: { name: "APPROVED" },
+    attributes: ["Id"],
+  });
+  const refStatusId = refStatus ? refStatus.Id : 1;
+
+  const projects = await db.projects.findAll({
+    attributes: [
+      "Id",
+      [db.Sequelize.col("financialDetails.totalProjectCost"), "totalProjectCost"],
+      [db.Sequelize.col("sector.name"), "sectorName"],
+      [db.Sequelize.col("sector.Id"), "sectorId"]
+    ],
+    include: [
+      {
+        model: db.projectFinancialDetails,
+        as: "financialDetails",
+        attributes: [],
+        required: false
+      },
+      {
+        model: db.sectors,
+        as: "sector",
+        attributes: [],
+        required: false
+      }
+    ],
+    where: {
+      refStatusId,
+      isDeleted: 0
+    },
+    raw: true
+  });
+
+  const allSectors = await db.sectors.findAll({
+    attributes: ["Id", "name"],
+    raw: true,
+  });
+  const sectorIdByName = allSectors.reduce((acc, s) => {
+    acc[s.name.toUpperCase().trim()] = s.Id;
+    return acc;
+  }, {});
+
+  const sectorMap = new Map();
+  for (const p of projects) {
+    const rawKey = (p.sectorName || "").toUpperCase().trim();
+    if (!rawKey) continue;
+
+    let sectorId = p.sectorId || null;
+    let sectorName = p.sectorName;
+
+    if (sectorIdByName[rawKey]) {
+      sectorId = sectorIdByName[rawKey];
+    } else if (rawKey === "ANIMAL HUSBANDRY") {
+      sectorId = sectorIdByName["ANIMAL HUSBANDARY"];
+    }
+
+    if (sectorId) {
+      const found = allSectors.find(s => s.Id === sectorId);
+      if (found) {
+        sectorName = found.name;
+      }
+    }
+
+    if (!sectorMap.has(sectorName)) {
+      sectorMap.set(sectorName, {
+        sectorId,
+        sectorName,
+        count: 0,
+        totalProjectCost: 0
+      });
+    }
+
+    const acc = sectorMap.get(sectorName);
+    acc.count += 1;
+    acc.totalProjectCost += parseFloat(p.totalProjectCost || 0);
+  }
+
+  const sectorRows = Array.from(sectorMap.values());
+  const totalProjectCostAll = sectorRows.reduce(
+    (sum, row) => sum + row.totalProjectCost,
+    0
+  );
+
+  const mapped = sectorRows.map((row) => {
+    const percentage =
+      totalProjects > 0
+        ? Math.round((row.count / totalProjects) * 10000) / 100
+        : 0;
+    const costPercentage =
+      totalProjectCostAll > 0
+        ? Math.round((row.totalProjectCost / totalProjectCostAll) * 10000) / 100
+        : 0;
+    return {
+      sectorId: row.sectorId,
+      name: row.sectorName,
+      count: row.count,
+      percentage,
+      totalProjectCost: row.totalProjectCost,
+      costPercentage,
+    };
+  });
+
+  mapped.sort((a, b) => b.totalProjectCost - a.totalProjectCost);
+  return mapped;
+};
+
+/* ─────────────────────────────────────────────
+   Main Dashboard Functions
+───────────────────────────────────────────── */
+
+const getDashboard = async () => {
+  const [statusData, stateWise, sectorData] = await Promise.all([
+    getStatusCounts(),
+    getTopStatesByCompleted(),
+    getSectorDistribution(),
+  ]);
+
+  return { ...statusData, stateWise, sectorDistribution: sectorData };
+};
+
+const getFinancialSummary = async () => {
+  const [totalProjects, totalProjectCost, totalCentralShare, totalStateShare] =
+    await Promise.all([
+      db.projects.count(),
+      db.projectFinancialDetails.sum("totalProjectCost"),
+      db.projectFinancialDetails.sum("centralSupport"),
+      db.projectFinancialDetails.sum("stateSupport"),
+    ]);
+
+  return {
+    totalProjects: totalProjects || 0,
+    totalProjectCost: totalProjectCost ?? 0,
+    totalCentralShare: totalCentralShare ?? 0,
+    totalStateShare: totalStateShare ?? 0,
+  };
+};
+
+const getProjectTypeStateSummary = async () => {
+  const rows = await db.projects.findAll({
+    attributes: [
+      [db.Sequelize.col("projectType.name"), "projectType"],
+      [db.Sequelize.col("district->state.name"), "state"],
+      [db.Sequelize.fn("COUNT", db.Sequelize.col("projects.Id")), "totalProjects"],
+      [
+        db.Sequelize.fn(
+          "SUM",
+          db.Sequelize.literal("CASE WHEN status IN ('Complete', 'Completed') THEN 1 ELSE 0 END")
+        ),
+        "completed"
+      ],
+      [
+        db.Sequelize.fn(
+          "SUM",
+          db.Sequelize.literal("CASE WHEN status IN ('Complete', 'Completed') THEN 0 ELSE 1 END")
+        ),
+        "ongoing"
+      ],
+      [
+        db.Sequelize.fn("COALESCE", db.Sequelize.fn("SUM", db.Sequelize.col("financialDetails.totalProjectCost")), 0),
+        "amount"
+      ]
+    ],
+    include: [
+      {
+        model: db.projectTypes,
+        as: "projectType",
+        attributes: [],
+        required: true
+      },
+      {
+        model: db.districts,
+        as: "district",
+        attributes: [],
+        required: true,
+        include: [
+          {
+            model: db.states,
+            as: "state",
+            attributes: [],
+            required: true
+          }
+        ]
+      },
+      {
+        model: db.projectFinancialDetails,
+        as: "financialDetails",
+        attributes: [],
+        required: true
+      }
+    ],
+    group: ["projectType.name", "district->state.name"],
+    order: [
+      [db.Sequelize.col("projectType.name"), "ASC"],
+      [db.Sequelize.col("district->state.name"), "ASC"]
+    ],
+    raw: true
+  });
+
+  const grouped = {};
+
+  for (const row of rows) {
+    const projectType = row.projectType;
+    if (!grouped[projectType]) {
+      grouped[projectType] = {
+        total_projects: 0,
+        state_wise_data: [],
+      };
+    }
+
+    const total = parseInt(row.totalProjects, 10) || 0;
+    const completed = parseInt(row.completed, 10) || 0;
+    const ongoing = parseInt(row.ongoing, 10) || 0;
+
+    grouped[projectType].total_projects += total;
+    grouped[projectType].state_wise_data.push({
+      state: row.state,
+      total,
+      completed,
+      ongoing,
+      amount: parseFloat(row.amount) || 0,
+    });
+  }
+
+  return Object.entries(grouped).map(([projectType, data]) => ({
+    [projectType]: data,
+  }));
+};
+
+const getHomepageData = async () => {
+  const [
+    totalProjectsSanctioned,
+    totalDistrictsCovered,
+    statesCoveredRow,
+    totalCentralRelease,
+    totalStateRelease,
+  ] = await Promise.all([
+    db.projects.count({
+      include: [
+        {
+          model: db.projectFinancialDetails,
+          as: "financialDetails",
+          attributes: [],
+          required: true,
+          where: {
+            totalProjectCost: {
+              [Sequelize.Op.ne]: null,
+            },
+          },
+        },
+      ],
+      distinct: true,
+      col: "Id",
+    }),
+    db.projects.count({
+      distinct: true,
+      col: "districtId",
+    }),
+    db.projects.findOne({
+      attributes: [
+        [
+          Sequelize.fn(
+            "COUNT",
+            Sequelize.fn("DISTINCT", Sequelize.col("district.stateId"))
+          ),
+          "totalStatesCovered",
+        ],
+      ],
+      include: [
+        {
+          model: db.districts,
+          as: "district",
+          attributes: [],
+          required: true,
+        },
+      ],
+      raw: true,
+    }),
+    db.projectFinancialDetails.sum("total_central_release"),
+    db.projectFinancialDetails.sum("total_state_release"),
+  ]);
+
+  return {
+    totalProjectsSanctioned: totalProjectsSanctioned || 0,
+    totalBeneficiaries: null,
+    totalDistrictsCovered: totalDistrictsCovered || 0,
+    totalStatesCovered:
+      parseInt(statesCoveredRow?.totalStatesCovered, 10) || 0,
+    totalFundsReleased:
+      (totalCentralRelease ?? 0) + (totalStateRelease ?? 0),
+  };
+};
+
+const getPmjvkLegacyDashboard = async (filters = {}) => {
+  const projects = await getPmjvkBaseStatsData(filters);
+
+  const submittedRows = await db.msdpSubmitedUcCertificatePostSna.findAll({
+    attributes: [
+      "pmjvk_uc_legacy_id",
+      [db.Sequelize.fn("SUM", db.Sequelize.col("total_uc_submitted")), "total_uc_submitted"]
+    ],
+    where: { is_deleted: 0 },
+    group: ["pmjvk_uc_legacy_id"],
+    raw: true
+  });
+  const submittedMap = {};
+  for (const row of submittedRows) {
+    if (row.pmjvk_uc_legacy_id) {
+      submittedMap[row.pmjvk_uc_legacy_id] = parseFloat(row.total_uc_submitted || 0) / 100000.0;
+    }
+  }
+
+  let totalProjects = 0;
+  let totalUnits = 0;
+  let totalGeoTaggedUnits = 0;
+  let totalNonGeoTaggedUnits = 0;
+  let totalDroppedUnits = 0;
+  let infraUnits = 0;
+  let nonInfraUnits = 0;
+  let totalProjectCostSum = 0;
+  let totalInfraProjectCostSum = 0;
+  let totalNonInfraProjectCostSum = 0;
+  let totalCentralSupport = 0;
+  let totalStateSupport = 0;
+  let totalCentralUcReceived = 0;
+  let totalStateUcReceived = 0;
+  let totalCentralRelease = 0;
+  let totalStateRelease = 0;
+  let totalCentralUcSubmitted = 0;
+
+  let wip = 0;
+  let notStarted = 0;
+  let tbd = 0;
+
+  let bdp = 0;
+  let hundredDays = 0;
+  let pmo = 0;
+  let gt150cr = 0;
+
+  for (const p of projects) {
+    const { matchesFilter, statusUnits, scale } = getStatusAndScale(p, filters.status);
+    if (!matchesFilter) continue;
+
+    const nUnits = parseFloat(p.nUnits || 0);
+    const droppedUnits = parseFloat(p.droppedUnits || 0);
+    const effectiveUnits = nUnits - droppedUnits;
+    const completedUnits = parseFloat(p.unitsCompleted || 0);
+    const wipUnits = parseFloat(p.wipUnits || 0);
+    const notStartedUnits = parseFloat(p.notStartedUnits || 0);
+    const tbdUnits = parseFloat(p.tbdUnits || 0);
+
+    const isComplete = (nUnits === (completedUnits + droppedUnits));
+    const physicalStatus = isComplete ? 'Complete' : 'Not Complete';
+
+    totalProjects += effectiveUnits;
+    totalUnits += statusUnits;
+
+    totalGeoTaggedUnits += statusUnits > 0 ? parseFloat(p.geotaggedUnits || 0) : 0;
+    totalNonGeoTaggedUnits += statusUnits > 0 ? parseFloat(p.nonGeotaggedUnits || 0) : 0;
+    totalDroppedUnits += droppedUnits;
+
+    const isBicycle = (p.pqProjectTypeName === 'Non Civil works- Bicycle/ furniture/ Equipment/ Training');
+    if (isBicycle) {
+      nonInfraUnits += statusUnits;
+    } else {
+      infraUnits += statusUnits;
+    }
+
+    const totalCost = parseFloat(p.totalProjectCost || 0);
+    const centralShare = parseFloat(p.centralSupport || 0);
+    const stateShare = parseFloat(p.stateSupport || 0);
+    const ucReceivedCentral = parseFloat(p.totalCentralUcReceived || 0);
+    const ucReceivedState = parseFloat(p.totalStateUcReceived || 0);
+    const centralRel = parseFloat(p.totalCentralRelease || 0);
+    const stateRel = parseFloat(p.totalStateRelease || 0);
+
+    const subUc = submittedMap[p.legacyId] || 0;
+
+    totalProjectCostSum += totalCost * scale;
+    if (isBicycle) {
+      totalNonInfraProjectCostSum += totalCost * scale;
+    } else {
+      totalInfraProjectCostSum += totalCost * scale;
+    }
+
+    totalCentralSupport += centralShare * scale;
+    totalStateSupport += stateShare * scale;
+    totalCentralUcReceived += ucReceivedCentral * scale;
+    totalStateUcReceived += ucReceivedState * scale;
+    totalCentralRelease += centralRel * scale;
+    totalStateRelease += stateRel * scale;
+    totalCentralUcSubmitted += subUc * scale;
+
+    if (physicalStatus === 'Not Complete' && wipUnits > 0) {
+      wip += wipUnits;
+    }
+    if (physicalStatus === 'Not Complete' && wipUnits === 0 && completedUnits === 0 && tbdUnits === 0 && notStartedUnits > 0) {
+      notStarted += notStartedUnits;
+    }
+    if (physicalStatus === 'Not Complete' && wipUnits === 0 && completedUnits === 0 && tbdUnits > 0) {
+      tbd += tbdUnits;
+    }
+
+    const major = p.majorInitiativeType || "";
+    const isBDP = major.includes("2") || (p.majorInitiativeTypeIds && p.majorInitiativeTypeIds.includes("2"));
+    const isHundredDays = major.includes("4") || (p.majorInitiativeTypeIds && p.majorInitiativeTypeIds.includes("4"));
+    const isPMO = major.includes("3") || (p.majorInitiativeTypeIds && p.majorInitiativeTypeIds.includes("3"));
+    const isGt150Cr = totalCost > PMJVK_GREATER_THAN_150_CR_COST;
+
+    if (isBDP) bdp++;
+    if (isHundredDays) hundredDays++;
+    if (isPMO) pmo++;
+    if (isGt150Cr) gt150cr++;
+  }
+
+  const completed = filters.status === 'Completed'
+    ? totalUnits
+    : Math.max(0, totalUnits - wip - notStarted - tbd);
+
+  const totalCentralUcPending = Math.max(0, totalCentralSupport - totalCentralUcReceived);
+  const totalStateUcPending = Math.max(0, totalStateSupport - totalStateUcReceived);
+  const totalCentralUcYetToSubmit = Math.max(0, totalCentralSupport - totalCentralUcSubmitted);
+
+  const central_share_utilization_percentage = totalCentralSupport > 0 ? (totalCentralUcReceived / totalCentralSupport) * 100 : 0;
+  const state_share_utilization_percentage = totalStateSupport > 0 ? (totalStateUcReceived / totalStateSupport) * 100 : 0;
+
+  return {
+    totalProjects,
+    totalUnits,
+    totalGeoTaggedUnits,
+    totalNonGeoTaggedUnits,
+    totalDroppedUnits,
+    infraUnits,
+    nonInfraUnits,
+    totalProjectCostSum,
+    totalInfraProjectCostSum,
+    totalNonInfraProjectCostSum,
+    totalProjectCost: totalProjectCostSum,
+    totalProjectCostForUnits: totalProjectCostSum,
+    totalInfraProjectCostSumForUnits: totalInfraProjectCostSum,
+    totalNonInfraProjectCostSumForUnits: totalNonInfraProjectCostSum,
+    totalCentralSupport,
+    totalCentralSupportForUnits: totalCentralSupport,
+    totalStateSupport,
+    totalStateSupportForUnits: totalStateSupport,
+    total_central_uc_received: totalCentralUcReceived,
+    total_state_uc_received: totalStateUcReceived,
+    total_central_uc_pending: totalCentralUcPending,
+    total_state_uc_pending: totalStateUcPending,
+    total_central_uc_submitted: totalCentralUcSubmitted,
+    total_state_uc_submitted: 0,
+    total_central_uc_yet_to_submit: totalCentralUcYetToSubmit,
+    total_state_uc_yet_to_submit: totalStateSupport,
+    total_uc_submitted: totalCentralUcSubmitted,
+    total_uc_yet_to_submit: totalCentralUcYetToSubmit,
+    yet_to_submit: totalCentralUcYetToSubmit,
+    uc_submitted: totalCentralUcSubmitted,
+    uc_pending: totalCentralUcPending,
+    totalCentralShareReleased: totalCentralRelease,
+    totalStateShareReleased: totalStateRelease,
+    central_share_utilization_percentage,
+    state_share_utilization_percentage,
+    statusCounts: {
+      totalProjects: totalUnits,
+      totalGeoTaggedUnits,
+      totalNonGeoTaggedUnits,
+      Completed: !filters.status || filters.status === 'Completed' ? completed : 0,
+      WIP: !filters.status || filters.status === 'WIP' ? wip : 0,
+      "Not Started": !filters.status || filters.status === 'Not Started' ? notStarted : 0,
+      TBD: !filters.status || filters.status === 'TBD' ? tbd : 0,
+      Overdue: 0,
+    },
+    specialStatusCounts: {
+      totalProjects: totalUnits,
+      totalGeoTaggedUnits,
+      totalNonGeoTaggedUnits,
+      BDP: bdp,
+      "100 Days": hundredDays,
+      "PMO Monitored": pmo,
+      "Greater than 150cr": gt150cr,
+    }
+  };
+};
+
+const getNigraniLegacyDashboard = async (filters = {}) => {
+  const projects = await getNigraniBaseStatsData(filters);
+
+  let totalProjects = 0;
+  let totalUnits = 0;
+  let completed = 0;
+  let wip = 0;
+  let notStarted = 0;
+  let totalGeoTaggedUnits = 0;
+  let totalNonGeoTaggedUnits = 0;
+  let totalDroppedUnits = 0;
+  let infraUnits = 0;
+  let nonInfraUnits = 0;
+  let totalProjectCostSum = 0;
+  let totalCentralSupport = 0;
+  let totalStateSupport = 0;
+  let totalCentralUcReceived = 0;
+  let totalStateUcReceived = 0;
+  let totalCentralRelease = 0;
+  let totalStateRelease = 0;
+
+  for (const p of projects) {
+    const totalNigUnits = parseInt(p.totalNigraniUnits || 0, 10);
+    totalProjects += totalNigUnits;
+    totalUnits += totalNigUnits;
+    completed += parseInt(p.completedNigraniUnits || 0, 10);
+    wip += parseInt(p.wipNigraniUnits || 0, 10);
+    notStarted += parseInt(p.notStartedNigraniUnits || 0, 10);
+    totalGeoTaggedUnits += parseInt(p.geotaggedUnits || 0, 10);
+    totalNonGeoTaggedUnits += parseInt(p.nonGeotaggedUnits || 0, 10);
+    totalDroppedUnits += parseInt(p.droppedUnits || 0, 10);
+
+    const nUnits = parseFloat(p.nUnits || 0);
+    const droppedUnits = parseFloat(p.droppedUnits || 0);
+    const isBicycle = (p.pqProjectTypeName === 'Non Civil works- Bicycle/ furniture/ Equipment/ Training');
+    if (isBicycle) {
+      nonInfraUnits += (nUnits - droppedUnits);
+    } else {
+      infraUnits += (nUnits - droppedUnits);
+    }
+
+    totalProjectCostSum += parseFloat(p.totalProjectCost || 0);
+    totalCentralSupport += parseFloat(p.centralSupport || 0);
+    totalStateSupport += parseFloat(p.stateSupport || 0);
+    totalCentralUcReceived += parseFloat(p.totalCentralUcReceived || 0);
+    totalStateUcReceived += parseFloat(p.totalStateUcReceived || 0);
+    totalCentralRelease += parseFloat(p.totalCentralRelease || 0);
+    totalStateRelease += parseFloat(p.totalStateRelease || 0);
+  }
+
+  const totalCentralUcPending = Math.max(0, totalCentralSupport - totalCentralUcReceived);
+  const totalStateUcPending = Math.max(0, totalStateSupport - totalStateUcReceived);
+  const totalCentralUcYetToSubmit = Math.max(0, totalCentralSupport);
+
+  const central_share_utilization_percentage = totalCentralSupport > 0 ? (totalCentralUcReceived / totalCentralSupport) * 100 : 0;
+  const state_share_utilization_percentage = totalStateSupport > 0 ? (totalStateUcReceived / totalStateSupport) * 100 : 0;
+
+  return {
+    totalProjects,
+    totalUnits,
+    totalGeoTaggedUnits,
+    totalNonGeoTaggedUnits,
+    totalDroppedUnits,
+    infraUnits,
+    nonInfraUnits,
+    totalProjectCostSum,
+    totalProjectCost: totalProjectCostSum,
+    totalProjectCostForUnits: totalProjectCostSum,
+    totalInfraProjectCostSumForUnits: totalProjectCostSum,
+    totalNonInfraProjectCostSumForUnits: 0,
+    totalCentralSupport,
+    totalCentralSupportForUnits: totalCentralSupport,
+    totalStateSupport,
+    totalStateSupportForUnits: totalStateSupport,
+    total_central_uc_received: totalCentralUcReceived,
+    total_state_uc_received: totalStateUcReceived,
+    total_central_uc_pending: totalCentralUcPending,
+    total_state_uc_pending: totalStateUcPending,
+    total_central_uc_submitted: 0,
+    total_state_uc_submitted: 0,
+    total_central_uc_yet_to_submit: totalCentralUcYetToSubmit,
+    total_state_uc_yet_to_submit: totalStateSupport,
+    total_uc_submitted: 0,
+    total_uc_yet_to_submit: totalCentralUcYetToSubmit,
+    yet_to_submit: totalCentralUcYetToSubmit,
+    uc_submitted: 0,
+    uc_pending: totalCentralUcPending,
+    totalCentralShareReleased: totalCentralRelease,
+    totalStateShareReleased: totalStateRelease,
+    central_share_utilization_percentage,
+    state_share_utilization_percentage,
+    statusCounts: {
+      totalProjects: totalUnits,
+      totalGeoTaggedUnits,
+      totalNonGeoTaggedUnits,
+      Completed: completed,
+      WIP: wip,
+      "Not Started": notStarted,
+      TBD: 0,
+      Overdue: 0,
+    },
+    specialStatusCounts: {
+      totalProjects: totalUnits,
+      totalGeoTaggedUnits,
+      totalNonGeoTaggedUnits,
+      BDP: 0,
+      "100 Days": 0,
+      "PMO Monitored": 0,
+      "Greater than 150cr": 0,
+    }
+  };
+};
+
+const getPmjvkLegacyDashboardHeaderData = async (filters = {}) => {
+  const data = await getPmjvkLegacyDashboard(filters);
+  return {
+    numberOfAspirationalBlocks: 0,
+    numberOfCompletedProjects: Number(data.statusCounts?.Completed || 0),
+    totalProjects: Number(data.totalProjects || 0),
+    totalGeoTaggedUnits: Number(data.totalGeoTaggedUnits || 0),
+    totalNonGeoTaggedUnits: Number(data.totalNonGeoTaggedUnits || 0),
+    totalBeneficiaries: 0,
+  };
+};
+
+const getNigraniLegacyDashboardHeaderData = async (filters = {}) => {
+  const data = await getNigraniLegacyDashboard(filters);
+  return {
+    numberOfAspirationalBlocks: 0,
+    numberOfCompletedProjects: Number(data.statusCounts?.Completed || 0),
+    totalProjects: Number(data.totalProjects || 0),
+    totalGeoTaggedUnits: Number(data.totalGeoTaggedUnits || 0),
+    totalNonGeoTaggedUnits: Number(data.totalNonGeoTaggedUnits || 0),
+    totalBeneficiaries: 0,
+  };
+};
+
+module.exports = {
+  getDashboard,
+  getFinancialSummary,
+  getProjectTypeStateSummary,
+  getHomepageData,
+  getPmjvkLegacyDashboard,
+  getNigraniLegacyDashboard,
+  getPmjvkLegacyDashboardHeaderData,
+  getNigraniLegacyDashboardHeaderData
+};

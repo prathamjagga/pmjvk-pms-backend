@@ -1,6 +1,5 @@
 "use strict";
 const { Model } = require("sequelize");
-const utils = require("../utils/generateUniqueId");
 
 module.exports = (sequelize, DataTypes) => {
     class refStatuses extends Model {
@@ -12,10 +11,10 @@ module.exports = (sequelize, DataTypes) => {
     refStatuses.init(
         {
             Id: {
-                type: DataTypes.STRING(15),
+                type: DataTypes.INTEGER,
                 allowNull: false,
-                defaultValue: () => utils.genrateUUI(),
                 primaryKey: true,
+                field: "id",
             },
 
             name: {
@@ -30,12 +29,14 @@ module.exports = (sequelize, DataTypes) => {
             legacyId: {
                 type: DataTypes.INTEGER,
                 allowNull: false,
+                field: "id",
             },
         },
         {
             sequelize,
             modelName: "refStatuses",
-            tableName: "refStatuses",
+            tableName: "ref_status",
+            timestamps: false,
         }
     );
 

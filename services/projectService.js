@@ -3768,9 +3768,13 @@ const ASSIGNABLE_OFFICER_ROLE_NAMES = [
 const CREATE_USER_API_TRIGGER = "create-user-api";
 
 const EXCLUDED_ASSIGNABLE_PQ_PROJECT_TYPE_NAMES = [
-  "HandPump",
-  "IAY",
-  "Non Civil works- Bicycle/ furniture/ Equipment/ Training",
+                  "Non Civil works- Bicycle/ furniture/ Equipment/ Training",
+                  "HandPump",
+                  "IAY",
+                  "AWC",
+                  "Drinking Water",
+                  "Sanitation Projects",
+                  "SMART Classroom/ Computer Lab/ Teaching Aid in school"
 ];
 
 let excludedAssignablePqProjectTypeIdsPromise = null;

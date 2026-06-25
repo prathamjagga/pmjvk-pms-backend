@@ -48,7 +48,7 @@ sequelize.authenticate()
   .catch(err => {
     console.error('DB connection failed:', err.message);
   });
-// Global hook to normalize refStatuses queries (mapping uppercase 'APPROVED' -> 'Approved' etc.)
+// Global hook to normalize refStatuses queries (mapping any casing to uppercase 'APPROVED' etc. matching new DB)
 const normalizeRefStatusesQueries = (options) => {
   if (!options) return;
 
@@ -64,12 +64,7 @@ const normalizeRefStatusesQueries = (options) => {
 
     if (whereObj.name !== undefined) {
       if (typeof whereObj.name === 'string') {
-        const val = whereObj.name.toUpperCase();
-        if (val === 'APPROVED') whereObj.name = 'Approved';
-        else if (val === 'DRAFT') whereObj.name = 'Draft';
-        else if (val === 'CLOSED') whereObj.name = 'Closed';
-        else if (val === 'SUBMITTED') whereObj.name = 'Submitted';
-        else if (val === 'REJECTED') whereObj.name = 'Rejected';
+        whereObj.name = whereObj.name.toUpperCase();
       }
     }
 

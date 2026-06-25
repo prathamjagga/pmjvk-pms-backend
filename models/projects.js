@@ -194,9 +194,9 @@ module.exports = (sequelize, DataTypes) => {
       whetherNewProject: DataTypes.INTEGER,
       blockUrban: DataTypes.INTEGER,
       whetherLandAvailable: DataTypes.INTEGER,
-      refStatusId: DataTypes.INTEGER,
-      refStatusIdState: DataTypes.INTEGER,
-      refStatusIdAdmin: DataTypes.INTEGER,
+      refStatusId: DataTypes.STRING(15),
+      refStatusIdState: DataTypes.STRING(15),
+      refStatusIdAdmin: DataTypes.STRING(15),
 
       // JSON data
       monthlyProgressJson: DataTypes.JSON,
@@ -238,7 +238,7 @@ module.exports = (sequelize, DataTypes) => {
       returnRemarks: DataTypes.TEXT,
       ministryRecommendation: DataTypes.TEXT,
       approvalDate: DataTypes.DATE,
-      refStatusIdProject: DataTypes.INTEGER,
+      refStatusIdProject: DataTypes.STRING(15),
       priority: DataTypes.TEXT,
       stateRemarks: DataTypes.TEXT,
       stateDeptRemarks: DataTypes.TEXT,

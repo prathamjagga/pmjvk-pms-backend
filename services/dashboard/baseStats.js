@@ -79,7 +79,17 @@ const getPmjvkBaseStatsData = async (filters = {}, options = {}) => {
       [db.Sequelize.fn("SUM", db.Sequelize.col("unitDetails.droppedUnit")), "droppedUnits"],
       [db.Sequelize.fn("SUM", db.Sequelize.literal('CASE WHEN "unitDetails".lat IS NOT NULL AND "unitDetails".lng IS NOT NULL AND COALESCE("unitDetails"."droppedUnit", 0) = 0 THEN 1 ELSE 0 END')), "geotaggedUnits"],
       [db.Sequelize.fn("SUM", db.Sequelize.literal('CASE WHEN ("unitDetails".lat IS NULL OR "unitDetails".lng IS NULL) AND COALESCE("unitDetails"."droppedUnit", 0) = 0 THEN 1 ELSE 0 END')), "nonGeotaggedUnits"],
-      [db.Sequelize.fn("SUM", db.Sequelize.literal('CASE WHEN "unitDetails->userProjects->user->role"."name" = \'Field Officer\' THEN 1 ELSE 0 END')), "fieldOfficerAssigned"]
+      [db.Sequelize.fn("SUM", db.Sequelize.literal(`
+        CASE WHEN EXISTS (
+          SELECT 1
+          FROM "userProjects" AS up
+          INNER JOIN "users" AS u ON u."Id" = up."userId"
+          INNER JOIN "roles" AS r ON r."Id" = u."roleId"
+          WHERE up."projectId" = "unitDetails"."Id"
+            AND r."name" = 'Field Officer'
+            AND up."isActive" = true
+        ) THEN 1 ELSE 0 END
+      `)), "fieldOfficerAssigned"]
     ],
     include: [
       {
@@ -111,31 +121,7 @@ const getPmjvkBaseStatsData = async (filters = {}, options = {}) => {
         as: "unitDetails",
         attributes: [],
         required: false,
-        where: { isDeleted: 0 },
-        include: [
-          {
-            model: db.userProjects,
-            as: "userProjects",
-            attributes: [],
-            required: false,
-            include: [
-              {
-                model: db.users,
-                as: "user",
-                attributes: [],
-                required: false,
-                include: [
-                  {
-                    model: db.roles,
-                    as: "role",
-                    attributes: [],
-                    required: false
-                  }
-                ]
-              }
-            ]
-          }
-        ]
+        where: { isDeleted: 0 }
       }
     ],
     where: projectWhere,
@@ -155,6 +141,7 @@ const getPmjvkBaseStatsData = async (filters = {}, options = {}) => {
 
 const getNigraniBaseStatsData = async (filters = {}) => {
   const projectWhere = await buildPmjvkOrmFilters(filters);
+
 
   const projects = await db.projects.findAll({
     attributes: [
@@ -187,12 +174,22 @@ const getNigraniBaseStatsData = async (filters = {}) => {
       [db.Sequelize.fn("SUM", db.Sequelize.literal('CASE WHEN "unitDetails".lat IS NOT NULL AND "unitDetails".lng IS NOT NULL THEN 1 ELSE 0 END')), "geotaggedUnits"],
       [db.Sequelize.fn("SUM", db.Sequelize.literal('CASE WHEN "unitDetails".lat IS NULL OR "unitDetails".lng IS NULL THEN 1 ELSE 0 END')), "nonGeotaggedUnits"],
       [db.Sequelize.fn("SUM", db.Sequelize.col("unitDetails.droppedUnit")), "droppedUnits"],
-      [db.Sequelize.fn("SUM", db.Sequelize.literal('CASE WHEN COALESCE("unitDetails"."noOfUnitsCompleted", 0) + COALESCE("unitDetails"."noOfUnitsCompletedNotFunctional", 0) + COALESCE("unitDetails"."noOfUnitsFunctional", 0) > 0 THEN 1 ELSE 0 END')), "completedNigraniUnits"],
+      [db.Sequelize.fn("SUM", db.Sequelize.literal('CASE WHEN COALESCE("unitDetails"."noOfUnitsCompleted", 0) > 0 THEN 1 ELSE 0 END')), "completedNigraniUnits"],
       [db.Sequelize.fn("SUM", db.Sequelize.literal('CASE WHEN COALESCE("unitDetails"."noOfUnitsWorkInProgress", 0) > 0 THEN 1 ELSE 0 END')), "wipNigraniUnits"],
       [db.Sequelize.fn("SUM", db.Sequelize.literal('CASE WHEN COALESCE("unitDetails"."noOfUnitsNotStarted", 0) > 0 THEN 1 ELSE 0 END')), "notStartedNigraniUnits"],
       [db.Sequelize.fn("COUNT", db.Sequelize.col("unitDetails.Id")), "totalNigraniUnits"],
       [db.Sequelize.fn("SUM", db.Sequelize.literal('COALESCE("unitDetails"."noOfUnitsCompleted", 0) + COALESCE("unitDetails"."noOfUnitsCompletedNotFunctional", 0) + COALESCE("unitDetails"."noOfUnitsFunctional", 0)')), "unitsCompleted"],
-      [db.Sequelize.fn("SUM", db.Sequelize.literal('CASE WHEN "unitDetails->userProjects->user->role"."name" = \'Field Officer\' THEN 1 ELSE 0 END')), "fieldOfficerAssigned"]
+      [db.Sequelize.fn("SUM", db.Sequelize.literal(`
+        CASE WHEN EXISTS (
+          SELECT 1
+          FROM "userProjects" AS up
+          INNER JOIN "users" AS u ON u."Id" = up."userId"
+          INNER JOIN "roles" AS r ON r."Id" = u."roleId"
+          WHERE up."projectId" = "unitDetails"."Id"
+            AND r."name" = 'Field Officer'
+            AND up."isActive" = true
+        ) THEN 1 ELSE 0 END
+      `)), "fieldOfficerAssigned"]
     ],
     include: [
       {
@@ -227,32 +224,7 @@ const getNigraniBaseStatsData = async (filters = {}) => {
         where: {
           isDeleted: 0,
           droppedUnit: 0,
-          unitCost: { [db.Sequelize.Op.gt]: 20 }
-        },
-        include: [
-          {
-            model: db.userProjects,
-            as: "userProjects",
-            attributes: [],
-            required: false,
-            include: [
-              {
-                model: db.users,
-                as: "user",
-                attributes: [],
-                required: false,
-                include: [
-                  {
-                    model: db.roles,
-                    as: "role",
-                    attributes: [],
-                    required: false
-                  }
-                ]
-              }
-            ]
-          }
-        ]
+        }
       }
     ],
     where: projectWhere,
@@ -263,6 +235,21 @@ const getNigraniBaseStatsData = async (filters = {}) => {
       "sector.Id",
       "approvalFinancialYear.Id"
     ],
+    having: db.Sequelize.literal(`
+      (
+        ("approvalFinancialYear"."startYear" > 2017 AND "pqProjectType"."name" <> 'Non Civil works- Bicycle/ furniture/ Equipment/ Training')
+        OR
+        (
+          COALESCE("approvalFinancialYear"."startYear", 0) <= 2017
+          AND "pqProjectType"."name" NOT IN (
+            'IAY', 'AWC', 'HandPump', 'Drinking Water', 'Sanitation Projects',
+            'Non Civil works- Bicycle/ furniture/ Equipment/ Training',
+            'SMART Classroom/ Computer Lab/ Teaching Aid in school'
+          )
+          AND MIN("unitDetails"."unitCost") > 20
+        )
+      )
+    `),
     subQuery: false,
     raw: true
   });

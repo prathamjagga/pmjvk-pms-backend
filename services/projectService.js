@@ -796,6 +796,7 @@ const getProjectUnitStatsByProjectId = async (projectIds) => {
         projectId: { [Op.in]: projectIds },
         lat: { [Op.ne]: null },
         lng: { [Op.ne]: null },
+        ...ACTIVE_UNIT_DETAIL_WHERE
       },
       group: ["projectId"],
       raw: true,

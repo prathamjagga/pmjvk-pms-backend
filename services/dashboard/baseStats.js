@@ -1,7 +1,7 @@
 "use strict";
 
 const db = require("../../models");
-const { buildPmjvkOrmFilters } = require("./filterUtils");
+const { buildPmjvkOrmFilters, getApprovedRefStatusInclude } = require("./filterUtils");
 
 const getPmjvkBaseStatsData = async (filters = {}, options = {}) => {
   const projectWhere = await buildPmjvkOrmFilters(filters);
@@ -92,6 +92,7 @@ const getPmjvkBaseStatsData = async (filters = {}, options = {}) => {
       `)), "fieldOfficerAssigned"]
     ],
     include: [
+      getApprovedRefStatusInclude(),
       {
         model: db.projectFinancialDetails,
         as: "financialDetails",
@@ -127,6 +128,7 @@ const getPmjvkBaseStatsData = async (filters = {}, options = {}) => {
     where: projectWhere,
     group: [
       "projects.Id",
+      "refStatus.Id",
       "financialDetails.Id",
       "pqProjectType.Id",
       "sector.Id",
@@ -192,6 +194,7 @@ const getNigraniBaseStatsData = async (filters = {}) => {
       `)), "fieldOfficerAssigned"]
     ],
     include: [
+      getApprovedRefStatusInclude(),
       {
         model: db.projectFinancialDetails,
         as: "financialDetails",
@@ -230,6 +233,7 @@ const getNigraniBaseStatsData = async (filters = {}) => {
     where: projectWhere,
     group: [
       "projects.Id",
+      "refStatus.Id",
       "financialDetails.Id",
       "pqProjectType.Id",
       "sector.Id",

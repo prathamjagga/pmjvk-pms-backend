@@ -3,6 +3,7 @@
 const { Sequelize } = require("sequelize");
 const db = require("../../models");
 const { getPmjvkBaseStatsData, getNigraniBaseStatsData, getStatusAndScale } = require("./baseStats");
+const { getApprovedRefStatusInclude } = require("./filterUtils");
 
 const PMJVK_GREATER_THAN_150_CR_COST = 15000; // lakhs (150 crore)
 
@@ -95,12 +96,6 @@ const getTopStatesByCompleted = async () => {
 const getSectorDistribution = async () => {
   const totalProjects = await db.projects.count();
 
-  const refStatus = await db.refStatuses.findOne({
-    where: { name: "APPROVED" },
-    attributes: ["Id"],
-  });
-  const refStatusId = refStatus ? refStatus.Id : 1;
-
   const projects = await db.projects.findAll({
     attributes: [
       "Id",
@@ -109,6 +104,7 @@ const getSectorDistribution = async () => {
       [db.Sequelize.col("sector.Id"), "sectorId"]
     ],
     include: [
+      getApprovedRefStatusInclude(),
       {
         model: db.projectFinancialDetails,
         as: "financialDetails",
@@ -123,7 +119,6 @@ const getSectorDistribution = async () => {
       }
     ],
     where: {
-      refStatusId,
       isDeleted: 0
     },
     raw: true

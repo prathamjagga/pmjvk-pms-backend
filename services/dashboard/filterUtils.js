@@ -76,14 +76,8 @@ const getSimilarDistrictIds = async (districtId) => {
 
 const buildPmjvkOrmFilters = async (filters = {}) => {
   const { stateId, districtId, year, yearUpTo, yearFrom } = filters;
-  const refStatus = await db.refStatuses.findOne({
-    where: { name: "APPROVED" },
-    attributes: ["Id"],
-  });
-  const refStatusId = refStatus ? refStatus.Id : 1;
 
   const projectWhere = {
-    refStatusId,
     isDeleted: 0
   };
 
@@ -154,6 +148,14 @@ const buildPmjvkOrmFilters = async (filters = {}) => {
   return projectWhere;
 };
 
+const getApprovedRefStatusInclude = () => ({
+  model: db.refStatuses,
+  as: "refStatus",
+  attributes: [],
+  required: true,
+  where: { name: "APPROVED" },
+});
+
 const addLegacyYearFilter = (filters, isMsdp) => {
   if (isMsdp === true) return { ...filters, yearUpTo: "2017-18", yearFrom: undefined };
   if (isMsdp === false) return { ...filters, yearFrom: "2018-19", yearUpTo: undefined };
@@ -169,5 +171,6 @@ module.exports = {
   getSimilarStateIds,
   getSimilarDistrictIds,
   buildPmjvkOrmFilters,
-  addLegacyYearFilter
+  addLegacyYearFilter,
+  getApprovedRefStatusInclude,
 };

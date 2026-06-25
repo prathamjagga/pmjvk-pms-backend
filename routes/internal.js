@@ -613,6 +613,21 @@ router.get("/states", verifyServiceKey, async (req, res) => {
   }
 });
 
+// Route: GET /api/internal/districts
+// Fetches all districts (used by FMS for SPARSH dashboard filters)
+router.get("/districts", verifyServiceKey, async (req, res) => {
+  try {
+    const districts = await db.districts.findAll({ attributes: ["Id", "name", "stateId"] });
+    return res.status(200).json({ status: "success", data: districts });
+  } catch (error) {
+    console.error("Internal API /districts Error:", error.message);
+    return res.status(500).json({
+      status: "error",
+      message: "Internal server error during districts fetch",
+    });
+  }
+});
+
 // Route: POST /api/internal/cache/invalidate
 // Clears dashboard and project caches after direct DB updates or bulk imports
 router.post("/cache/invalidate", verifyServiceKey, async (req, res) => {

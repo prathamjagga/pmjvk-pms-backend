@@ -1402,6 +1402,13 @@ const getProjectListByRole = async (
       `("projects"."isDeleted" IS NULL or "projects"."isDeleted" = 0)`
     )
   );
+  andConditions.push(
+  db.sequelize.literal(`
+    "projects"."projectName" IS NOT NULL
+    AND TRIM("projects"."projectName") <> ''
+    AND "projects"."typeString" <> 'central%'
+  `)
+);
 
   if (shouldOnlyIncludeGeoTagEligibleProjects) {
   andConditions.push(

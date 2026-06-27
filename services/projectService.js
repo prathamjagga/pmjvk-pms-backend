@@ -1406,7 +1406,7 @@ const getProjectListByRole = async (
   db.sequelize.literal(`
     "projects"."projectName" IS NOT NULL
     AND TRIM("projects"."projectName") <> ''
-    AND "projects"."typeString" <> 'central%'
+    AND "projects"."typeString" NOT LIKE 'central%'
   `)
 );
 

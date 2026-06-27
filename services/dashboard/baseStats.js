@@ -163,22 +163,20 @@ const getPmjvkBaseStatsData = async (filters = {}, options = {}) => {
     (
       "projects"."projectName" IS NOT NULL
       AND TRIM("projects"."projectName") <> ''
-      AND "projects"."typeString" <> 'central'
+      AND "projects"."typeString" NOT LIKE 'central%'
       AND
       (
         (
           "projects"."isPmjvk" = 1
           AND (
-            "pqProjectType"."name" IS NULL
-            OR "pqProjectType"."name" <> 'Non Civil works- Bicycle/ furniture/ Equipment/ Training'
+             "pqProjectType"."name" <> 'Non Civil works- Bicycle/ furniture/ Equipment/ Training'
           )
         )
         OR
         (
           "projects"."isPmjvk" = 0
           AND (
-            "pqProjectType"."name" IS NULL
-            OR "pqProjectType"."name" NOT IN (
+             "pqProjectType"."name" NOT IN (
               'IAY',
               'AWC',
               'HandPump',

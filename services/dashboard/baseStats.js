@@ -52,7 +52,6 @@ const getPmjvkBaseStatsData = async (filters = {}, options = {}) => {
           pqProjectTypeId: {
             [db.Sequelize.Op.notIn]: msdpExcludedIds
           },
-          unit_cost: { [db.Sequelize.Op.gt]: 20 }
         }
       ]
     });
@@ -160,31 +159,41 @@ const getPmjvkBaseStatsData = async (filters = {}, options = {}) => {
     ],
     // ✅ HAVING only for geotagged breakdown, none for original
     ...(options.isGeotaggedBreakdown ? {
-      having: db.Sequelize.literal(`
+  having: db.Sequelize.literal(`
+    (
+      "projects"."projectName" IS NOT NULL
+      AND TRIM("projects"."projectName") <> ''
+      AND "projects"."typeString" <> 'central'
+      AND
+      (
         (
-          (
-            "projects"."isPmjvk" = 1
-            AND (
-              "pqProjectType"."name" IS NULL
-              OR "pqProjectType"."name" <> 'Non Civil works- Bicycle/ furniture/ Equipment/ Training'
-            )
-          )
-          OR
-          (
-            "projects"."isPmjvk" = 0
-            AND (
-              "pqProjectType"."name" IS NULL
-              OR "pqProjectType"."name" NOT IN (
-                'IAY', 'AWC', 'HandPump', 'Drinking Water', 'Sanitation Projects',
-                'Non Civil works- Bicycle/ furniture/ Equipment/ Training',
-                'SMART Classroom/ Computer Lab/ Teaching Aid in school'
-              )
-            )
-            AND MIN("unitDetails"."unitCost") > 20
+          "projects"."isPmjvk" = 1
+          AND (
+            "pqProjectType"."name" IS NULL
+            OR "pqProjectType"."name" <> 'Non Civil works- Bicycle/ furniture/ Equipment/ Training'
           )
         )
-      `)
-    } : {}),
+        OR
+        (
+          "projects"."isPmjvk" = 0
+          AND (
+            "pqProjectType"."name" IS NULL
+            OR "pqProjectType"."name" NOT IN (
+              'IAY',
+              'AWC',
+              'HandPump',
+              'Drinking Water',
+              'Sanitation Projects',
+              'Non Civil works- Bicycle/ furniture/ Equipment/ Training',
+              'SMART Classroom/ Computer Lab/ Teaching Aid in school'
+            )
+          )
+          AND MIN("unitDetails"."unitCost") > 20
+        )
+      )
+    )
+  `)
+} : {}),
     subQuery: false,
     raw: true,
   });

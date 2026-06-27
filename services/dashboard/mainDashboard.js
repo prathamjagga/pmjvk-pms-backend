@@ -433,8 +433,8 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
     const { matchesFilter, statusUnits, scale } = getStatusAndScale(p, filters.status);
     if (!matchesFilter) continue;
 
-    const nUnits = parseFloat(p.nUnits || 0);
-    const droppedUnits = parseFloat(p.droppedUnits || 0);
+   const nUnits = parseFloat(p.nUnits || 0);
+    const droppedUnits = parseFloat(p.droppedUnitsNumber || 0); // ← from projects table
     const effectiveUnits = nUnits - droppedUnits;
     const completedUnits = parseFloat(p.unitsCompleted || 0);
     const wipUnits = parseFloat(p.wipUnits || 0);

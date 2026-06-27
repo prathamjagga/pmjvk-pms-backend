@@ -42,6 +42,10 @@ const mapAttachmentInstance = (att) => {
 ───────────────────────────────────────────── */
 const aggregateGeotaggedBreakdown = async (projects, allEntities, isDistrict = false) => {
   const entityMap = new Map();
+  const entityById = new Map();
+  for (const e of allEntities) {
+    entityById.set(e.Id, e);
+  }
 
   for (const p of projects) {
     const total = parseFloat(p.nUnits || 0) - parseFloat(p.droppedUnits || 0);
@@ -49,15 +53,13 @@ const aggregateGeotaggedBreakdown = async (projects, allEntities, isDistrict = f
     const fieldOfficerAssigned = parseFloat(p.fieldOfficerAssigned || 0);
 
     const resolvedId = isDistrict ? p.districtId : p.stateId;
-    const resolvedName = isDistrict ? (p.districtName || "Unknown") : (p.stateName || "Unknown");
 
-    if (resolvedName) {
-      const cleanName = resolvedName.toUpperCase().trim();
-      const found = allEntities.find(e => e.name.toUpperCase().trim() === cleanName);
-      const entityId = found?.Id || resolvedId || null;
-      const entityName = found?.name || resolvedName;
+    const found = entityById.get(resolvedId);
+    const entityId = found?.Id || resolvedId || null;
+    const entityName = found?.name || null;
 
-      const key = entityId || `UNKNOWN_${cleanName}`;
+     if (!entityId) continue;
+      const key = entityId;
       if (!entityMap.has(key)) {
         entityMap.set(key, {
           id: entityId,
@@ -72,7 +74,6 @@ const aggregateGeotaggedBreakdown = async (projects, allEntities, isDistrict = f
       acc.geoTagged += Math.min(geoTagged, Math.max(total, 0));
       acc.total += Math.max(total, 0);
       acc.fieldOfficerAssigned += Math.min(fieldOfficerAssigned, Math.max(total, 0));
-    }
   }
 
   let totalGeoTagged = 0;

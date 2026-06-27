@@ -78,7 +78,11 @@ const buildPmjvkOrmFilters = async (filters = {}) => {
   const { stateId, districtId, year, yearUpTo, yearFrom } = filters;
 
   const projectWhere = {
-    isDeleted: 0
+     [db.Sequelize.Op.and]: [
+      db.sequelize.literal(
+        `("projects"."isDeleted" IS NULL OR "projects"."isDeleted" = '0')`
+      )
+    ]
   };
 
   if (stateId) {

@@ -6,51 +6,79 @@ const { buildPmjvkOrmFilters, getApprovedRefStatusInclude } = require("./filterU
 const getPmjvkBaseStatsData = async (filters = {}, options = {}) => {
   const projectWhere = await buildPmjvkOrmFilters(filters);
 
-  // if (options.isGeotaggedBreakdown) {
-  //   projectWhere[db.Sequelize.Op.and] = projectWhere[db.Sequelize.Op.and] || [];
-  //   // projectWhere[db.Sequelize.Op.and].push({
-  //   //   [db.Sequelize.Op.or]: [
-  //   //     { msdpItemsName: { [db.Sequelize.Op.notILike]: 'IAY' } },
-  //   //     { msdpItemsName: null }
-  //   //   ]
-  //   // });
+  // ✅ New logic only for geotagged breakdown
+  if (options.isGeotaggedBreakdown) {
+    // Get excluded pqProjectType IDs based on isPmjvk logic
+    const [pmjvkExcluded, msdpExcluded] = await Promise.all([
+      db.pqProjectTypes.findAll({
+        attributes: ["Id"],
+        where: {
+          name: 'Non Civil works- Bicycle/ furniture/ Equipment/ Training'
+        },
+        raw: true
+      }),
+      db.pqProjectTypes.findAll({
+        attributes: ["Id"],
+        where: {
+          name: {
+            [db.Sequelize.Op.in]: [
+              'Non Civil works- Bicycle/ furniture/ Equipment/ Training',
+              'IAY', 'AWC', 'HandPump', 'Drinking Water',
+              'Sanitation Projects',
+              'SMART Classroom/ Computer Lab/ Teaching Aid in school'
+            ]
+          }
+        },
+        raw: true
+      })
+    ]);
 
-  //   const excludedPqTypes = await db.pqProjectTypes.findAll({
-  //     attributes: ["Id"],
-  //     where: {
-  //       label: {
-  //         [db.Sequelize.Op.in]: [
-  //           'IAY', 'AWC', 'HandPump', 'Drinking Water', 'Sanitation Projects',
-  //       'Non Civil works- Bicycle/ furniture/ Equipment/ Training',
-  //       'SMART Classroom/ Computer Lab/ Teaching Aid in school'
-  //         ]
-  //       }
-  //     },
-  //     raw: true
-  //   });
-  //   const excludedPqTypeIds = excludedPqTypes.map(t => t.Id);
+    const pmjvkExcludedIds = pmjvkExcluded.map(t => t.Id);
+    const msdpExcludedIds = msdpExcluded.map(t => t.Id);
 
-  //   projectWhere[db.Sequelize.Op.and].push({
-  //     [db.Sequelize.Op.or]: [
-  //       { pqProjectTypeId: null },
-  //       ...(excludedPqTypeIds.length > 0 ? [{
-  //         pqProjectTypeId: {
-  //           [db.Sequelize.Op.notIn]: excludedPqTypeIds
-  //         }
-  //       }] : [])
-  //     ]
-  //   });
-  // }
+    projectWhere[db.Sequelize.Op.and] = projectWhere[db.Sequelize.Op.and] || [];
+    projectWhere[db.Sequelize.Op.and].push({
+      [db.Sequelize.Op.or]: [
+        // PMJVK: isPmjvk=1, exclude Non Civil only
+        {
+          isPmjvk: 1,
+          pqProjectTypeId: {
+            [db.Sequelize.Op.notIn]: pmjvkExcludedIds
+          }
+        },
+        // MSDP: isPmjvk=0, exclude 7 types + unitCost > 20
+        {
+          isPmjvk: 0,
+          pqProjectTypeId: {
+            [db.Sequelize.Op.notIn]: msdpExcludedIds
+          },
+          unit_cost: { [db.Sequelize.Op.gt]: 20 }
+        }
+      ]
+    });
+  }
+
+  // ✅ Dynamic unitDetails include
+  const unitDetailsInclude = {
+    model: db.projectUnitDetails,
+    as: "unitDetails",
+    attributes: [],
+    required: false,
+    // ✅ Original used { isDeleted: 0 } — fix type issue with literal
+    where: db.sequelize.literal(
+      `("unitDetails"."isDeleted" IS NULL OR "unitDetails"."isDeleted" = '0')`
+    )
+  };
 
   const projects = await db.projects.findAll({
     attributes: [
       "Id",
       "nUnits",
-      "isPmjvk",
+      "isPmjvk",           // ✅ added for geotagged breakdown
+      "droppedUnitsNumber", // ✅ added for geotagged breakdown
       "stateId",
       "districtId",
       "yearApproval",
-      "droppedUnitsNumber",
       "sectorId",
       "projectName",
       "majorInitiativeType",
@@ -117,17 +145,9 @@ const getPmjvkBaseStatsData = async (filters = {}, options = {}) => {
         model: db.financialYears,
         as: "approvalFinancialYear",
         attributes: [],
-        required: false
-      },
-      {
-        model: db.projectUnitDetails,
-        as: "unitDetails",
-        attributes: [],
         required: false,
-        where: db.sequelize.literal(
-          `("unitDetails"."isDeleted" IS NULL OR "unitDetails"."isDeleted" = '0')`
-        )
-      }
+      },
+      unitDetailsInclude
     ],
     where: projectWhere,
     group: [
@@ -138,32 +158,35 @@ const getPmjvkBaseStatsData = async (filters = {}, options = {}) => {
       "sector.Id",
       "approvalFinancialYear.Id"
     ],
-    having: db.Sequelize.literal(`
-  (
-    (
-      "projects"."isPmjvk" = 1
-      AND (
-        "pqProjectType"."name" IS NULL
-        OR "pqProjectType"."name" <> 'Non Civil works- Bicycle/ furniture/ Equipment/ Training'
-      )
-    )
-    OR
-    (
-      "projects"."isPmjvk" = 0
-      AND (
-        "pqProjectType"."name" IS NULL
-        OR "pqProjectType"."name" NOT IN (
-          'IAY', 'AWC', 'HandPump', 'Drinking Water', 'Sanitation Projects',
-          'Non Civil works- Bicycle/ furniture/ Equipment/ Training',
-          'SMART Classroom/ Computer Lab/ Teaching Aid in school'
+    // ✅ HAVING only for geotagged breakdown, none for original
+    ...(options.isGeotaggedBreakdown ? {
+      having: db.Sequelize.literal(`
+        (
+          (
+            "projects"."isPmjvk" = 1
+            AND (
+              "pqProjectType"."name" IS NULL
+              OR "pqProjectType"."name" <> 'Non Civil works- Bicycle/ furniture/ Equipment/ Training'
+            )
+          )
+          OR
+          (
+            "projects"."isPmjvk" = 0
+            AND (
+              "pqProjectType"."name" IS NULL
+              OR "pqProjectType"."name" NOT IN (
+                'IAY', 'AWC', 'HandPump', 'Drinking Water', 'Sanitation Projects',
+                'Non Civil works- Bicycle/ furniture/ Equipment/ Training',
+                'SMART Classroom/ Computer Lab/ Teaching Aid in school'
+              )
+            )
+            AND MIN("unitDetails"."unitCost") > 20
+          )
         )
-      )
-      AND MIN("unitDetails"."unitCost") > 20
-    )
-  )
-`),
+      `)
+    } : {}),
     subQuery: false,
-    raw: true
+    raw: true,
   });
 
   return projects;

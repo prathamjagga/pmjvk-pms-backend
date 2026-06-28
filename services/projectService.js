@@ -3824,39 +3824,83 @@ const getExcludedAssignablePqProjectTypeIdsForPmjvk = async () => {
 const getEligibleProjectIdsByScope = async ({ stateId, districtId }, transaction) => {
   const excludedPqProjectTypeIdsForMsdp = await getExcludedAssignablePqProjectTypeIdsForMsdp();
   const excludedPqProjectTypeIdsForPmjvk = await getExcludedAssignablePqProjectTypeIdsForPmjvk();
-  const andConditions = [
-    { [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }] },
-    {
-      [Op.or]: [
-        {
-          [Op.and]: [
-            {
-              isPmjvk: 1,
-              pqProjectTypeId: { [Op.notIn]: excludedPqProjectTypeIdsForPmjvk }
-            }
-          ]
-        },
-        {
-          [Op.and]: [
-            { isPmjvk: 0 },
-            {
-              pqProjectTypeId: { [Op.notIn]: excludedPqProjectTypeIdsForMsdp },
-            },
-            db.sequelize.literal(`
-              EXISTS (
-                SELECT 1 FROM "projectUnitDetails" pud
-                WHERE pud."projectId" = "projects"."Id"
-                  AND pud."unitCost" >= 20
-                  AND (pud."isDeleted" IS NULL OR pud."isDeleted" = 0)
-                  AND (pud."droppedUnit" IS NULL OR pud."droppedUnit" = 0)
-              )
-            `),
-          ],
-        },
-      ]
-    }
-  ];
+  // const andConditions = [
+  //   { [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }] },
+  //   {
+  //     [Op.or]: [
+  //       {
+  //         [Op.and]: [
+  //           {
+  //             isPmjvk: 1,
+  //             pqProjectTypeId: { [Op.notIn]: excludedPqProjectTypeIdsForPmjvk }
+  //           }
+  //         ]
+  //       },
+  //       {
+  //         [Op.and]: [
+  //           { isPmjvk: 0 },
+  //           {
+  //             pqProjectTypeId: { [Op.notIn]: excludedPqProjectTypeIdsForMsdp },
+  //           },
+  //           db.sequelize.literal(`
+  //             EXISTS (
+  //               SELECT 1 FROM "projectUnitDetails" pud
+  //               WHERE pud."projectId" = "projects"."Id"
+  //                 AND pud."unitCost" >= 20
+  //                 AND (pud."isDeleted" IS NULL OR pud."isDeleted" = 0)
+  //                 AND (pud."droppedUnit" IS NULL OR pud."droppedUnit" = 0)
+  //             )
+  //           `),
+  //         ],
+  //       },
+  //     ]
+  //   }
+  // ];
 
+const andConditions = [
+  { [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }] },
+
+  db.sequelize.literal(`
+    "projects"."projectName" IS NOT NULL
+    AND TRIM("projects"."projectName") <> ''
+    AND "projects"."typeString" NOT ILIKE 'central%'
+  `),
+
+  {
+    [Op.or]: [
+      {
+        [Op.and]: [
+          {
+            isPmjvk: 1,
+            pqProjectTypeId: {
+              [Op.notIn]: excludedPqProjectTypeIdsForPmjvk
+            }
+          }
+        ]
+      },
+      {
+        [Op.and]: [
+          { isPmjvk: 0 },
+          {
+            pqProjectTypeId: {
+              [Op.notIn]: excludedPqProjectTypeIdsForMsdp
+            }
+          },
+          db.sequelize.literal(`
+            EXISTS (
+              SELECT 1
+              FROM "projectUnitDetails" pud
+              WHERE pud."projectId" = "projects"."Id"
+                AND pud."unitCost" >= 20
+                AND (pud."isDeleted" IS NULL OR pud."isDeleted" = 0)
+                AND (pud."droppedUnit" IS NULL OR pud."droppedUnit" = 0)
+            )
+          `)
+        ]
+      }
+    ]
+  }
+];
 
   const where = {
     //refStatusId: 1,

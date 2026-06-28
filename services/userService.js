@@ -109,11 +109,17 @@ const getEligibleProjectCountsByGeoIds = async (fieldName, geoIds) => {
       AND (
         (
           "projects"."isPmjvk" = 1
+          AND  "projects"."projectName" IS NOT NULL
+          AND TRIM("projects"."projectName") <> ''
+          AND "projects"."typeString" NOT LIKE 'central%'
           AND ppt."name" <> 'Non Civil works- Bicycle/ furniture/ Equipment/ Training'
         )
         OR
         (
           "projects"."isPmjvk" = 0
+           AND  "projects"."projectName" IS NOT NULL
+          AND TRIM("projects"."projectName") <> ''
+          AND "projects"."typeString" NOT LIKE 'central%'
           AND COALESCE(pud."unitCost",0) >= 20
           AND ppt."name" NOT IN (
             'Non Civil works- Bicycle/ furniture/ Equipment/ Training',

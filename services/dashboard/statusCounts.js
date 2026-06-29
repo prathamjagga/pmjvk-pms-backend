@@ -1898,7 +1898,7 @@ const getNigraniLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
       unitBlockName: row.block?.name ?? null,
       unitDistrictName: row.district?.name ?? null,
       unitStateName: row.state?.name ?? null,
-      isGeoTagged: true,
+      isGeoTagged: (row.lat != null && row.lng != null),
       departmentName: row.departmentName || row.organization || row.nameOfTheExecutingDepartment || null,
       address: row.address || row.completeAddress || null,
       projectDurationMonths: row.projectDurationMonths != null ? Number(row.projectDurationMonths) : null,

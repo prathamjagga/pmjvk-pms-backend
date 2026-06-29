@@ -4105,6 +4105,22 @@ const assignOfficer = async ({
           transaction
         );
       } else if (
+        actorRoleName === DISTRICT_OFFICER_ROLE_NAME &&
+        targetRoleName === DISTRICT_OFFICER_ROLE_NAME
+      ) {
+        projectIdsToUse = await getEligibleProjectIdsByScope(
+          { districtId: targetUser.districtId },
+          transaction
+        );
+      } else if (
+        actorRoleName === STATE_OFFICER_ROLE_NAME &&
+        targetRoleName === STATE_OFFICER_ROLE_NAME
+      ) {
+        projectIdsToUse = await getEligibleProjectIdsByScope(
+          { districtId: targetUser.stateId },
+          transaction
+        );
+      } else if (
         actorRoleName === STATE_OFFICER_ROLE_NAME &&
         targetRoleName === DISTRICT_OFFICER_ROLE_NAME
       ) {

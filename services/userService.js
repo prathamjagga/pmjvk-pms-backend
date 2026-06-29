@@ -12,7 +12,14 @@ const {
   normalize,
 } = require("../utils/userSensitiveFields");
 const USER_MANAGEMENT_COUNT_PERMISSIONS = ["view_users", "create_user", "edit_user"];
-const OFFICER_ROLE_NAMES = ["District Officer", "Field Officer", "State Officer"];
+const FIELD_OFFICER_ROLE_NAME = "Field Officer";
+const DISTRICT_OFFICER_ROLE_NAME = "District Officer";
+const STATE_OFFICER_ROLE_NAME = "State Officer";
+const OFFICER_ROLE_NAMES = [
+  DISTRICT_OFFICER_ROLE_NAME,
+  FIELD_OFFICER_ROLE_NAME,
+  STATE_OFFICER_ROLE_NAME,
+];
 
 const parseIsActiveFilter = (value) => {
   if (value === undefined || value === null || String(value).trim() === "") {
@@ -91,13 +98,17 @@ const getAssignedProjectCountsByUserId = async (userIds) => {
   );
 };
 
-const getEligibleProjectCountsByGeoIds = async (fieldName, geoIds) => {
-  const uniqueIds = [...new Set(geoIds.filter(Boolean))];
-  if (!uniqueIds.length) {
-    return new Map();
-  }
+const EMPTY_GEO_PROJECT_STATS = {
+  totalProjects: 0,
+  totalFieldOfficerAssignedProjects: 0,
+  totalDistrictOfficerAssignedProjects: 0,
+  totalStateOfficerAssignedProjects: 0,
+  totalFieldOfficerUnassignedProjects: 0,
+  totalDistrictOfficerUnassignedProjects: 0,
+  totalStateOfficerUnassignedProjects: 0,
+};
 
-  const GEO_TAG_ELIGIBLE_UNIT_EXISTS_SQL = `
+const GEO_TAG_ELIGIBLE_UNIT_EXISTS_SQL = `
   EXISTS (
     SELECT 1
     FROM "projectUnitDetails" pud
@@ -109,7 +120,7 @@ const getEligibleProjectCountsByGeoIds = async (fieldName, geoIds) => {
       AND (
         (
           "projects"."isPmjvk" = 1
-          AND  "projects"."projectName" IS NOT NULL
+          AND "projects"."projectName" IS NOT NULL
           AND TRIM("projects"."projectName") <> ''
           AND "projects"."typeString" NOT LIKE 'central%'
           AND ppt."name" <> 'Non Civil works- Bicycle/ furniture/ Equipment/ Training'
@@ -117,10 +128,10 @@ const getEligibleProjectCountsByGeoIds = async (fieldName, geoIds) => {
         OR
         (
           "projects"."isPmjvk" = 0
-           AND  "projects"."projectName" IS NOT NULL
+          AND "projects"."projectName" IS NOT NULL
           AND TRIM("projects"."projectName") <> ''
           AND "projects"."typeString" NOT LIKE 'central%'
-          AND COALESCE(pud."unitCost",0) >= 20
+          AND COALESCE(pud."unitCost", 0) >= 20
           AND ppt."name" NOT IN (
             'Non Civil works- Bicycle/ furniture/ Equipment/ Training',
             'HandPump',
@@ -133,46 +144,123 @@ const getEligibleProjectCountsByGeoIds = async (fieldName, geoIds) => {
         )
       )
   )
-  `;
+`;
+
+const buildOfficerAssignedProjectCountAttribute = (roleName, alias) => [
+  db.sequelize.literal(`
+    COUNT(DISTINCT CASE
+      WHEN EXISTS (
+        SELECT 1
+        FROM "userProjects" up
+        INNER JOIN "users" u ON u."Id" = up."userId"
+        INNER JOIN "roles" r ON r."Id" = u."roleId"
+        INNER JOIN "projectUnitDetails" pud ON up."projectId" = pud."Id"
+        WHERE pud."projectId" = "projects"."Id"
+          AND up."isActive" = true
+          AND r."name" = '${roleName.replace(/'/g, "''")}'
+      ) THEN "projects"."Id"
+    END)
+  `),
+  alias,
+];
+
+const buildGeoProjectStats = (row) => {
+  const totalProjects = Number(row.totalProjects || 0);
+  const totalFieldOfficerAssignedProjects = Number(
+    row.totalFieldOfficerAssignedProjects || 0
+  );
+  const totalDistrictOfficerAssignedProjects = Number(
+    row.totalDistrictOfficerAssignedProjects || 0
+  );
+  const totalStateOfficerAssignedProjects = Number(
+    row.totalStateOfficerAssignedProjects || 0
+  );
+
+  return {
+    totalProjects,
+    totalFieldOfficerAssignedProjects,
+    totalDistrictOfficerAssignedProjects,
+    totalStateOfficerAssignedProjects,
+    totalFieldOfficerUnassignedProjects: Math.max(
+      0,
+      totalProjects - totalFieldOfficerAssignedProjects
+    ),
+    totalDistrictOfficerUnassignedProjects: Math.max(
+      0,
+      totalProjects - totalDistrictOfficerAssignedProjects
+    ),
+    totalStateOfficerUnassignedProjects: Math.max(
+      0,
+      totalProjects - totalStateOfficerAssignedProjects
+    ),
+  };
+};
+
+const mapGeoOfficerStatsToUserFields = (stats, scope) => ({
+  [`totalProjectsIn${scope}FieldOfficerAssigned`]:
+    stats.totalFieldOfficerAssignedProjects,
+  [`totalProjectsIn${scope}FieldOfficerUnassigned`]:
+    stats.totalFieldOfficerUnassignedProjects,
+  [`totalProjectsIn${scope}DistrictOfficerAssigned`]:
+    stats.totalDistrictOfficerAssignedProjects,
+  [`totalProjectsIn${scope}DistrictOfficerUnassigned`]:
+    stats.totalDistrictOfficerUnassignedProjects,
+  [`totalProjectsIn${scope}StateOfficerAssigned`]:
+    stats.totalStateOfficerAssignedProjects,
+  [`totalProjectsIn${scope}StateOfficerUnassigned`]:
+    stats.totalStateOfficerUnassignedProjects,
+});
+
+const getEligibleProjectCountsByGeoIds = async (fieldName, geoIds) => {
+  const uniqueIds = [...new Set(geoIds.filter(Boolean))];
+  if (!uniqueIds.length) {
+    return new Map();
+  }
 
   const where = {
     [fieldName]: { [Op.in]: uniqueIds },
     ...ELIGIBLE_PROJECT_WHERE,
+    [Op.and]: [db.sequelize.literal(GEO_TAG_ELIGIBLE_UNIT_EXISTS_SQL)],
   };
-
-  const andConditions = [
-    db.sequelize.literal(GEO_TAG_ELIGIBLE_UNIT_EXISTS_SQL),
-  ]
-
-
-  where[Op.and] = [...andConditions];
-
-  const include = [
-    {
-      model: db.refStatuses,
-      as:"refStatus",
-      attributes: [],
-      required: true,
-      where: {
-        name: "APPROVED",
-      },
-    },
-  ];
 
   const rows = await db.projects.findAll({
     attributes: [
       fieldName,
-      [db.sequelize.fn("COUNT", db.sequelize.col("projects.Id")), "count"],
+      [db.sequelize.fn("COUNT", db.sequelize.col("projects.Id")), "totalProjects"],
+      buildOfficerAssignedProjectCountAttribute(
+        FIELD_OFFICER_ROLE_NAME,
+        "totalFieldOfficerAssignedProjects"
+      ),
+      buildOfficerAssignedProjectCountAttribute(
+        DISTRICT_OFFICER_ROLE_NAME,
+        "totalDistrictOfficerAssignedProjects"
+      ),
+      buildOfficerAssignedProjectCountAttribute(
+        STATE_OFFICER_ROLE_NAME,
+        "totalStateOfficerAssignedProjects"
+      ),
     ],
     where,
-    include,
+    include: [
+      {
+        model: db.refStatuses,
+        as: "refStatus",
+        attributes: [],
+        required: true,
+        where: {
+          name: "APPROVED",
+        },
+      },
+    ],
     group: [fieldName],
     raw: true,
   });
 
-  const counts = new Map(uniqueIds.map((id) => [id, 0]));
+  const counts = new Map(
+    uniqueIds.map((id) => [id, { ...EMPTY_GEO_PROJECT_STATS }])
+  );
   for (const row of rows) {
-    counts.set(row[fieldName], Number(row.count || 0));
+    counts.set(row[fieldName], buildGeoProjectStats(row));
   }
 
   return counts;
@@ -934,12 +1022,14 @@ class UserService {
       rows.map(async (user) => {
         const roleName = await decryptFieldIfEncrypted(user.role ? user.role.name : null);
         const totalAssignedProjects = Number(user.getDataValue("totalAssignedProjects") || 0);
-        const totalProjectsInDistrict = user.districtId
-          ? districtProjectCounts.get(user.districtId) || 0
-          : 0;
-        const totalProjectsInState = user.stateId
-          ? stateProjectCounts.get(user.stateId) || 0
-          : 0;
+        const districtStats = user.districtId
+          ? districtProjectCounts.get(user.districtId) || EMPTY_GEO_PROJECT_STATS
+          : EMPTY_GEO_PROJECT_STATS;
+        const stateStats = user.stateId
+          ? stateProjectCounts.get(user.stateId) || EMPTY_GEO_PROJECT_STATS
+          : EMPTY_GEO_PROJECT_STATS;
+        const totalProjectsInDistrict = districtStats.totalProjects;
+        const totalProjectsInState = stateStats.totalProjects;
 
         let totalAssignableProjects = 0;
         let totalUnassignedProjects = 0;
@@ -972,6 +1062,8 @@ class UserService {
           totalAssignedProjects,
           totalProjectsInDistrict,
           totalProjectsInState,
+          ...mapGeoOfficerStatsToUserFields(districtStats, "District"),
+          ...mapGeoOfficerStatsToUserFields(stateStats, "State"),
           totalAssignableProjects,
           totalUnassignedProjects,
           createdAt: user.createdAt,

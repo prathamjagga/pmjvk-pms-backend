@@ -286,17 +286,47 @@ const makeForbiddenError = (message) => {
 
 const USER_MANAGEMENT_MODULE_SLUG = "user-management";
 
+const SCOPE_ALL = "all";
+const SCOPE_SAME_STATE = "same_state";
+const SCOPE_SAME_DISTRICT = "same_district";
+
+const isScopedIdDifferent = (left, right) =>
+  String(left ?? "") !== String(right ?? "");
+
+const isGeoAllowedByScope = (scopeType, actor, { stateId, districtId } = {}) => {
+  if (scopeType === SCOPE_ALL) {
+    return true;
+  }
+
+  if (scopeType === SCOPE_SAME_STATE) {
+    if (!actor?.stateId || stateId == null) {
+      return false;
+    }
+    return !isScopedIdDifferent(stateId, actor.stateId);
+  }
+
+  if (scopeType === SCOPE_SAME_DISTRICT) {
+    if (!actor?.districtId || districtId == null) {
+      return false;
+    }
+    return !isScopedIdDifferent(districtId, actor.districtId);
+  }
+
+  return false;
+};
+
 const assertUserManagementPermissionMapping = async (
   actorId,
   targetRoleId,
-  permissionSlug
+  permissionSlug,
+  { stateId, districtId } = {}
 ) => {
   if (!actorId || !targetRoleId) {
     throw makeForbiddenError("You do not have permission to perform this action.");
   }
 
   const actor = await db.users.findByPk(actorId, {
-    attributes: ["roleId"],
+    attributes: ["roleId", "stateId", "districtId"],
   });
 
   if (!actor?.roleId) {
@@ -327,7 +357,7 @@ const assertUserManagementPermissionMapping = async (
       targetRoleId,
       permissionId: permission.Id,
     },
-    attributes: ["Id"],
+    attributes: ["scopeType"],
   });
 
   if (!mapping) {
@@ -335,11 +365,30 @@ const assertUserManagementPermissionMapping = async (
       "You do not have permission to perform this action on this user role."
     );
   }
-};
 
-const SCOPE_ALL = "all";
-const SCOPE_SAME_STATE = "same_state";
-const SCOPE_SAME_DISTRICT = "same_district";
+  const geoAllowed = isGeoAllowedByScope(mapping.scopeType, actor, {
+    stateId,
+    districtId,
+  });
+
+  if (!geoAllowed) {
+    if (mapping.scopeType === SCOPE_SAME_DISTRICT) {
+      throw makeForbiddenError(
+        "You are not allowed to manage users outside your district."
+      );
+    }
+
+    if (mapping.scopeType === SCOPE_SAME_STATE) {
+      throw makeForbiddenError(
+        "You are not allowed to manage users outside your state."
+      );
+    }
+
+    throw makeForbiddenError(
+      "You do not have permission to perform this action on this user role."
+    );
+  }
+};
 
 const buildViewableUsersScopeFilter = async (
   actorId,
@@ -569,7 +618,10 @@ class UserService {
       username,
     } = payload;
 
-    await assertUserManagementPermissionMapping(actorId, roleId, "create_user");
+    await assertUserManagementPermissionMapping(actorId, roleId, "create_user", {
+      stateId,
+      districtId,
+    });
 
     const targetRole = await db.roles.findByPk(roleId, {
       attributes: ["name"],
@@ -701,7 +753,10 @@ class UserService {
       throw makeValidationError("User not found");
     }
 
-    await assertUserManagementPermissionMapping(actorId, user.roleId, "edit_user");
+    await assertUserManagementPermissionMapping(actorId, user.roleId, "edit_user", {
+      stateId: stateId ?? user.stateId,
+      districtId: districtId ?? user.districtId,
+    });
 
     const targetRole = await db.roles.findByPk(roleId, {
       attributes: ["name"],

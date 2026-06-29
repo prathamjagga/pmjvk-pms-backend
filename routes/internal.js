@@ -71,7 +71,7 @@ router.post("/projects/batch", verifyServiceKey, async (req, res) => {
               model: db.attachments,
               as: "attachments",
               required: false,
-              where: { entityType: "PROJECT_UNIT_IMAGE" },
+              where: { entityType: { [db.Sequelize.Op.in]: ["PROJECT_UNIT", "PROJECT_UNIT_IMAGE"] } },
               attributes: ["Id", "entityId", "entityType", "attachmentType", "path", "name", "createdAt"]
             },
             {

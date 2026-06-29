@@ -1859,23 +1859,10 @@ const getNigraniLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
     };
   }
 
-  // We query unit details where:
-  // - isNigrani = 1
-  // - lat IS NOT NULL and lng IS NOT NULL
-  // - EXISTS an attachment in ('PROJECT_UNIT', 'PROJECT_UNIT_IMAGE') with path like '/uploads/pms/%'
   const { count, rows } = await db.projectUnitDetails.findAndCountAll({
     where: {
       isDeleted: 0,
       projectId: { [db.Sequelize.Op.in]: matchingProjectIds },
-      isNigrani: 1,
-      lat: { [db.Sequelize.Op.ne]: null },
-      lng: { [db.Sequelize.Op.ne]: null },
-      [db.Sequelize.Op.and]: db.Sequelize.literal(`EXISTS (
-        SELECT 1 FROM attachments att
-        WHERE att."entityId" = "projectUnitDetails"."Id"
-          AND att."entityType" IN ('PROJECT_UNIT', 'PROJECT_UNIT_IMAGE')
-          AND att."path" LIKE '/uploads/pms/%'
-      )`)
     },
     include: [
       { model: db.blocks, as: "block", required: false },
@@ -1911,7 +1898,7 @@ const getNigraniLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
       unitBlockName: row.block?.name ?? null,
       unitDistrictName: row.district?.name ?? null,
       unitStateName: row.state?.name ?? null,
-      isGeoTagged: true,
+      isGeoTagged: (row.lat != null && row.lng != null),
       departmentName: row.departmentName || row.organization || row.nameOfTheExecutingDepartment || null,
       address: row.address || row.completeAddress || null,
       projectDurationMonths: row.projectDurationMonths != null ? Number(row.projectDurationMonths) : null,

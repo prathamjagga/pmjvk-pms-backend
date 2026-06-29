@@ -228,6 +228,10 @@ const projectsNotVisitedFor3Months = Number(
       model: db.states,
       as: "state"
     },
+     {
+      model: db.districts,
+      as: "district"
+    },
     {
       model: db.roles,
       as: "role",

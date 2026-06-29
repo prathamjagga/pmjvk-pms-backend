@@ -411,6 +411,10 @@ const getStateDashboardData = async (req, userId) => {
         as: "state",
       },
       {
+      model: db.districts,
+      as: "district"
+    },
+      {
         model: db.roles,
         as: "role",
         attributes: ["Id", "name"],
@@ -435,7 +439,21 @@ const getStateDashboardData = async (req, userId) => {
       },
     });
   }
-
+if(userData?.role.name == 'District Officer'){
+ totalAssignedFieldOfficers = await db.users.count({
+  where: {
+    districtId: userData?.district?.Id
+  },
+  include: {
+    model: db.roles,
+    as: "role",
+    where: {
+      name: "Field Officer"
+    },
+    required: true
+  }
+});
+}
   let fieldOfficersNotVisited = [];
 
   if (userData?.role?.name === "State Officer") {

@@ -822,9 +822,33 @@ class UserService {
 
     const activeWhere = { [Op.and]: [...baseConditions, { isActive: true }] };
 
-    const [{ count, rows }, totalActiveUsers] = await Promise.all([
-      db.users.findAndCountAll({
+    const [rows, total, totalActiveUsers] = await Promise.all([
+      db.users.findAll({
         where,
+        attributes: [
+          "Id",
+          "firstName",
+          "lastName",
+          "name",
+          "isActive",
+          "email",
+          "phoneNumber",
+          "stateId",
+          "districtId",
+          "blockId",
+          "createdAt",
+          "updatedAt",
+          [
+            db.sequelize.fn(
+              "COUNT",
+              db.sequelize.fn(
+                "DISTINCT",
+                db.sequelize.col("userProjects->unitDetails.projectId")
+              )
+            ),
+            "totalAssignedProjects",
+          ],
+        ],
         include: [
           {
             model: db.roles,
@@ -846,18 +870,55 @@ class UserService {
             as: "block",
             attributes: ["name"],
           },
+          {
+            model: db.userProjects,
+            as: "userProjects",
+            attributes: [],
+            where: { isActive: true },
+            required: false,
+            include: [
+              {
+                model: db.projectUnitDetails,
+                as: "unitDetails",
+                attributes: [],
+                required: true,
+              },
+            ],
+          },
+        ],
+        group: [
+          "users.Id",
+          "users.firstName",
+          "users.lastName",
+          "users.name",
+          "users.isActive",
+          "users.email",
+          "users.phoneNumber",
+          "users.stateId",
+          "users.districtId",
+          "users.blockId",
+          "users.createdAt",
+          "users.updatedAt",
+          "role.Id",
+          "role.name",
+          "state.Id",
+          "state.name",
+          "district.Id",
+          "district.name",
+          "block.Id",
+          "block.name",
         ],
         order: [["createdAt", "DESC"]],
         limit,
         offset,
+        subQuery: false,
       }),
+      db.users.count({ where }),
       db.users.count({ where: activeWhere }),
     ]);
 
-    const userIds = rows.map((user) => user.Id);
-    const [totalAssignedProjectsByUserId, districtProjectCounts, stateProjectCounts] =
+    const [districtProjectCounts, stateProjectCounts] =
       await Promise.all([
-        getAssignedProjectCountsByUserId(userIds),
         getEligibleProjectCountsByGeoIds(
           "districtId",
           rows.map((user) => user.districtId)
@@ -868,10 +929,11 @@ class UserService {
         ),
       ]);
 
+
     const data = await Promise.all(
       rows.map(async (user) => {
         const roleName = await decryptFieldIfEncrypted(user.role ? user.role.name : null);
-        const totalAssignedProjects = totalAssignedProjectsByUserId.get(user.Id) || 0;
+        const totalAssignedProjects = Number(user.getDataValue("totalAssignedProjects") || 0);
         const totalProjectsInDistrict = user.districtId
           ? districtProjectCounts.get(user.districtId) || 0
           : 0;
@@ -921,7 +983,7 @@ class UserService {
 
     return {
       data,
-      total: count,
+      total,
       totalActiveUsers,
       page: currentPage,
       size: limit,

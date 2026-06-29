@@ -1113,10 +1113,21 @@ const getStateProjectsByStatus = async (userId, query, protocol, host) => {
           model: db.states,
           as: "state",
         },
+          {
+          model: db.districts,
+          as: "district"
+        },
+          {
+            model: db.roles,
+            as: "role",
+            attributes: ["Id", "name"],
+          },
       ],
     });
+    let fieldOfficers;
 
-    const fieldOfficers = await db.users.findAll({
+    if (userData?.role?.name === "State Officer") {
+     fieldOfficers = await db.users.findAll({
       where: {
         stateId: userData?.state?.Id,
       },
@@ -1148,6 +1159,41 @@ const getStateProjectsByStatus = async (userId, query, protocol, host) => {
         },
       ],
     });
+  }
+  if (userData?.role?.name === "District Officer") {
+      fieldOfficers = await db.users.findAll({
+      where: {
+        districtId: userData?.district?.Id,
+      },
+      attributes: { exclude: ["passwordHash"] },
+      include: [
+        {
+          model: db.roles,
+          as: "role",
+          where: {
+            name: "Field Officer",
+          },
+          required: true,
+          attributes: ["Id", "name"],
+        },
+        {
+          model: db.states,
+          as: "state",
+          attributes: ["name"],
+        },
+        {
+          model: db.districts,
+          as: "district",
+          attributes: ["name"],
+        },
+        {
+          model: db.blocks,
+          as: "block",
+          attributes: ["name"],
+        },
+      ],
+    });
+  }
 
     const decryptedOfficers = await Promise.all(
       fieldOfficers.map(async (officer) => {

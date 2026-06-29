@@ -595,34 +595,38 @@ const getNigraniLegacyDashboard = async (filters = {}) => {
   let totalCentralRelease = 0;
   let totalStateRelease = 0;
 
-  for (const p of projects) {
-    const totalNigUnits = parseInt(p.totalNigraniUnits || 0, 10);
-    totalProjects += totalNigUnits;
-    totalUnits += totalNigUnits;
-    completed += parseInt(p.completedNigraniUnits || 0, 10);
-    wip += parseInt(p.wipNigraniUnits || 0, 10);
-    notStarted += parseInt(p.notStartedNigraniUnits || 0, 10);
-    totalGeoTaggedUnits += parseInt(p.geotaggedUnits || 0, 10);
-    totalNonGeoTaggedUnits += parseInt(p.nonGeotaggedUnits || 0, 10);
-    totalDroppedUnits += parseInt(p.droppedUnits || 0, 10);
+ for (const p of projects) {
+  const nUnits = parseFloat(p.nUnits || 0);
+  const dropped = parseFloat(p.droppedUnits || 0);
+  const eligibleUnits = nUnits - dropped;
+  const geotagged = parseFloat(p.geotaggedUnits || 0);
+  const nonGeotagged = eligibleUnits - geotagged;
 
-    const nUnits = parseFloat(p.nUnits || 0);
-    const droppedUnits = parseFloat(p.droppedUnits || 0);
-    const isBicycle = (p.pqProjectTypeName === 'Non Civil works- Bicycle/ furniture/ Equipment/ Training');
-    if (isBicycle) {
-      nonInfraUnits += (nUnits - droppedUnits);
-    } else {
-      infraUnits += (nUnits - droppedUnits);
-    }
+  totalProjects += eligibleUnits;
+  totalUnits += eligibleUnits;
+  totalGeoTaggedUnits += geotagged;
+  totalNonGeoTaggedUnits += nonGeotagged;
+  totalDroppedUnits += dropped;
 
-    totalProjectCostSum += parseFloat(p.totalProjectCost || 0);
-    totalCentralSupport += parseFloat(p.centralSupport || 0);
-    totalStateSupport += parseFloat(p.stateSupport || 0);
-    totalCentralUcReceived += parseFloat(p.totalCentralUcReceived || 0);
-    totalStateUcReceived += parseFloat(p.totalStateUcReceived || 0);
-    totalCentralRelease += parseFloat(p.totalCentralRelease || 0);
-    totalStateRelease += parseFloat(p.totalStateRelease || 0);
+  completed += parseInt(p.completedNigraniUnits || 0, 10);
+  wip += parseInt(p.wipNigraniUnits || 0, 10);
+  notStarted += parseInt(p.notStartedNigraniUnits || 0, 10);
+
+  const isBicycle = (p.pqProjectTypeName === 'Non Civil works- Bicycle/ furniture/ Equipment/ Training');
+  if (isBicycle) {
+    nonInfraUnits += eligibleUnits;
+  } else {
+    infraUnits += eligibleUnits;
   }
+
+  totalProjectCostSum += parseFloat(p.totalProjectCost || 0);
+  totalCentralSupport += parseFloat(p.centralSupport || 0);
+  totalStateSupport += parseFloat(p.stateSupport || 0);
+  totalCentralUcReceived += parseFloat(p.totalCentralUcReceived || 0);
+  totalStateUcReceived += parseFloat(p.totalStateUcReceived || 0);
+  totalCentralRelease += parseFloat(p.totalCentralRelease || 0);
+  totalStateRelease += parseFloat(p.totalStateRelease || 0);
+}
 
   const totalCentralUcPending = Math.max(0, totalCentralSupport - totalCentralUcReceived);
   const totalStateUcPending = Math.max(0, totalStateSupport - totalStateUcReceived);

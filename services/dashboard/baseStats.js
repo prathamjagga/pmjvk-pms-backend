@@ -231,9 +231,17 @@ const getNigraniBaseStatsData = async (filters = {}) => {
       [db.Sequelize.col("sector.name"), "sectorName"],
       [db.Sequelize.col("approvalFinancialYear.startYear"), "approvalFyStartYear"],
       [db.Sequelize.col("approvalFinancialYear.value"), "approvalFyValue"],
-      [db.Sequelize.fn("SUM", db.Sequelize.literal('CASE WHEN "unitDetails".lat IS NOT NULL AND "unitDetails".lng IS NOT NULL THEN 1 ELSE 0 END')), "geotaggedUnits"],
-      [db.Sequelize.fn("SUM", db.Sequelize.literal('CASE WHEN "unitDetails".lat IS NULL OR "unitDetails".lng IS NULL THEN 1 ELSE 0 END')), "nonGeotaggedUnits"],
-      [db.Sequelize.fn("SUM", db.Sequelize.col("unitDetails.droppedUnit")), "droppedUnits"],
+     [db.Sequelize.fn("SUM", db.Sequelize.literal(
+  'CASE WHEN ("unitDetails"."isDeleted" IS NULL OR "unitDetails"."isDeleted" = \'0\') AND "unitDetails".lat IS NOT NULL AND "unitDetails".lng IS NOT NULL AND ("unitDetails"."droppedUnit" IS NULL OR "unitDetails"."droppedUnit" = 0) THEN 1 ELSE 0 END'
+)), "geotaggedUnits"],
+
+[db.Sequelize.fn("SUM", db.Sequelize.literal(
+  'CASE WHEN ("unitDetails"."isDeleted" IS NULL OR "unitDetails"."isDeleted" = \'0\') AND ("unitDetails".lat IS NULL OR "unitDetails".lng IS NULL) AND ("unitDetails"."droppedUnit" IS NULL OR "unitDetails"."droppedUnit" = 0) THEN 1 ELSE 0 END'
+)), "nonGeotaggedUnits"],
+
+[db.Sequelize.fn("SUM", db.Sequelize.literal(
+  'CASE WHEN ("unitDetails"."isDeleted" IS NULL OR "unitDetails"."isDeleted" = \'0\') THEN COALESCE("unitDetails"."droppedUnit", 0) ELSE 0 END'
+)), "droppedUnits"],
       [db.Sequelize.fn("SUM", db.Sequelize.literal('CASE WHEN COALESCE("unitDetails"."noOfUnitsCompleted", 0) > 0 THEN 1 ELSE 0 END')), "completedNigraniUnits"],
       [db.Sequelize.fn("SUM", db.Sequelize.literal('CASE WHEN COALESCE("unitDetails"."noOfUnitsWorkInProgress", 0) > 0 THEN 1 ELSE 0 END')), "wipNigraniUnits"],
       [db.Sequelize.fn("SUM", db.Sequelize.literal('CASE WHEN COALESCE("unitDetails"."noOfUnitsNotStarted", 0) > 0 THEN 1 ELSE 0 END')), "notStartedNigraniUnits"],
@@ -281,11 +289,7 @@ const getNigraniBaseStatsData = async (filters = {}) => {
         model: db.projectUnitDetails,
         as: "unitDetails",
         attributes: [],
-        required: true,
-        where: {
-          isDeleted: 0,
-          droppedUnit: 0,
-        }
+       required: false, 
       }
     ],
     where: projectWhere,
@@ -299,16 +303,25 @@ const getNigraniBaseStatsData = async (filters = {}) => {
     ],
     having: db.Sequelize.literal(`
       (
-        ("approvalFinancialYear"."startYear" > 2017 AND "pqProjectType"."name" <> 'Non Civil works- Bicycle/ furniture/ Equipment/ Training')
-        OR
+        "projects"."projectName" IS NOT NULL
+        AND TRIM("projects"."projectName") <> ''
+        AND "projects"."typeString" NOT LIKE 'central%'
+        AND
         (
-          COALESCE("approvalFinancialYear"."startYear", 0) <= 2017
-          AND "pqProjectType"."name" NOT IN (
-            'IAY', 'AWC', 'HandPump', 'Drinking Water', 'Sanitation Projects',
-            'Non Civil works- Bicycle/ furniture/ Equipment/ Training',
-            'SMART Classroom/ Computer Lab/ Teaching Aid in school'
+          (
+            "projects"."isPmjvk" = 1
+            AND "pqProjectType"."name" <> 'Non Civil works- Bicycle/ furniture/ Equipment/ Training'
           )
-          AND MIN("unitDetails"."unitCost") > 20
+          OR
+          (
+            "projects"."isPmjvk" = 0
+            AND "pqProjectType"."name" NOT IN (
+              'IAY', 'AWC', 'HandPump', 'Drinking Water', 'Sanitation Projects',
+              'Non Civil works- Bicycle/ furniture/ Equipment/ Training',
+              'SMART Classroom/ Computer Lab/ Teaching Aid in school'
+            )
+            AND MIN("unitDetails"."unitCost") > 20
+          )
         )
       )
     `),

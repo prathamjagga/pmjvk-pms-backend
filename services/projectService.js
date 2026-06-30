@@ -4117,7 +4117,7 @@ const assignOfficer = async ({
         targetRoleName === STATE_OFFICER_ROLE_NAME
       ) {
         projectIdsToUse = await getEligibleProjectIdsByScope(
-          { districtId: targetUser.stateId },
+          { stateId: targetUser.stateId },
           transaction
         );
       } else if (
@@ -4133,7 +4133,7 @@ const assignOfficer = async ({
         targetRoleName === FIELD_OFFICER_ROLE_NAME && trigger !== CREATE_USER_API_TRIGGER
       ) {
         projectIdsToUse = await getEligibleProjectIdsByScope(
-          { stateId: targetUser.districtId },
+          { districtId: targetUser.districtId },
           transaction
         );
       } else if (

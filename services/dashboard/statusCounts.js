@@ -1,5 +1,6 @@
 "use strict";
 
+const { filter } = require("pdfkit");
 const db = require("../../models");
 const { getPmjvkBaseStatsData, getNigraniBaseStatsData, getStatusAndScale } = require("./baseStats");
 const { hasFilterValue } = require("./filterUtils");
@@ -1813,6 +1814,30 @@ const getPmjvkLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
   };
 };
 
+const UNIT_FIELD_OFFICER_ASSIGNED_EXISTS_SQL = `
+  EXISTS (
+    SELECT 1
+    FROM "userProjects" AS up
+    INNER JOIN "users" AS u ON u."Id" = up."userId"
+    INNER JOIN "roles" AS r ON r."Id" = u."roleId"
+    WHERE up."projectId" = "projectUnitDetails"."Id"
+      AND r."name" = 'Field Officer'
+      AND up."isActive" = true
+  )
+`;
+
+const UNIT_FIELD_OFFICER_NOT_ASSIGNED_EXISTS_SQL = `
+  NOT EXISTS (
+    SELECT 1
+    FROM "userProjects" AS up
+    INNER JOIN "users" AS u ON u."Id" = up."userId"
+    INNER JOIN "roles" AS r ON r."Id" = u."roleId"
+    WHERE up."projectId" = "projectUnitDetails"."Id"
+      AND r."name" = 'Field Officer'
+      AND up."isActive" = true
+  )
+`;
+
 const getNigraniLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
   const page = Math.max(1, parseInt(filters.page, 10) || 1);
   const size = Math.min(100000, Math.max(1, parseInt(filters.size, 10) || 1000));
@@ -1859,10 +1884,38 @@ const getNigraniLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
     };
   }
 
+  const unitWhereConditions = [
+    { isDeleted: 0 },
+    { projectId: { [db.Sequelize.Op.in]: matchingProjectIds } },
+  ];
+
+  if (filters.isGeotagged === "true") {
+    unitWhereConditions.push(
+      { lat: { [db.Sequelize.Op.not]: null } },
+      { lng: { [db.Sequelize.Op.not]: null } }
+    );
+  } else if (filters.isGeotagged === "false") {
+    unitWhereConditions.push({
+      [db.Sequelize.Op.or]: [
+        { lat: { [db.Sequelize.Op.is]: null } },
+        { lng: { [db.Sequelize.Op.is]: null } },
+      ],
+    });
+  }
+
+  if (filters.isFieldOfficerAssigned === "true") {
+    unitWhereConditions.push(
+      db.sequelize.literal(UNIT_FIELD_OFFICER_ASSIGNED_EXISTS_SQL)
+    );
+  } else if (filters.isFieldOfficerAssigned === "false") {
+    unitWhereConditions.push(
+      db.sequelize.literal(UNIT_FIELD_OFFICER_NOT_ASSIGNED_EXISTS_SQL)
+    );
+  }
+
   const { count, rows } = await db.projectUnitDetails.findAndCountAll({
     where: {
-      isDeleted: 0,
-      projectId: { [db.Sequelize.Op.in]: matchingProjectIds },
+      [db.Sequelize.Op.and]: unitWhereConditions,
     },
     include: [
       { model: db.blocks, as: "block", required: false },

@@ -223,35 +223,36 @@ const searchProjects = async (options = {}) => {
     return [];
   }
 
-  const queryOptions = {
-    attributes: ["Id", "projectUniqueId", "projectName"],
-    ...(andConditions.length > 0 ? { where: { [Op.and]: andConditions } } : {}),
+  const financialInclude = {
+    model: db.projectFinancialDetails,
+    as: "financialDetails",
+    required: applyUcFilter,
+    attributes: ["centralSupport", "totalCentralUcReceived"],
+    ...(applyUcFilter
+      ? {
+          where: {
+            centralSupport: { [Op.gt]: 0 },
+            [Op.and]: [
+              db.Sequelize.where(
+                db.Sequelize.fn(
+                  "COALESCE",
+                  db.Sequelize.col("totalCentralUcReceived"),
+                  0
+                ),
+                Op.lt,
+                db.Sequelize.col("centralSupport")
+              ),
+            ],
+          },
+        }
+      : {}),
   };
 
-  if (applyUcFilter) {
-    queryOptions.include = [
-      {
-        model: db.projectFinancialDetails,
-        as: "financialDetails",
-        required: true,
-        attributes: ["centralSupport", "totalCentralUcReceived"],
-        where: {
-          centralSupport: { [Op.gt]: 0 },
-          [Op.and]: [
-            db.Sequelize.where(
-              db.Sequelize.fn(
-                "COALESCE",
-                db.Sequelize.col("totalCentralUcReceived"),
-                0
-              ),
-              Op.lt,
-              db.Sequelize.col("centralSupport")
-            ),
-          ],
-        },
-      },
-    ];
-  }
+  const queryOptions = {
+    attributes: ["Id", "projectUniqueId", "projectName", "projectEndDate", "expectedCompletionDate"],
+    include: [financialInclude],
+    ...(andConditions.length > 0 ? { where: { [Op.and]: andConditions } } : {}),
+  };
 
   const rows = await db.projects.findAll(queryOptions);
   const searchLower = search ? search.toLowerCase() : null;
@@ -272,6 +273,32 @@ const searchProjects = async (options = {}) => {
     return Math.min(100, (ucReceived / centralShare) * 100);
   };
 
+  const LAKHS_TO_RUPEES = 100000;
+
+  const buildFinancialSummary = (project) => {
+    const fin = project.financialDetails;
+    const completedAt = project.projectEndDate || project.expectedCompletionDate || null;
+    if (!fin) {
+      return {
+        totalSanctioned: 0,
+        totalUtilized: 0,
+        totalUcAmount: 0,
+        completedAt,
+      };
+    }
+
+    const centralSupport = Number(fin.centralSupport || 0);
+    const ucReceived = Number(fin.totalCentralUcReceived || 0);
+    const remainingUc = Math.max(0, centralSupport - ucReceived);
+
+    return {
+      totalSanctioned: centralSupport * LAKHS_TO_RUPEES,
+      totalUtilized: ucReceived * LAKHS_TO_RUPEES,
+      totalUcAmount: remainingUc * LAKHS_TO_RUPEES,
+      completedAt,
+    };
+  };
+
   let filteredRows = rows;
   if (applyUcFilter) {
     filteredRows = rows.filter((project) => {
@@ -287,15 +314,22 @@ const searchProjects = async (options = {}) => {
       return (a.projectUniqueId || "").localeCompare(b.projectUniqueId || "");
     })
     .slice(0, 50)
-    .map((project) => ({
-      Id: project.Id,
-      projectUniqueId: project.projectUniqueId,
-      projectName: project.projectName,
-      ...(search ? { match_rank: getMatchRank(project) } : {}),
-      ...(applyUcFilter
-        ? { utilizationPercentage: getUtilizationPercentage(project.financialDetails) }
-        : {}),
-    }));
+    .map((project) => {
+      const financialSummary = buildFinancialSummary(project);
+      return {
+        Id: project.Id,
+        projectUniqueId: project.projectUniqueId,
+        projectName: project.projectName,
+        ...(search ? { match_rank: getMatchRank(project) } : {}),
+        ...(project.financialDetails
+          ? { utilizationPercentage: getUtilizationPercentage(project.financialDetails) }
+          : {}),
+        totalSanctioned: financialSummary.totalSanctioned,
+        totalUtilized: financialSummary.totalUtilized,
+        totalUcAmount: financialSummary.totalUcAmount,
+        completedAt: financialSummary.completedAt,
+      };
+    });
 };
 
 const applyListV2VisibilityFilters = async ({

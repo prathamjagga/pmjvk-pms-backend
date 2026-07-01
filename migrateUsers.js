@@ -198,11 +198,6 @@ async function main() {
     console.log(`Total Users : ${users.length}`);
     console.log(`Inserted : ${inserted}`);
     console.log(`Failed : ${failed}`);
-} catch (err) {
-    console.error("Migration aborted due to error:", err.message || err);
-} finally {
-    await pool.end();
-}
 }
 
 main().catch((error) => {

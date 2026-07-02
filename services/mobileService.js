@@ -116,7 +116,7 @@ const getDashboardData = async (req, userId) => {
   const totalAssigned = await db.userProjects.count({
     where: { userId },
   });
-
+console.log("totla----------",totalAssigned)
   // const totalAssignedProposals = await db.userProjects.count({
   //   where: { userId },
   //   include: [

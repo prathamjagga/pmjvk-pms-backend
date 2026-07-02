@@ -98,8 +98,10 @@ const getPmjvkDashboard = async (req, res) => {
 
 const getPmjvkDashboardSectorWise = async (req, res) => {
   try {
+    const filters = getPmjvkQueryFilters(req.query);
+    delete filters.isNigrani;
     const data = await dashboardService.getPmjvkDashboardSectorWise(
-      getPmjvkQueryFilters(req.query)
+      filters
     );
     return resFound(res, data);
   } catch (error) {
@@ -127,8 +129,10 @@ const getPmjvkDashboardProjectUnitsPaginated = async (req, res) => {
 
 const getPmjvkDashboardHeaderData = async (req, res) => {
   try {
+    const filters = getPmjvkQueryFilters(req.query);
+    delete filters.isNigrani;
     const data = await dashboardService.getPmjvkDashboardHeaderData(
-      getPmjvkQueryFilters(req.query)
+      filters
     );
     return resFound(res, data);
   } catch (error) {
@@ -141,8 +145,10 @@ const getPmjvkDashboardHeaderData = async (req, res) => {
 
 const getPmjvkStatewiseStatusCounts = async (req, res) => {
   try {
+    const filters = getPmjvkQueryFilters(req.query);
+    delete filters.isNigrani;
     const data = await dashboardService.getPmjvkStatewiseStatusCounts(
-      getPmjvkQueryFilters(req.query)
+      filters
     );
     return resFound(res, data);
   } catch (error) {
@@ -155,8 +161,10 @@ const getPmjvkStatewiseStatusCounts = async (req, res) => {
 
 const getPmjvkDistrictwiseStatusCounts = async (req, res) => {
   try {
+    const filters = getPmjvkQueryFilters(req.query);
+    delete filters.isNigrani;
     const data = await dashboardService.getPmjvkDistrictwiseStatusCounts(
-      getPmjvkQueryFilters(req.query)
+      filters
     );
     return resFound(res, data);
   } catch (error) {
@@ -179,8 +187,10 @@ const getPmjvkStatewiseAspirationalBlockCounts = async (req, res) => {
 
 const getPmjvkYearwiseStatusCounts = async (req, res) => {
   try {
+    const filters = getPmjvkQueryFilters(req.query);
+    delete filters.isNigrani;
     const data = await dashboardService.getPmjvkYearwiseStatusCounts(
-      getPmjvkQueryFilters(req.query)
+      filters
     );
     return resFound(res, data);
   } catch (error) {
@@ -218,8 +228,10 @@ const getPmjvkDistrictwiseGeotaggedBreakdown = async (req, res) => {
 
 const getPmjvkYearwiseUcStatus = async (req, res) => {
   try {
+    const filters = getPmjvkQueryFilters(req.query);
+    delete filters.isNigrani;
     const data = await dashboardService.getPmjvkYearwiseUcStatus(
-      getPmjvkQueryFilters(req.query)
+      filters
     );
     return resFound(res, data);
   } catch (error) {

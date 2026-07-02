@@ -751,13 +751,15 @@ const decryptUserFieldsForResponse = async (userRecord) => {
       continue;
     }
 
-    try {
-      userData[field] = await decryptStringWithPrivateKey(
-        String(encryptedValue),
-        process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
-      );
-    } catch (error) {
-      throw error;
+    if (typeof encryptedValue === "string" && encryptedValue.startsWith("eyJ")) {
+      try {
+        userData[field] = await decryptStringWithPrivateKey(
+          encryptedValue,
+          process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
+        );
+      } catch (error) {
+        throw error;
+      }
     }
   }
 

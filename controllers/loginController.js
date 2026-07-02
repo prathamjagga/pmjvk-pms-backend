@@ -32,28 +32,29 @@ const findUserByDecryptedField = async (fieldName, targetValue) => {
       { model: db.blocks, as: "block" }
     ]
   });
-
+console.log("All Users:----",allUsers)
   for (const u of allUsers) {
-    const storedValue = u[fieldName];
+    const encryptedVal = u[fieldName];
+    if (!encryptedVal) continue;
 
-    if (!storedValue) continue;
-    if (String(storedValue) === String(targetValue)) {
+    let decryptedVal = null;
+    if (typeof encryptedVal === "string" && encryptedVal.startsWith("eyJ")) {
+      try {
+        decryptedVal = await decryptStringWithPrivateKey(
+          encryptedVal,
+          process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
+        );
+      } catch (error) {
+        continue;
+      }
+    } else {
+      decryptedVal = encryptedVal;
+    }
+
+    if (decryptedVal === targetValue) {
       return u;
     }
-    try {
-      const decryptedValue = await decryptStringWithPrivateKey(
-        String(storedValue),
-        process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
-      );
-
-      if (String(decryptedValue) === String(targetValue)) {
-        return u;
-      }
-    } catch (err) {
-      continue;
-    }
   }
-
   return null;
 };
 

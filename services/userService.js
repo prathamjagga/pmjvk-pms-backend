@@ -533,13 +533,15 @@ const decryptUserFieldsForResponse = async (userRecord) => {
       continue;
     }
 
-    try {
-      userData[field] = await decryptStringWithPrivateKey(
-        String(encryptedValue),
-        process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
-      );
-    } catch (error) {
-      throw error;
+    if (typeof encryptedValue === "string" && encryptedValue.startsWith("eyJ")) {
+      try {
+        userData[field] = await decryptStringWithPrivateKey(
+          encryptedValue,
+          process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
+        );
+      } catch (error) {
+        throw error;
+      }
     }
   }
 
@@ -586,14 +588,18 @@ class UserService {
       }
 
       let decryptedValue = null;
-      try {
-        decryptedValue = await decryptStringWithPrivateKey(
-          String(encryptedValue),
-          process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
-        );
-      } catch (error) {
-        // Skip rows with invalid ciphertext in this field.
-        continue;
+      if (typeof encryptedValue === "string" && encryptedValue.startsWith("eyJ")) {
+        try {
+          decryptedValue = await decryptStringWithPrivateKey(
+            encryptedValue,
+            process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
+          );
+        } catch (error) {
+          // Skip rows with invalid ciphertext in this field.
+          continue;
+        }
+      } else {
+        decryptedValue = encryptedValue;
       }
 
       if (normalize(decryptedValue) === normalized) {

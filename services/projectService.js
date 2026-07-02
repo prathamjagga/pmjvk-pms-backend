@@ -223,10 +223,15 @@ const searchProjects = async (options = {}) => {
     return [];
   }
 
-  const queryOptions = {
-    attributes: ["Id", "projectUniqueId", "projectName"],
-    ...(andConditions.length > 0 ? { where: { [Op.and]: andConditions } } : {}),
-  };
+   const includeOptions = [
+    {
+      model: db.refStatuses,
+      as: "refStatus",
+      required: true,
+      attributes: [],
+      where: { name: "APPROVED" },
+    },
+  ];
 
   if (applyUcFilter) {
     queryOptions.include = [
@@ -252,6 +257,12 @@ const searchProjects = async (options = {}) => {
       },
     ];
   }
+
+   const queryOptions = {
+    attributes: ["Id", "projectUniqueId", "projectName"],
+    include: includeOptions,
+    ...(andConditions.length > 0 ? { where: { [Op.and]: andConditions } } : {}),
+  };
 
   const rows = await db.projects.findAll(queryOptions);
   const searchLower = search ? search.toLowerCase() : null;

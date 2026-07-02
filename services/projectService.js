@@ -6084,7 +6084,7 @@ const getProjectUnitAttachmentUsersByUniqueId = async (projectUniqueId) =>
   searchProjectUnitAttachmentUsers({ projectUniqueId });
 
 const getQprUnits = async (query, actorId) => {
-  const { search = "", unitIds } = query;
+  const { search = "", unitIds, page, limit } = query;
   
   let baseWhere = {
     [db.Sequelize.Op.and]: [
@@ -6152,15 +6152,21 @@ const getQprUnits = async (query, actorId) => {
     const searchLower = search.toLowerCase();
     baseWhere[db.Sequelize.Op.or] = [
       db.sequelize.where(db.sequelize.fn("LOWER", db.sequelize.col("projectUnitDetails.unitId")), { [db.Sequelize.Op.like]: `%${searchLower}%` }),
+      db.sequelize.where(db.sequelize.fn("LOWER", db.sequelize.col("projectUnitDetails.unitCode")), { [db.Sequelize.Op.like]: `%${searchLower}%` }),
       db.sequelize.where(db.sequelize.fn("LOWER", db.sequelize.col("projectUnitDetails.titleOrProjectName")), { [db.Sequelize.Op.like]: `%${searchLower}%` }),
       db.sequelize.where(db.sequelize.fn("LOWER", db.sequelize.col("project.projectUniqueId")), { [db.Sequelize.Op.like]: `%${searchLower}%` })
     ];
   }
 
+  const parsedPage = parseInt(page) || 1;
+  const parsedLimit = parseInt(limit) || 100;
+  const offset = (parsedPage - 1) * parsedLimit;
+
   const units = await db.projectUnitDetails.findAll({
     where: baseWhere,
     include: includeBlock,
-    limit: 100,
+    limit: parsedLimit,
+    offset: offset,
     order: [["createdAt", "DESC"]]
   });
 

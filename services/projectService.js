@@ -247,10 +247,19 @@ const searchProjects = async (options = {}) => {
         }
       : {}),
   };
+   const includeOptions = [
+    {
+      model: db.refStatuses,
+      as: "refStatus",
+      required: true,
+      attributes: [],
+      where: { name: "APPROVED" },
+    },
+  ];
 
   const queryOptions = {
     attributes: ["Id", "projectUniqueId", "projectName", "projectEndDate", "expectedCompletionDate"],
-    include: [financialInclude],
+    include: [financialInclude,includeOptions],
     ...(andConditions.length > 0 ? { where: { [Op.and]: andConditions } } : {}),
   };
 

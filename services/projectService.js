@@ -6076,6 +6076,105 @@ const searchProjectUnitAttachmentUsers = async ({
 const getProjectUnitAttachmentUsersByUniqueId = async (projectUniqueId) =>
   searchProjectUnitAttachmentUsers({ projectUniqueId });
 
+const getQprUnits = async (query, actorId) => {
+  const { search = "", unitIds } = query;
+  
+  let baseWhere = {
+    [db.Sequelize.Op.and]: [
+      { [db.Sequelize.Op.or]: [{ isDeleted: null }, { isDeleted: 0 }] }
+    ]
+  };
+  
+  if (actorId) {
+    const actor = await db.users.findByPk(actorId, {
+      attributes: ["stateId", "districtId"],
+      include: [{ model: db.roles, as: "role", attributes: ["name"] }],
+    });
+    
+    if (actor?.role?.name) {
+      if (ROLE_BASED_LISTING_STATE_ROLES.includes(actor.role.name) && actor.stateId) {
+        baseWhere.stateId = actor.stateId;
+      } else if (ROLE_BASED_LISTING_DISTRICT_ROLES.includes(actor.role.name) && actor.districtId) {
+        baseWhere.districtId = actor.districtId;
+      }
+    }
+  }
+
+  if (unitIds) {
+    const idList = Array.isArray(unitIds) ? unitIds : String(unitIds).split(",");
+    baseWhere.Id = { [db.Sequelize.Op.in]: idList };
+  }
+
+  const includeBlock = [
+    {
+      model: db.projects,
+      as: "project",
+      required: true,
+      attributes: ["projectUniqueId", "projectName"],
+      include: [
+        {
+          model: db.sectors,
+          as: "sector",
+          attributes: ["name"]
+        }
+      ]
+    },
+    {
+      model: db.districts,
+      as: "district",
+      attributes: ["districtName"]
+    },
+    {
+      model: db.blocks,
+      as: "block",
+      attributes: ["name"]
+    }
+  ];
+
+  if (search) {
+    const searchLower = search.toLowerCase();
+    baseWhere[db.Sequelize.Op.or] = [
+      db.sequelize.where(db.sequelize.fn("LOWER", db.sequelize.col("projectUnitDetails.unitId")), { [db.Sequelize.Op.like]: `%${searchLower}%` }),
+      db.sequelize.where(db.sequelize.fn("LOWER", db.sequelize.col("projectUnitDetails.titleOrProjectName")), { [db.Sequelize.Op.like]: `%${searchLower}%` }),
+      db.sequelize.where(db.sequelize.fn("LOWER", db.sequelize.col("project.projectUniqueId")), { [db.Sequelize.Op.like]: `%${searchLower}%` })
+    ];
+  }
+
+  const units = await db.projectUnitDetails.findAll({
+    where: baseWhere,
+    include: includeBlock,
+    limit: 100,
+    order: [["createdAt", "DESC"]]
+  });
+
+  return units.map(u => {
+    let costFormatted = "₹0.00Cr";
+    if (u.unitCost) {
+      const costNum = parseFloat(u.unitCost);
+      if (costNum > 100000) {
+        costFormatted = `₹${(costNum / 10000000).toFixed(2)}Cr`;
+      } else {
+        costFormatted = `₹${costNum.toFixed(2)}Cr`;
+      }
+    }
+
+    return {
+      id: u.Id,
+      unitId: u.unitId || `U-${u.Id.substring(0, 6)}`,
+      unitName: u.titleOrProjectName || "Unnamed Unit",
+      projectCode: u.project?.projectUniqueId || "N/A",
+      projectName: u.project?.projectName || "N/A",
+      block: u.block?.name || u.blockTownName || "N/A",
+      sector: u.project?.sector?.name || "N/A",
+      district: u.district?.districtName || "N/A",
+      executingAgency: u.nameOfTheExecutingDepartment || "N/A",
+      workCompletedPct: u.noOfUnitsWorkCompletedPercentage || 0,
+      expectedDropDate: u.expectedDateOfCompletion || "",
+      unitCost: costFormatted
+    };
+  });
+};
+
 module.exports = {
   getAllProjects,
   saveProjectSection,
@@ -6107,5 +6206,6 @@ module.exports = {
   checkProjectsFilled,
   invalidateProjectCache,
   getProjectListByRole,
-  searchProjects
+  searchProjects,
+  getQprUnits
 };

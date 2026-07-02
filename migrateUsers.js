@@ -1,9 +1,36 @@
 require("dotenv").config();
 const fs = require("fs");
 const path = require("path");
-const bcrypt = require("bcrypt");
+const bcrypt = require("bcryptjs");
 const { v4: uuidv4 } = require("uuid");
 const { pool } = require("./db");
+const { encryptStringWithPublicKey, decryptStringWithPrivateKey } = require("./utils/crypto");
+
+let decryptedPhoneMap = new Map();
+
+async function initDecryptedPhoneMap(client) {
+    const result = await client.query('SELECT "Id", "phoneNumber" FROM "users" WHERE "phoneNumber" IS NOT NULL');
+    const privateKey = process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY;
+    if (!privateKey) {
+        console.warn("WARNING: LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY not found. Existing user checks by phone number might not match.");
+        return;
+    }
+    for (const row of result.rows) {
+        const phone = row.phoneNumber;
+        if (phone) {
+            if (phone.startsWith("eyJ")) {
+                try {
+                    const decrypted = await decryptStringWithPrivateKey(phone, privateKey);
+                    decryptedPhoneMap.set(decrypted.trim(), row.Id);
+                } catch (err) {
+                    // Ignore decryption failures
+                }
+            } else {
+                decryptedPhoneMap.set(phone.trim(), row.Id);
+            }
+        }
+    }
+}
 
 const USERS_FILE = path.join(__dirname, "users.json");
 const PASSWORD_SALT_ROUNDS = 10;
@@ -57,11 +84,10 @@ async function findExistingUserId(client, user) {
         if (result.rows[0]) return result.rows[0].id;
     }
     if (user.Mobile) {
-        const result = await client.query(
-            `SELECT "Id" AS id FROM "users" WHERE "phoneNumber" = $1 LIMIT 1`,
-            [user.Mobile]
-        );
-        if (result.rows[0]) return result.rows[0].id;
+        const normalized = String(user.Mobile).trim();
+        if (decryptedPhoneMap.has(normalized)) {
+            return decryptedPhoneMap.get(normalized);
+        }
     }
     return null;
 }
@@ -70,6 +96,16 @@ async function insertUser(client, user) {
     const id = truncate(uuidv4().replace(/-/g, ""), 15);
     const password = user.Mobile ? user.Mobile.slice(-4) : "1234";
     const passwordHash = await bcrypt.hash(password, PASSWORD_SALT_ROUNDS);
+
+    const publicKey = process.env.LOGIN_CREDENTIALS_ENCRYPTION_PUBLIC_KEY;
+    if (!publicKey) {
+        throw new Error("LOGIN_CREDENTIALS_ENCRYPTION_PUBLIC_KEY is not defined in environment variables");
+    }
+
+    const normalizedMobile = user.Mobile ? String(user.Mobile).trim() : null;
+    const encryptedPhone = normalizedMobile
+        ? await encryptStringWithPublicKey(normalizedMobile, publicKey)
+        : null;
 
     const query = `INSERT INTO "users" (
       "Id", "phoneNumber", "name", "isActive", "createdAt", "updatedAt",
@@ -84,7 +120,7 @@ async function insertUser(client, user) {
 
     const params = [
         id,
-        user.Mobile || null,
+        encryptedPhone,
         user.Name || null,
         true,
         null,
@@ -139,6 +175,13 @@ async function main() {
     const users = JSON.parse(fileContent);
     console.log(`Reading ${users.length} users from users.json...`);
 
+    const initClient = await pool.connect();
+    try {
+        await initDecryptedPhoneMap(initClient);
+    } finally {
+        initClient.release();
+    }
+
     let inserted = 0;
     let failed = 0;
 
@@ -165,6 +208,9 @@ async function main() {
                 console.log(`Existing user found, reusing Id=${userId}`);
             } else {
                 userId = await insertUser(client, user);
+                if (user.Mobile) {
+                    decryptedPhoneMap.set(String(user.Mobile).trim(), userId);
+                }
             }
 
             let projectCount = 0;

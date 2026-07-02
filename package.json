@@ -6,6 +6,7 @@
   "scripts": {
     "start": "nodemon --inspect app.js",
     "migration": "npx sequelize-cli db:migrate",
+    "seed:uc-reconciliation-permissions": "npx sequelize-cli db:seed --seed 20260630120000-add-uc-reconciliation-permissions.js",
     "hash:user-sensitive-fields": "node scripts/hashExistingUserSensitiveFields.js",
     "mark:aspirational-blocks": "node scripts/markAspirationalBlocks.js",
     "backfill:project-block-ids": "node scripts/backfillProjectBlockIds.js",

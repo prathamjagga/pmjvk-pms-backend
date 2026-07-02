@@ -6123,6 +6123,11 @@ const getQprUnits = async (query, actorId) => {
           model: db.sectors,
           as: "sector",
           attributes: ["name"]
+        },
+        {
+          model: db.projectFinancialDetails,
+          as: "financialDetails",
+          attributes: ["centralSupport", "totalCentralUcReceived"]
         }
       ]
     },
@@ -6134,6 +6139,11 @@ const getQprUnits = async (query, actorId) => {
     {
       model: db.blocks,
       as: "block",
+      attributes: ["name"]
+    },
+    {
+      model: db.states,
+      as: "state",
       attributes: ["name"]
     }
   ];
@@ -6155,27 +6165,33 @@ const getQprUnits = async (query, actorId) => {
   });
 
   return units.map(u => {
-    let costFormatted = "₹0.00Cr";
+    let costFormatted = "₹0.00";
     if (u.unitCost) {
       const costNum = parseFloat(u.unitCost);
-      if (costNum > 100000) {
-        costFormatted = `₹${(costNum / 10000000).toFixed(2)}Cr`;
+      if (costNum >= 100) {
+        costFormatted = `₹${(costNum / 100).toFixed(2)}Cr`;
       } else {
-        costFormatted = `₹${costNum.toFixed(2)}Cr`;
+        costFormatted = `₹${costNum.toFixed(2)}Lakh`;
       }
     }
 
+    const fin = u.project?.financialDetails;
+    const centralSupport = fin ? parseFloat(fin.centralSupport) : 0;
+    const centralUcReceived = fin ? parseFloat(fin.totalCentralUcReceived) : 0;
+    const ucPct = centralSupport > 0 ? Math.round((centralUcReceived / centralSupport) * 100) : 0;
+
     return {
       id: u.Id,
-      unitId: u.unitId || `U-${u.Id.substring(0, 6)}`,
+      unitId: u.unitCode || u.unitId || `U-${u.Id.substring(0, 6)}`,
       unitName: u.titleOrProjectName || "Unnamed Unit",
       projectCode: u.project?.projectUniqueId || "N/A",
-      projectName: u.project?.projectName || "N/A",
+      projectName: u.project?.projectName || u.titleOrProjectName || "N/A",
       block: u.block?.name || u.blockTownName || "N/A",
       sector: u.project?.sector?.name || "N/A",
       district: u.district?.districtName || "N/A",
+      stateName: u.state?.name || "N/A",
       executingAgency: u.nameOfTheExecutingDepartment || "N/A",
-      workCompletedPct: u.noOfUnitsWorkCompletedPercentage || 0,
+      workCompletedPct: ucPct,
       expectedDropDate: u.expectedDateOfCompletion || "",
       unitCost: costFormatted
     };

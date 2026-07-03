@@ -1346,9 +1346,10 @@ const getProjectList = async (
 
   const totalEffectiveUnits = Math.max(0, totalUnitCount - totalDroppedUnits);
 
-  const geoTaggedUnitsByProjectId = await getFirstGeoTaggedUnitsByProjectId(
-    rows.map((project) => project.Id)
-  );
+  const [geoTaggedUnitsByProjectId, validationStatusesByProjectId] = await Promise.all([
+    getFirstGeoTaggedUnitsByProjectId(rows.map((project) => project.Id)),
+    getProjectValidationStatuses(rows.map((project) => project.Id))
+  ]);
 
   let assignmentsByProjectId = null;
   if (shouldIncludeAssignments) {
@@ -1419,6 +1420,29 @@ const getProjectList = async (
     if (shouldIncludeAssignments) {
       item.assignments = assignmentsByProjectId.get(project.Id) || [];
     }
+
+    const validationStatus = validationStatusesByProjectId.get(project.Id) || {
+      hasPhotoWithin3Months: false,
+      hasAnyPhoto: false,
+      hasOfficer: false
+    };
+
+    item.validationDetails = {
+      isNigraniPhotoUploaded: {
+        status: validationStatus.hasPhotoWithin3Months,
+        message: validationStatus.hasPhotoWithin3Months 
+          ? "Latest geo-tagged photo (within 3 months) is available from Nigrani App."
+          : (validationStatus.hasAnyPhoto 
+            ? "No photo upload from Nigrani App within 3 months is available. Please upload a latest 3 months photo."
+            : "No photo upload from Nigrani App is available. Please upload a latest photo.")
+      },
+      isFieldOfficerAssigned: {
+        status: validationStatus.hasOfficer,
+        message: validationStatus.hasOfficer 
+          ? "Field officer is assigned to the project units."
+          : "No field officer is assigned. Please assign a field officer."
+      }
+    };
 
     return item;
   });
@@ -1889,20 +1913,21 @@ if (matchingProjectIds.length > 0) {
       hasOfficer: false
     };
 
-    item.isNigraniPhotoUploaded = {
-      status: validationStatus.hasPhotoWithin3Months,
-      message: validationStatus.hasPhotoWithin3Months 
-        ? "Latest geo-tagged photo (within 3 months) is available from Nigrani App."
-        : (validationStatus.hasAnyPhoto 
-          ? "No photo upload from Nigrani App within 3 months is available. Please upload a latest 3 months photo."
-          : "No photo upload from Nigrani App is available. Please upload a latest photo.")
-    };
-
-    item.isFieldOfficerAssigned = {
-      status: validationStatus.hasOfficer,
-      message: validationStatus.hasOfficer 
-        ? "Field officer is assigned to the project units."
-        : "No field officer is assigned. Please assign a field officer."
+    item.validationDetails = {
+      isNigraniPhotoUploaded: {
+        status: validationStatus.hasPhotoWithin3Months,
+        message: validationStatus.hasPhotoWithin3Months 
+          ? "Latest geo-tagged photo (within 3 months) is available from Nigrani App."
+          : (validationStatus.hasAnyPhoto 
+            ? "No photo upload from Nigrani App within 3 months is available. Please upload a latest 3 months photo."
+            : "No photo upload from Nigrani App is available. Please upload a latest photo.")
+      },
+      isFieldOfficerAssigned: {
+        status: validationStatus.hasOfficer,
+        message: validationStatus.hasOfficer 
+          ? "Field officer is assigned to the project units."
+          : "No field officer is assigned. Please assign a field officer."
+      }
     };
 
     return item;

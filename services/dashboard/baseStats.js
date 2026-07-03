@@ -80,8 +80,6 @@ const getPmjvkBaseStatsData = async (filters = {}, options = {}) => {
       "yearApproval",
       "sectorId",
       "projectName",
-      "majorInitiativeType",
-      "majorInitiativeTypeIds",
       "legacyId",
       "msdpItemsName",
       "refSubItemsName",

@@ -805,6 +805,103 @@ const getFirstGeoTaggedUnitsByProjectId = async (projectIds) => {
   return unitsByProjectId;
 };
 
+const getProjectValidationStatuses = async (projectIds) => {
+  if (!projectIds.length) {
+    return new Map();
+  }
+
+  const units = await db.projectUnitDetails.findAll({
+    where: {
+      projectId: { [Op.in]: projectIds },
+      [Op.or]: [{ isDeleted: 0 }, { isDeleted: null }]
+    },
+    include: [
+      {
+        model: db.projectUnitOfficers,
+        as: "officers",
+        required: false,
+        where: { isActive: true },
+        attributes: ["Id", "officerId", "officerType", "isActive"]
+      },
+      {
+        model: db.attachments,
+        as: "attachments",
+        required: false,
+        where: { entityType: { [db.Sequelize.Op.in]: ["PROJECT_UNIT", "PROJECT_UNIT_IMAGE"] } },
+        attributes: ["Id", "entityId", "entityType", "attachmentType", "path", "name", "createdAt"]
+      },
+      {
+        model: db.userProjects,
+        as: "userProjects",
+        required: false,
+        attributes: ["Id", "userId", "projectId", "status"]
+      }
+    ]
+  });
+
+  const validationMap = new Map();
+  for (const projectId of projectIds) {
+    validationMap.set(projectId, {
+      hasPhotoWithin3Months: false,
+      hasAnyPhoto: false,
+      hasOfficer: false
+    });
+  }
+
+  const threeMonthsAgo = new Date();
+  threeMonthsAgo.setMonth(threeMonthsAgo.getMonth() - 3);
+
+  for (const unit of units) {
+    const status = validationMap.get(unit.projectId);
+    if (!status) continue;
+
+    // Check officers
+    if (unit.officers && Array.isArray(unit.officers)) {
+      const hasPuoOfficer = unit.officers.some(off => 
+        off.isActive && ["DISTRICT_OFFICER", "FIELD_OFFICER"].includes(off.officerType)
+      );
+      if (hasPuoOfficer) {
+        status.hasOfficer = true;
+      }
+    }
+    if (unit.userProjects && Array.isArray(unit.userProjects)) {
+      const hasUpOfficer = unit.userProjects.some(up => 
+        up.status === "ASSIGNED" || up.status === "In Progress"
+      );
+      if (hasUpOfficer) {
+        status.hasOfficer = true;
+      }
+    }
+
+    // Check attachments
+    if (unit.attachments && Array.isArray(unit.attachments)) {
+      const anyImg = unit.attachments.some(att => 
+        att.attachmentType === "image" || 
+        att.entityType === "PROJECT_UNIT_IMAGE" || 
+        (att.path && /\.(jpg|jpeg|png|gif|bmp|webp)$/i.test(att.path))
+      );
+      if (anyImg) {
+        status.hasAnyPhoto = true;
+      }
+
+      const newImg = unit.attachments.some(att => {
+        const isImg = att.attachmentType === "image" || 
+                      att.entityType === "PROJECT_UNIT_IMAGE" || 
+                      (att.path && /\.(jpg|jpeg|png|gif|bmp|webp)$/i.test(att.path));
+        if (!isImg) return false;
+        if (!att.createdAt) return false;
+        const photoDate = new Date(att.createdAt);
+        return photoDate >= threeMonthsAgo;
+      });
+      if (newImg) {
+        status.hasPhotoWithin3Months = true;
+      }
+    }
+  }
+
+  return validationMap;
+};
+
 const ACTIVE_UNIT_DETAIL_WHERE = {
   // refStatusId: 1,
   [Op.or]: [{ isDeleted: 0 }, { isDeleted: null }],
@@ -1699,9 +1796,10 @@ if (matchingProjectIds.length > 0) {
   const totalEffectiveUnits = totalUnitCount;
 
   const pageProjectIds = rows.map((project) => project.Id);
-  const [geoTaggedUnitsByProjectId, unitStatsByProjectId] = await Promise.all([
+  const [geoTaggedUnitsByProjectId, unitStatsByProjectId, validationStatusesByProjectId] = await Promise.all([
     getFirstGeoTaggedUnitsByProjectId(pageProjectIds),
     getProjectUnitStatsByProjectId(pageProjectIds),
+    getProjectValidationStatuses(pageProjectIds)
   ]);
 
   let assignmentsByProjectId = null;
@@ -1784,6 +1882,28 @@ if (matchingProjectIds.length > 0) {
     if (shouldIncludeAssignments) {
       item.assignments = assignmentsByProjectId.get(project.Id) || [];
     }
+
+    const validationStatus = validationStatusesByProjectId.get(project.Id) || {
+      hasPhotoWithin3Months: false,
+      hasAnyPhoto: false,
+      hasOfficer: false
+    };
+
+    item.isNigraniPhotoUploaded = {
+      status: validationStatus.hasPhotoWithin3Months,
+      message: validationStatus.hasPhotoWithin3Months 
+        ? "Latest geo-tagged photo (within 3 months) is available from Nigrani App."
+        : (validationStatus.hasAnyPhoto 
+          ? "No photo upload from Nigrani App within 3 months is available. Please upload a latest 3 months photo."
+          : "No photo upload from Nigrani App is available. Please upload a latest photo.")
+    };
+
+    item.isFieldOfficerAssigned = {
+      status: validationStatus.hasOfficer,
+      message: validationStatus.hasOfficer 
+        ? "Field officer is assigned to the project units."
+        : "No field officer is assigned. Please assign a field officer."
+    };
 
     return item;
   });

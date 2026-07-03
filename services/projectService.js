@@ -1437,10 +1437,12 @@ const getProjectList = async (
             : "No photo upload from Nigrani App is available. Please upload a latest photo.")
       },
       isFieldOfficerAssigned: {
-        status: validationStatus.hasOfficer,
-        message: validationStatus.hasOfficer 
-          ? "Field officer is assigned to the project units."
-          : "No field officer is assigned. Please assign a field officer."
+        status: validationStatus.hasOfficer || validationStatus.hasPhotoWithin3Months,
+        message: validationStatus.hasPhotoWithin3Months
+          ? "Latest photo is uploaded, field officer assignment is not required."
+          : (validationStatus.hasOfficer 
+            ? "Field officer is assigned to the project units."
+            : "No field officer is assigned. Please assign a field officer.")
       }
     };
 
@@ -1923,10 +1925,12 @@ if (matchingProjectIds.length > 0) {
             : "No photo upload from Nigrani App is available. Please upload a latest photo.")
       },
       isFieldOfficerAssigned: {
-        status: validationStatus.hasOfficer,
-        message: validationStatus.hasOfficer 
-          ? "Field officer is assigned to the project units."
-          : "No field officer is assigned. Please assign a field officer."
+        status: validationStatus.hasOfficer || validationStatus.hasPhotoWithin3Months,
+        message: validationStatus.hasPhotoWithin3Months
+          ? "Latest photo is uploaded, field officer assignment is not required."
+          : (validationStatus.hasOfficer 
+            ? "Field officer is assigned to the project units."
+            : "No field officer is assigned. Please assign a field officer.")
       }
     };
 

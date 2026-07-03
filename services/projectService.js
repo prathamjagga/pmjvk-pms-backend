@@ -4766,48 +4766,56 @@ const getProjectById = async (projectId) => {
 
   const cacheKey = `pms:project:detail:${canonicalId}`;
   const cached = await redisService.get(cacheKey);
-  if (cached) return cached;
+  
+  let plainResult;
+  if (cached) {
+    plainResult = JSON.parse(JSON.stringify(cached));
+  } else {
+    // Always include all relations when fetching single project
+    const include = [
+      ALLOWED_INCLUDES.projectMilestones,
+      ALLOWED_INCLUDES.financialDetails,
+      ALLOWED_INCLUDES.landDetails,
+      ALLOWED_INCLUDES.contactDetails,
+      ALLOWED_INCLUDES.tenderDetails,
+      ALLOWED_INCLUDES.contractor,
+      ALLOWED_INCLUDES.fundingPartners,
+      ALLOWED_INCLUDES.unitDetails,
+      ALLOWED_INCLUDES.sector,
+      ALLOWED_INCLUDES.projectType,
+      ALLOWED_INCLUDES.district,
+      ALLOWED_INCLUDES.state,
+      ALLOWED_INCLUDES.block,
+      { model: db.financialYears, as: "approvalFinancialYear" },
+    ];
 
-  // Always include all relations when fetching single project
-  const include = [
-    ALLOWED_INCLUDES.projectMilestones,
-    ALLOWED_INCLUDES.financialDetails,
-    ALLOWED_INCLUDES.landDetails,
-    ALLOWED_INCLUDES.contactDetails,
-    ALLOWED_INCLUDES.tenderDetails,
-    ALLOWED_INCLUDES.contractor,
-    ALLOWED_INCLUDES.fundingPartners,
-    ALLOWED_INCLUDES.unitDetails,
-    ALLOWED_INCLUDES.sector,
-    ALLOWED_INCLUDES.projectType,
-    ALLOWED_INCLUDES.district,
-    ALLOWED_INCLUDES.state,
-    ALLOWED_INCLUDES.block,
-    { model: db.financialYears, as: "approvalFinancialYear" },
-  ];
-
-  const result = await projects.findByPk(canonicalId, {
-    include,
-  });
-
-  // Fetch attachments separately (polymorphic) using the resolved project's primary key
-  if (result) {
-    const resolvedProjectId = result.Id;
-    const projectAttachments = await db.attachments.findAll({
-      where: { entityId: resolvedProjectId, entityType: "Project" },
+    const result = await projects.findByPk(canonicalId, {
+      include,
     });
-    result.dataValues.attachments = projectAttachments;
+
+    // Fetch attachments separately (polymorphic) using the resolved project's primary key
+    if (result) {
+      const resolvedProjectId = result.Id;
+      const projectAttachments = await db.attachments.findAll({
+        where: { entityId: resolvedProjectId, entityType: "Project" },
+      });
+      result.dataValues.attachments = projectAttachments;
+    }
+
+    plainResult = result ? (result.get ? result.get({ plain: true }) : result) : null;
+
+    if (plainResult) {
+      if (plainResult.unitDetails?.length) {
+        for (const unit of plainResult.unitDetails) {
+          applyUnitDisplayFallbacks(unit, plainResult);
+          enrichUnitWorkStatus(unit);
+        }
+      }
+      await redisService.set(cacheKey, plainResult, 600);
+    }
   }
 
-  const plainResult = result ? (result.get ? result.get({ plain: true }) : result) : null;
-
   if (plainResult) {
-    if (plainResult.unitDetails?.length) {
-      for (const unit of plainResult.unitDetails) {
-        applyUnitDisplayFallbacks(unit, plainResult);
-        enrichUnitWorkStatus(unit);
-      }
-    }
     applyProjectDisplayFallbacks(plainResult, { matchedUnitId: projectId });
     if (!plainResult.status) {
       plainResult.status = resolveOverallUnitStatus(
@@ -4817,7 +4825,6 @@ const getProjectById = async (projectId) => {
     }
   }
 
-  await redisService.set(cacheKey, plainResult, 600);
   return plainResult;
 };
 

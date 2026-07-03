@@ -959,8 +959,10 @@ const getProjectsByStatus = async (userId, query, protocol, host) => {
     }
   }
 
+  console.log("userProjectWhere------------", userProjectWhere);
+
   // -----------------------------
-  // GeoTagged Filter (projectUnitDetails)
+  // GeoTagged Filter
   // -----------------------------
   if (geoTagged === "true") {
     unitWhere.lat = { [Op.ne]: null };
@@ -973,7 +975,7 @@ const getProjectsByStatus = async (userId, query, protocol, host) => {
   }
 
   // -----------------------------
-  // Project Filters (projects table)
+  // Project Filters
   // -----------------------------
   if (sectorId) {
     projectWhere.sectorId = sectorId;
@@ -987,32 +989,41 @@ const getProjectsByStatus = async (userId, query, protocol, host) => {
     projectWhere.projectUniqueId = projectUniqueId;
   }
 
+  // Variable to store generated SQL
+  let generatedSQL = "";
+
   const projects = await db.userProjects.findAll({
+    logging: (sql) => {
+      generatedSQL = sql;
+    },
+
     where: userProjectWhere,
+
     include: [
       {
         model: db.projectUnitDetails,
-        as: "unitDetails", // adjust alias if different
+        as: "unitDetails",
         required: true,
         where: unitWhere,
         include: [
           {
             model: db.projects,
-            as: "project", // adjust alias if different
+            as: "project",
             required: true,
             where: projectWhere,
           },
           {
             model: db.attachments,
-            as: "attachments", // adjust alias if different
-            where:{
-              entityType:"PROJECT_UNIT_IMAGE"
+            as: "attachments",
+            where: {
+              entityType: "PROJECT_UNIT_IMAGE",
             },
             required: false,
           },
         ],
       },
     ],
+
     order: [["createdAt", "DESC"]],
   });
 
@@ -1040,25 +1051,20 @@ const getProjectsByStatus = async (userId, query, protocol, host) => {
         .toLocaleDateString("en-GB")
         .replace(/\//g, "-");
 
-      // ---------------- IMAGE ----------------
       if (att.attachmentType === "image") {
         if (!imageMap[date]) {
           imageMap[date] = [];
         }
-
         imageMap[date].push(publicUrl);
       }
 
-      // ---------------- AUDIO ----------------
       if (att.attachmentType === "audio") {
         if (!audioMap[date]) {
           audioMap[date] = [];
         }
-
         audioMap[date].push(publicUrl);
       }
 
-      // ---------------- VIDEO ----------------
       if (att.attachmentType === "video") {
         videoAtt.push(publicUrl);
       }
@@ -1080,6 +1086,11 @@ const getProjectsByStatus = async (userId, query, protocol, host) => {
 
     delete unit.dataValues.attachments;
   });
+
+  // Print generated SQL at the end
+  console.log("\n================ GENERATED SQL ================\n");
+  console.log(generatedSQL);
+  console.log("\n===============================================\n");
 
   return {
     geoTagged:

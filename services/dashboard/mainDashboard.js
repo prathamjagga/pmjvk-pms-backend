@@ -5,8 +5,6 @@ const db = require("../../models");
 const { getPmjvkBaseStatsData, getStatusAndScale } = require("./baseStats");
 const { getApprovedRefStatusInclude } = require("./filterUtils");
 
-const PMJVK_GREATER_THAN_150_CR_COST = 15000; // lakhs (150 crore)
-
 /* ─────────────────────────────────────────────
    Internal helper: getStatusCounts
    Used by getDashboard
@@ -424,11 +422,6 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
   let notStarted = 0;
   let tbd = 0;
 
-  let bdp = 0;
-  let hundredDays = 0;
-  let pmo = 0;
-  let gt150cr = 0;
-
   for (const p of projects) {
     const { matchesFilter, statusUnits, scale } = getStatusAndScale(p, filters.status);
     if (!matchesFilter) continue;
@@ -492,17 +485,6 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
     if (physicalStatus === 'Not Complete' && wipUnits === 0 && completedUnits === 0 && tbdUnits > 0) {
       tbd += tbdUnits;
     }
-
-    const major = p.majorInitiativeType || "";
-    const isBDP = major.includes("2") || (p.majorInitiativeTypeIds && p.majorInitiativeTypeIds.includes("2"));
-    const isHundredDays = major.includes("4") || (p.majorInitiativeTypeIds && p.majorInitiativeTypeIds.includes("4"));
-    const isPMO = major.includes("3") || (p.majorInitiativeTypeIds && p.majorInitiativeTypeIds.includes("3"));
-    const isGt150Cr = totalCost > PMJVK_GREATER_THAN_150_CR_COST;
-
-    if (isBDP) bdp++;
-    if (isHundredDays) hundredDays++;
-    if (isPMO) pmo++;
-    if (isGt150Cr) gt150cr++;
   }
 
   const completed = filters.status === 'Completed'
@@ -562,15 +544,6 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
       TBD: !filters.status || filters.status === 'TBD' ? tbd : 0,
       Overdue: 0,
     },
-    specialStatusCounts: {
-      totalProjects: totalUnits,
-      totalGeoTaggedUnits,
-      totalNonGeoTaggedUnits,
-      BDP: bdp,
-      "100 Days": hundredDays,
-      "PMO Monitored": pmo,
-      "Greater than 150cr": gt150cr,
-    }
   };
 };
 

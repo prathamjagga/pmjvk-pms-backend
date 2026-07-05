@@ -77,11 +77,11 @@ async function run() {
 
   // ── 2. Load existing (sanctionNumber, stateId, releaseDate) to avoid true duplicates ──
   const existingResult = await pool.query(
-    `SELECT "sanctionNumber", "stateId", "releaseDate" FROM "motherSanction"`
+    `SELECT "sanctionNumber", "stateId", TO_CHAR("releaseDate", 'YYYY-MM-DD') AS release_date_str FROM "motherSanction"`
   );
-  // Key: "sanctionNumber|||stateId|||releaseDate"
+  // Key: "sanctionNumber|||stateId|||YYYY-MM-DD"
   const existingSanctions = new Set(
-    existingResult.rows.map((r) => `${r.sanctionNumber}|||${r.stateId}|||${r.releaseDate}`)
+    existingResult.rows.map((r) => `${r.sanctionNumber}|||${r.stateId}|||${r.release_date_str}`)
   );
   console.log(`Existing records in motherSanction: ${existingSanctions.size}`);
 

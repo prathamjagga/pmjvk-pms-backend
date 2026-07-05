@@ -715,5 +715,40 @@ router.post("/qpr/update-dropped-status", verifyServiceKey, async (req, res) => 
   }
 });
 
+// Route: GET /api/internal/mother-sanction
+// Fetches the sum of amountAllocated for a state and financial year value (e.g. "2025-26")
+router.get("/mother-sanction", verifyServiceKey, async (req, res) => {
+  try {
+    const { stateId, year } = req.query;
+    if (!stateId || !year) {
+      return res.status(400).json({ status: "error", message: "stateId and year are required" });
+    }
+
+    const fy = await db.financialYears.findOne({ where: { value: year } });
+    if (!fy) {
+      return res.status(200).json({ status: "success", totalAllocatedLakhs: 0 });
+    }
+
+    const totalAllocated = await db.motherSanction.sum("amountAllocated", {
+      where: {
+        stateId,
+        financialYear: fy.Id,
+      },
+    });
+
+    return res.status(200).json({
+      status: "success",
+      totalAllocatedLakhs: Number(totalAllocated) || 0,
+    });
+  } catch (error) {
+    console.error("Internal API /mother-sanction Error:", error.message);
+    return res.status(500).json({
+      status: "error",
+      message: "Internal server error during mother sanction fetch",
+    });
+  }
+});
+
 module.exports = router;
+
 

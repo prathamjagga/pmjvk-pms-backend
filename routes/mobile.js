@@ -14,9 +14,10 @@ routes.get("/getOfficerDetails",authMiddleware,mobileController.getFieldOfficerD
 routes.get("/getProjectByStatus",authMiddleware,mobileController.getProjectsByStatus);
 routes.get("/getStateProjectByStatus",authMiddleware,mobileController.getStateProjectsByStatus);
 routes.get("/getProjectNotVisited",authMiddleware,mobileController.projectsNotVisitedFor3Months);
-routes.get("/getAllAssignedProjects",authMiddleware,mobileController.getAllAssignedProjects);
-routes.get("/getAllAssignedProjects",authMiddleware,mobileController.getAllAssignedProjects);
+// routes.get("/getAllAssignedProjects",authMiddleware,mobileController.getAllAssignedProjects);
+// routes.get("/getAllAssignedProjects",authMiddleware,mobileController.getAllAssignedProjects);
 routes.post("/uploadMilestoneFiles", getMulterUpload(), authMiddleware,mobileController.uploadMilestoneFiles);
 routes.post("/updateLatLng", authMiddleware, mobileController.updateLatLng);
+routes.post("/updateFunctionality", authMiddleware, mobileController.updateFunctionality);
 
 module.exports = routes;

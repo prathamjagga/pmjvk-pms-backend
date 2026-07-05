@@ -5,7 +5,7 @@ module.exports = {
   async up(queryInterface, Sequelize) {
     const tableDefinition = await queryInterface.describeTable("userProjects");
 
-    if (!tableDefinition.isActive) {
+    if (!tableDefinition.isFunctional) {
       await queryInterface.addColumn("userProjects", "isFunctional", {
         type: Sequelize.BOOLEAN,
         allowNull: false,

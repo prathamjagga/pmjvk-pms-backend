@@ -135,7 +135,7 @@ const projectsNotVisitedFor3Months = Number(
   ]
 });
 let totalAssignedFieldOfficers = 0;
-if(userData?.role.name == 'State Officer'){
+if(userData?.role?.name == 'State Officer'){
  totalAssignedFieldOfficers = await db.users.count({
   where: {
     stateId: userData?.state?.Id
@@ -150,7 +150,7 @@ if(userData?.role.name == 'State Officer'){
   }
 });
 }
-if(userData?.role.name == 'District Officer'){
+if(userData?.role?.name == 'District Officer'){
  totalAssignedFieldOfficers = await db.users.count({
   where: {
     districtId: userData?.district?.Id
@@ -267,11 +267,11 @@ const getStateDashboardData = async (req, userId) => {
     where: { userId, status: "Completed" },
   });
   const totalFunctional = await db.userProjects.count({
-      where: { userId, isFunctional: 1 },
+      where: { userId, isFunctional: true },
     });
 
   const totalNonFunctional = await db.userProjects.count({
-      where: { userId, isFunctional: 0 },
+      where: { userId, isFunctional: false },
     });
   const geoTagged = await db.userProjects.count({
     where: { userId },
@@ -339,7 +339,7 @@ const getStateDashboardData = async (req, userId) => {
       },
     });
   }
-if(userData?.role.name == 'District Officer'){
+if(userData?.role?.name == 'District Officer'){
  totalAssignedFieldOfficers = await db.users.count({
   where: {
     districtId: userData?.district?.Id

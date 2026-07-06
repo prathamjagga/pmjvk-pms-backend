@@ -155,24 +155,9 @@ const aggregateNigraniGeotaggedBreakdown = async (projects, allEntities, isDistr
   const entityMap = new Map();
 
   for (const p of projects) {
-    const year = parseInt(p.approvalFyStartYear || 0, 10);
-    const pqName = p.pqProjectTypeName || "";
-    let matchesNigraniGeotag = false;
-    if (year > 2017) {
-      matchesNigraniGeotag = (pqName !== 'Non Civil works- Bicycle/ furniture/ Equipment/ Training');
-    } else {
-      const excluded = [
-        'IAY', 'AWC', 'HandPump', 'Drinking Water', 'Sanitation Projects',
-        'Non Civil works- Bicycle/ furniture/ Equipment/ Training',
-        'SMART Classroom/ Computer Lab/ Teaching Aid in school'
-      ];
-      matchesNigraniGeotag = !excluded.includes(pqName);
-    }
-    if (!matchesNigraniGeotag) continue;
-
+    const total = parseFloat(p.nUnits || 0) - parseFloat(p.droppedUnits || 0);
     const geoTagged = parseFloat(p.geotaggedUnits || 0);
-    const nonGeoTagged = parseFloat(p.nonGeotaggedUnits || 0);
-    const total = geoTagged + nonGeoTagged;
+    const nonGeoTagged = total - geoTagged;
     const fieldOfficerAssigned = parseFloat(p.fieldOfficerAssigned || 0);
 
     const resolvedId = isDistrict ? p.districtId : p.stateId;
@@ -200,7 +185,7 @@ const aggregateNigraniGeotaggedBreakdown = async (projects, allEntities, isDistr
       acc.geoTagged += geoTagged;
       acc.nonGeoTagged += nonGeoTagged;
       acc.total += total;
-      acc.fieldOfficerAssigned += Math.min(fieldOfficerAssigned, total);
+      acc.fieldOfficerAssigned += Math.min(fieldOfficerAssigned, Math.max(total, 0));
     }
   }
 

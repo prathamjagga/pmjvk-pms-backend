@@ -18,22 +18,28 @@ const {
   getHomepageData,
   getPmjvkLegacyDashboard,
   getNigraniLegacyDashboard,
-  getPmjvkLegacyDashboardHeaderData
+  getPmjvkLegacyDashboardHeaderData,
+  getNigraniLegacyDashboardHeaderData
 } = require("./dashboard/mainDashboard");
 
 // Import status counts, paginated units and breakdowns
 const {
   getPmjvkLegacyDashboardSectorWise,
+  getNigraniLegacyDashboardSectorWise,
   getPmjvkLegacyDashboardProjectUnitsPaginated,
   getNigraniLegacyDashboardProjectUnitsPaginated,
   getPmjvkLegacyStatewiseStatusCounts,
+  getNigraniLegacyStatewiseStatusCounts,
   getPmjvkLegacyDistrictwiseStatusCounts,
+  getNigraniLegacyDistrictwiseStatusCounts,
   getPmjvkLegacyYearwiseStatusCounts,
+  getNigraniLegacyYearwiseStatusCounts,
   getPmjvkLegacyStatewiseGeotaggedBreakdown,
   getPmjvkLegacyDistrictwiseGeotaggedBreakdown,
   getNigraniLegacyStatewiseGeotaggedBreakdown,
   getNigraniLegacyDistrictwiseGeotaggedBreakdown,
   getPmjvkLegacyYearwiseUcStatus,
+  getNigraniLegacyYearwiseUcStatus,
   getPmjvkStatewiseAspirationalBlockCounts
 } = require("./dashboard/statusCounts");
 
@@ -83,6 +89,10 @@ const getPmjvkDashboard = async (filters = {}) => {
 };
 
 const getPmjvkDashboardSectorWise = async (filters = {}) => {
+  const isNigrani = parseIsNigrani(filters.isNigrani);
+  if (isNigrani == true) {
+    return getNigraniLegacyDashboardSectorWise(filters);
+  }
   const isMsdp = parseIsMsdp(filters.isMsdp);
   return getPmjvkLegacyDashboardSectorWise(addLegacyYearFilter(filters, isMsdp));
 };
@@ -97,16 +107,28 @@ const getPmjvkDashboardProjectUnitsPaginated = async (filters = {}) => {
 };
 
 const getPmjvkDashboardHeaderData = async (filters = {}) => {
+  const isNigrani = parseIsNigrani(filters.isNigrani);
+  if (isNigrani === true) {
+    return getNigraniLegacyDashboardHeaderData(filters);
+  }
   const isMsdp = parseIsMsdp(filters.isMsdp);
   return getPmjvkLegacyDashboardHeaderData(addLegacyYearFilter(filters, isMsdp));
 };
 
 const getPmjvkStatewiseStatusCounts = async (filters = {}) => {
+  const isNigrani = parseIsNigrani(filters.isNigrani);
+  if (isNigrani === true) {
+    return getNigraniLegacyStatewiseStatusCounts(filters);
+  }
   const isMsdp = parseIsMsdp(filters.isMsdp);
   return getPmjvkLegacyStatewiseStatusCounts(addLegacyYearFilter(filters, isMsdp));
 };
 
 const getPmjvkDistrictwiseStatusCounts = async (filters = {}) => {
+  const isNigrani = parseIsNigrani(filters.isNigrani);
+  if (isNigrani === true) {
+    return getNigraniLegacyDistrictwiseStatusCounts(filters);
+  }
   const isMsdp = parseIsMsdp(filters.isMsdp);
   return getPmjvkLegacyDistrictwiseStatusCounts(addLegacyYearFilter(filters, isMsdp));
 };
@@ -136,11 +158,19 @@ const getPmjvkDistrictwiseGeotaggedBreakdown = async (filters = {}) => {
 };
 
 const getPmjvkYearwiseStatusCounts = async (filters = {}) => {
+  const isNigrani = parseIsNigrani(filters.isNigrani);
+  if (isNigrani === true) {
+    return getNigraniLegacyYearwiseStatusCounts(filters);
+  }
   const isMsdp = parseIsMsdp(filters.isMsdp);
   return getPmjvkLegacyYearwiseStatusCounts(addLegacyYearFilter(filters, isMsdp));
 };
 
 const getPmjvkYearwiseUcStatus = async (filters = {}) => {
+  const isNigrani = parseIsNigrani(filters.isNigrani);
+  if (isNigrani === true) {
+    return getNigraniLegacyYearwiseUcStatus(filters);
+  }
   const isMsdp = parseIsMsdp(filters.isMsdp);
   return getPmjvkLegacyYearwiseUcStatus(addLegacyYearFilter(filters, isMsdp));
 };

@@ -200,8 +200,10 @@ const getPmjvkBaseStatsData = async (filters = {}, options = {}) => {
 const getNigraniBaseStatsData = async (filters = {}) => {
   const projectWhere = await buildPmjvkOrmFilters(filters);
 
+  return db.sequelize.transaction(async (transaction) => {
+    await db.sequelize.query("SET LOCAL work_mem = '128MB'", { transaction });
 
-  const projects = await db.projects.findAll({
+    const projects = await db.projects.findAll({
     attributes: [
       "Id",
       "nUnits",
@@ -324,10 +326,12 @@ const getNigraniBaseStatsData = async (filters = {}) => {
       )
     `),
     subQuery: false,
-    raw: true
+    raw: true,
+    transaction,
   });
 
-  return projects;
+    return projects;
+  });
 };
 
 const getStatusAndScale = (p, statusFilter) => {

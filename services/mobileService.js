@@ -49,11 +49,11 @@ const getDashboardData = async (req, userId) => {
   });
 
   const totalFunctional = await db.userProjects.count({
-    where: { userId, isFunctional: 1 },
+    where: { userId, isFunctional: true },
   });
 
   const totalNonFunctional = await db.userProjects.count({
-    where: { userId, isFunctional: 0 },
+    where: { userId, isFunctional: false },
   });
 
   const geoTagged = await db.userProjects.count({

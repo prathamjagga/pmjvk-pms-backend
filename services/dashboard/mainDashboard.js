@@ -555,6 +555,12 @@ const getNigraniLegacyDashboard = async (filters = {}) => {
   let completed = 0;
   let wip = 0;
   let notStarted = 0;
+  let completedGeotagged = 0;
+  let wipGeotagged = 0;
+  let notStartedGeotagged = 0;
+  let completedNonGeotagged = 0;
+  let wipNonGeotagged = 0;
+  let notStartedNonGeotagged = 0;
   let totalGeoTaggedUnits = 0;
   let totalNonGeoTaggedUnits = 0;
   let totalDroppedUnits = 0;
@@ -584,6 +590,12 @@ const getNigraniLegacyDashboard = async (filters = {}) => {
   completed += parseInt(p.completedNigraniUnits || 0, 10);
   wip += parseInt(p.wipNigraniUnits || 0, 10);
   notStarted += parseInt(p.notStartedNigraniUnits || 0, 10);
+  completedGeotagged += parseInt(p.completedGeotaggedNigraniUnits || 0, 10);
+  wipGeotagged += parseInt(p.wipGeotaggedNigraniUnits || 0, 10);
+  notStartedGeotagged += parseInt(p.notStartedGeotaggedNigraniUnits || 0, 10);
+  completedNonGeotagged += parseInt(p.completedNonGeotaggedNigraniUnits || 0, 10);
+  wipNonGeotagged += parseInt(p.wipNonGeotaggedNigraniUnits || 0, 10);
+  notStartedNonGeotagged += parseInt(p.notStartedNonGeotaggedNigraniUnits || 0, 10);
 
   const isBicycle = (p.pqProjectTypeName === 'Non Civil works- Bicycle/ furniture/ Equipment/ Training');
   if (isBicycle) {
@@ -651,6 +663,22 @@ const getNigraniLegacyDashboard = async (filters = {}) => {
       "Not Started": notStarted,
       TBD: 0,
       Overdue: 0,
+      geoTaggedStatusCounts: {
+        totalProjects: totalGeoTaggedUnits,
+        Completed: completedGeotagged,
+        WIP: wipGeotagged,
+        "Not Started": notStartedGeotagged,
+        TBD: 0,
+        Overdue: 0,
+      },
+      nonGeoTaggedStatusCounts: {
+        totalProjects: totalNonGeoTaggedUnits,
+        Completed: completedNonGeotagged,
+        WIP: wipNonGeotagged,
+        "Not Started": notStartedNonGeotagged,
+        TBD: 0,
+        Overdue: 0,
+      },
     },
     specialStatusCounts: {
       totalProjects: totalUnits,

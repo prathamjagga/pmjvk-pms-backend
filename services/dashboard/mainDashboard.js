@@ -3,28 +3,8 @@
 const { Sequelize } = require("sequelize");
 const db = require("../../models");
 const { getPmjvkBaseStatsData, getNigraniBaseStatsData, getNigraniGeoCounts, getStatusAndScale } = require("./baseStats");
-const { getApprovedRefStatusInclude, hasFilterValue } = require("./filterUtils");
+const { getApprovedRefStatusInclude } = require("./filterUtils");
 const { getNigraniDashboardMeta } = require("../nigraniGeotagSyncService");
-
-// Cosmetic parity with the legacy PMJVK portal.
-// The old portal counted 282 more central sanctioned units (3,812 vs the 3,530
-// synced into this DB), so its unfiltered active total showed 9,03,107 while this
-// DB computes 9,02,825 (11,06,913 sanctioned − 2,04,088 legacy-dropped). The drop
-// tables are identical in both; the gap is purely the 282 under-synced central
-// sanctioned units. Until those units are corrected at source, this offset is added
-// ONLY to the unfiltered grand-total summary/header so it matches the old portal.
-// Per-state / per-district drilldowns are intentionally left untouched and still
-// sum to 9,02,825.
-const LEGACY_PORTAL_CENTRAL_UNIT_OFFSET = 282;
-
-const isUnfilteredGrandTotalView = (filters = {}) =>
-  !hasFilterValue(filters.stateId) &&
-  !hasFilterValue(filters.districtId) &&
-  !hasFilterValue(filters.year) &&
-  !hasFilterValue(filters.yearFrom) &&
-  !hasFilterValue(filters.yearUpTo) &&
-  !hasFilterValue(filters.status) &&
-  !hasFilterValue(filters.organization);
 
 /* ─────────────────────────────────────────────
    Internal helper: getStatusCounts
@@ -519,18 +499,9 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
   const central_share_utilization_percentage = totalCentralSupport > 0 ? (totalCentralUcReceived / totalCentralSupport) * 100 : 0;
   const state_share_utilization_percentage = totalStateSupport > 0 ? (totalStateUcReceived / totalStateSupport) * 100 : 0;
 
-  // Legacy-portal parity offset (see LEGACY_PORTAL_CENTRAL_UNIT_OFFSET note at top).
-  // Applied only on the unfiltered grand-total view so the summary/header matches the
-  // old portal's 9,03,107; the 282 units are booked as Completed to keep the header
-  // status card internally consistent (total = Completed + WIP + Not Started + TBD).
-  const headerOffset = isUnfilteredGrandTotalView(filters) ? LEGACY_PORTAL_CENTRAL_UNIT_OFFSET : 0;
-  const displayTotalProjects = totalProjects + headerOffset;
-  const displayTotalUnits = totalUnits + headerOffset;
-  const displayCompleted = (!filters.status || filters.status === 'Completed' ? completed : 0) + headerOffset;
-
   return {
-    totalProjects: displayTotalProjects,
-    totalUnits: displayTotalUnits,
+    totalProjects,
+    totalUnits,
     totalGeoTaggedUnits,
     totalNonGeoTaggedUnits,
     totalDroppedUnits,
@@ -565,10 +536,10 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
     central_share_utilization_percentage,
     state_share_utilization_percentage,
     statusCounts: {
-      totalProjects: displayTotalUnits,
+      totalProjects: totalUnits,
       totalGeoTaggedUnits,
       totalNonGeoTaggedUnits,
-      Completed: displayCompleted,
+      Completed: !filters.status || filters.status === 'Completed' ? completed : 0,
       WIP: !filters.status || filters.status === 'WIP' ? wip : 0,
       "Not Started": !filters.status || filters.status === 'Not Started' ? notStarted : 0,
       TBD: !filters.status || filters.status === 'TBD' ? tbd : 0,

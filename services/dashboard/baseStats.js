@@ -1,7 +1,7 @@
 "use strict";
 
 const db = require("../../models");
-const { buildPmjvkOrmFilters, getApprovedRefStatusInclude } = require("./filterUtils");
+const { buildPmjvkOrmFilters, getApprovedRefStatusInclude, buildUnitDetailsInclude, buildPmjvkProjectExclusionHaving, buildNigraniProjectExclusionHaving } = require("./filterUtils");
 
 const getPmjvkBaseStatsData = async (filters = {}, options = {}) => {
   const projectWhere = await buildPmjvkOrmFilters(filters);
@@ -57,17 +57,8 @@ const getPmjvkBaseStatsData = async (filters = {}, options = {}) => {
     });
   }
 
-  // ✅ Dynamic unitDetails include
-  const unitDetailsInclude = {
-    model: db.projectUnitDetails,
-    as: "unitDetails",
-    attributes: [],
-    required: false,
-    // ✅ Original used { isDeleted: 0 } — fix type issue with literal
-    where: db.sequelize.literal(
-      `("unitDetails"."isDeleted" IS NULL OR "unitDetails"."isDeleted" = '0')`
-    )
-  };
+  // Dynamic unitDetails include (supports organization filter)
+  const unitDetailsInclude = buildUnitDetailsInclude(filters);
 
   const projects = await db.projects.findAll({
     attributes: [
@@ -99,6 +90,7 @@ const getPmjvkBaseStatsData = async (filters = {}, options = {}) => {
       [db.Sequelize.col("sector.name"), "sectorName"],
       [db.Sequelize.col("approvalFinancialYear.startYear"), "approvalFyStartYear"],
       [db.Sequelize.col("approvalFinancialYear.value"), "approvalFyValue"],
+      [db.Sequelize.fn("MAX", db.Sequelize.col("unitDetails.organization")), "organization"],
       [db.Sequelize.fn("SUM", db.Sequelize.literal('COALESCE("unitDetails"."noOfUnitsCompleted", 0) + COALESCE("unitDetails"."noOfUnitsCompletedNotFunctional", 0) + COALESCE("unitDetails"."noOfUnitsFunctional", 0)')), "unitsCompleted"],
       [db.Sequelize.fn("SUM", db.Sequelize.col("unitDetails.noOfUnitsWorkInProgress")), "wipUnits"],
       [db.Sequelize.fn("SUM", db.Sequelize.col("unitDetails.noOfUnitsNotStarted")), "notStartedUnits"],
@@ -155,40 +147,9 @@ const getPmjvkBaseStatsData = async (filters = {}, options = {}) => {
       "sector.Id",
       "approvalFinancialYear.Id"
     ],
-    // ✅ HAVING only for geotagged breakdown, none for original
+    // HAVING only for geotagged breakdown, none for original
     ...(options.isGeotaggedBreakdown ? {
-  having: db.Sequelize.literal(`
-    (
-      "projects"."projectName" IS NOT NULL
-      AND TRIM("projects"."projectName") <> ''
-      AND "projects"."typeString" NOT LIKE 'central%'
-      AND
-      (
-        (
-          "projects"."isPmjvk" = 1
-          AND (
-             "pqProjectType"."name" <> 'Non Civil works- Bicycle/ furniture/ Equipment/ Training'
-          )
-        )
-        OR
-        (
-          "projects"."isPmjvk" = 0
-          AND (
-             "pqProjectType"."name" NOT IN (
-              'IAY',
-              'AWC',
-              'HandPump',
-              'Drinking Water',
-              'Sanitation Projects',
-              'Non Civil works- Bicycle/ furniture/ Equipment/ Training',
-              'SMART Classroom/ Computer Lab/ Teaching Aid in school'
-            )
-          )
-          AND MIN("unitDetails"."unitCost") > 20
-        )
-      )
-    )
-  `)
+  having: buildPmjvkProjectExclusionHaving(filters)
 } : {}),
     subQuery: false,
     raw: true,
@@ -235,6 +196,7 @@ const getNigraniBaseStatsData = async (filters = {}) => {
       [db.Sequelize.col("sector.name"), "sectorName"],
       [db.Sequelize.col("approvalFinancialYear.startYear"), "approvalFyStartYear"],
       [db.Sequelize.col("approvalFinancialYear.value"), "approvalFyValue"],
+      [db.Sequelize.fn("MAX", db.Sequelize.col("unitDetails.organization")), "organization"],
      [db.Sequelize.fn("SUM", db.Sequelize.literal(
   'CASE WHEN ("unitDetails"."isDeleted" IS NULL OR "unitDetails"."isDeleted" = \'0\') AND "unitDetails".lat IS NOT NULL AND "unitDetails".lng IS NOT NULL AND ("unitDetails"."droppedUnit" IS NULL OR "unitDetails"."droppedUnit" = 0) THEN 1 ELSE 0 END'
 )), "geotaggedUnits"],
@@ -295,12 +257,7 @@ const getNigraniBaseStatsData = async (filters = {}) => {
         attributes: [],
         required: false
       },
-      {
-        model: db.projectUnitDetails,
-        as: "unitDetails",
-        attributes: [],
-       required: false, 
-      }
+      buildUnitDetailsInclude(filters),
     ],
     where: projectWhere,
     group: [
@@ -311,30 +268,7 @@ const getNigraniBaseStatsData = async (filters = {}) => {
       "sector.Id",
       "approvalFinancialYear.Id"
     ],
-    having: db.Sequelize.literal(`
-      (
-        "projects"."projectName" IS NOT NULL
-        AND TRIM("projects"."projectName") <> ''
-        AND "projects"."typeString" NOT LIKE 'central%'
-        AND
-        (
-          (
-            "projects"."isPmjvk" = 1
-            AND "pqProjectType"."name" <> 'Non Civil works- Bicycle/ furniture/ Equipment/ Training'
-          )
-          OR
-          (
-            "projects"."isPmjvk" = 0
-            AND "pqProjectType"."name" NOT IN (
-              'IAY', 'AWC', 'HandPump', 'Drinking Water', 'Sanitation Projects',
-              'Non Civil works- Bicycle/ furniture/ Equipment/ Training',
-              'SMART Classroom/ Computer Lab/ Teaching Aid in school'
-            )
-            AND MIN("unitDetails"."unitCost") > 20
-          )
-        )
-      )
-    `),
+    having: buildNigraniProjectExclusionHaving(filters),
     subQuery: false,
     raw: true,
     transaction,

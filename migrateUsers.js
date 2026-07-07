@@ -5,6 +5,22 @@ const bcrypt = require("bcryptjs");
 const { v4: uuidv4 } = require("uuid");
 const { pool } = require("./db");
 const { encryptStringWithPublicKey, decryptStringWithPrivateKey } = require("./utils/crypto");
+const { normalizeName } = require("./utils/normalize");
+
+// Logging setup
+const LOG_DIR = path.join(__dirname, "migration_logs");
+if (!fs.existsSync(LOG_DIR)) fs.mkdirSync(LOG_DIR, { recursive: true });
+const SKIPPED_LOG = path.join(LOG_DIR, "skipped.log");
+const SUCCESS_LOG = path.join(LOG_DIR, "success.log");
+const FAILED_LOG = path.join(LOG_DIR, "failed.log");
+
+function writeLog(filePath, content) {
+    try {
+        fs.appendFileSync(filePath, content + "\n");
+    } catch (err) {
+        console.error("Failed to write log:", err.message || err);
+    }
+}
 
 let decryptedPhoneMap = new Map();
 
@@ -352,17 +368,18 @@ async function main() {
                 user.blockId = blockId;
                 user.roleId = roleId;
 
-            let userId = await findExistingUserId(client, user);
-            if (userId) {
-                console.log(`Existing user found, reusing Id=${userId}`);
-            } else {
-                userId = await insertUser(client, user);
-                if (user.Mobile) {
-                    decryptedPhoneMap.set(String(user.Mobile).trim(), userId);
+                let userId = await findExistingUserId(client, user);
+                if (userId) {
+                    console.log(`Existing user found, reusing Id=${userId}`);
+                } else {
+                    userId = await insertUser(client, user);
+                    if (user.Mobile) {
+                        decryptedPhoneMap.set(String(user.Mobile).trim(), userId);
+                    }
                 }
-            }
 
                 let projectCount = 0;
+                const insertedProjects = new Set();
 
                 if (Array.isArray(user.JurisdictionMapping)) {
 

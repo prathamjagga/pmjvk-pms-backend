@@ -128,7 +128,6 @@ const buildPmjvkProjectExclusionHaving = (filters = {}) => {
     (
       "projects"."projectName" IS NOT NULL
       AND TRIM("projects"."projectName") <> ''
-      AND "projects"."typeString" NOT LIKE 'central%'
       AND
       (
         (
@@ -172,7 +171,6 @@ const buildNigraniProjectExclusionHaving = (filters = {}) => {
     (
       "projects"."projectName" IS NOT NULL
       AND TRIM("projects"."projectName") <> ''
-      AND "projects"."typeString" NOT LIKE 'central%'
       AND
       (
         (

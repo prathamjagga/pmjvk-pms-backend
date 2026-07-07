@@ -4,6 +4,7 @@ const { generateProjectUniqueId } = require("../utils/projectUniqueId");
 const { genrateUUI } = require("../utils/generateUniqueId");
 const redisService = require("../utils/redisService");
 const { invalidateProjectCaches } = require("../utils/cacheInvalidation");
+const { generateProjectListByRoleExcel } = require("../utils/projectListByRoleExport");
 
 const invalidateProjectCache = invalidateProjectCaches;
 
@@ -83,6 +84,89 @@ const ALLOWED_INIT_CREATOR_ROLES = [
 
 const LIST_V2_SORT_KEYS = ["createdAt"];
 const LIST_V2_SORT_ORDERS = ["ASC", "DESC"];
+const LIST_BY_ROLE_SORT_KEYS = ["updatedAt", "projectName", "totalProjectCost"];
+const LIST_BY_ROLE_SORT_ORDERS = ["ASC", "DESC"];
+
+const parseBooleanQueryFilter = (value) => {
+  if (value === undefined || value === null || String(value).trim() === "") return null;
+  const val = String(value).toLowerCase().trim();
+  if (val === "true") return true;
+  if (val === "false") return false;
+  return null;
+};
+
+const normalizeProjectCostFilter = (value) => {
+  if (value === undefined || value === null || String(value).trim() === "") return null;
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed < 0) return null;
+  return parsed > 1000 ? parsed / 100000.0 : parsed;
+};
+
+const buildListByRoleOrderClause = (sortKey, sortOrder) => {
+  const resolvedSortKey = sortKey || "projectName";
+  const resolvedSortOrder = (sortOrder || "ASC").toUpperCase();
+
+  if (!LIST_BY_ROLE_SORT_KEYS.includes(resolvedSortKey)) {
+    const error = new Error(
+      `Invalid sortKey. Allowed values: ${LIST_BY_ROLE_SORT_KEYS.join(", ")}`
+    );
+    error.statusCode = 400;
+    throw error;
+  }
+  if (!LIST_BY_ROLE_SORT_ORDERS.includes(resolvedSortOrder)) {
+    const error = new Error(
+      `Invalid sortOrder. Allowed values: ${LIST_BY_ROLE_SORT_ORDERS.join(", ")}`
+    );
+    error.statusCode = 400;
+    throw error;
+  }
+
+  if (resolvedSortKey === "updatedAt") {
+    return [["updatedAt", resolvedSortOrder]];
+  }
+  if (resolvedSortKey === "totalProjectCost") {
+    return [[db.sequelize.col("financialDetails.totalProjectCost"), resolvedSortOrder]];
+  }
+  return [["projectName", resolvedSortOrder]];
+};
+
+const computeListByRolePhysicalProgressPercent = (project) => {
+  const nUnits = Number(project.nUnits || 0);
+  const droppedUnits = Number(project.droppedUnitsNumber || 0);
+  const effectiveUnits = Math.max(0, nUnits - droppedUnits);
+  const completedUnits =
+    Number(project.unitsCompleted || 0) + Number(project.unitsFunctional || 0);
+  return effectiveUnits > 0
+    ? parseFloat(((completedUnits / effectiveUnits) * 100).toFixed(2))
+    : 0;
+};
+
+const computeListByRoleFinancialProgressPercent = (financialDetails) => {
+  const centralShare = Number(financialDetails?.centralSupport || 0);
+  const totalCentralUcReceived = Number(financialDetails?.totalCentralUcReceived || 0);
+  return centralShare > 0
+    ? parseFloat(Math.min(100, (totalCentralUcReceived / centralShare) * 100).toFixed(2))
+    : 0;
+};
+
+const buildProjectListByRoleExportRows = (rows) =>
+  rows.map((project, index) => {
+    const totalProjectCostLakhs = Number(project.financialDetails?.totalProjectCost || 0);
+    return {
+      sno: index + 1,
+      projectId: project.projectUniqueId || project.Id,
+      projectName: project.projectName || "",
+      stateName: project.district?.state?.name || project.stateName || "",
+      districtName: project.district?.name || project.districtName || "",
+      blockName: project.getDataValue("blockName") || project.blockTownName || "",
+      sectorName: project.sector?.name || "",
+      totalProjectCost: totalProjectCostLakhs,
+      approvalYear: project.approvalFinancialYear?.value || "",
+      physicalProgress: computeListByRolePhysicalProgressPercent(project),
+      financialProgress: computeListByRoleFinancialProgressPercent(project.financialDetails),
+      lastActivity: project.updatedAt || null,
+    };
+  });
 
 const buildProjectDisplayStatus = (
   currentLevelStatus,
@@ -1441,20 +1525,47 @@ const getProjectListByRole = async (
   districtOfficerAssigned = null,
   roleBasedListing = "false",
   actorId = null,
-  onlyIncludeGeoTagEligibleProjects = "false"
+  onlyIncludeGeoTagEligibleProjects = "false",
+  sectorId = null,
+  projectId = null,
+  minCost = null,
+  maxCost = null,
+  centralUcPending = null,
+  stateUcPending = null,
+  whetherGirlsCentric = null,
+  isPmjvk = null,
+  pqProjectTypeId = null,
+  approvalYear = null,
+  sortKey = null,
+  sortOrder = null,
+  exportFlag = "false"
 ) => {
+  const isExport = String(exportFlag).toLowerCase() === "true";
   const shouldIncludeAssignments = includeProjectAssignments === "true";
   const shouldApplyRoleBasedListing = roleBasedListing === "true";
   const shouldOnlyIncludeGeoTagEligibleProjects = onlyIncludeGeoTagEligibleProjects === "true";
-  const cacheKey = `pms:project:listbyrole:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${billDate || ""}:${amount || ""}:${fieldOfficerAssigned ?? ""}:${stateOfficerAssigned ?? ""}:${districtOfficerAssigned ?? ""}:${includeProjectAssignments}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}`;
+  const resolvedMinCost = normalizeProjectCostFilter(minCost);
+  const resolvedMaxCost = normalizeProjectCostFilter(maxCost);
+  const resolvedCentralUcPending = parseBooleanQueryFilter(centralUcPending);
+  const resolvedStateUcPending = parseBooleanQueryFilter(stateUcPending);
+  const resolvedWhetherGirlsCentric = parseBooleanQueryFilter(whetherGirlsCentric);
+  const resolvedIsPmjvk = parseBooleanQueryFilter(isPmjvk);
+
+  if (resolvedMinCost != null && resolvedMaxCost != null && resolvedMinCost > resolvedMaxCost) {
+    const error = new Error("Invalid cost filter. minCost cannot be greater than maxCost.");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const cacheKey = `pms:project:listbyrole:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${billDate || ""}:${amount || ""}:${fieldOfficerAssigned ?? ""}:${stateOfficerAssigned ?? ""}:${districtOfficerAssigned ?? ""}:${includeProjectAssignments}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${sectorId || ""}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${pqProjectTypeId || ""}:${approvalYear || ""}:${sortKey || ""}:${sortOrder || ""}`;
   let cached = null;
-  if (bypassCache !== "true") {
+  if (!isExport && bypassCache !== "true") {
     cached = await redisService.get(cacheKey);
   }
   if (cached) return cached;
   const pageNum = Math.max(1, parseInt(page, 10) || 1);
-  const limitNum = Math.max(1, parseInt(limit, 10) || 100);
-  const offset = (pageNum - 1) * limitNum;
+  const limitNum = isExport ? null : Math.max(1, parseInt(limit, 10) || 100);
+  const offset = isExport ? null : (pageNum - 1) * limitNum;
   const shouldOnlyIncludeEligible = onlyIncludeEligibleAmtProjects === "true";
   const searchPattern = search ? `%${search.trim()}%` : null;
 
@@ -1513,6 +1624,73 @@ const getProjectListByRole = async (
   }
   if (districtId) {
     where.districtId = { [db.Sequelize.Op.in]: [districtId] };
+  }
+  if (sectorId) {
+    where.sectorId = sectorId;
+  }
+  if (projectId) {
+    where.Id = projectId;
+  }
+  if (resolvedIsPmjvk === true) {
+    where.isPmjvk = 1;
+  } else if (resolvedIsPmjvk === false) {
+    where.isPmjvk = 0;
+  }
+  if (pqProjectTypeId) {
+    where.pqProjectTypeId = pqProjectTypeId;
+  }
+  if (approvalYear) {
+    where.yearApproval = approvalYear;
+  }
+  if (resolvedWhetherGirlsCentric === true) {
+    where.whetherGirlsCentric = "Yes";
+  } else if (resolvedWhetherGirlsCentric === false) {
+    andConditions.push(
+      db.sequelize.literal(
+        `("projects"."whetherGirlsCentric" IS NULL OR "projects"."whetherGirlsCentric" <> 'Yes')`
+      )
+    );
+  }
+
+  if (resolvedMinCost != null) {
+    andConditions.push(
+      db.sequelize.literal(
+        `COALESCE("financialDetails"."totalProjectCost", 0) >= ${resolvedMinCost}`
+      )
+    );
+  }
+  if (resolvedMaxCost != null) {
+    andConditions.push(
+      db.sequelize.literal(
+        `COALESCE("financialDetails"."totalProjectCost", 0) <= ${resolvedMaxCost}`
+      )
+    );
+  }
+  if (resolvedCentralUcPending === true) {
+    andConditions.push(
+      db.sequelize.literal(
+        `(COALESCE("financialDetails"."centralSupport", 0) - COALESCE("financialDetails"."totalCentralUcReceived", 0)) > 0`
+      )
+    );
+  } else if (resolvedCentralUcPending === false) {
+    andConditions.push(
+      db.sequelize.literal(
+        `(COALESCE("financialDetails"."centralSupport", 0) - COALESCE("financialDetails"."totalCentralUcReceived", 0)) <= 0`
+      )
+    );
+  }
+  if (resolvedStateUcPending === true) {
+    andConditions.push(
+      db.sequelize.literal(
+        `(COALESCE("financialDetails"."stateSupport", 0) - COALESCE("financialDetails"."totalStateUcReceived", 0)) > 0`
+      )
+    );
+  } else if (resolvedStateUcPending === false) {
+    andConditions.push(
+      db.sequelize.literal(
+        `(COALESCE("financialDetails"."stateSupport", 0) - COALESCE("financialDetails"."totalStateUcReceived", 0)) <= 0`
+      )
+    );
   }
 
   if (shouldApplyRoleBasedListing) {
@@ -1576,6 +1754,18 @@ const getProjectListByRole = async (
     isOfficerAssignmentFilterApplied(stateOfficerAssigned) ||
     isOfficerAssignmentFilterApplied(districtOfficerAssigned);
 
+  const hasFinancialFilters =
+    shouldOnlyIncludeEligible ||
+    (amount && !isNaN(parseFloat(amount))) ||
+    resolvedMinCost != null ||
+    resolvedMaxCost != null ||
+    resolvedCentralUcPending !== null ||
+    resolvedStateUcPending !== null;
+  const requiresFinancialDetailsJoin =
+    hasFinancialFilters || String(sortKey || "").trim() === "totalProjectCost";
+
+  const listOrder = buildListByRoleOrderClause(sortKey, sortOrder);
+
   let eligibleUnitInclude = [];
 
   const listIncludes = [
@@ -1609,7 +1799,7 @@ const getProjectListByRole = async (
     {
   model: db.pqProjectTypes,
   as: "pqProjectType",
-  attributes: [],
+  attributes: ["name"],
   required: false,
   where: shouldOnlyIncludeGeoTagEligibleProjects
     ? {
@@ -1640,8 +1830,8 @@ const getProjectListByRole = async (
     {
       model: db.projectFinancialDetails,
       as: "financialDetails",
-      attributes: ["centralSupport", "stateSupport", "totalCentralUcReceived", "total_billed_amount", "totalProjectCost"],
-      required: false,
+      attributes: ["centralSupport", "stateSupport", "totalCentralUcReceived", "totalStateUcReceived", "total_billed_amount", "totalProjectCost"],
+      required: requiresFinancialDetailsJoin,
     },
     {
       model: db.sharingRatios,
@@ -1651,47 +1841,63 @@ const getProjectListByRole = async (
     },
   ];
 
+  const listQueryAttributes = [
+    "Id",
+    "projectUniqueId",
+    "projectName",
+    "stateId",
+    "sharingRatioId",
+    "nUnits",
+    "unit_cost",
+    "updatedAt",
+    "unitsCompleted",
+    "unitsFunctional",
+    "droppedUnitsNumber",
+    "blockTownName",
+    "stateName",
+    "districtName",
+    [
+      db.sequelize.literal(
+        `(COALESCE("financialDetails"."centralSupport", 0) - (COALESCE("financialDetails"."totalCentralUcReceived", 0) + COALESCE("financialDetails"."total_billed_amount", 0)))`
+      ),
+      "maxEligibleAmt",
+    ],
+    [
+      db.sequelize.literal(
+        `(SELECT b."name" FROM "projectUnitDetails" pud JOIN "blocks" b ON pud."blockId" = b."Id" WHERE pud."projectId" = "projects"."Id" LIMIT 1)`
+      ),
+      "blockName",
+    ],
+  ];
+
+  if (isExport) {
+    const exportRows = await projects.findAll({
+      attributes: listQueryAttributes,
+      where: listWhere,
+      include: listIncludes,
+      order: listOrder,
+      distinct: true,
+    });
+    const buffer = await generateProjectListByRoleExcel(
+      buildProjectListByRoleExportRows(exportRows)
+    );
+    return {
+      isExport: true,
+      buffer,
+      fileName: `project-list-${new Date().toISOString().slice(0, 10)}.xlsx`,
+    };
+  }
+
   const [
     { count, rows },
     matchingProjectRows,
     officerAssignmentCountsFromParallel,
   ] = await Promise.all([
     projects.findAndCountAll({
-      attributes: [
-        "Id",
-        "projectUniqueId",
-        "stateId",
-        "sharingRatioId",
-        "nUnits",
-        [
-          db.sequelize.literal(
-            `TRIM(REPLACE(REPLACE(REPLACE("projects"."projectName", '_x000D_', ''), chr(13), ''), chr(10), ' '))`
-          ),
-          "projectName",
-        ],
-        [
-          db.sequelize.literal(
-            `(COALESCE("financialDetails"."centralSupport", 0) - (COALESCE("financialDetails"."totalCentralUcReceived", 0) + COALESCE("financialDetails"."total_billed_amount", 0)))`
-          ),
-          "maxEligibleAmt",
-        ],
-        [
-          db.sequelize.literal(
-            `(SELECT b."name" FROM "projectUnitDetails" pud JOIN "blocks" b ON pud."blockId" = b."Id" WHERE pud."projectId" = "projects"."Id" LIMIT 1)`
-          ),
-          "blockName",
-        ],
-      ],
+      attributes: listQueryAttributes,
       where: listWhere,
       include: listIncludes,
-      order: [
-        [
-          db.sequelize.literal(
-            `TRIM(REPLACE(REPLACE(REPLACE("projects"."projectName", '_x000D_', ''), chr(13), ''), chr(10), ' '))`
-          ),
-          "ASC",
-        ],
-      ],
+      order: listOrder,
       limit: limitNum,
       offset,
       distinct: true,
@@ -1720,6 +1926,15 @@ let totalDroppedUnits = 0;
 let totalGeoTaggedUnits = 0;
 
   const matchingProjectIds = matchingProjectRows.map((row) => row.Id);
+
+  let totalCostSumLakhs = 0;
+  if (matchingProjectIds.length > 0) {
+    totalCostSumLakhs = Number(
+      (await db.projectFinancialDetails.sum("totalProjectCost", {
+        where: { projectId: { [Op.in]: matchingProjectIds } },
+      })) || 0
+    );
+  }
 
 if (matchingProjectIds.length > 0) {
 
@@ -1833,16 +2048,18 @@ if (matchingProjectIds.length > 0) {
 
     const item = {
       Id: project.Id,
-      projectName: project.getDataValue("projectName"),
+      projectName: project.projectName,
       stateName: project.district?.state?.name || null,
       districtName: project.district?.name || null,
       yearOfApproval: project.approvalFinancialYear?.value || null,
       blockName: project.getDataValue("blockName"),
       projectUniqueId: project.projectUniqueId,
+      unit_cost: project.unit_cost != null ? Number(project.unit_cost) : null,
       maxEligibleAmt: maxEligibleAmtLakhs * 100000,
       totalProjectCost: totalProjectCostLakhs * 100000,
       utilizationPercentage,
       sectorName: project?.sector?.name || null,
+      pqProjectTypeName: project.pqProjectType?.name || null,
       totalUnits,
       totalDroppedUnits: totalDroppedUnitsForProject,
       totalGeoTaggedUnits: unitStats.totalGeoTaggedUnits,
@@ -1936,6 +2153,7 @@ if (shouldOnlyIncludeGeoTagEligibleProjects) {
     totalDroppedUnits,
     totalGeoTaggedUnits,
     totalEffectiveUnits,
+    totalCostSum: totalCostSumLakhs * 100000,
     ...officerAssignmentCounts,
   };
   await redisService.set(cacheKey, result, 600);
@@ -4773,7 +4991,7 @@ const getProjectById = async (projectId) => {
   }
 
   if (plainResult) {
-    applyProjectDisplayFallbacks(plainResult, { matchedUnitId: projectId });
+    await applyProjectDisplayFallbacks(plainResult, { matchedUnitId: projectId });
     if (!plainResult.status) {
       plainResult.status = resolveOverallUnitStatus(
         plainResult,
@@ -4995,7 +5213,35 @@ const applyUnitDisplayFallbacks = (unit, project) => {
   return unit;
 };
 
-const applyProjectDisplayFallbacks = (plainProject, { matchedUnitId = null } = {}) => {
+const mapUnitAttachmentInstance = (att) => {
+  if (!att) return null;
+  return {
+    Id: att.Id,
+    entityId: att.entityId,
+    entityType: att.entityType,
+    attachmentType: att.attachmentType,
+    name: att.name,
+    path: att.path,
+  };
+};
+
+const fetchMatchedUnitAttachments = async (unitId) => {
+  if (!unitId) return [];
+
+  const rows = await db.attachments.findAll({
+    where: {
+      entityId: unitId,
+      entityType: { [Op.in]: ["PROJECT_UNIT", "PROJECT_UNIT_IMAGE"] },
+    },
+    order: [["createdAt", "DESC"]],
+  });
+
+  return rows
+    .map((row) => mapUnitAttachmentInstance(row.get ? row.get({ plain: true }) : row))
+    .filter(Boolean);
+};
+
+const applyProjectDisplayFallbacks = async (plainProject, { matchedUnitId = null } = {}) => {
   if (!plainProject) return plainProject;
 
   const unitDetails = plainProject.unitDetails || [];
@@ -5121,6 +5367,14 @@ const applyProjectDisplayFallbacks = (plainProject, { matchedUnitId = null } = {
   }
 
   plainProject.matchedUnit = matchedUnit || unitDetails[0] || null;
+  if (plainProject.matchedUnit?.Id) {
+    const existingAttachments = plainProject.matchedUnit.attachments;
+    plainProject.matchedUnit.attachments = existingAttachments?.length
+      ? existingAttachments
+          .map((att) => mapUnitAttachmentInstance(att))
+          .filter(Boolean)
+      : await fetchMatchedUnitAttachments(plainProject.matchedUnit.Id);
+  }
   return plainProject;
 };
 
@@ -5864,7 +6118,7 @@ const buildProjectUnitAttachmentUsersPayload = async (projectId, options = {}) =
   );
 
   if (selectedUnitIds.length === 0) {
-    applyProjectDisplayFallbacks(plainProject);
+    await applyProjectDisplayFallbacks(plainProject);
     const sharingRatio = await resolveProjectSharingRatio(plainProject);
     const { unitDetails: _unitDetails, matchedUnit: _matchedUnit, sharingRatio: _sharingRatioRecord, ...project } =
       plainProject;
@@ -6135,7 +6389,7 @@ const buildProjectUnitAttachmentUsersPayload = async (projectId, options = {}) =
     }) => unit
   );
   plainProject.unitDetails = unitDetails;
-  applyProjectDisplayFallbacks(plainProject);
+  await applyProjectDisplayFallbacks(plainProject);
 
   const sharingRatio = await resolveProjectSharingRatio(plainProject);
   for (const unit of units) {

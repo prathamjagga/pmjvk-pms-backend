@@ -97,10 +97,23 @@ const getProjectListByRole = async (req, res) => {
       stateOfficerAssigned,
       districtOfficerAssigned,
       onlyIncludeGeoTagEligibleProjects,
+      sectorId,
+      projectId,
+      minCost,
+      maxCost,
+      centralUcPending,
+      stateUcPending,
+      whetherGirlsCentric,
+      isPmjvk,
+      pqProjectTypeId,
+      approvalYear,
+      sortKey,
+      sortOrder,
+      export: exportFlag,
     } = req.query;
     const roleBasedListing = "true";
     const actorId = resolveActorId(req);
-    const projects = await projectService.getProjectListByRole(
+    const result = await projectService.getProjectListByRole(
       search,
       page,
       limit,
@@ -117,10 +130,37 @@ const getProjectListByRole = async (req, res) => {
       districtOfficerAssigned,
       roleBasedListing,
       actorId,
-      onlyIncludeGeoTagEligibleProjects
+      onlyIncludeGeoTagEligibleProjects,
+      sectorId,
+      projectId,
+      minCost,
+      maxCost,
+      centralUcPending,
+      stateUcPending,
+      whetherGirlsCentric,
+      isPmjvk,
+      pqProjectTypeId,
+      approvalYear,
+      sortKey,
+      sortOrder,
+      exportFlag
     );
-    return resFound(res, projects);
+    if (result?.isExport) {
+      res.setHeader(
+        "Content-Type",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+      );
+      res.setHeader(
+        "Content-Disposition",
+        `attachment; filename="${result.fileName}"`
+      );
+      return res.send(result.buffer);
+    }
+    return resFound(res, result);
   } catch (error) {
+    if (error.statusCode === 400) {
+      return resReqError(res, error.message);
+    }
     return resServerError(res, error);
   }
 }

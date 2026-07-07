@@ -5,8 +5,6 @@ const db = require("../../models");
 const { getPmjvkBaseStatsData, getNigraniBaseStatsData, getStatusAndScale } = require("./baseStats");
 const { getApprovedRefStatusInclude } = require("./filterUtils");
 
-const PMJVK_GREATER_THAN_150_CR_COST = 15000; // lakhs (150 crore)
-
 /* ─────────────────────────────────────────────
    Internal helper: getStatusCounts
    Used by getDashboard
@@ -424,11 +422,6 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
   let notStarted = 0;
   let tbd = 0;
 
-  let bdp = 0;
-  let hundredDays = 0;
-  let pmo = 0;
-  let gt150cr = 0;
-
   for (const p of projects) {
     const { matchesFilter, statusUnits, scale } = getStatusAndScale(p, filters.status);
     if (!matchesFilter) continue;
@@ -492,17 +485,6 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
     if (physicalStatus === 'Not Complete' && wipUnits === 0 && completedUnits === 0 && tbdUnits > 0) {
       tbd += tbdUnits;
     }
-
-    const major = p.majorInitiativeType || "";
-    const isBDP = major.includes("2") || (p.majorInitiativeTypeIds && p.majorInitiativeTypeIds.includes("2"));
-    const isHundredDays = major.includes("4") || (p.majorInitiativeTypeIds && p.majorInitiativeTypeIds.includes("4"));
-    const isPMO = major.includes("3") || (p.majorInitiativeTypeIds && p.majorInitiativeTypeIds.includes("3"));
-    const isGt150Cr = totalCost > PMJVK_GREATER_THAN_150_CR_COST;
-
-    if (isBDP) bdp++;
-    if (isHundredDays) hundredDays++;
-    if (isPMO) pmo++;
-    if (isGt150Cr) gt150cr++;
   }
 
   const completed = filters.status === 'Completed'
@@ -562,15 +544,6 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
       TBD: !filters.status || filters.status === 'TBD' ? tbd : 0,
       Overdue: 0,
     },
-    specialStatusCounts: {
-      totalProjects: totalUnits,
-      totalGeoTaggedUnits,
-      totalNonGeoTaggedUnits,
-      BDP: bdp,
-      "100 Days": hundredDays,
-      "PMO Monitored": pmo,
-      "Greater than 150cr": gt150cr,
-    }
   };
 };
 
@@ -582,6 +555,12 @@ const getNigraniLegacyDashboard = async (filters = {}) => {
   let completed = 0;
   let wip = 0;
   let notStarted = 0;
+  let completedGeotagged = 0;
+  let wipGeotagged = 0;
+  let notStartedGeotagged = 0;
+  let completedNonGeotagged = 0;
+  let wipNonGeotagged = 0;
+  let notStartedNonGeotagged = 0;
   let totalGeoTaggedUnits = 0;
   let totalNonGeoTaggedUnits = 0;
   let totalDroppedUnits = 0;
@@ -611,6 +590,12 @@ const getNigraniLegacyDashboard = async (filters = {}) => {
   completed += parseInt(p.completedNigraniUnits || 0, 10);
   wip += parseInt(p.wipNigraniUnits || 0, 10);
   notStarted += parseInt(p.notStartedNigraniUnits || 0, 10);
+  completedGeotagged += parseInt(p.completedGeotaggedNigraniUnits || 0, 10);
+  wipGeotagged += parseInt(p.wipGeotaggedNigraniUnits || 0, 10);
+  notStartedGeotagged += parseInt(p.notStartedGeotaggedNigraniUnits || 0, 10);
+  completedNonGeotagged += parseInt(p.completedNonGeotaggedNigraniUnits || 0, 10);
+  wipNonGeotagged += parseInt(p.wipNonGeotaggedNigraniUnits || 0, 10);
+  notStartedNonGeotagged += parseInt(p.notStartedNonGeotaggedNigraniUnits || 0, 10);
 
   const isBicycle = (p.pqProjectTypeName === 'Non Civil works- Bicycle/ furniture/ Equipment/ Training');
   if (isBicycle) {
@@ -678,6 +663,22 @@ const getNigraniLegacyDashboard = async (filters = {}) => {
       "Not Started": notStarted,
       TBD: 0,
       Overdue: 0,
+      geoTaggedStatusCounts: {
+        totalProjects: totalGeoTaggedUnits,
+        Completed: completedGeotagged,
+        WIP: wipGeotagged,
+        "Not Started": notStartedGeotagged,
+        TBD: 0,
+        Overdue: 0,
+      },
+      nonGeoTaggedStatusCounts: {
+        totalProjects: totalNonGeoTaggedUnits,
+        Completed: completedNonGeotagged,
+        WIP: wipNonGeotagged,
+        "Not Started": notStartedNonGeotagged,
+        TBD: 0,
+        Overdue: 0,
+      },
     },
     specialStatusCounts: {
       totalProjects: totalUnits,

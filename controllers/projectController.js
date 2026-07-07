@@ -760,11 +760,13 @@ const getAssignmentsForUser = async (req, res) => {
 
 const getProject = async (req, res) => {
   try {
-    const id = req.query.unitId || req.query.projectId || req.params.id;
+    let id = req.query.unitId || req.query.projectId || req.params.id;
 
     if (!id) {
       return resReqError(res, "Project ID or Unit ID is required");
     }
+
+    id = decodeURIComponent(id);
 
     const result = await projectService.getProjectById(id);
 

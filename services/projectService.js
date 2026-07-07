@@ -7,44 +7,6 @@ const { invalidateProjectCaches } = require("../utils/cacheInvalidation");
 
 const invalidateProjectCache = invalidateProjectCaches;
 
-async function getSimilarStateIds(stateId) {
-  if (!stateId) return [];
-  const state = await db.states.findByPk(stateId);
-  if (!state) return [stateId];
-  
-  const originalName = state.name.toLowerCase().trim();
-  const words = originalName.replace(/&/g, 'and').split(/[\s_-]+/).filter(w => w.length > 2 && w !== 'and' && w !== 'the' && w !== 'islands');
-  
-  if (words.length === 0) return [stateId];
-  
-  const allStates = await db.states.findAll({ attributes: ['Id', 'name'], raw: true });
-  
-  const matchedIds = allStates.filter(s => {
-    const sName = s.name.toLowerCase();
-    return words.some(word => sName.includes(word));
-  }).map(s => s.Id);
-  
-  return matchedIds.length > 0 ? matchedIds : [stateId];
-}
-async function getSimilarDistrictIds(districtId) {
-  if (!districtId) return [];
-  const district = await db.districts.findByPk(districtId);
-  if (!district) return [districtId];
-  
-  const originalName = district.name.toLowerCase().trim();
-  const words = originalName.replace(/&/g, 'and').split(/[\s_-]+/).filter(w => w.length > 2 && w !== 'and' && w !== 'the' && w !== 'islands');
-  
-  if (words.length === 0) return [districtId];
-  
-  const alldistricts = await db.districts.findAll({ attributes: ['Id', 'name'], raw: true });
-  
-  const matchedIds = alldistricts.filter(s => {
-    const sName = s.name.toLowerCase();
-    return words.some(word => sName.includes(word));
-  }).map(s => s.Id);
-  
-  return matchedIds.length > 0 ? matchedIds : [districtId];
-}
 const userService = require("./userService");
 const { Op } = db.Sequelize;
 
@@ -215,8 +177,7 @@ const searchProjects = async (options = {}) => {
   }
 
   if (stateId) {
-    const similarStateIds = await getSimilarStateIds(stateId);
-    andConditions.push({ stateId: { [Op.in]: similarStateIds } });
+    andConditions.push({ stateId });
   }
 
   if (andConditions.length === 0 && !applyUcFilter) {
@@ -247,10 +208,17 @@ const searchProjects = async (options = {}) => {
         }
       : {}),
   };
+    const refStatusInclude = {
+    model: db.refStatuses,
+    as: "refStatus",
+    required: true,
+    attributes: [],
+    where: { name: "APPROVED" },
+  };
 
   const queryOptions = {
     attributes: ["Id", "projectUniqueId", "projectName", "projectEndDate", "expectedCompletionDate"],
-    include: [financialInclude],
+    include: [financialInclude,refStatusInclude],
     ...(andConditions.length > 0 ? { where: { [Op.and]: andConditions } } : {}),
   };
 
@@ -798,6 +766,103 @@ const getFirstGeoTaggedUnitsByProjectId = async (projectIds) => {
   return unitsByProjectId;
 };
 
+const getProjectValidationStatuses = async (projectIds) => {
+  if (!projectIds.length) {
+    return new Map();
+  }
+
+  const units = await db.projectUnitDetails.findAll({
+    where: {
+      projectId: { [Op.in]: projectIds },
+      [Op.or]: [{ isDeleted: 0 }, { isDeleted: null }]
+    },
+    include: [
+      {
+        model: db.projectUnitOfficers,
+        as: "officers",
+        required: false,
+        where: { isActive: true },
+        attributes: ["Id", "officerId", "officerType", "isActive"]
+      },
+      {
+        model: db.attachments,
+        as: "attachments",
+        required: false,
+        where: { entityType: { [db.Sequelize.Op.in]: ["PROJECT_UNIT", "PROJECT_UNIT_IMAGE"] } },
+        attributes: ["Id", "entityId", "entityType", "attachmentType", "path", "name", "createdAt"]
+      },
+      {
+        model: db.userProjects,
+        as: "userProjects",
+        required: false,
+        attributes: ["Id", "userId", "projectId", "status"]
+      }
+    ]
+  });
+
+  const validationMap = new Map();
+  for (const projectId of projectIds) {
+    validationMap.set(projectId, {
+      hasPhotoWithin3Months: false,
+      hasAnyPhoto: false,
+      hasOfficer: false
+    });
+  }
+
+  const threeMonthsAgo = new Date();
+  threeMonthsAgo.setMonth(threeMonthsAgo.getMonth() - 3);
+
+  for (const unit of units) {
+    const status = validationMap.get(unit.projectId);
+    if (!status) continue;
+
+    // Check officers
+    if (unit.officers && Array.isArray(unit.officers)) {
+      const hasPuoOfficer = unit.officers.some(off => 
+        off.isActive && ["DISTRICT_OFFICER", "FIELD_OFFICER"].includes(off.officerType)
+      );
+      if (hasPuoOfficer) {
+        status.hasOfficer = true;
+      }
+    }
+    if (unit.userProjects && Array.isArray(unit.userProjects)) {
+      const hasUpOfficer = unit.userProjects.some(up => 
+        up.status === "ASSIGNED" || up.status === "In Progress"
+      );
+      if (hasUpOfficer) {
+        status.hasOfficer = true;
+      }
+    }
+
+    // Check attachments
+    if (unit.attachments && Array.isArray(unit.attachments)) {
+      const anyImg = unit.attachments.some(att => 
+        att.attachmentType === "image" || 
+        att.entityType === "PROJECT_UNIT_IMAGE" || 
+        (att.path && /\.(jpg|jpeg|png|gif|bmp|webp)$/i.test(att.path))
+      );
+      if (anyImg) {
+        status.hasAnyPhoto = true;
+      }
+
+      const newImg = unit.attachments.some(att => {
+        const isImg = att.attachmentType === "image" || 
+                      att.entityType === "PROJECT_UNIT_IMAGE" || 
+                      (att.path && /\.(jpg|jpeg|png|gif|bmp|webp)$/i.test(att.path));
+        if (!isImg) return false;
+        if (!att.createdAt) return false;
+        const photoDate = new Date(att.createdAt);
+        return photoDate >= threeMonthsAgo;
+      });
+      if (newImg) {
+        status.hasPhotoWithin3Months = true;
+      }
+    }
+  }
+
+  return validationMap;
+};
+
 const ACTIVE_UNIT_DETAIL_WHERE = {
   // refStatusId: 1,
   [Op.or]: [{ isDeleted: 0 }, { isDeleted: null }],
@@ -1049,12 +1114,10 @@ const getProjectList = async (
   }
 
   if (stateId) {
-    const similarStateIds = await getSimilarStateIds(stateId);
-    where.stateId = { [db.Sequelize.Op.in]: similarStateIds };
+    where.stateId = stateId;
   }
   if (districtId) {
-    const similarDistrictIds = await getSimilarDistrictIds(districtId);
-    where.districtId = { [db.Sequelize.Op.in]: similarDistrictIds };
+    where.districtId = districtId;
   }
 
   if (shouldApplyRoleBasedListing) {
@@ -1242,9 +1305,10 @@ const getProjectList = async (
 
   const totalEffectiveUnits = Math.max(0, totalUnitCount - totalDroppedUnits);
 
-  const geoTaggedUnitsByProjectId = await getFirstGeoTaggedUnitsByProjectId(
-    rows.map((project) => project.Id)
-  );
+  const [geoTaggedUnitsByProjectId, validationStatusesByProjectId] = await Promise.all([
+    getFirstGeoTaggedUnitsByProjectId(rows.map((project) => project.Id)),
+    getProjectValidationStatuses(rows.map((project) => project.Id))
+  ]);
 
   let assignmentsByProjectId = null;
   if (shouldIncludeAssignments) {
@@ -1315,6 +1379,31 @@ const getProjectList = async (
     if (shouldIncludeAssignments) {
       item.assignments = assignmentsByProjectId.get(project.Id) || [];
     }
+
+    const validationStatus = validationStatusesByProjectId.get(project.Id) || {
+      hasPhotoWithin3Months: false,
+      hasAnyPhoto: false,
+      hasOfficer: false
+    };
+
+    item.validationDetails = {
+      isNigraniPhotoUploaded: {
+        status: validationStatus.hasPhotoWithin3Months,
+        message: validationStatus.hasPhotoWithin3Months 
+          ? "Latest geo-tagged photo (within 3 months) is available from Nigrani App."
+          : (validationStatus.hasAnyPhoto 
+            ? "No photo upload from Nigrani App within 3 months is available. Please upload a latest 3 months photo."
+            : "No photo upload from Nigrani App is available. Please upload a latest photo.")
+      },
+      isFieldOfficerAssigned: {
+        status: validationStatus.hasOfficer || validationStatus.hasPhotoWithin3Months,
+        message: validationStatus.hasPhotoWithin3Months
+          ? "Latest photo is uploaded, field officer assignment is not required."
+          : (validationStatus.hasOfficer 
+            ? "Field officer is assigned to the project units."
+            : "No field officer is assigned. Please assign a field officer.")
+      }
+    };
 
     return item;
   });
@@ -1692,9 +1781,10 @@ if (matchingProjectIds.length > 0) {
   const totalEffectiveUnits = totalUnitCount;
 
   const pageProjectIds = rows.map((project) => project.Id);
-  const [geoTaggedUnitsByProjectId, unitStatsByProjectId] = await Promise.all([
+  const [geoTaggedUnitsByProjectId, unitStatsByProjectId, validationStatusesByProjectId] = await Promise.all([
     getFirstGeoTaggedUnitsByProjectId(pageProjectIds),
     getProjectUnitStatsByProjectId(pageProjectIds),
+    getProjectValidationStatuses(pageProjectIds)
   ]);
 
   let assignmentsByProjectId = null;
@@ -1777,6 +1867,31 @@ if (matchingProjectIds.length > 0) {
     if (shouldIncludeAssignments) {
       item.assignments = assignmentsByProjectId.get(project.Id) || [];
     }
+
+    const validationStatus = validationStatusesByProjectId.get(project.Id) || {
+      hasPhotoWithin3Months: false,
+      hasAnyPhoto: false,
+      hasOfficer: false
+    };
+
+    item.validationDetails = {
+      isNigraniPhotoUploaded: {
+        status: validationStatus.hasPhotoWithin3Months,
+        message: validationStatus.hasPhotoWithin3Months 
+          ? "Latest geo-tagged photo (within 3 months) is available from Nigrani App."
+          : (validationStatus.hasAnyPhoto 
+            ? "No photo upload from Nigrani App within 3 months is available. Please upload a latest 3 months photo."
+            : "No photo upload from Nigrani App is available. Please upload a latest photo.")
+      },
+      isFieldOfficerAssigned: {
+        status: validationStatus.hasOfficer || validationStatus.hasPhotoWithin3Months,
+        message: validationStatus.hasPhotoWithin3Months
+          ? "Latest photo is uploaded, field officer assignment is not required."
+          : (validationStatus.hasOfficer 
+            ? "Field officer is assigned to the project units."
+            : "No field officer is assigned. Please assign a field officer.")
+      }
+    };
 
     return item;
   });
@@ -2026,8 +2141,7 @@ const getIncompleteProjectsByStateId = async (stateId) => {
   };
 
   if (stateId) {
-    const similarStateIds = await getSimilarStateIds(stateId);
-    where.stateId = { [db.Sequelize.Op.in]: similarStateIds };
+    where.stateId = stateId;
   }
 
   const rows = await projects.findAll({
@@ -2117,8 +2231,7 @@ const getMilestoneList = async ({
 
   // Filters via project table
   if (stateId) {
-    const similarStateIds = await getSimilarStateIds(stateId);
-    projectWhere.stateId = { [db.Sequelize.Op.in]: similarStateIds };
+    projectWhere.stateId = stateId;
   }
   if (districtId) {
     projectWhere.districtId = districtId;
@@ -4610,48 +4723,56 @@ const getProjectById = async (projectId) => {
 
   const cacheKey = `pms:project:detail:${canonicalId}`;
   const cached = await redisService.get(cacheKey);
-  if (cached) return cached;
+  
+  let plainResult;
+  if (cached) {
+    plainResult = JSON.parse(JSON.stringify(cached));
+  } else {
+    // Always include all relations when fetching single project
+    const include = [
+      ALLOWED_INCLUDES.projectMilestones,
+      ALLOWED_INCLUDES.financialDetails,
+      ALLOWED_INCLUDES.landDetails,
+      ALLOWED_INCLUDES.contactDetails,
+      ALLOWED_INCLUDES.tenderDetails,
+      ALLOWED_INCLUDES.contractor,
+      ALLOWED_INCLUDES.fundingPartners,
+      ALLOWED_INCLUDES.unitDetails,
+      ALLOWED_INCLUDES.sector,
+      ALLOWED_INCLUDES.projectType,
+      ALLOWED_INCLUDES.district,
+      ALLOWED_INCLUDES.state,
+      ALLOWED_INCLUDES.block,
+      { model: db.financialYears, as: "approvalFinancialYear" },
+    ];
 
-  // Always include all relations when fetching single project
-  const include = [
-    ALLOWED_INCLUDES.projectMilestones,
-    ALLOWED_INCLUDES.financialDetails,
-    ALLOWED_INCLUDES.landDetails,
-    ALLOWED_INCLUDES.contactDetails,
-    ALLOWED_INCLUDES.tenderDetails,
-    ALLOWED_INCLUDES.contractor,
-    ALLOWED_INCLUDES.fundingPartners,
-    ALLOWED_INCLUDES.unitDetails,
-    ALLOWED_INCLUDES.sector,
-    ALLOWED_INCLUDES.projectType,
-    ALLOWED_INCLUDES.district,
-    ALLOWED_INCLUDES.state,
-    ALLOWED_INCLUDES.block,
-    { model: db.financialYears, as: "approvalFinancialYear" },
-  ];
-
-  const result = await projects.findByPk(canonicalId, {
-    include,
-  });
-
-  // Fetch attachments separately (polymorphic) using the resolved project's primary key
-  if (result) {
-    const resolvedProjectId = result.Id;
-    const projectAttachments = await db.attachments.findAll({
-      where: { entityId: resolvedProjectId, entityType: "Project" },
+    const result = await projects.findByPk(canonicalId, {
+      include,
     });
-    result.dataValues.attachments = projectAttachments;
+
+    // Fetch attachments separately (polymorphic) using the resolved project's primary key
+    if (result) {
+      const resolvedProjectId = result.Id;
+      const projectAttachments = await db.attachments.findAll({
+        where: { entityId: resolvedProjectId, entityType: "Project" },
+      });
+      result.dataValues.attachments = projectAttachments;
+    }
+
+    plainResult = result ? (result.get ? result.get({ plain: true }) : result) : null;
+
+    if (plainResult) {
+      if (plainResult.unitDetails?.length) {
+        for (const unit of plainResult.unitDetails) {
+          applyUnitDisplayFallbacks(unit, plainResult);
+          enrichUnitWorkStatus(unit);
+        }
+      }
+      await redisService.set(cacheKey, plainResult, 600);
+    }
   }
 
-  const plainResult = result ? (result.get ? result.get({ plain: true }) : result) : null;
-
   if (plainResult) {
-    if (plainResult.unitDetails?.length) {
-      for (const unit of plainResult.unitDetails) {
-        applyUnitDisplayFallbacks(unit, plainResult);
-        enrichUnitWorkStatus(unit);
-      }
-    }
     applyProjectDisplayFallbacks(plainResult, { matchedUnitId: projectId });
     if (!plainResult.status) {
       plainResult.status = resolveOverallUnitStatus(
@@ -4661,7 +4782,6 @@ const getProjectById = async (projectId) => {
     }
   }
 
-  await redisService.set(cacheKey, plainResult, 600);
   return plainResult;
 };
 
@@ -6076,6 +6196,127 @@ const searchProjectUnitAttachmentUsers = async ({
 const getProjectUnitAttachmentUsersByUniqueId = async (projectUniqueId) =>
   searchProjectUnitAttachmentUsers({ projectUniqueId });
 
+const getQprUnits = async (query, actorId) => {
+  const { search = "", unitIds, page, limit } = query;
+  
+  let baseWhere = {
+    [db.Sequelize.Op.and]: [
+      { [db.Sequelize.Op.or]: [{ isDeleted: null }, { isDeleted: 0 }] }
+    ]
+  };
+  
+  if (actorId) {
+    const actor = await db.users.findByPk(actorId, {
+      attributes: ["stateId", "districtId"],
+      include: [{ model: db.roles, as: "role", attributes: ["name"] }],
+    });
+    
+    if (actor?.role?.name) {
+      if (ROLE_BASED_LISTING_STATE_ROLES.includes(actor.role.name) && actor.stateId) {
+        baseWhere.stateId = actor.stateId;
+      } else if (ROLE_BASED_LISTING_DISTRICT_ROLES.includes(actor.role.name) && actor.districtId) {
+        baseWhere.districtId = actor.districtId;
+      }
+    }
+  }
+
+  if (unitIds) {
+    const idList = Array.isArray(unitIds) ? unitIds : String(unitIds).split(",");
+    baseWhere.Id = { [db.Sequelize.Op.in]: idList };
+  }
+
+  const includeBlock = [
+    {
+      model: db.projects,
+      as: "project",
+      required: true,
+      attributes: ["projectUniqueId", "projectName"],
+      include: [
+        {
+          model: db.sectors,
+          as: "sector",
+          attributes: ["name"]
+        },
+        {
+          model: db.projectFinancialDetails,
+          as: "financialDetails",
+          attributes: ["centralSupport", "totalCentralUcReceived"]
+        }
+      ]
+    },
+    {
+      model: db.districts,
+      as: "district",
+      attributes: ["districtName"]
+    },
+    {
+      model: db.blocks,
+      as: "block",
+      attributes: ["name"]
+    },
+    {
+      model: db.states,
+      as: "state",
+      attributes: ["name"]
+    }
+  ];
+
+  if (search) {
+    const searchLower = search.toLowerCase();
+    baseWhere[db.Sequelize.Op.or] = [
+      db.sequelize.where(db.sequelize.fn("LOWER", db.sequelize.col("projectUnitDetails.unitId")), { [db.Sequelize.Op.like]: `%${searchLower}%` }),
+      db.sequelize.where(db.sequelize.fn("LOWER", db.sequelize.col("projectUnitDetails.unitCode")), { [db.Sequelize.Op.like]: `%${searchLower}%` }),
+      db.sequelize.where(db.sequelize.fn("LOWER", db.sequelize.col("projectUnitDetails.titleOrProjectName")), { [db.Sequelize.Op.like]: `%${searchLower}%` }),
+      db.sequelize.where(db.sequelize.fn("LOWER", db.sequelize.col("project.projectUniqueId")), { [db.Sequelize.Op.like]: `%${searchLower}%` })
+    ];
+  }
+
+  const parsedPage = parseInt(page) || 1;
+  const parsedLimit = parseInt(limit) || 100;
+  const offset = (parsedPage - 1) * parsedLimit;
+
+  const units = await db.projectUnitDetails.findAll({
+    where: baseWhere,
+    include: includeBlock,
+    limit: parsedLimit,
+    offset: offset,
+    order: [["createdAt", "DESC"]]
+  });
+
+  return units.map(u => {
+    let costFormatted = "₹0.00";
+    if (u.unitCost) {
+      const costNum = parseFloat(u.unitCost);
+      if (costNum >= 100) {
+        costFormatted = `₹${(costNum / 100).toFixed(2)}Cr`;
+      } else {
+        costFormatted = `₹${costNum.toFixed(2)}Lakh`;
+      }
+    }
+
+    const fin = u.project?.financialDetails;
+    const centralSupport = fin ? parseFloat(fin.centralSupport) : 0;
+    const centralUcReceived = fin ? parseFloat(fin.totalCentralUcReceived) : 0;
+    const ucPct = centralSupport > 0 ? Math.round((centralUcReceived / centralSupport) * 100) : 0;
+
+    return {
+      id: u.Id,
+      unitId: u.unitCode || u.unitId || `U-${u.Id.substring(0, 6)}`,
+      unitName: u.titleOrProjectName || "Unnamed Unit",
+      projectCode: u.project?.projectUniqueId || "N/A",
+      projectName: u.project?.projectName || u.titleOrProjectName || "N/A",
+      block: u.block?.name || u.blockTownName || "N/A",
+      sector: u.project?.sector?.name || "N/A",
+      district: u.district?.districtName || "N/A",
+      stateName: u.state?.name || "N/A",
+      executingAgency: u.nameOfTheExecutingDepartment || "N/A",
+      workCompletedPct: ucPct,
+      expectedDropDate: u.expectedDateOfCompletion || "",
+      unitCost: costFormatted
+    };
+  });
+};
+
 module.exports = {
   getAllProjects,
   saveProjectSection,
@@ -6107,5 +6348,6 @@ module.exports = {
   checkProjectsFilled,
   invalidateProjectCache,
   getProjectListByRole,
-  searchProjects
+  searchProjects,
+  getQprUnits
 };

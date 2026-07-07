@@ -1,5 +1,4 @@
 const db = require("../models");
-//const db = require("../db/index2");
 const { Op ,QueryTypes} = require("sequelize");
 const { resFound, resNotFound, resErrorOccured } = require("../utils/response");
 const {
@@ -10,124 +9,12 @@ const userService = require("./userService");
 const path = require("path");
 const { invalidateProjectCaches } = require("../utils/cacheInvalidation");
 
-// const getDashboardData = async (req,userId) => {
-
-//   const baseUrl = `${req.protocol}://${req.get("host")}`;
-//     // Total Assigned (All records of user)
-//     const totalAssigned = await db.userProjects.count({
-//         where: { userId },
-//     });
-
-//     const totalAssignedProposals = await db.userProjects.count({
-//     where: { userId },
-//     include: [
-//         {
-//             model: db.projects,
-//             required: true,
-//             where: { isProposal: true }
-//         }
-//     ]
-// });
-
-//     const inProgress = await db.userProjects.count({
-//         where: { userId, status: "In Progress" },
-//     });
-
-//     const notStarted = await db.userProjects.count({
-//         where: { userId, status: "Assigned" },
-//     });
-
-//     const totalCompleted = await db.userProjects.count({
-//         where: { userId, status: "Completed" },
-//     });
-
-//     const geoTagged = await db.userProjects.count({
-//         where: { userId },
-//         include: [
-//             {
-//                 model: db.projects,
-//                 required: true,
-//                 where: {
-//                     lat: { [Op.ne]: null },
-//                     lng: { [Op.ne]: null },
-//                 },
-//             },
-//         ],
-//     });
-
-//     const nonGeoTagged = await db.userProjects.count({
-//         where: { userId },
-//         include: [
-//             {
-//                 model: db.projects,
-//                 required: true,
-//                 where: {
-//                     [Op.or]: [{ lat: null }, { lng: null }],
-//                 },
-//             },
-//         ],
-//     });
-
-//     // Fetch user object
-//     const userData = await db.users.findOne({
-//         where: { Id: userId },
-//         attributes: { exclude: ["passwordHash"] }, // optional security
-//     });
-
-//     const profilePath = userData.profilePath
-//     ? userData.profilePath.replace(
-//         "/home/sadmin/pmjvk-pms-backend",
-//         baseUrl
-//       )
-//     : null;
-    
-//      const user = await decryptUserFieldsForResponse({
-//             Id: userData.Id,
-//             firstName: userData.firstName,
-//             lastName: userData.lastName,
-//             name: userData.name,
-//             username: userData.username,
-//             email: userData.email,
-//             phoneNumber: userData.phoneNumber,
-//             isActive: userData.isActive,
-//             roleId: userData.roleId,
-//             stateId: userData.stateId,
-//             districtId: userData.districtId,
-//             blockId: userData.blockId,
-//             profilePath,
-//           });
-//     return {
-//         user,
-//         totalAssigned,
-//         totalAssignedProposals,
-//         inProgress,
-//         notStarted,
-//         totalCompleted,
-//         geoTagged,
-//         nonGeoTagged,
-//     };
-// };
-
-
-
 const getDashboardData = async (req, userId) => {
   const baseUrl = `${req.protocol}://${req.get("host")}`;
 
   const totalAssigned = await db.userProjects.count({
     where: { userId },
   });
-
-  // const totalAssignedProposals = await db.userProjects.count({
-  //   where: { userId },
-  //   include: [
-  //     {
-  //       model: db.projectUnitDetails,
-  //       required: true,
-  //       where: { isProposal: true },
-  //     },
-  //   ],
-  // });
-
   const totalAssignedProposals = await db.userProjects.count({
   where: { userId },
   include: [
@@ -159,6 +46,14 @@ const getDashboardData = async (req, userId) => {
 
   const totalCompleted = await db.userProjects.count({
     where: { userId, status: "Completed" },
+  });
+
+  const totalFunctional = await db.userProjects.count({
+    where: { userId, isFunctional: true },
+  });
+
+  const totalNonFunctional = await db.userProjects.count({
+    where: { userId, isFunctional: false },
   });
 
   const geoTagged = await db.userProjects.count({
@@ -240,7 +135,7 @@ const projectsNotVisitedFor3Months = Number(
   ]
 });
 let totalAssignedFieldOfficers = 0;
-if(userData?.role.name == 'State Officer'){
+if(userData?.role?.name == 'State Officer'){
  totalAssignedFieldOfficers = await db.users.count({
   where: {
     stateId: userData?.state?.Id
@@ -255,7 +150,7 @@ if(userData?.role.name == 'State Officer'){
   }
 });
 }
-if(userData?.role.name == 'District Officer'){
+if(userData?.role?.name == 'District Officer'){
  totalAssignedFieldOfficers = await db.users.count({
   where: {
     districtId: userData?.district?.Id
@@ -312,9 +207,6 @@ if (userData?.role?.name === 'State Officer') {
     rawOfficers.map((officer) => decryptUserFieldsForResponse(officer.toJSON()))
   );
 }
-
-  console.log("userData---------",userData)
-
   const profilePath = userData?.profilePath
     ? userData?.profilePath.replace(
         "/home/sadmin/pmjvk-pms-backend",
@@ -342,6 +234,8 @@ if (userData?.role?.name === 'State Officer') {
   return {
     user,
     totalAssigned,
+    totalFunctional,
+    totalNonFunctional,
     totalAssignedProposals,
     totalAssignedFieldOfficers,
     inProgress,
@@ -372,7 +266,13 @@ const getStateDashboardData = async (req, userId) => {
   const totalCompleted = await db.userProjects.count({
     where: { userId, status: "Completed" },
   });
+  const totalFunctional = await db.userProjects.count({
+      where: { userId, isFunctional: true },
+    });
 
+  const totalNonFunctional = await db.userProjects.count({
+      where: { userId, isFunctional: false },
+    });
   const geoTagged = await db.userProjects.count({
     where: { userId },
     include: [
@@ -439,7 +339,7 @@ const getStateDashboardData = async (req, userId) => {
       },
     });
   }
-if(userData?.role.name == 'District Officer'){
+if(userData?.role?.name == 'District Officer'){
  totalAssignedFieldOfficers = await db.users.count({
   where: {
     districtId: userData?.district?.Id
@@ -595,6 +495,8 @@ if(userData?.role.name == 'District Officer'){
   return {
     user,
     totalAssigned,
+    totalFunctional,
+    totalNonFunctional,
     totalAssignedFieldOfficers,
     inProgress,
     notStarted,
@@ -751,187 +653,20 @@ const decryptUserFieldsForResponse = async (userRecord) => {
       continue;
     }
 
-    try {
-      userData[field] = await decryptStringWithPrivateKey(
-        String(encryptedValue),
-        process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
-      );
-    } catch (error) {
-      throw error;
+    if (typeof encryptedValue === "string" && encryptedValue.startsWith("eyJ")) {
+      try {
+        userData[field] = await decryptStringWithPrivateKey(
+          encryptedValue,
+          process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
+        );
+      } catch (error) {
+        throw error;
+      }
     }
   }
 
   return userData;
 };
-
-// const getProjectsByStatus = async (userId, query, protocol, host) => {
-    
-//     const { status, geoTagged, sectorId, projectUniqueId, yearId } = query;
-
-//     if (!userId) return resReqError(res, "User not authenticated");
-
-//     const BASE_URL = `${protocol}://${host}`;
-
-//     const userProjectWhere = { userId };
-//     const projectWhere = {};
-
-//     // -----------------------------
-//     // Status Filter
-//     // -----------------------------
-//     if (status && status.toLowerCase() !== "all") {
-//       if (status.toLowerCase() === "proposal") {
-//         projectWhere.isProposal = true; // filter on project, not userProject
-//       } else {
-//         userProjectWhere.status = status;
-//       }
-//     }
-
-//     // -----------------------------
-//     // GeoTagged Filter
-//     // -----------------------------
-//     if (geoTagged === "true") {
-//       projectWhere.lat = { [Op.ne]: null };
-//       projectWhere.lng = { [Op.ne]: null };
-//     } else if (geoTagged === "false") {
-//       projectWhere[Op.or] = [{ lat: null }, { lng: null }];
-//     }
-
-//     // -----------------------------
-//     // Sector Filter (ONLY FILTER, NOT INCLUDE)
-//     // -----------------------------
-//     if (sectorId) {
-//       projectWhere.sectorId = sectorId;
-//     }
-//     // -----------------------------
-//     // year Filter (ONLY FILTER, NOT INCLUDE)
-//     // -----------------------------
-//     if (yearId) {
-//       projectWhere.yearApproval = yearId;
-//     }
-
-//     // -----------------------------
-//     // Project Unique ID Filter
-//     // -----------------------------
-//     if (projectUniqueId) {
-//       projectWhere.projectUniqueId = projectUniqueId;
-//     }
-//     const projects = await db.userProjects.findAll({
-//       where: userProjectWhere,
-//       include: [
-//         {
-//           model: db.projects,
-//           required: true,
-//           where: projectWhere,
-//           include: [
-//             {
-//               model: db.projectMilestones,
-//               as: "projectMilestones",
-//               include: [
-//                 {
-//                   model: db.attachments,
-//                   as: "attachments",
-//                 },
-//               ],
-//             },
-//             {
-//               model:db.attachments,
-//               as:"attachment"
-//             }
-//           ],
-//         },
-//       ],
-//       order: [["createdAt", "DESC"]],
-//     });
-// console.log("projects------>",JSON.stringify(projects,null,4))
-  
-// projects.forEach((userProject) => {
-//   const project = userProject.project;
-//    if (project?.attachment?.path) {
-//     const uploadIndex = project.attachment.path.indexOf("uploads");
-//     if (uploadIndex !== -1) {
-//       const publicUrl = `${BASE_URL}/${project.attachment.path
-//         .substring(uploadIndex)
-//         .replace(/\\/g, "/")}`;
-
-//       project.setDataValue("videoAtt", publicUrl);
-//     }
-//   } else {
-//     project.setDataValue("videoAtt", null);
-//   }
-
-//   delete project.dataValues.attachment;
-//   if (!project?.projectMilestones?.length) return;
-
-//   project.projectMilestones.forEach((milestone) => {
-//     const imageMap = {};
-//     const audioMap = {};
-//     //let videoAtt = null; // keep simple (NOT grouped)
-
-//     milestone.attachments?.forEach((att) => {
-//       if (!att?.path) return;
-
-//       const uploadIndex = att.path.indexOf("uploads");
-//       if (uploadIndex === -1) return;
-
-//       const publicUrl = `${BASE_URL}/${att.path
-//         .substring(uploadIndex)
-//         .replace(/\\/g, "/")}`;
-
-//       // 👉 format date
-//       const date = new Date(att.createdAt)
-//         .toLocaleDateString("en-GB")
-//         .replace(/\//g, "-");
-
-//       // ---------------- IMAGE (GROUPED) ----------------
-//       if (att.attachmentType === "image") {
-//         if (!imageMap[date]) imageMap[date] = [];
-//         imageMap[date].push(publicUrl);
-//       }
-
-//       // ---------------- AUDIO (GROUPED) ----------------
-//       if (att.attachmentType === "audio") {
-//         if (!audioMap[date]) audioMap[date] = [];
-//         audioMap[date].push(publicUrl);
-//       }
-
-//       // ---------------- VIDEO (SIMPLE) ----------------
-//       // if (att.attachmentType === "video" && !videoAtt) {
-//       //   videoAtt = publicUrl; // only first video
-//       // }
-//     });
-
-//     // 👉 convert maps to array format
-//     const imageAtt = Object.keys(imageMap).map((date) => ({
-//       date,
-//       images: imageMap[date],
-//     }));
-
-//     const audioAtt = Object.keys(audioMap).map((date) => ({
-//       date,
-//       audios: audioMap[date],
-//     }));
-
-//     milestone.setDataValue("imageAtt", imageAtt);
-//     milestone.setDataValue("audioAtt", audioAtt);
-//     //milestone.setDataValue("videoAtt", videoAtt);
-
-//     delete milestone.dataValues.attachments;
-//   });
-// });
-
-//     return  {
-//       geoTagged:
-//         geoTagged === "true"
-//           ? true
-//           : geoTagged === "false"
-//           ? false
-//           : null,
-//       status: status || "All",
-//       sectorId: sectorId || null,
-//       projectUniqueId: projectUniqueId || null,
-//       projects,
-//     };
-// };
 
 const getProjectsByStatus = async (userId, query, protocol, host) => {
   const { status, geoTagged, sectorId, projectUniqueId, yearId } = query;
@@ -950,15 +685,23 @@ const getProjectsByStatus = async (userId, query, protocol, host) => {
   // Status Filter
   // -----------------------------
   if (status && status.toLowerCase() !== "all") {
-    if (status.toLowerCase() === "proposal") {
-      projectWhere.isProposal = true;
-    } else {
-      userProjectWhere.status = status;
-    }
+  const statusValue = status.toLowerCase();
+
+  if (statusValue === "proposal") {
+    projectWhere.isProposal = true;
+  } else if (statusValue === "functional") {
+    projectWhere.isFunctional = 1;
+  } else if (statusValue === "not functional") {
+    projectWhere.isFunctional = 0;
+  } else {
+    userProjectWhere.status = status;
   }
+}
+
+  console.log("userProjectWhere------------", userProjectWhere);
 
   // -----------------------------
-  // GeoTagged Filter (projectUnitDetails)
+  // GeoTagged Filter
   // -----------------------------
   if (geoTagged === "true") {
     unitWhere.lat = { [Op.ne]: null };
@@ -971,7 +714,7 @@ const getProjectsByStatus = async (userId, query, protocol, host) => {
   }
 
   // -----------------------------
-  // Project Filters (projects table)
+  // Project Filters
   // -----------------------------
   if (sectorId) {
     projectWhere.sectorId = sectorId;
@@ -990,27 +733,30 @@ const getProjectsByStatus = async (userId, query, protocol, host) => {
     include: [
       {
         model: db.projectUnitDetails,
-        as: "unitDetails", // adjust alias if different
+        as: "unitDetails",
         required: true,
         where: unitWhere,
         include: [
           {
             model: db.projects,
-            as: "project", // adjust alias if different
+            as: "project",
             required: true,
             where: projectWhere,
           },
           {
             model: db.attachments,
-            as: "attachments", // adjust alias if different
-            where:{
-              entityType:"PROJECT_UNIT_IMAGE"
+            as: "attachments",
+            where: {
+              entityType: {
+                [Op.in]: ["PROJECT_UNIT_IMAGE", "PROJECT_UNIT"],
+              },
             },
             required: false,
-          },
+          }
         ],
       },
     ],
+
     order: [["createdAt", "DESC"]],
   });
 
@@ -1038,25 +784,20 @@ const getProjectsByStatus = async (userId, query, protocol, host) => {
         .toLocaleDateString("en-GB")
         .replace(/\//g, "-");
 
-      // ---------------- IMAGE ----------------
       if (att.attachmentType === "image") {
         if (!imageMap[date]) {
           imageMap[date] = [];
         }
-
         imageMap[date].push(publicUrl);
       }
 
-      // ---------------- AUDIO ----------------
       if (att.attachmentType === "audio") {
         if (!audioMap[date]) {
           audioMap[date] = [];
         }
-
         audioMap[date].push(publicUrl);
       }
 
-      // ---------------- VIDEO ----------------
       if (att.attachmentType === "video") {
         videoAtt.push(publicUrl);
       }
@@ -1337,115 +1078,8 @@ const getAllAssignedProjects = async (
   };
 };
 
-// const uploadMilestoneFiles = async (files, body,res) => {
-//     const { projectId,milestoneStatus, lat, lng, progress /* milestoneId */ } = body;
-
-//     if (!projectId)
-//       return resNotFound(res, { message: "projectId is required" });
-
-//     if (!files || Object.keys(files).length === 0)
-//       return resNotFound(res, { message: "No files uploaded" });
-
-//     const milestone = await db.projectMilestones.findOne({
-//       where:{
-//       projectId:projectId,
-//       status: "In Progress"
-//       }
-//     })
-//     const attachments = [];
-
-//     // -----------------------------
-//     // Prepare Attachments
-//     // -----------------------------
-//     if (files.image) {
-//       if (!milestone.Id)
-//       return resNotFound(res, { message: "MilestoneId is required" });
-//       files.image.forEach((file) => {
-//         attachments.push({
-//           entityId:milestoneId,
-//           entityType: "image",
-//           attachmentType: "image",
-//           path: file.path,
-//           createdAt: new Date(),
-//           updatedAt: new Date(),
-//         });
-//       });
-//     }
-
-//     if (files.audio?.[0]) {
-//       if (!milestone.Id)
-//       return resNotFound(res, { message: "MilestoneId is required" });
-//       attachments.push({
-//           entityId:milestoneId,
-//           entityType: "audio",
-//           attachmentType: "audio",
-//           path: files.audio?.[0].path,
-//           createdAt: new Date(),
-//           updatedAt: new Date(),
-//       });
-//     }
-
-//     if (files.video?.[0]) {
-//       attachments.push({
-//           entityId:projectId,
-//           entityType: "video",
-//           attachmentType: "video",
-//           path: files.video?.[0].path,
-//           createdAt: new Date(),
-//           updatedAt: new Date(),
-//       });
-//     }
-
-//     // -----------------------------
-//     // Save Attachments
-//     // -----------------------------
-//     let savedAttachments = [];
-
-//     if (attachments.length > 0) {
-//       savedAttachments = await db.attachments.bulkCreate(attachments, {
-//         returning: true,
-//       });
-//     }
-
-//     // -----------------------------
-//     // Update Project (status, lat, lng)
-//     // -----------------------------
-//     const projectUpdateData = {};
-
-//     if (lat) projectUpdateData.lat = lat;
-//     if (lng) projectUpdateData.lng = lng;
-//     // if (projectStatus) projectUpdateData.status = projectStatus;
-
-//     if (Object.keys(projectUpdateData).length > 0) {
-//       await db.projects.update(projectUpdateData, {
-//         where: { Id: projectId },
-//       });
-//     }
-
-//     // -----------------------------
-//     // Update Milestone Progress
-//     // -----------------------------
-//     if (progress !== undefined || milestoneStatus !== undefined) {
-//       await db.projectMilestones.update(
-//         { progress , status:milestoneStatus },
-//         { where: { Id: milestone.Id, projectId } }
-//       );
-//     }
-
-//     // -----------------------------
-//     // Increment Project Visit Count
-//     // -----------------------------
-//     await db.projects.increment("visitCount", {
-//       by: 1,
-//       where: { Id: projectId },
-//     });
-
-//     return savedAttachments;
-// }
-
 const uploadMilestoneFiles = async (files, req) => {
-   const { projectId, projectStatus, lat, lng, progress, remarks } = req.body;
-   console.log("user00----------",req?.user);
+   const { projectId, projectStatus, lat, lng, progress, remarks, isFunctional } = req.body;
   const userId = req.user?.userId;
 
   if (!userId) throw new Error("User is required");
@@ -1600,6 +1234,21 @@ const updateProposalLatLng = async (body, res) => {
   return { success: true }; // ← flag
 };
 
+const updateFunctionality = async (body, res) => {
+  const { projectId, isFunctional } = body;
+
+  if (!projectId) return resErrorOccured(res, { message: "Project ID is required" });
+  if (!isFunctional) return resErrorOccured(res, { message: "Functionality is required" });
+
+  const project = await db.projectUnitDetails.findOne({ where: { Id: projectId } });
+  if (!project) return resErrorOccured(res, { message: "Project not found" });
+
+  await project.update({ lat, lng });
+  await invalidateProjectCaches();
+
+  return { success: true };
+};
+
 const projectsNotVisited = async (userId) => {
   const query = `
   SELECT DISTINCT pud."Id"
@@ -1662,5 +1311,6 @@ module.exports = {
     projectsNotVisited,
     getFieldOfficerDetails,
     getStateDashboardData,
-    getStateProjectsByStatus
+    getStateProjectsByStatus,
+    updateFunctionality
 };

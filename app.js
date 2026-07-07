@@ -89,7 +89,7 @@ function makeWarmFilters(isMsdp) {
   return {
     stateId: undefined, districtId: undefined, year: undefined, status: undefined,
     aspirationalBlock: undefined, isMsdp, isNigrani: undefined,
-    greaterThan150Cr: undefined, specialStatus: undefined, page: undefined, size: undefined,
+    page: undefined, size: undefined,
   };
 }
 

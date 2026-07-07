@@ -41,12 +41,26 @@ const mapAttachmentInstance = (att) => {
 /* ─────────────────────────────────────────────
    Geotagged Breakdowns helper functions
 ───────────────────────────────────────────── */
+const buildEntityByIdMap = (entities) => {
+  const entityById = new Map();
+  for (const entity of entities) {
+    entityById.set(entity.Id, entity);
+  }
+  return entityById;
+};
+
+const resolveEntityById = (entityId, entityById) => {
+  if (!entityId) return null;
+  const found = entityById.get(entityId);
+  return {
+    id: found?.Id || entityId,
+    name: found?.name || null,
+  };
+};
+
 const aggregateGeotaggedBreakdown = async (projects, allEntities, isDistrict = false) => {
   const entityMap = new Map();
-  const entityById = new Map();
-  for (const e of allEntities) {
-    entityById.set(e.Id, e);
-  }
+  const entityById = buildEntityByIdMap(allEntities);
 
   for (const p of projects) {
     const total = parseFloat(p.nUnits || 0) - parseFloat(p.droppedUnits || 0);
@@ -54,10 +68,9 @@ const aggregateGeotaggedBreakdown = async (projects, allEntities, isDistrict = f
     const fieldOfficerAssigned = parseFloat(p.fieldOfficerAssigned || 0);
 
     const resolvedId = isDistrict ? p.districtId : p.stateId;
-
-    const found = entityById.get(resolvedId);
-    const entityId = found?.Id || resolvedId || null;
-    const entityName = found?.name || null;
+    const resolvedEntity = resolveEntityById(resolvedId, entityById);
+    const entityId = resolvedEntity?.id || null;
+    const entityName = resolvedEntity?.name || null;
 
      if (!entityId) continue;
       const key = entityId;
@@ -153,55 +166,38 @@ const aggregateGeotaggedBreakdown = async (projects, allEntities, isDistrict = f
 
 const aggregateNigraniGeotaggedBreakdown = async (projects, allEntities, isDistrict = false) => {
   const entityMap = new Map();
+  const entityById = buildEntityByIdMap(allEntities);
 
   for (const p of projects) {
-    const year = parseInt(p.approvalFyStartYear || 0, 10);
-    const pqName = p.pqProjectTypeName || "";
-    let matchesNigraniGeotag = false;
-    if (year > 2017) {
-      matchesNigraniGeotag = (pqName !== 'Non Civil works- Bicycle/ furniture/ Equipment/ Training');
-    } else {
-      const excluded = [
-        'IAY', 'AWC', 'HandPump', 'Drinking Water', 'Sanitation Projects',
-        'Non Civil works- Bicycle/ furniture/ Equipment/ Training',
-        'SMART Classroom/ Computer Lab/ Teaching Aid in school'
-      ];
-      matchesNigraniGeotag = !excluded.includes(pqName);
-    }
-    if (!matchesNigraniGeotag) continue;
-
+    const total = parseFloat(p.nUnits || 0) - parseFloat(p.droppedUnits || 0);
     const geoTagged = parseFloat(p.geotaggedUnits || 0);
-    const nonGeoTagged = parseFloat(p.nonGeotaggedUnits || 0);
-    const total = geoTagged + nonGeoTagged;
+    const nonGeoTagged = total - geoTagged;
     const fieldOfficerAssigned = parseFloat(p.fieldOfficerAssigned || 0);
 
     const resolvedId = isDistrict ? p.districtId : p.stateId;
-    const resolvedName = isDistrict ? (p.districtName || "Unknown") : (p.stateName || "Unknown");
+    const resolvedEntity = resolveEntityById(resolvedId, entityById);
+    const entityId = resolvedEntity?.id || null;
+    const entityName = resolvedEntity?.name || null;
 
-    if (resolvedName) {
-      const cleanName = resolvedName.toUpperCase().trim();
-      const found = allEntities.find(e => e.name.toUpperCase().trim() === cleanName);
-      const entityId = found?.Id || resolvedId || null;
-      const entityName = found?.name || resolvedName;
+    if (!entityId) continue;
 
-      const key = entityId || `UNKNOWN_${cleanName}`;
-      if (!entityMap.has(key)) {
-        entityMap.set(key, {
-          id: entityId,
-          name: entityName,
-          geoTagged: 0,
-          nonGeoTagged: 0,
-          total: 0,
-          fieldOfficerAssigned: 0,
-        });
-      }
-
-      const acc = entityMap.get(key);
-      acc.geoTagged += geoTagged;
-      acc.nonGeoTagged += nonGeoTagged;
-      acc.total += total;
-      acc.fieldOfficerAssigned += Math.min(fieldOfficerAssigned, total);
+    const key = entityId;
+    if (!entityMap.has(key)) {
+      entityMap.set(key, {
+        id: entityId,
+        name: entityName,
+        geoTagged: 0,
+        nonGeoTagged: 0,
+        total: 0,
+        fieldOfficerAssigned: 0,
+      });
     }
+
+    const acc = entityMap.get(key);
+    acc.geoTagged += geoTagged;
+    acc.nonGeoTagged += nonGeoTagged;
+    acc.total += total;
+    acc.fieldOfficerAssigned += Math.min(fieldOfficerAssigned, Math.max(total, 0));
   }
 
   let totalGeoTagged = 0;
@@ -559,30 +555,21 @@ const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
     raw: true,
   });
 
+  const stateById = buildEntityByIdMap(allStates);
+
   const stateMap = new Map();
 
   for (const p of projects) {
     const { matchesFilter, scale } = getStatusAndScale(p, filters.status);
     if (!matchesFilter) continue;
 
-    let resolvedStateId = p.stateId || null;
-    let resolvedStateName = p.stateName || "Unknown";
+    const resolvedStateId = p.stateId || null;
+    if (!resolvedStateId) continue;
 
-    if (p.stateName) {
-      const cleanName = p.stateName.toUpperCase().trim();
-      const found = allStates.find(s => s.name.toUpperCase().trim() === cleanName);
-      if (found) {
-        resolvedStateId = found.Id;
-        resolvedStateName = found.name;
-      }
-    } else if (resolvedStateId) {
-      const found = allStates.find(s => s.Id === resolvedStateId);
-      if (found) {
-        resolvedStateName = found.name;
-      }
-    }
+    const resolvedEntity = resolveEntityById(resolvedStateId, stateById);
+    const resolvedStateName = resolvedEntity?.name || "Unknown";
 
-    const key = resolvedStateId || ('UNKNOWN_' + resolvedStateName.toUpperCase().trim());
+    const key = resolvedStateId;
     if (!stateMap.has(key)) {
       stateMap.set(key, {
         stateName: resolvedStateName,
@@ -725,27 +712,18 @@ const getNigraniLegacyStatewiseStatusCounts = async (filters = {}) => {
     raw: true,
   });
 
+  const stateById = buildEntityByIdMap(allStates);
+
   const stateMap = new Map();
 
   for (const p of projects) {
-    let resolvedStateId = p.stateId || null;
-    let resolvedStateName = p.stateName || "Unknown";
+    const resolvedStateId = p.stateId || null;
+    if (!resolvedStateId) continue;
 
-    if (p.stateName) {
-      const cleanName = p.stateName.toUpperCase().trim();
-      const found = allStates.find(s => s.name.toUpperCase().trim() === cleanName);
-      if (found) {
-        resolvedStateId = found.Id;
-        resolvedStateName = found.name;
-      }
-    } else if (resolvedStateId) {
-      const found = allStates.find(s => s.Id === resolvedStateId);
-      if (found) {
-        resolvedStateName = found.name;
-      }
-    }
+    const resolvedEntity = resolveEntityById(resolvedStateId, stateById);
+    const resolvedStateName = resolvedEntity?.name || "Unknown";
 
-    const key = resolvedStateId || ('UNKNOWN_' + resolvedStateName.toUpperCase().trim());
+    const key = resolvedStateId;
     if (!stateMap.has(key)) {
       stateMap.set(key, {
         stateName: resolvedStateName,
@@ -882,30 +860,21 @@ const getPmjvkLegacyDistrictwiseStatusCounts = async (filters = {}) => {
     raw: true,
   });
 
+  const districtById = buildEntityByIdMap(allDistricts);
+
   const districtMap = new Map();
 
   for (const p of projects) {
     const { matchesFilter, scale } = getStatusAndScale(p, filters.status);
     if (!matchesFilter) continue;
 
-    let resolvedDistrictId = p.districtId || null;
-    let resolvedDistrictName = p.districtName || "Unknown";
+    const resolvedDistrictId = p.districtId || null;
+    if (!resolvedDistrictId) continue;
 
-    if (p.districtName) {
-      const cleanName = p.districtName.toUpperCase().trim();
-      const found = allDistricts.find(d => d.name.toUpperCase().trim() === cleanName);
-      if (found) {
-        resolvedDistrictId = found.Id;
-        resolvedDistrictName = found.name;
-      }
-    } else if (resolvedDistrictId) {
-      const found = allDistricts.find(d => d.Id === resolvedDistrictId);
-      if (found) {
-        resolvedDistrictName = found.name;
-      }
-    }
+    const resolvedEntity = resolveEntityById(resolvedDistrictId, districtById);
+    const resolvedDistrictName = resolvedEntity?.name || "Unknown";
 
-    const key = resolvedDistrictId || ('UNKNOWN_' + resolvedDistrictName.toUpperCase().trim());
+    const key = resolvedDistrictId;
     if (!districtMap.has(key)) {
       districtMap.set(key, {
         districtName: resolvedDistrictName,
@@ -1040,27 +1009,18 @@ const getNigraniLegacyDistrictwiseStatusCounts = async (filters = {}) => {
     raw: true,
   });
 
+  const districtById = buildEntityByIdMap(allDistricts);
+
   const districtMap = new Map();
 
   for (const p of projects) {
-    let resolvedDistrictId = p.districtId || null;
-    let resolvedDistrictName = p.districtName || "Unknown";
+    const resolvedDistrictId = p.districtId || null;
+    if (!resolvedDistrictId) continue;
 
-    if (p.districtName) {
-      const cleanName = p.districtName.toUpperCase().trim();
-      const found = allDistricts.find(d => d.name.toUpperCase().trim() === cleanName);
-      if (found) {
-        resolvedDistrictId = found.Id;
-        resolvedDistrictName = found.name;
-      }
-    } else if (resolvedDistrictId) {
-      const found = allDistricts.find(d => d.Id === resolvedDistrictId);
-      if (found) {
-        resolvedDistrictName = found.name;
-      }
-    }
+    const resolvedEntity = resolveEntityById(resolvedDistrictId, districtById);
+    const resolvedDistrictName = resolvedEntity?.name || "Unknown";
 
-    const key = resolvedDistrictId || ('UNKNOWN_' + resolvedDistrictName.toUpperCase().trim());
+    const key = resolvedDistrictId;
     if (!districtMap.has(key)) {
       districtMap.set(key, {
         districtName: resolvedDistrictName,

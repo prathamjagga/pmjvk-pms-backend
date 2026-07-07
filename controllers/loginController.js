@@ -21,6 +21,7 @@ const smsService = require("../utils/smsService");
 const STATIC_OTP = "1234";
 const CAPTCHA_CHARSET = "abcdefghijklmnopqrstuvwxyz0123456789";
 
+
 const findUserByDecryptedField = async (fieldName, targetValue) => {
   const allUsers = await db.users.findAll({
     where: { isActive: true },
@@ -35,16 +36,23 @@ console.log("All Users:----",allUsers)
   for (const u of allUsers) {
     const encryptedVal = u[fieldName];
     if (!encryptedVal) continue;
-    try {
-      const decryptedVal = await decryptStringWithPrivateKey(
-        String(encryptedVal),
-        process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
-      );
-      if (decryptedVal === targetValue) {
-        return u;
+
+    let decryptedVal = null;
+    if (typeof encryptedVal === "string" && encryptedVal.startsWith("eyJ")) {
+      try {
+        decryptedVal = await decryptStringWithPrivateKey(
+          encryptedVal,
+          process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
+        );
+      } catch (error) {
+        continue;
       }
-    } catch (error) {
-      continue;
+    } else {
+      decryptedVal = encryptedVal;
+    }
+
+    if (decryptedVal === targetValue) {
+      return u;
     }
   }
   return null;

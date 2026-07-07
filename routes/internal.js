@@ -654,5 +654,101 @@ router.post("/cache/invalidate", verifyServiceKey, async (req, res) => {
   }
 });
 
+// QPR internal routes for FMS communication
+const projectService = require("../services/projectService");
+
+router.get("/qpr/units", verifyServiceKey, async (req, res) => {
+  try {
+    const actorId = req.query.actorId;
+    const result = await projectService.getQprUnits(req.query, actorId);
+    return res.status(200).json({ status: "success", data: result });
+  } catch (error) {
+    console.error("Internal API /qpr/units Error:", error.message);
+    return res.status(500).json({ status: "error", message: error.message });
+  }
+});
+
+router.post("/qpr/save-drop", verifyServiceKey, async (req, res) => {
+  try {
+    const { unitIds, reasonForDrop, actorId } = req.body;
+    await projectService.saveQprDrop(unitIds, reasonForDrop, actorId);
+    return res.status(200).json({ status: "success", message: "Drop justification saved" });
+  } catch (error) {
+    console.error("Internal API /qpr/save-drop Error:", error.message);
+    return res.status(500).json({ status: "error", message: error.message });
+  }
+});
+
+router.post("/qpr/remove-drop", verifyServiceKey, async (req, res) => {
+  try {
+    const { unitId, actorId } = req.body;
+    await projectService.removeQprDrop(unitId, actorId);
+    return res.status(200).json({ status: "success", message: "Unit moved back to pending" });
+  } catch (error) {
+    console.error("Internal API /qpr/remove-drop Error:", error.message);
+    return res.status(500).json({ status: "error", message: error.message });
+  }
+});
+
+router.post("/qpr/upload-doc", verifyServiceKey, async (req, res) => {
+  try {
+    const { unitIds, signedDocName, actorId } = req.body;
+    await projectService.uploadQprDropDoc(unitIds, signedDocName, actorId);
+    return res.status(200).json({ status: "success", message: "Drop document uploaded" });
+  } catch (error) {
+    console.error("Internal API /qpr/upload-doc Error:", error.message);
+    return res.status(500).json({ status: "error", message: error.message });
+  }
+});
+
+router.post("/qpr/update-dropped-status", verifyServiceKey, async (req, res) => {
+  try {
+    const { unitIds, droppedUnit } = req.body;
+    if (!Array.isArray(unitIds) || unitIds.length === 0 || droppedUnit === undefined) {
+      return res.status(400).json({ status: "error", message: "unitIds (array) and droppedUnit (0 or 1) are required" });
+    }
+    await db.projectUnitDetails.update({ droppedUnit }, { where: { Id: unitIds } });
+    return res.status(200).json({ status: "success", message: "Dropped unit status updated in PMS" });
+  } catch (error) {
+    console.error("Internal API /qpr/update-dropped-status Error:", error.message);
+    return res.status(500).json({ status: "error", message: error.message });
+  }
+});
+
+// Route: GET /api/internal/mother-sanction
+// Fetches the sum of amountAllocated for a state and financial year value (e.g. "2025-26")
+router.get("/mother-sanction", verifyServiceKey, async (req, res) => {
+  try {
+    const { stateId, year } = req.query;
+    if (!stateId || !year) {
+      return res.status(400).json({ status: "error", message: "stateId and year are required" });
+    }
+
+    const fy = await db.financialYears.findOne({ where: { value: year } });
+    if (!fy) {
+      return res.status(200).json({ status: "success", totalAllocatedLakhs: 0 });
+    }
+
+    const totalAllocated = await db.motherSanction.sum("amountAllocated", {
+      where: {
+        stateId,
+        financialYear: fy.Id,
+      },
+    });
+
+    return res.status(200).json({
+      status: "success",
+      totalAllocatedLakhs: Number(totalAllocated) || 0,
+    });
+  } catch (error) {
+    console.error("Internal API /mother-sanction Error:", error.message);
+    return res.status(500).json({
+      status: "error",
+      message: "Internal server error during mother sanction fetch",
+    });
+  }
+});
+
 module.exports = router;
+
 

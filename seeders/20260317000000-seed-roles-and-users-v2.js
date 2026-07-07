@@ -1,5 +1,5 @@
-"use strict";
-
+const { encryptStringWithPublicKey } = require("../utils/crypto");
+require("dotenv").config();
 const bcrypt = require("bcryptjs");
 const utils = require("../utils/generateUniqueId");
 const randomId = () => utils.genrateUUI();
@@ -128,6 +128,11 @@ module.exports = {
       },
     ];
 
+    const publicKey = process.env.LOGIN_CREDENTIALS_ENCRYPTION_PUBLIC_KEY;
+    if (!publicKey) {
+      throw new Error("LOGIN_CREDENTIALS_ENCRYPTION_PUBLIC_KEY is not defined in environment variables");
+    }
+
     // Some IDs in the screenshot might not exist in the current DB (e.g. 3ob2jrikvjo)
     // Let's ensure stateId is valid for all
     for (const user of users) {
@@ -137,6 +142,10 @@ module.exports = {
        );
        if (stateExists.length === 0) {
          user.stateId = stateId;
+       }
+       
+       if (user.phoneNumber) {
+         user.phoneNumber = await encryptStringWithPublicKey(user.phoneNumber, publicKey);
        }
        
        // Delete existing user with same username to avoid unique constraint error

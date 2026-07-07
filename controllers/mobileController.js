@@ -10,7 +10,6 @@ const getDashboard = async (req, res) => {
   try {
     const userId = req?.user?.userId;
     if (!userId) return resReqError(res, "User not authenticated");
-
     const data = await mobileService.getDashboardData(req,userId);
     return resFound(res, data);
 
@@ -66,7 +65,7 @@ const getProjectsByStatus = async (req, res) => {
   try {
     const userId = req?.user?.userId;
     if (!userId) return resReqError(res, "User not authenticated");
-
+    console.log("userId-----------",userId)
     const protocol = req.protocol;
     const host = req.get("host");
 
@@ -187,4 +186,18 @@ const updateLatLng = async (req, res) => {
   }
 };
 
-module.exports = { getDashboard, getStateDashboard,getProjectsByStatus,getStateProjectsByStatus,getFieldOfficerDetails, getAllAssignedProjects, uploadMilestoneFiles,updateLatLng,projectsNotVisitedFor3Months };
+const updateFunctionality = async (req, res) => {
+  try {
+    const result = await mobileService.updateFunctionality(req.body, res);
+
+    if (result?.success) {
+      return resDocCreated(res, "Functionality Updated Successfully");
+    }
+    // if no success, service already sent the error response
+  } catch (error) {
+    console.error(error);
+    return resServerError(res, "Server Error");
+  }
+};
+
+module.exports = { getDashboard, getStateDashboard,getProjectsByStatus,getStateProjectsByStatus,getFieldOfficerDetails, getAllAssignedProjects, uploadMilestoneFiles,updateLatLng,projectsNotVisitedFor3Months,updateFunctionality };

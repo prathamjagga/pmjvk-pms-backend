@@ -1,5 +1,5 @@
-"use strict";
-
+const { encryptStringWithPublicKey } = require("../utils/crypto");
+require("dotenv").config();
 const bcrypt = require("bcryptjs");
 const utils = require("../utils/generateUniqueId");
 const randomId = () => utils.genrateUUI();
@@ -107,6 +107,17 @@ module.exports = {
         updatedAt: now,
       },
     ];
+
+    const publicKey = process.env.LOGIN_CREDENTIALS_ENCRYPTION_PUBLIC_KEY;
+    if (!publicKey) {
+      throw new Error("LOGIN_CREDENTIALS_ENCRYPTION_PUBLIC_KEY is not defined in environment variables");
+    }
+
+    for (const user of users) {
+      if (user.phoneNumber) {
+        user.phoneNumber = await encryptStringWithPublicKey(user.phoneNumber, publicKey);
+      }
+    }
 
     await queryInterface.bulkInsert("users", users);
   },

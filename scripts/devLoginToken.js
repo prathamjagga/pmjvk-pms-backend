@@ -21,16 +21,22 @@ const findUserByDecryptedUsername = async (username) => {
     const encryptedUsername = user.username;
     if (!encryptedUsername) continue;
 
-    try {
-      const decryptedUsername = await decryptStringWithPrivateKey(
-        String(encryptedUsername),
-        process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
-      );
-      if (decryptedUsername === username) {
-        return user;
+    let decryptedUsername = null;
+    if (typeof encryptedUsername === "string" && encryptedUsername.startsWith("eyJ")) {
+      try {
+        decryptedUsername = await decryptStringWithPrivateKey(
+          encryptedUsername,
+          process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
+        );
+      } catch {
+        continue;
       }
-    } catch {
-      continue;
+    } else {
+      decryptedUsername = encryptedUsername;
+    }
+
+    if (decryptedUsername === username) {
+      return user;
     }
   }
 

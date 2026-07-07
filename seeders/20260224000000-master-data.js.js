@@ -1,4 +1,5 @@
-"use strict";
+const { encryptStringWithPublicKey } = require("../utils/crypto");
+require("dotenv").config();
 
 const randomId = () =>
   Math.random().toString(36).substring(2, 17);
@@ -137,9 +138,15 @@ module.exports = {
 
     /* ---------------- USERS ---------------- */
 
+    const publicKey = process.env.LOGIN_CREDENTIALS_ENCRYPTION_PUBLIC_KEY;
+    if (!publicKey) {
+      throw new Error("LOGIN_CREDENTIALS_ENCRYPTION_PUBLIC_KEY is not defined in environment variables");
+    }
+    const encryptedPhone = await encryptStringWithPublicKey("9999999999", publicKey);
+
     const user = {
       Id: randomId(),
-      phoneNumber: "9999999999",
+      phoneNumber: encryptedPhone,
       name: "Test User",
       isActive: true,
       createdAt: now,

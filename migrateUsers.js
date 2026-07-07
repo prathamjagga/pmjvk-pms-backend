@@ -1,21 +1,35 @@
 require("dotenv").config();
 const fs = require("fs");
 const path = require("path");
-const bcrypt = require("bcrypt");
+const bcrypt = require("bcryptjs");
 const { v4: uuidv4 } = require("uuid");
 const { pool } = require("./db");
+const { encryptStringWithPublicKey, decryptStringWithPrivateKey } = require("./utils/crypto");
 
-const SUCCESS_LOG = path.join(__dirname, "success.log");
-const FAILED_LOG = path.join(__dirname, "failed.log");
-const SKIPPED_LOG = path.join(__dirname, "skipped.log");
+let decryptedPhoneMap = new Map();
 
-// Clear old logs
-fs.writeFileSync(SUCCESS_LOG, "");
-fs.writeFileSync(FAILED_LOG, "");
-fs.writeFileSync(SKIPPED_LOG, "");
-
-function writeLog(file, message) {
-    fs.appendFileSync(file, message + "\n");
+async function initDecryptedPhoneMap(client) {
+    const result = await client.query('SELECT "Id", "phoneNumber" FROM "users" WHERE "phoneNumber" IS NOT NULL');
+    const privateKey = process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY;
+    if (!privateKey) {
+        console.warn("WARNING: LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY not found. Existing user checks by phone number might not match.");
+        return;
+    }
+    for (const row of result.rows) {
+        const phone = row.phoneNumber;
+        if (phone) {
+            if (phone.startsWith("eyJ")) {
+                try {
+                    const decrypted = await decryptStringWithPrivateKey(phone, privateKey);
+                    decryptedPhoneMap.set(decrypted.trim(), row.Id);
+                } catch (err) {
+                    // Ignore decryption failures
+                }
+            } else {
+                decryptedPhoneMap.set(phone.trim(), row.Id);
+            }
+        }
+    }
 }
 
 const USERS_FILE = path.join(__dirname, "users.json");
@@ -134,11 +148,10 @@ async function findExistingUserId(client, user) {
         }
     }
     if (user.Mobile) {
-        const result = await client.query(
-            `SELECT "Id" AS id FROM "users" WHERE "phoneNumber" = $1 LIMIT 1`,
-            [user.Mobile ? user.Mobile.trim() : null]
-        );
-        if (result.rows[0]) return result.rows[0].id;
+        const normalized = String(user.Mobile).trim();
+        if (decryptedPhoneMap.has(normalized)) {
+            return decryptedPhoneMap.get(normalized);
+        }
     }
     return null;
 }
@@ -156,128 +169,67 @@ async function insertUser(client, user) {
 
     const passwordHash = await bcrypt.hash(password, PASSWORD_SALT_ROUNDS);
 
-    const query = `
-    INSERT INTO "users"
-    (
-        "Id",
-        "phoneNumber",
-        "name",
-        "isActive",
-        "createdAt",
-        "updatedAt",
-        "profilePath",
-        "username",
-        "roleId",
-        "email",
-        "passwordHash",
-        "firstName",
-        "lastName",
-        "stateId",
-        "districtId",
-        "blockId",
-        "legacyId",
-        "alternateEmailId",
-        "designation",
-        "nodelOfficerName",
-        "gender",
-        "userType",
-        "userRights",
-        "status",
-        "central",
-        "lastLogin",
-        "token",
-        "passUpdatedCount",
-        "numLoginFailDateTime",
-        "isFirst"
-    )
-    VALUES
-    (
-        $1,
-        $2,
-        $3,
-        $4,
-        now(),
-        now(),
-        $5,
-        $6,
-        $7,
-        $8,
-        $9,
-        $10,
-        $11,
-        $12,
-        $13,
-        $14,
-        $15,
-        $16,
-        $17,
-        $18,
-        $19,
-        $20,
-        $21,
-        $22,
-        $23,
-        $24,
-        $25,
-        $26,
-        $27,
-        $28
-    )
-    `;
+    const publicKey = process.env.LOGIN_CREDENTIALS_ENCRYPTION_PUBLIC_KEY;
+    if (!publicKey) {
+        throw new Error("LOGIN_CREDENTIALS_ENCRYPTION_PUBLIC_KEY is not defined in environment variables");
+    }
+
+    const normalizedMobile = user.Mobile ? String(user.Mobile).trim() : null;
+    const encryptedPhone = normalizedMobile
+        ? await encryptStringWithPublicKey(normalizedMobile, publicKey)
+        : null;
+
+    const query = `INSERT INTO "users" (
+      "Id", "phoneNumber", "name", "isActive", "createdAt", "updatedAt",
+      "profilePath", "username", "roleId", "email", "passwordHash", "firstName",
+      "lastName", "stateId", "districtId", "blockId", "legacyId", "alternateEmailId",
+      "designation", "nodelOfficerName", "gender", "userType", "userRights",
+      "status", "central", "lastLogin", "token", "passUpdatedCount",
+      "numLoginFailDateTime", "isFirst"
+    ) VALUES (
+      $1,$2,$3,$4,now(),now(),$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28
+    )`;
 
     const params = [
-
-        id,                             //1
-        user.Mobile || null,            //2
-        user.Name || null,              //3
-        true,                           //4
-
-        null,                           //5 profilePath
-        null,                           //6 username
-
-        user.roleId || null,            //7 roleId
-        user.Email || null,             //8 email
-        passwordHash,                   //9 passwordHash
-
-        null,                           //10 firstName
-        null,                           //11 lastName   
-
-        user.stateId || null,           //12
-        user.districtId || null,        //13
-        user.blockId || null,           //14
-
-        null,                           //15 legacyId
-        user.Email || null,             //16 alternateEmailId
-
-        user.Designation || null,       //17 designation
-
-        null,                           //18 nodelOfficerName
-        null,                           //19 gender
-        null,                           //20 userType
-        null,                           //21 userRights
-        null,                           //22 status
-        null,                           //23 central
-        null,                           //24 lastLogin
-        null,                           //25 token
-        null,                           //26 passUpdatedCount
-        null,                           //27 numLoginFailDateTime
-        null                            //28 isFirst
-
+        id,
+        encryptedPhone,
+        user.Name || null,
+        true,
+        null,
+        user.Email || user.Mobile || null,
+        truncate(user.roleId, 15),
+        user.Email || null,
+        passwordHash,
+        null,
+        null,
+        truncate(user.stateId, 15),
+        truncate(user.districtId, 15),
+        truncate(user.blockId, 15),
+        null,
+        null,
+        user.Designation || null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
     ];
 
-    await client.query(query, params);
-
-    return id;
-}
-
-// async function userProjectExists(client, userId, projectId) {
-//     const query = `SELECT 1 FROM "userProjects" WHERE "userId" = $1 AND "projectId" = $2 LIMIT 1`;
-//     const result = await client.query(query, [truncate(userId, 15), truncate(projectId, 15)]);
-//     return result.rows.length > 0;
-// }
-
-async function clearUserProjects(client, userId) {
-    await client.query('DELETE FROM "userProjects" WHERE "userId" = $1', [truncate(userId, 15)]);
+    try {
+        await client.query(query, params);
+        return id;
+    } catch (err) {
+        console.error("insertUser failed for user:", user.Name);
+        console.error("DB error:", err.message || err);
+        console.error("Param lengths:", params.map((p) => (typeof p === "string" ? `${p.slice(0, 50)} (${p.length})` : p)));
+        throw err;
+    }
 }
 
 async function insertUserProject(client, userId, projectId) {
@@ -333,6 +285,13 @@ async function main() {
     const fileContent = fs.readFileSync(USERS_FILE, "utf8");
     const users = JSON.parse(fileContent);
     console.log(`Reading ${users.length} users from users.json...`);
+
+    const initClient = await pool.connect();
+    try {
+        await initDecryptedPhoneMap(initClient);
+    } finally {
+        initClient.release();
+    }
 
     let inserted = 0;
     let failed = 0;
@@ -393,23 +352,15 @@ async function main() {
                 user.blockId = blockId;
                 user.roleId = roleId;
 
-                let userId = await findExistingUserId(client, user);
-
-                if (userId) {
-
-                    console.log(
-                        `Existing user found, reusing Id=${userId}`
-                    );
-
-                } else {
-
-                    userId = await insertUser(client, user);
-
+            let userId = await findExistingUserId(client, user);
+            if (userId) {
+                console.log(`Existing user found, reusing Id=${userId}`);
+            } else {
+                userId = await insertUser(client, user);
+                if (user.Mobile) {
+                    decryptedPhoneMap.set(String(user.Mobile).trim(), userId);
                 }
-
-                await clearUserProjects(client, userId);
-
-                const insertedProjects = new Set();
+            }
 
                 let projectCount = 0;
 

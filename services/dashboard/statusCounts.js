@@ -4,6 +4,41 @@ const { filter } = require("pdfkit");
 const db = require("../../models");
 const { getPmjvkBaseStatsData, getNigraniBaseStatsData, getNigraniGeoCounts, getStatusAndScale } = require("./baseStats");
 const { hasFilterValue, nigraniGeotaggedUnitWhere } = require("./filterUtils");
+const { getNigraniDashboardMeta } = require("../nigraniGeotagSyncService");
+
+const isUnfilteredNigraniView = (filters = {}) =>
+  !hasFilterValue(filters.stateId) &&
+  !hasFilterValue(filters.districtId) &&
+  !hasFilterValue(filters.year) &&
+  !hasFilterValue(filters.yearFrom) &&
+  !hasFilterValue(filters.yearUpTo) &&
+  !hasFilterValue(filters.status) &&
+  !hasFilterValue(filters.organization);
+
+const applyNigraniSourceMetaToOverall = (overall, filters = {}) => {
+  if (!isUnfilteredNigraniView(filters)) return overall;
+  const meta = getNigraniDashboardMeta();
+  if (meta.geoTaggedCount == null || !meta.sourceTotal) return overall;
+
+  const totalGeoTaggedUnits = meta.geoTaggedCount;
+  const totalUnits = meta.sourceTotal;
+  const totalNonGeoTaggedUnits = Math.max(0, totalUnits - totalGeoTaggedUnits);
+  return {
+    ...overall,
+    totalGeoTaggedUnits,
+    totalNonGeoTaggedUnits,
+    totalUnits,
+    totalEligibleForGeotagging: totalUnits,
+    percentageGeoTagged:
+      totalUnits > 0
+        ? Number(((totalGeoTaggedUnits / totalUnits) * 100).toFixed(2))
+        : 0,
+    percentageNonGeoTagged:
+      totalUnits > 0
+        ? Number(((totalNonGeoTaggedUnits / totalUnits) * 100).toFixed(2))
+        : 0,
+  };
+};
 
 /* ─────────────────────────────────────────────
    Local Helpers for project cost filtering
@@ -211,15 +246,21 @@ const aggregateNigraniGeotaggedBreakdown = async (
   let totalFieldOfficerAssigned = 0;
 
   const mappedList = Array.from(entityMap.values()).map((entity) => {
-    const total = entity.total;
-    // Decoupled: geo-tagged = all Nigrani geo units for this entity (unfiltered),
-    // while total stays scoped to eligible projects.
-    const geoTagged = geoOverrideById
-      ? (geoOverrideById.get(String(entity.id)) ?? 0)
-      : entity.geoTagged;
-    const nonGeoTagged = geoOverrideById
-      ? Math.max(0, total - geoTagged)
-      : entity.nonGeoTagged;
+    let total = entity.total;
+    let geoTagged = entity.geoTagged;
+    let nonGeoTagged = entity.nonGeoTagged;
+
+    if (geoOverrideById) {
+      // Geo-tagged = all Nigrani geo units for this entity (unfiltered, matches source).
+      // Geo units that live in projects excluded by the eligibility filter are added to
+      // BOTH geo and total, so the geo-tag % can never exceed 100% and totals match source.
+      const unfilteredGeo = geoOverrideById.get(String(entity.id)) ?? 0;
+      const extraGeo = Math.max(0, unfilteredGeo - entity.geoTagged);
+      geoTagged = unfilteredGeo;
+      total = entity.total + extraGeo;
+      nonGeoTagged = Math.max(0, entity.total - entity.geoTagged);
+    }
+
     const percentageGeoTagged = total > 0 ? Number(((geoTagged / total) * 100).toFixed(2)) : 0;
     const percentageNonGeoTagged = total > 0 ? Number(((nonGeoTagged / total) * 100).toFixed(2)) : 0;
     const fieldOfficerAssigned = entity.fieldOfficerAssigned;
@@ -262,15 +303,13 @@ const aggregateNigraniGeotaggedBreakdown = async (
     return b.geoTagged - a.geoTagged;
   });
 
-  // When decoupled, total stays eligible-scoped and geo-tagged is the true Nigrani
-  // geo count; derive non-geo from that so the card stays internally consistent.
-  const overallTotal = geoOverrideById
-    ? Array.from(entityMap.values()).reduce((sum, e) => sum + Math.max(0, e.total), 0)
-    : totalGeoTagged + totalNonGeoTagged;
-  if (geoOverrideOverall != null) {
+  // Overall geo = true unfiltered Nigrani count (matches source); non-geo stays the
+  // eligible-scoped non-geo, and total = geo + non-geo so the card is internally
+  // consistent and the total reflects geo units from ineligible projects too.
+  if (geoOverrideById && geoOverrideOverall != null) {
     totalGeoTagged = geoOverrideOverall;
-    totalNonGeoTagged = Math.max(0, overallTotal - totalGeoTagged);
   }
+  const overallTotal = totalGeoTagged + totalNonGeoTagged;
   const overallPercentageGeoTagged = overallTotal > 0 ? Number(((totalGeoTagged / overallTotal) * 100).toFixed(2)) : 0;
   const overallPercentageNonGeoTagged = overallTotal > 0 ? Number(((totalNonGeoTagged / overallTotal) * 100).toFixed(2)) : 0;
   const totalFieldOfficerNotAssigned = Math.max(0, overallTotal - totalFieldOfficerAssigned);
@@ -1355,7 +1394,9 @@ const getNigraniLegacyStatewiseGeotaggedBreakdown = async (filters = {}) => {
     getNigraniGeoCounts(filters),
   ]);
   const allStates = await db.states.findAll({ attributes: ["Id", "name", "stateCode"], raw: true });
-  return aggregateNigraniGeotaggedBreakdown(projects, allStates, false, geoCounts.byStateId, geoCounts.overall);
+  const result = await aggregateNigraniGeotaggedBreakdown(projects, allStates, false, geoCounts.byStateId, geoCounts.overall);
+  result.overall = applyNigraniSourceMetaToOverall(result.overall, filters);
+  return result;
 };
 
 const getNigraniLegacyDistrictwiseGeotaggedBreakdown = async (filters = {}) => {
@@ -1364,7 +1405,9 @@ const getNigraniLegacyDistrictwiseGeotaggedBreakdown = async (filters = {}) => {
     getNigraniGeoCounts(filters),
   ]);
   const allDistricts = await db.districts.findAll({ attributes: ["Id", "name"], raw: true });
-  return aggregateNigraniGeotaggedBreakdown(projects, allDistricts, true, geoCounts.byDistrictId, geoCounts.overall);
+  const result = await aggregateNigraniGeotaggedBreakdown(projects, allDistricts, true, geoCounts.byDistrictId, geoCounts.overall);
+  result.overall = applyNigraniSourceMetaToOverall(result.overall, filters);
+  return result;
 };
 
 const getPmjvkLegacyYearwiseUcStatus = async (filters = {}) => {

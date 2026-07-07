@@ -28,3 +28,6 @@ yarn-error.log*
 
 /uploads
 /pv
+
+# runtime-generated Nigrani sync snapshot
+/data/nigraniSyncMeta.json

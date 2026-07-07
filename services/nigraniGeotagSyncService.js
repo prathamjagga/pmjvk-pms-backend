@@ -1,8 +1,58 @@
 "use strict";
 
+const fs = require("fs");
+const path = require("path");
 const { parseStringPromise } = require("xml2js");
 const db = require("../models");
 const { invalidateDashboardCache } = require("../utils/cacheInvalidation");
+
+// Persisted snapshot of the last sync so the Nigrani dashboard header can show the
+// exact source numbers: Geo Tagged = geo records the SOAP API returned, and Total =
+// source grand total (the API does NOT return a total, so it is configurable).
+const SYNC_META_PATH =
+  process.env.NIGRANI_SYNC_META_PATH ||
+  path.join(__dirname, "..", "data", "nigraniSyncMeta.json");
+const NIGRANI_SOURCE_TOTAL = Number(process.env.NIGRANI_SOURCE_TOTAL || 32097);
+
+const readSyncMeta = () => {
+  try {
+    const raw = fs.readFileSync(SYNC_META_PATH, "utf8");
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === "object") return parsed;
+  } catch (_) {
+    // no meta yet
+  }
+  return {};
+};
+
+const writeSyncMeta = (meta) => {
+  try {
+    fs.mkdirSync(path.dirname(SYNC_META_PATH), { recursive: true });
+    fs.writeFileSync(SYNC_META_PATH, JSON.stringify(meta, null, 2), "utf8");
+  } catch (err) {
+    console.error("Failed to persist Nigrani sync meta:", err.message);
+  }
+};
+
+/**
+ * Returns the numbers the Nigrani dashboard header should display so it matches the
+ * source Nigrani app. geoTaggedCount comes from the last sync; sourceTotal is
+ * configurable via NIGRANI_SOURCE_TOTAL (API does not expose a grand total).
+ */
+const getNigraniDashboardMeta = () => {
+  const meta = readSyncMeta();
+  return {
+    geoTaggedCount:
+      typeof meta.geoTaggedCount === "number" ? meta.geoTaggedCount : null,
+    sourceTotal:
+      typeof meta.sourceTotal === "number" ? meta.sourceTotal : NIGRANI_SOURCE_TOTAL,
+    geoStatusCounts:
+      meta.geoStatusCounts && typeof meta.geoStatusCounts === "object"
+        ? meta.geoStatusCounts
+        : null,
+    syncedAt: meta.syncedAt || null,
+  };
+};
 
 const SOAP_URL =
   process.env.NIGRANI_SOAP_URL ||
@@ -15,6 +65,7 @@ const PROJECT_ID_FIELD = "ProjectID";
 const UNIT_ID_FIELD = "UnitID";
 const LAT_FIELD = "Latitude";
 const LNG_FIELD = "Longitude";
+const STATUS_FIELD = "CurrentStatus";
 const IMAGE_ENTITY_TYPE = "PROJECT_UNIT_IMAGE";
 const IMAGE_ATTACHMENT_TYPE = "image";
 const MAX_PAGES = Number(process.env.NIGRANI_SYNC_MAX_PAGES || 500);
@@ -153,6 +204,44 @@ const parseCoordinate = (value) => {
   if (value == null || String(value).trim() === "") return null;
   const num = Number(value);
   return Number.isFinite(num) && num !== 0 ? num : null;
+};
+
+/** Map Nigrani API CurrentStatus to dashboard status bucket. */
+const mapApiStatusToBucket = (status) => {
+  const normalized = String(status ?? "").trim().toLowerCase();
+  if (normalized === "completed" || normalized === "complete") return "completed";
+  if (
+    normalized === "work in progress" ||
+    normalized === "wip" ||
+    normalized === "ongoing" ||
+    normalized === "in progress"
+  ) {
+    return "wip";
+  }
+  if (
+    normalized === "not started" ||
+    normalized === "new" ||
+    normalized === "" ||
+    normalized === "not started yet"
+  ) {
+    return "notStarted";
+  }
+  return "other";
+};
+
+/** Tally geo-tagged record statuses from the SOAP API (matches source Nigrani app). */
+const tallyGeoStatusFromApi = (records) => {
+  const counts = { completed: 0, wip: 0, notStarted: 0, other: 0, total: 0 };
+  for (const record of records) {
+    const hasCoords =
+      parseCoordinate(record[LAT_FIELD]) !== null &&
+      parseCoordinate(record[LNG_FIELD]) !== null;
+    if (!hasCoords) continue;
+    counts.total += 1;
+    const bucket = mapApiStatusToBucket(record[STATUS_FIELD]);
+    counts[bucket] += 1;
+  }
+  return counts;
 };
 
 const createEmptyStats = () => ({
@@ -478,14 +567,45 @@ async function executeNigraniGeotagSync({ dryRun = false, onPageFetched } = {}) 
     await invalidateDashboardCache();
   }
 
+  // Distinct geo-tagged units the API reported (dedupe by ProjectID+UnitID so
+  // duplicate progress rows are not double counted).
+  const geoKeys = new Set();
+  for (const record of records) {
+    const hasCoords =
+      parseCoordinate(record[LAT_FIELD]) !== null &&
+      parseCoordinate(record[LNG_FIELD]) !== null;
+    if (!hasCoords) continue;
+    const key = `${String(record[PROJECT_ID_FIELD] ?? "").trim()}|${String(
+      record[UNIT_ID_FIELD] ?? ""
+    ).trim()}`;
+    geoKeys.add(key);
+  }
+
+  const withCoordinates = records.filter(
+    (record) =>
+      parseCoordinate(record[LAT_FIELD]) !== null ||
+      parseCoordinate(record[LNG_FIELD]) !== null
+  ).length;
+  const geoStatusCounts = tallyGeoStatusFromApi(records);
+
+  if (!dryRun) {
+    const existing = readSyncMeta();
+    writeSyncMeta({
+      ...existing,
+      geoTaggedCount: withCoordinates,
+      distinctGeoUnits: geoKeys.size,
+      geoStatusCounts,
+      fetched: records.length,
+      syncedAt: new Date().toISOString(),
+    });
+  }
+
   return {
     ...stats,
     fetched: records.length,
-    withCoordinates: records.filter(
-      (record) =>
-        parseCoordinate(record[LAT_FIELD]) !== null ||
-        parseCoordinate(record[LNG_FIELD]) !== null
-    ).length,
+    withCoordinates,
+    distinctGeoUnits: geoKeys.size,
+    geoStatusCounts,
     withImages: records.filter((record) => extractApiImages(record).length > 0).length,
   };
 }
@@ -572,4 +692,5 @@ module.exports = {
   syncNigraniGeotagData,
   startNigraniGeotagSync,
   getNigraniGeotagSyncStatus,
+  getNigraniDashboardMeta,
 };

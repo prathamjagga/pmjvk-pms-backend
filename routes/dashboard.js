@@ -61,4 +61,10 @@ routes.post(
   checkPermission("nigrani-dashboard", "view_dashboard_nigrani"),
   dashboardController.syncNigraniGeotag
 );
+routes.get(
+  "/sync-nigrani-geotag/status",
+  authMiddleware,
+  checkPermission("nigrani-dashboard", "view_dashboard_nigrani"),
+  dashboardController.getNigraniGeotagSyncStatusHandler
+);
 module.exports = routes;

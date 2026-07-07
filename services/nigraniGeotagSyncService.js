@@ -21,6 +21,17 @@ const MAX_PAGES = Number(process.env.NIGRANI_SYNC_MAX_PAGES || 500);
 
 let syncInProgress = false;
 
+const createIdleSyncStatus = () => ({
+  inProgress: false,
+  startedAt: null,
+  finishedAt: null,
+  lastResult: null,
+  lastError: null,
+  progress: { page: 0, pageCount: 0, fetched: 0 },
+});
+
+let syncStatus = createIdleSyncStatus();
+
 const buildSoapEnvelope = (pageno) =>
   `<?xml version="1.0" encoding="utf-8"?>
 <soap:Envelope xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
@@ -294,12 +305,33 @@ const resolveTargetUnit = (apiRecord, maps) => {
   );
 };
 
+const UPDATE_CONCURRENCY = Number(process.env.NIGRANI_SYNC_UPDATE_CONCURRENCY || 10);
+const ATTACHMENT_INSERT_CHUNK = Number(process.env.NIGRANI_SYNC_ATTACHMENT_CHUNK || 500);
+
+// Run async tasks with a bounded concurrency to avoid exhausting the DB pool.
+const runWithConcurrency = async (items, limit, worker) => {
+  let index = 0;
+  const runners = new Array(Math.min(limit, items.length)).fill(null).map(async () => {
+    while (index < items.length) {
+      const current = index++;
+      await worker(items[current], current);
+    }
+  });
+  await Promise.all(runners);
+};
+
 const syncRecords = async (records, { dryRun = false } = {}) => {
   const stats = createEmptyStats();
   stats.total = records.length;
 
   const maps = await buildLookupMaps();
   const existingAttachmentKeys = await buildExistingAttachmentKeys();
+
+  // Group identical update payloads so many units collapse into a single
+  // UPDATE ... WHERE Id IN (...) statement (e.g. units that already have coords
+  // only need isNigrani/isGeotagged flags), and collect attachment rows for bulk insert.
+  const updateGroups = new Map(); // payloadKey -> { updates, ids: [] }
+  const attachmentRows = [];
 
   for (let i = 0; i < records.length; i++) {
     const apiRecord = records[i];
@@ -335,6 +367,7 @@ const syncRecords = async (records, { dryRun = false } = {}) => {
         stats.attachmentsSkipped += 1;
         return false;
       }
+      existingAttachmentKeys.add(key);
       return true;
     });
 
@@ -365,64 +398,97 @@ const syncRecords = async (records, { dryRun = false } = {}) => {
       continue;
     }
 
-    if (dryRun) {
-      if (hasCoordFieldUpdates || updates.isNigrani === 1) stats.wouldUpdate += 1;
-      stats.attachmentsWouldCreate += newAttachments.length;
-      for (const image of newAttachments) {
-        existingAttachmentKeys.add(`${targetUnit.Id}|${normalizePath(image.path)}`);
+    if (hasUnitUpdates) {
+      if (hasCoordFieldUpdates || updates.isNigrani === 1) {
+        stats.wouldUpdate += 1;
+        if (!dryRun) stats.updated += 1;
       }
-      continue;
+      Object.assign(targetUnit, updates);
+      if (apiUnitId) maps.unitByUnitId.set(apiUnitId, targetUnit);
+
+      const payloadKey = JSON.stringify(updates);
+      if (!updateGroups.has(payloadKey)) {
+        updateGroups.set(payloadKey, { updates, ids: [] });
+      }
+      updateGroups.get(payloadKey).ids.push(targetUnit.Id);
     }
 
-    const transaction = await db.sequelize.transaction();
-    try {
-      if (hasUnitUpdates) {
-        await db.projectUnitDetails.update(updates, {
-          where: { Id: targetUnit.Id },
-          transaction,
-        });
-        Object.assign(targetUnit, updates);
-        if (apiUnitId) {
-          maps.unitByUnitId.set(apiUnitId, targetUnit);
-        }
-        if (hasCoordFieldUpdates || updates.isNigrani === 1) {
-          stats.updated += 1;
-        }
-      }
-
-      for (const image of newAttachments) {
-        await db.attachments.create(
-          {
-            entityId: targetUnit.Id,
-            entityType: IMAGE_ENTITY_TYPE,
-            attachmentType: IMAGE_ATTACHMENT_TYPE,
-            path: image.path,
-            name: image.name,
-            remarks: image.remarks,
-            status: image.status,
-            progress: image.progress,
-          },
-          { transaction }
-        );
-
-        existingAttachmentKeys.add(`${targetUnit.Id}|${normalizePath(image.path)}`);
-        stats.attachmentsCreated += 1;
-      }
-
-      await transaction.commit();
-    } catch (err) {
-      await transaction.rollback();
-      stats.failed += 1;
-      stats.errors.push({
-        apiProjectId,
-        unitDetailId: targetUnit.Id,
-        message: err.message,
+    for (const image of newAttachments) {
+      attachmentRows.push({
+        entityId: targetUnit.Id,
+        entityType: IMAGE_ENTITY_TYPE,
+        attachmentType: IMAGE_ATTACHMENT_TYPE,
+        path: image.path,
+        name: image.name,
+        remarks: image.remarks,
+        status: image.status,
+        progress: image.progress,
       });
+    }
+    stats.attachmentsWouldCreate += newAttachments.length;
+  }
+
+  if (dryRun) {
+    return stats;
+  }
+
+  // Apply grouped unit updates with bounded concurrency.
+  const groups = Array.from(updateGroups.values());
+  await runWithConcurrency(groups, UPDATE_CONCURRENCY, async (group) => {
+    try {
+      await db.projectUnitDetails.update(group.updates, {
+        where: { Id: { [db.Sequelize.Op.in]: group.ids } },
+      });
+    } catch (err) {
+      stats.updated -= group.ids.length;
+      stats.failed += group.ids.length;
+      stats.errors.push({ message: err.message, unitIds: group.ids.slice(0, 20) });
+    }
+  });
+
+  // Bulk-insert attachments in chunks.
+  for (let start = 0; start < attachmentRows.length; start += ATTACHMENT_INSERT_CHUNK) {
+    const chunk = attachmentRows.slice(start, start + ATTACHMENT_INSERT_CHUNK);
+    try {
+      await db.attachments.bulkCreate(chunk);
+      stats.attachmentsCreated += chunk.length;
+    } catch (err) {
+      stats.attachmentsFailed += chunk.length;
+      stats.errors.push({ message: `attachment bulk insert: ${err.message}` });
     }
   }
 
   return stats;
 };
+
+async function executeNigraniGeotagSync({ dryRun = false, onPageFetched } = {}) {
+  const records = await fetchAllRecords({
+    onPageFetched: (info) => {
+      syncStatus.progress = {
+        page: info.page,
+        pageCount: info.pageCount,
+        fetched: info.total,
+      };
+      if (onPageFetched) onPageFetched(info);
+    },
+  });
+  const stats = await syncRecords(records, { dryRun });
+
+  if (!dryRun && (stats.updated > 0 || stats.attachmentsCreated > 0)) {
+    await invalidateDashboardCache();
+  }
+
+  return {
+    ...stats,
+    fetched: records.length,
+    withCoordinates: records.filter(
+      (record) =>
+        parseCoordinate(record[LAT_FIELD]) !== null ||
+        parseCoordinate(record[LNG_FIELD]) !== null
+    ).length,
+    withImages: records.filter((record) => extractApiImages(record).length > 0).length,
+  };
+}
 
 const syncNigraniGeotagData = async ({ dryRun = false, onPageFetched } = {}) => {
   if (syncInProgress) {
@@ -433,26 +499,62 @@ const syncNigraniGeotagData = async ({ dryRun = false, onPageFetched } = {}) => 
 
   syncInProgress = true;
   try {
-    const records = await fetchAllRecords({ onPageFetched });
-    const stats = await syncRecords(records, { dryRun });
-
-    if (!dryRun && (stats.updated > 0 || stats.attachmentsCreated > 0)) {
-      await invalidateDashboardCache();
-    }
-
-    return {
-      ...stats,
-      fetched: records.length,
-      withCoordinates: records.filter(
-        (record) =>
-          parseCoordinate(record[LAT_FIELD]) !== null ||
-          parseCoordinate(record[LNG_FIELD]) !== null
-      ).length,
-      withImages: records.filter((record) => extractApiImages(record).length > 0).length,
-    };
+    return await executeNigraniGeotagSync({ dryRun, onPageFetched });
   } finally {
     syncInProgress = false;
   }
+};
+
+const getNigraniGeotagSyncStatus = () => ({
+  inProgress: syncStatus.inProgress,
+  startedAt: syncStatus.startedAt,
+  finishedAt: syncStatus.finishedAt,
+  progress: syncStatus.progress,
+  lastResult: syncStatus.lastResult,
+  lastError: syncStatus.lastError,
+});
+
+/**
+ * Starts sync in the background and returns immediately so nginx/proxy
+ * timeouts (504) are avoided on long-running SOAP + DB updates.
+ */
+const startNigraniGeotagSync = () => {
+  if (syncInProgress) {
+    const error = new Error("A geotag sync is already in progress");
+    error.statusCode = 409;
+    throw error;
+  }
+
+  syncInProgress = true;
+  syncStatus = {
+    inProgress: true,
+    startedAt: new Date().toISOString(),
+    finishedAt: null,
+    lastResult: null,
+    lastError: null,
+    progress: { page: 0, pageCount: 0, fetched: 0 },
+  };
+
+  executeNigraniGeotagSync({ dryRun: false })
+    .then((result) => {
+      syncStatus.lastResult = result;
+      syncStatus.lastError = null;
+    })
+    .catch((err) => {
+      syncStatus.lastError = err?.message || String(err);
+      console.error("Nigrani geotag background sync failed:", err);
+    })
+    .finally(() => {
+      syncInProgress = false;
+      syncStatus.inProgress = false;
+      syncStatus.finishedAt = new Date().toISOString();
+    });
+
+  return {
+    started: true,
+    startedAt: syncStatus.startedAt,
+    inProgress: true,
+  };
 };
 
 module.exports = {
@@ -468,4 +570,6 @@ module.exports = {
   fetchAllRecords,
   syncRecords,
   syncNigraniGeotagData,
+  startNigraniGeotagSync,
+  getNigraniGeotagSyncStatus,
 };

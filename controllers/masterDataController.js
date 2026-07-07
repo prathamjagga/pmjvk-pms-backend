@@ -166,6 +166,15 @@ const getAllCGOs = async (req, res) => {
   }
 };
 
+const getAllPqProjectTypes = async (req, res) => {
+  try {
+    const result = await masterDataService.getAllPqProjectTypes();
+    return resFound(res, result);
+  } catch (error) {
+    return resServerError(res, error);
+  }
+};
+
 module.exports = {
   getAllSectors,
   getAllProjectSchemes,
@@ -184,4 +193,5 @@ module.exports = {
   getAllLandAreaUnits,
   getAllRoles,
   getAllCGOs,
+  getAllPqProjectTypes,
 };

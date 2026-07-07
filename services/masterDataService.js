@@ -122,6 +122,15 @@ const getAllCGOs = async () => {
   return rows.map((row) => row.organization);
 };
 
+const getAllPqProjectTypes = async () => {
+  return await db.pqProjectTypes.findAll({
+    where: {
+      [db.Sequelize.Op.or]: [{ isDeleted: null }, { isDeleted: false }],
+    },
+    order: [["name", "ASC"]],
+  });
+};
+
 const withMasterDataCaching = (fn, name) => {
   return async (...args) => {
     const keyParts = args.map(arg => arg ?? "").join(":");
@@ -154,4 +163,5 @@ module.exports = {
   getAllLandAreaUnits: withMasterDataCaching(getAllLandAreaUnits, "land_area_units"),
   getAllRoles: withMasterDataCaching(getAllRoles, "roles"),
   getAllCGOs: withMasterDataCaching(getAllCGOs, "cgos"),
+  getAllPqProjectTypes: withMasterDataCaching(getAllPqProjectTypes, "pq_project_types"),
 };

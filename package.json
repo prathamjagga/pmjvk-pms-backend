@@ -12,7 +12,11 @@
     "backfill:project-block-ids": "node scripts/backfillProjectBlockIds.js",
     "assign:all-units-to-user": "node scripts/assignAllUnitsToUser.js",
     "load-lat-lng-photos-from-csv": "node scripts/loadLatLngFromCsv.js",
-    "dev:token": "node scripts/devLoginToken.js"
+    "dev:token": "node scripts/devLoginToken.js",
+    "sync:lat-lng-from-goimoma:discover": "node scripts/syncLatLngFromGoimoma.js --discover",
+    "sync:lat-lng-from-goimoma:dry-run": "node scripts/syncLatLngFromGoimoma.js",
+    "sync:lat-lng-from-goimoma:save": "node scripts/syncLatLngFromGoimoma.js --save",
+    "sync:lat-lng-from-goimoma": "node scripts/syncLatLngFromGoimoma.js --run"
   },
   "author": "",
   "license": "ISC",
@@ -51,6 +55,7 @@
     "sequelize-cli": "^6.6.2",
     "svg-captcha": "^1.4.0",
     "uuid": "^14.0.1",
+    "xml2js": "^0.6.2",
     "zod": "^4.3.6"
   },
   "directories": {

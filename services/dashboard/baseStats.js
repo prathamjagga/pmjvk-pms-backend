@@ -1,7 +1,7 @@
 "use strict";
 
 const db = require("../../models");
-const { buildPmjvkOrmFilters, getApprovedRefStatusInclude, buildUnitDetailsInclude, buildPmjvkProjectExclusionHaving, buildNigraniProjectExclusionHaving } = require("./filterUtils");
+const { buildPmjvkOrmFilters, getApprovedRefStatusInclude, buildNigraniGeotaggedUnitSql, buildNigraniNonGeotaggedUnitSql, buildUnitDetailsInclude, buildPmjvkProjectExclusionHaving, buildNigraniProjectExclusionHaving } = require("./filterUtils");
 
 const getPmjvkBaseStatsData = async (filters = {}, options = {}) => {
   const projectWhere = await buildPmjvkOrmFilters(filters);
@@ -149,11 +149,69 @@ const getPmjvkBaseStatsData = async (filters = {}, options = {}) => {
     ],
     // HAVING only for geotagged breakdown, none for original
     ...(options.isGeotaggedBreakdown ? {
-  having: buildPmjvkProjectExclusionHaving(filters)
-} : {}),
+      having: buildPmjvkProjectExclusionHaving(filters)
+    } : {}),
     subQuery: false,
     raw: true,
   });
+
+  const [legacyStates, legacyCentrals] = await Promise.all([
+    db.physicalProgressTill01052025.findAll({ raw: true }),
+    db.physicalProgressCentralTill01052025.findAll({ raw: true }),
+  ]);
+
+  const legacyStateDrop = {};
+  for (const row of legacyStates) {
+    const key = `${row.state_code}_${row.year_approval}`;
+    legacyStateDrop[key] = parseFloat(row.droped_unit || 0) + parseFloat(row.new_drop || 0);
+  }
+
+  const legacyCentralDrop = {};
+  for (const row of legacyCentrals) {
+    const key = `${row.organization ? row.organization.trim() : ""}_${row.year_approval}`;
+    legacyCentralDrop[key] = parseFloat(row.droped_unit || 0) + parseFloat(row.new_drop || 0);
+  }
+
+  const stateYearNUnits = {};
+  const orgYearNUnits = {};
+
+  for (const p of projects) {
+    const isCentral = p.organization && !["state", "State", "STATE"].includes(p.organization.trim());
+    if (isCentral) {
+      const keyOY = `${p.organization.trim()}_${p.yearApproval}`;
+      orgYearNUnits[keyOY] = (orgYearNUnits[keyOY] || 0) + parseFloat(p.nUnits || 0);
+    } else {
+      const keySY = `${p.stateId}_${p.yearApproval}`;
+      stateYearNUnits[keySY] = (stateYearNUnits[keySY] || 0) + parseFloat(p.nUnits || 0);
+    }
+  }
+
+  for (const p of projects) {
+    const isCentral = p.organization && !["state", "State", "STATE"].includes(p.organization.trim());
+    const keySY = `${p.stateId}_${p.yearApproval}`;
+    const keyOY = isCentral ? `${p.organization.trim()}_${p.yearApproval}` : null;
+
+    let droppedUnits = parseFloat(p.droppedUnits || 0);
+
+    if (keyOY && legacyCentralDrop[keyOY] !== undefined) {
+      const totalNUnits = orgYearNUnits[keyOY] || 0;
+      const legacyDrop = legacyCentralDrop[keyOY] || 0;
+      droppedUnits = totalNUnits > 0 ? legacyDrop * (parseFloat(p.nUnits || 0) / totalNUnits) : 0;
+    } else if (!isCentral && legacyStateDrop[keySY] !== undefined) {
+      const totalNUnits = stateYearNUnits[keySY] || 0;
+      const legacyDrop = legacyStateDrop[keySY] || 0;
+      droppedUnits = totalNUnits > 0 ? legacyDrop * (parseFloat(p.nUnits || 0) / totalNUnits) : 0;
+    }
+
+    droppedUnits = Math.min(parseFloat(p.nUnits || 0), droppedUnits);
+
+    p.droppedUnits = droppedUnits;
+    p.droppedUnitsNumber = droppedUnits;
+
+    // Adjust non-geotagged units to maintain totals consistency
+    const geotag = parseFloat(p.geotaggedUnits || 0);
+    p.nonGeotaggedUnits = Math.max(0, parseFloat(p.nUnits || 0) - droppedUnits - geotag);
+  }
 
   return projects;
 };
@@ -161,65 +219,65 @@ const getPmjvkBaseStatsData = async (filters = {}, options = {}) => {
 const getNigraniBaseStatsData = async (filters = {}) => {
   const projectWhere = await buildPmjvkOrmFilters(filters);
   const activeUnit = '("unitDetails"."isDeleted" IS NULL OR "unitDetails"."isDeleted" = \'0\')';
-  const geotaggedUnit = `${activeUnit} AND "unitDetails".lat IS NOT NULL AND "unitDetails".lng IS NOT NULL AND ("unitDetails"."droppedUnit" IS NULL OR "unitDetails"."droppedUnit" = 0)`;
-  const nonGeotaggedUnit = `${activeUnit} AND ("unitDetails".lat IS NULL OR "unitDetails".lng IS NULL) AND ("unitDetails"."droppedUnit" IS NULL OR "unitDetails"."droppedUnit" = 0)`;
+  const geotaggedUnit = buildNigraniGeotaggedUnitSql(activeUnit);
+  const nonGeotaggedUnit = buildNigraniNonGeotaggedUnitSql(activeUnit);
   const nigraniCompletedUnit = '(COALESCE("unitDetails"."noOfUnitsCompleted", 0) + COALESCE("unitDetails"."noOfUnitsCompletedNotFunctional", 0) + COALESCE("unitDetails"."noOfUnitsFunctional", 0)) > 0';
 
   return db.sequelize.transaction(async (transaction) => {
     await db.sequelize.query("SET LOCAL work_mem = '128MB'", { transaction });
 
     const projects = await db.projects.findAll({
-    attributes: [
-      "Id",
-      "nUnits",
-      "stateId",
-      "districtId",
-      "yearApproval",
-      "sectorId",
-      "projectName",
-      "legacyId",
-      "msdpItemsName",
-      "refSubItemsName",
-      "pqProjectTypeId",
-      "blockTownName",
-      "districtName",
-      "stateName",
-      [db.Sequelize.col("financialDetails.totalProjectCost"), "totalProjectCost"],
-      [db.Sequelize.col("financialDetails.centralSupport"), "centralSupport"],
-      [db.Sequelize.col("financialDetails.stateSupport"), "stateSupport"],
-      [db.Sequelize.col("financialDetails.totalCentralUcReceived"), "totalCentralUcReceived"],
-      [db.Sequelize.col("financialDetails.totalStateUcReceived"), "totalStateUcReceived"],
-      [db.Sequelize.col("financialDetails.total_central_release"), "totalCentralRelease"],
-      [db.Sequelize.col("financialDetails.total_state_release"), "totalStateRelease"],
-      [db.Sequelize.col("financialDetails.total_central_expenditure"), "totalCentralExpenditure"],
-      [db.Sequelize.col("pqProjectType.name"), "pqProjectTypeName"],
-      [db.Sequelize.col("sector.name"), "sectorName"],
-      [db.Sequelize.col("approvalFinancialYear.startYear"), "approvalFyStartYear"],
-      [db.Sequelize.col("approvalFinancialYear.value"), "approvalFyValue"],
-      [db.Sequelize.fn("MAX", db.Sequelize.col("unitDetails.organization")), "organization"],
-     [db.Sequelize.fn("SUM", db.Sequelize.literal(
-  'CASE WHEN ("unitDetails"."isDeleted" IS NULL OR "unitDetails"."isDeleted" = \'0\') AND "unitDetails".lat IS NOT NULL AND "unitDetails".lng IS NOT NULL AND ("unitDetails"."droppedUnit" IS NULL OR "unitDetails"."droppedUnit" = 0) THEN 1 ELSE 0 END'
-)), "geotaggedUnits"],
+      attributes: [
+        "Id",
+        "nUnits",
+        "stateId",
+        "districtId",
+        "yearApproval",
+        "sectorId",
+        "projectName",
+        "legacyId",
+        "msdpItemsName",
+        "refSubItemsName",
+        "pqProjectTypeId",
+        "blockTownName",
+        "districtName",
+        "stateName",
+        [db.Sequelize.col("financialDetails.totalProjectCost"), "totalProjectCost"],
+        [db.Sequelize.col("financialDetails.centralSupport"), "centralSupport"],
+        [db.Sequelize.col("financialDetails.stateSupport"), "stateSupport"],
+        [db.Sequelize.col("financialDetails.totalCentralUcReceived"), "totalCentralUcReceived"],
+        [db.Sequelize.col("financialDetails.totalStateUcReceived"), "totalStateUcReceived"],
+        [db.Sequelize.col("financialDetails.total_central_release"), "totalCentralRelease"],
+        [db.Sequelize.col("financialDetails.total_state_release"), "totalStateRelease"],
+        [db.Sequelize.col("financialDetails.total_central_expenditure"), "totalCentralExpenditure"],
+        [db.Sequelize.col("pqProjectType.name"), "pqProjectTypeName"],
+        [db.Sequelize.col("sector.name"), "sectorName"],
+        [db.Sequelize.col("approvalFinancialYear.startYear"), "approvalFyStartYear"],
+        [db.Sequelize.col("approvalFinancialYear.value"), "approvalFyValue"],
+        [db.Sequelize.fn("MAX", db.Sequelize.col("unitDetails.organization")), "organization"],
+        [db.Sequelize.fn("SUM", db.Sequelize.literal(
+          `CASE WHEN ${geotaggedUnit} THEN 1 ELSE 0 END`
+        )), "geotaggedUnits"],
 
-[db.Sequelize.fn("SUM", db.Sequelize.literal(
-  'CASE WHEN ("unitDetails"."isDeleted" IS NULL OR "unitDetails"."isDeleted" = \'0\') AND ("unitDetails".lat IS NULL OR "unitDetails".lng IS NULL) AND ("unitDetails"."droppedUnit" IS NULL OR "unitDetails"."droppedUnit" = 0) THEN 1 ELSE 0 END'
-)), "nonGeotaggedUnits"],
+        [db.Sequelize.fn("SUM", db.Sequelize.literal(
+          `CASE WHEN ${nonGeotaggedUnit} THEN 1 ELSE 0 END`
+        )), "nonGeotaggedUnits"],
 
-[db.Sequelize.fn("SUM", db.Sequelize.literal(
-  'CASE WHEN ("unitDetails"."isDeleted" IS NULL OR "unitDetails"."isDeleted" = \'0\') THEN COALESCE("unitDetails"."droppedUnit", 0) ELSE 0 END'
-)), "droppedUnits"],
-      [db.Sequelize.fn("SUM", db.Sequelize.literal(`CASE WHEN ${nigraniCompletedUnit} THEN 1 ELSE 0 END`)), "completedNigraniUnits"],
-      [db.Sequelize.fn("SUM", db.Sequelize.literal('CASE WHEN COALESCE("unitDetails"."noOfUnitsWorkInProgress", 0) > 0 THEN 1 ELSE 0 END')), "wipNigraniUnits"],
-      [db.Sequelize.fn("SUM", db.Sequelize.literal('CASE WHEN COALESCE("unitDetails"."noOfUnitsNotStarted", 0) > 0 THEN 1 ELSE 0 END')), "notStartedNigraniUnits"],
-      [db.Sequelize.fn("SUM", db.Sequelize.literal(`CASE WHEN ${geotaggedUnit} AND ${nigraniCompletedUnit} THEN 1 ELSE 0 END`)), "completedGeotaggedNigraniUnits"],
-      [db.Sequelize.fn("SUM", db.Sequelize.literal(`CASE WHEN ${geotaggedUnit} AND COALESCE("unitDetails"."noOfUnitsWorkInProgress", 0) > 0 THEN 1 ELSE 0 END`)), "wipGeotaggedNigraniUnits"],
-      [db.Sequelize.fn("SUM", db.Sequelize.literal(`CASE WHEN ${geotaggedUnit} AND COALESCE("unitDetails"."noOfUnitsNotStarted", 0) > 0 THEN 1 ELSE 0 END`)), "notStartedGeotaggedNigraniUnits"],
-      [db.Sequelize.fn("SUM", db.Sequelize.literal(`CASE WHEN ${nonGeotaggedUnit} AND ${nigraniCompletedUnit} THEN 1 ELSE 0 END`)), "completedNonGeotaggedNigraniUnits"],
-      [db.Sequelize.fn("SUM", db.Sequelize.literal(`CASE WHEN ${nonGeotaggedUnit} AND COALESCE("unitDetails"."noOfUnitsWorkInProgress", 0) > 0 THEN 1 ELSE 0 END`)), "wipNonGeotaggedNigraniUnits"],
-      [db.Sequelize.fn("SUM", db.Sequelize.literal(`CASE WHEN ${nonGeotaggedUnit} AND COALESCE("unitDetails"."noOfUnitsNotStarted", 0) > 0 THEN 1 ELSE 0 END`)), "notStartedNonGeotaggedNigraniUnits"],
-      [db.Sequelize.fn("COUNT", db.Sequelize.col("unitDetails.Id")), "totalNigraniUnits"],
-      [db.Sequelize.fn("SUM", db.Sequelize.literal('COALESCE("unitDetails"."noOfUnitsCompleted", 0) + COALESCE("unitDetails"."noOfUnitsCompletedNotFunctional", 0) + COALESCE("unitDetails"."noOfUnitsFunctional", 0)')), "unitsCompleted"],
-      [db.Sequelize.fn("SUM", db.Sequelize.literal(`
+        [db.Sequelize.fn("SUM", db.Sequelize.literal(
+          'CASE WHEN ("unitDetails"."isDeleted" IS NULL OR "unitDetails"."isDeleted" = \'0\') THEN COALESCE("unitDetails"."droppedUnit", 0) ELSE 0 END'
+        )), "droppedUnits"],
+        [db.Sequelize.fn("SUM", db.Sequelize.literal(`CASE WHEN ${nigraniCompletedUnit} THEN 1 ELSE 0 END`)), "completedNigraniUnits"],
+        [db.Sequelize.fn("SUM", db.Sequelize.literal('CASE WHEN COALESCE("unitDetails"."noOfUnitsWorkInProgress", 0) > 0 THEN 1 ELSE 0 END')), "wipNigraniUnits"],
+        [db.Sequelize.fn("SUM", db.Sequelize.literal('CASE WHEN COALESCE("unitDetails"."noOfUnitsNotStarted", 0) > 0 THEN 1 ELSE 0 END')), "notStartedNigraniUnits"],
+        [db.Sequelize.fn("SUM", db.Sequelize.literal(`CASE WHEN ${geotaggedUnit} AND ${nigraniCompletedUnit} THEN 1 ELSE 0 END`)), "completedGeotaggedNigraniUnits"],
+        [db.Sequelize.fn("SUM", db.Sequelize.literal(`CASE WHEN ${geotaggedUnit} AND COALESCE("unitDetails"."noOfUnitsWorkInProgress", 0) > 0 THEN 1 ELSE 0 END`)), "wipGeotaggedNigraniUnits"],
+        [db.Sequelize.fn("SUM", db.Sequelize.literal(`CASE WHEN ${geotaggedUnit} AND COALESCE("unitDetails"."noOfUnitsNotStarted", 0) > 0 THEN 1 ELSE 0 END`)), "notStartedGeotaggedNigraniUnits"],
+        [db.Sequelize.fn("SUM", db.Sequelize.literal(`CASE WHEN ${nonGeotaggedUnit} AND ${nigraniCompletedUnit} THEN 1 ELSE 0 END`)), "completedNonGeotaggedNigraniUnits"],
+        [db.Sequelize.fn("SUM", db.Sequelize.literal(`CASE WHEN ${nonGeotaggedUnit} AND COALESCE("unitDetails"."noOfUnitsWorkInProgress", 0) > 0 THEN 1 ELSE 0 END`)), "wipNonGeotaggedNigraniUnits"],
+        [db.Sequelize.fn("SUM", db.Sequelize.literal(`CASE WHEN ${nonGeotaggedUnit} AND COALESCE("unitDetails"."noOfUnitsNotStarted", 0) > 0 THEN 1 ELSE 0 END`)), "notStartedNonGeotaggedNigraniUnits"],
+        [db.Sequelize.fn("COUNT", db.Sequelize.col("unitDetails.Id")), "totalNigraniUnits"],
+        [db.Sequelize.fn("SUM", db.Sequelize.literal('COALESCE("unitDetails"."noOfUnitsCompleted", 0) + COALESCE("unitDetails"."noOfUnitsCompletedNotFunctional", 0) + COALESCE("unitDetails"."noOfUnitsFunctional", 0)')), "unitsCompleted"],
+        [db.Sequelize.fn("SUM", db.Sequelize.literal(`
         CASE WHEN EXISTS (
           SELECT 1
           FROM "userProjects" AS up
@@ -230,52 +288,118 @@ const getNigraniBaseStatsData = async (filters = {}) => {
             AND up."isActive" = true
         ) THEN 1 ELSE 0 END
       `)), "fieldOfficerAssigned"]
-    ],
-    include: [
-      getApprovedRefStatusInclude(),
-      {
-        model: db.projectFinancialDetails,
-        as: "financialDetails",
-        attributes: [],
-        required: false,
-      },
-      {
-        model: db.pqProjectTypes,
-        as: "pqProjectType",
-        attributes: [],
-        required: false,
-      },
-      {
-        model: db.sectors,
-        as: "sector",
-        attributes: [],
-        required: false,
-      },
-      {
-        model: db.financialYears,
-        as: "approvalFinancialYear",
-        attributes: [],
-        required: false
-      },
-      buildUnitDetailsInclude(filters),
-    ],
-    where: projectWhere,
-    group: [
-      "projects.Id",
-      "refStatus.Id",
-      "financialDetails.Id",
-      "pqProjectType.Id",
-      "sector.Id",
-      "approvalFinancialYear.Id"
-    ],
-    having: buildNigraniProjectExclusionHaving(filters),
-    subQuery: false,
-    raw: true,
-    transaction,
-  });
+      ],
+      include: [
+        getApprovedRefStatusInclude(),
+        {
+          model: db.projectFinancialDetails,
+          as: "financialDetails",
+          attributes: [],
+          required: false,
+        },
+        {
+          model: db.pqProjectTypes,
+          as: "pqProjectType",
+          attributes: [],
+          required: false,
+        },
+        {
+          model: db.sectors,
+          as: "sector",
+          attributes: [],
+          required: false,
+        },
+        {
+          model: db.financialYears,
+          as: "approvalFinancialYear",
+          attributes: [],
+          required: false
+        },
+        buildUnitDetailsInclude(filters),
+      ],
+      where: projectWhere,
+      group: [
+        "projects.Id",
+        "refStatus.Id",
+        "financialDetails.Id",
+        "pqProjectType.Id",
+        "sector.Id",
+        "approvalFinancialYear.Id"
+      ],
+      having: buildNigraniProjectExclusionHaving(filters),
+      subQuery: false,
+      raw: true,
+      transaction,
+    });
 
     return projects;
   });
+};
+
+/**
+ * Counts Nigrani-sourced geo-tagged units WITHOUT the dashboard project-eligibility
+ * filter, so the "Geo-Tagged" number reflects every synced Nigrani unit (matches the
+ * source Nigrani app), while totals/non-geo stay scoped to eligible projects.
+ * Returns { overall, byStateId, byDistrictId }.
+ */
+const getNigraniGeoCounts = async (filters = {}) => {
+  const { stateId, districtId } = filters;
+
+  const conditions = [
+    `(p."isDeleted" IS NULL OR p."isDeleted" = '0')`,
+    `(ud."isDeleted" IS NULL OR ud."isDeleted" = '0')`,
+    `COALESCE(ud."droppedUnit", 0) = 0`,
+    `ud.lat IS NOT NULL AND ud.lng IS NOT NULL`,
+    `(
+      COALESCE(ud."isNigrani", 0) = 1
+      OR COALESCE(ud."isGeotagged", 0) = 1
+      OR EXISTS (
+        SELECT 1 FROM attachments a
+        WHERE a."entityId" = ud."Id"
+          AND a."entityType" = 'PROJECT_UNIT_IMAGE'
+          AND a."attachmentType" = 'image'
+      )
+    )`,
+  ];
+
+  const replacements = {};
+  if (stateId) {
+    conditions.push(`p."stateId" = :stateId`);
+    replacements.stateId = stateId;
+  }
+  if (districtId) {
+    conditions.push(`p."districtId" = :districtId`);
+    replacements.districtId = districtId;
+  }
+
+  const rows = await db.sequelize.query(
+    `SELECT p."stateId" AS "stateId", p."districtId" AS "districtId",
+            COUNT(DISTINCT ud."Id")::int AS cnt
+     FROM projects p
+     INNER JOIN "projectUnitDetails" ud ON ud."projectId" = p."Id"
+     WHERE ${conditions.join(" AND ")}
+     GROUP BY p."stateId", p."districtId"`,
+    { replacements, type: db.Sequelize.QueryTypes.SELECT }
+  );
+
+  const byStateId = new Map();
+  const byDistrictId = new Map();
+  let overall = 0;
+
+  for (const row of rows) {
+    const cnt = Number(row.cnt) || 0;
+    overall += cnt;
+    if (row.stateId != null) {
+      const key = String(row.stateId);
+      byStateId.set(key, (byStateId.get(key) || 0) + cnt);
+    }
+    if (row.districtId != null) {
+      const key = String(row.districtId);
+      byDistrictId.set(key, (byDistrictId.get(key) || 0) + cnt);
+    }
+  }
+
+  return { overall, byStateId, byDistrictId };
 };
 
 const getStatusAndScale = (p, statusFilter) => {
@@ -341,5 +465,6 @@ const getStatusAndScale = (p, statusFilter) => {
 module.exports = {
   getPmjvkBaseStatsData,
   getNigraniBaseStatsData,
+  getNigraniGeoCounts,
   getStatusAndScale
 };

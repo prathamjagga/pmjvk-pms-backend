@@ -2,7 +2,7 @@
 
 const { Sequelize } = require("sequelize");
 const db = require("../../models");
-const { getPmjvkBaseStatsData, getNigraniBaseStatsData, getStatusAndScale } = require("./baseStats");
+const { getPmjvkBaseStatsData, getNigraniBaseStatsData, getNigraniGeoCounts, getStatusAndScale } = require("./baseStats");
 const { getApprovedRefStatusInclude } = require("./filterUtils");
 
 /* ─────────────────────────────────────────────
@@ -548,7 +548,10 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
 };
 
 const getNigraniLegacyDashboard = async (filters = {}) => {
-  const projects = await getNigraniBaseStatsData(filters);
+  const [projects, geoCounts] = await Promise.all([
+    getNigraniBaseStatsData(filters),
+    getNigraniGeoCounts(filters),
+  ]);
 
   let totalProjects = 0;
   let totalUnits = 0;
@@ -612,6 +615,11 @@ const getNigraniLegacyDashboard = async (filters = {}) => {
   totalCentralRelease += parseFloat(p.totalCentralRelease || 0);
   totalStateRelease += parseFloat(p.totalStateRelease || 0);
 }
+
+  // Decoupled geo-tag count: show all Nigrani geo units (unfiltered) while keeping
+  // total scoped to eligible projects. Non-geo derived from the eligible total.
+  totalGeoTaggedUnits = geoCounts.overall;
+  totalNonGeoTaggedUnits = Math.max(0, totalUnits - totalGeoTaggedUnits);
 
   const totalCentralUcPending = Math.max(0, totalCentralSupport - totalCentralUcReceived);
   const totalStateUcPending = Math.max(0, totalStateSupport - totalStateUcReceived);

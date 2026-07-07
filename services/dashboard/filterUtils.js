@@ -24,7 +24,7 @@ const buildPmjvkOrmFilters = async (filters = {}) => {
   const { stateId, districtId, year, yearUpTo, yearFrom } = filters;
 
   const projectWhere = {
-     [db.Sequelize.Op.and]: [
+    [db.Sequelize.Op.and]: [
       db.sequelize.literal(
         `("projects"."isDeleted" IS NULL OR "projects"."isDeleted" = '0')`
       )
@@ -91,6 +91,53 @@ const addLegacyYearFilter = (filters, isMsdp) => {
   if (isMsdp === false) return { ...filters, yearFrom: "2018-19", yearUpTo: undefined };
   return filters; // "all" — no year filter
 };
+
+/** SQL fragment: unit was geo-tagged via Nigrani app/API, not Bhuvan CSV import. */
+const NIGRANI_SOURCED_UNIT_SQL = `(
+  COALESCE("unitDetails"."isNigrani", 0) = 1
+  OR COALESCE("unitDetails"."isGeotagged", 0) = 1
+  OR EXISTS (
+    SELECT 1
+    FROM attachments a
+    WHERE a."entityId" = "unitDetails"."Id"
+      AND a."entityType" = 'PROJECT_UNIT_IMAGE'
+      AND a."attachmentType" = 'image'
+  )
+)`;
+
+const buildNigraniGeotaggedUnitSql = (activeUnitSql) =>
+  `${activeUnitSql} AND "unitDetails".lat IS NOT NULL AND "unitDetails".lng IS NOT NULL AND ("unitDetails"."droppedUnit" IS NULL OR "unitDetails"."droppedUnit" = 0) AND ${NIGRANI_SOURCED_UNIT_SQL}`;
+
+const buildNigraniNonGeotaggedUnitSql = (activeUnitSql) =>
+  `${activeUnitSql} AND ("unitDetails"."droppedUnit" IS NULL OR "unitDetails"."droppedUnit" = 0) AND NOT (
+    "unitDetails".lat IS NOT NULL
+    AND "unitDetails".lng IS NOT NULL
+    AND ${NIGRANI_SOURCED_UNIT_SQL}
+  )`;
+
+const nigraniSourcedUnitWhere = () => ({
+  [db.Sequelize.Op.or]: [
+    { isNigrani: 1 },
+    { isGeotagged: 1 },
+    db.sequelize.literal(`
+      EXISTS (
+        SELECT 1
+        FROM attachments a
+        WHERE a."entityId" = "projectUnitDetails"."Id"
+          AND a."entityType" = 'PROJECT_UNIT_IMAGE'
+          AND a."attachmentType" = 'image'
+      )
+    `),
+  ],
+});
+
+const nigraniGeotaggedUnitWhere = () => ({
+  [db.Sequelize.Op.and]: [
+    { lat: { [db.Sequelize.Op.not]: null } },
+    { lng: { [db.Sequelize.Op.not]: null } },
+    nigraniSourcedUnitWhere(),
+  ],
+});
 
 const buildUnitDetailsInclude = (filters = {}) => {
   const hasOrg = hasFilterValue(filters.organization);
@@ -202,4 +249,9 @@ module.exports = {
   buildUnitDetailsInclude,
   buildPmjvkProjectExclusionHaving,
   buildNigraniProjectExclusionHaving,
+  NIGRANI_SOURCED_UNIT_SQL,
+  buildNigraniGeotaggedUnitSql,
+  buildNigraniNonGeotaggedUnitSql,
+  nigraniSourcedUnitWhere,
+  nigraniGeotaggedUnitWhere,
 };

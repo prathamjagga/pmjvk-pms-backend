@@ -1,4 +1,5 @@
 const dashboardService = require("../services/dashboardService");
+const { syncNigraniGeotagData } = require("../services/nigraniGeotagSyncService");
 const { resFound, resServerError, resReqError } = require("../utils/response");
 
 const getPmjvkQueryFilters = (query) => {
@@ -228,6 +229,18 @@ const getPmjvkYearwiseUcStatus = async (req, res) => {
   }
 };
 
+const syncNigraniGeotag = async (req, res) => {
+  try {
+    const data = await syncNigraniGeotagData({ dryRun: false });
+    return resFound(res, data);
+  } catch (error) {
+    if (error.statusCode === 409) {
+      return resReqError(res, error.message);
+    }
+    return resServerError(res, error);
+  }
+};
+
 module.exports = {
   getDashboard,
   getFinancialSummary,
@@ -244,4 +257,5 @@ module.exports = {
   getPmjvkStatewiseGeotaggedBreakdown,
   getPmjvkDistrictwiseGeotaggedBreakdown,
   getPmjvkYearwiseUcStatus,
+  syncNigraniGeotag,
 };

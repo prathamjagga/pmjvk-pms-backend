@@ -1,4 +1,6 @@
 const dashboardController = require("../controllers/dashboardController");
+const authMiddleware = require("../middlewares/authMiddleware");
+const checkPermission = require("../middlewares/permissionMiddleware");
 const routes = require("express").Router();
 
 routes.get("/dashboard", dashboardController.getDashboard);
@@ -52,5 +54,11 @@ routes.get(
 routes.get(
   "/pmjvk-dashboard-yearwise-uc-status",
   dashboardController.getPmjvkYearwiseUcStatus
+);
+routes.post(
+  "/sync-nigrani-geotag",
+  authMiddleware,
+  checkPermission("nigrani-dashboard", "view_dashboard_nigrani"),
+  dashboardController.syncNigraniGeotag
 );
 module.exports = routes;

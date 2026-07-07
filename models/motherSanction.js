@@ -26,15 +26,15 @@ module.exports = (sequelize, DataTypes) => {
       },
       stateId: {
         type: DataTypes.STRING(15),
-        allowNull: false,
+        allowNull: true,
       },
       sanctionNumber: {
         type: DataTypes.STRING(100),
-        allowNull: false,
+        allowNull: true,
       },
       financialYear: {
         type: DataTypes.STRING(15),
-        allowNull: false,
+        allowNull: true,
       },
       releaseDate: {
         type: DataTypes.DATEONLY,

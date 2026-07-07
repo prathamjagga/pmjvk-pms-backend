@@ -2,8 +2,8 @@
 
 const { filter } = require("pdfkit");
 const db = require("../../models");
-const { getPmjvkBaseStatsData, getNigraniBaseStatsData, getStatusAndScale } = require("./baseStats");
-const { hasFilterValue } = require("./filterUtils");
+const { getPmjvkBaseStatsData, getNigraniBaseStatsData, getNigraniGeoCounts, getStatusAndScale } = require("./baseStats");
+const { hasFilterValue, nigraniGeotaggedUnitWhere } = require("./filterUtils");
 
 /* ─────────────────────────────────────────────
    Local Helpers for project cost filtering
@@ -164,7 +164,13 @@ const aggregateGeotaggedBreakdown = async (projects, allEntities, isDistrict = f
   };
 };
 
-const aggregateNigraniGeotaggedBreakdown = async (projects, allEntities, isDistrict = false) => {
+const aggregateNigraniGeotaggedBreakdown = async (
+  projects,
+  allEntities,
+  isDistrict = false,
+  geoOverrideById = null,
+  geoOverrideOverall = null
+) => {
   const entityMap = new Map();
   const entityById = buildEntityByIdMap(allEntities);
 
@@ -205,9 +211,15 @@ const aggregateNigraniGeotaggedBreakdown = async (projects, allEntities, isDistr
   let totalFieldOfficerAssigned = 0;
 
   const mappedList = Array.from(entityMap.values()).map((entity) => {
-    const geoTagged = entity.geoTagged;
     const total = entity.total;
-    const nonGeoTagged = entity.nonGeoTagged;
+    // Decoupled: geo-tagged = all Nigrani geo units for this entity (unfiltered),
+    // while total stays scoped to eligible projects.
+    const geoTagged = geoOverrideById
+      ? (geoOverrideById.get(String(entity.id)) ?? 0)
+      : entity.geoTagged;
+    const nonGeoTagged = geoOverrideById
+      ? Math.max(0, total - geoTagged)
+      : entity.nonGeoTagged;
     const percentageGeoTagged = total > 0 ? Number(((geoTagged / total) * 100).toFixed(2)) : 0;
     const percentageNonGeoTagged = total > 0 ? Number(((nonGeoTagged / total) * 100).toFixed(2)) : 0;
     const fieldOfficerAssigned = entity.fieldOfficerAssigned;
@@ -250,7 +262,15 @@ const aggregateNigraniGeotaggedBreakdown = async (projects, allEntities, isDistr
     return b.geoTagged - a.geoTagged;
   });
 
-  const overallTotal = totalGeoTagged + totalNonGeoTagged;
+  // When decoupled, total stays eligible-scoped and geo-tagged is the true Nigrani
+  // geo count; derive non-geo from that so the card stays internally consistent.
+  const overallTotal = geoOverrideById
+    ? Array.from(entityMap.values()).reduce((sum, e) => sum + Math.max(0, e.total), 0)
+    : totalGeoTagged + totalNonGeoTagged;
+  if (geoOverrideOverall != null) {
+    totalGeoTagged = geoOverrideOverall;
+    totalNonGeoTagged = Math.max(0, overallTotal - totalGeoTagged);
+  }
   const overallPercentageGeoTagged = overallTotal > 0 ? Number(((totalGeoTagged / overallTotal) * 100).toFixed(2)) : 0;
   const overallPercentageNonGeoTagged = overallTotal > 0 ? Number(((totalNonGeoTagged / overallTotal) * 100).toFixed(2)) : 0;
   const totalFieldOfficerNotAssigned = Math.max(0, overallTotal - totalFieldOfficerAssigned);
@@ -1330,15 +1350,21 @@ const getPmjvkLegacyDistrictwiseGeotaggedBreakdown = async (filters = {}) => {
 };
 
 const getNigraniLegacyStatewiseGeotaggedBreakdown = async (filters = {}) => {
-  const projects = await getNigraniBaseStatsData(filters);
+  const [projects, geoCounts] = await Promise.all([
+    getNigraniBaseStatsData(filters),
+    getNigraniGeoCounts(filters),
+  ]);
   const allStates = await db.states.findAll({ attributes: ["Id", "name", "stateCode"], raw: true });
-  return aggregateNigraniGeotaggedBreakdown(projects, allStates, false);
+  return aggregateNigraniGeotaggedBreakdown(projects, allStates, false, geoCounts.byStateId, geoCounts.overall);
 };
 
 const getNigraniLegacyDistrictwiseGeotaggedBreakdown = async (filters = {}) => {
-  const projects = await getNigraniBaseStatsData(filters);
+  const [projects, geoCounts] = await Promise.all([
+    getNigraniBaseStatsData(filters),
+    getNigraniGeoCounts(filters),
+  ]);
   const allDistricts = await db.districts.findAll({ attributes: ["Id", "name"], raw: true });
-  return aggregateNigraniGeotaggedBreakdown(projects, allDistricts, true);
+  return aggregateNigraniGeotaggedBreakdown(projects, allDistricts, true, geoCounts.byDistrictId, geoCounts.overall);
 };
 
 const getPmjvkLegacyYearwiseUcStatus = async (filters = {}) => {
@@ -1854,15 +1880,25 @@ const getNigraniLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
   ];
 
   if (filters.isGeotagged === "true") {
-    unitWhereConditions.push(
-      { lat: { [db.Sequelize.Op.not]: null } },
-      { lng: { [db.Sequelize.Op.not]: null } }
-    );
+    unitWhereConditions.push(nigraniGeotaggedUnitWhere());
   } else if (filters.isGeotagged === "false") {
     unitWhereConditions.push({
       [db.Sequelize.Op.or]: [
         { lat: { [db.Sequelize.Op.is]: null } },
         { lng: { [db.Sequelize.Op.is]: null } },
+        db.sequelize.literal(`
+          NOT (
+            COALESCE("projectUnitDetails"."isNigrani", 0) = 1
+            OR COALESCE("projectUnitDetails"."isGeotagged", 0) = 1
+            OR EXISTS (
+              SELECT 1
+              FROM attachments a
+              WHERE a."entityId" = "projectUnitDetails"."Id"
+                AND a."entityType" = 'PROJECT_UNIT_IMAGE'
+                AND a."attachmentType" = 'image'
+            )
+          )
+        `),
       ],
     });
   }
@@ -1921,7 +1957,17 @@ const getNigraniLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
       unitBlockName: row.block?.name ?? null,
       unitDistrictName: row.district?.name ?? null,
       unitStateName: row.state?.name ?? null,
-      isGeoTagged: (row.lat != null && row.lng != null),
+      isGeoTagged: Boolean(
+        row.lat != null &&
+        row.lng != null &&
+        (row.isNigrani === 1 ||
+          row.isGeotagged === 1 ||
+          (row.attachments || []).some(
+            (att) =>
+              att.entityType === "PROJECT_UNIT_IMAGE" &&
+              att.attachmentType === "image"
+          ))
+      ),
       departmentName: row.departmentName || row.organization || row.nameOfTheExecutingDepartment || null,
       address: row.address || row.completeAddress || null,
       projectDurationMonths: row.projectDurationMonths != null ? Number(row.projectDurationMonths) : null,

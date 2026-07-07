@@ -7,44 +7,6 @@ const { invalidateProjectCaches } = require("../utils/cacheInvalidation");
 
 const invalidateProjectCache = invalidateProjectCaches;
 
-async function getSimilarStateIds(stateId) {
-  if (!stateId) return [];
-  const state = await db.states.findByPk(stateId);
-  if (!state) return [stateId];
-  
-  const originalName = state.name.toLowerCase().trim();
-  const words = originalName.replace(/&/g, 'and').split(/[\s_-]+/).filter(w => w.length > 2 && w !== 'and' && w !== 'the' && w !== 'islands');
-  
-  if (words.length === 0) return [stateId];
-  
-  const allStates = await db.states.findAll({ attributes: ['Id', 'name'], raw: true });
-  
-  const matchedIds = allStates.filter(s => {
-    const sName = s.name.toLowerCase();
-    return words.some(word => sName.includes(word));
-  }).map(s => s.Id);
-  
-  return matchedIds.length > 0 ? matchedIds : [stateId];
-}
-async function getSimilarDistrictIds(districtId) {
-  if (!districtId) return [];
-  const district = await db.districts.findByPk(districtId);
-  if (!district) return [districtId];
-  
-  const originalName = district.name.toLowerCase().trim();
-  const words = originalName.replace(/&/g, 'and').split(/[\s_-]+/).filter(w => w.length > 2 && w !== 'and' && w !== 'the' && w !== 'islands');
-  
-  if (words.length === 0) return [districtId];
-  
-  const alldistricts = await db.districts.findAll({ attributes: ['Id', 'name'], raw: true });
-  
-  const matchedIds = alldistricts.filter(s => {
-    const sName = s.name.toLowerCase();
-    return words.some(word => sName.includes(word));
-  }).map(s => s.Id);
-  
-  return matchedIds.length > 0 ? matchedIds : [districtId];
-}
 const userService = require("./userService");
 const { Op } = db.Sequelize;
 
@@ -215,8 +177,7 @@ const searchProjects = async (options = {}) => {
   }
 
   if (stateId) {
-    const similarStateIds = await getSimilarStateIds(stateId);
-    andConditions.push({ stateId: { [Op.in]: similarStateIds } });
+    andConditions.push({ stateId });
   }
 
   if (andConditions.length === 0 && !applyUcFilter) {
@@ -1153,12 +1114,10 @@ const getProjectList = async (
   }
 
   if (stateId) {
-    const similarStateIds = await getSimilarStateIds(stateId);
-    where.stateId = { [db.Sequelize.Op.in]: similarStateIds };
+    where.stateId = stateId;
   }
   if (districtId) {
-    const similarDistrictIds = await getSimilarDistrictIds(districtId);
-    where.districtId = { [db.Sequelize.Op.in]: similarDistrictIds };
+    where.districtId = districtId;
   }
 
   if (shouldApplyRoleBasedListing) {
@@ -2182,8 +2141,7 @@ const getIncompleteProjectsByStateId = async (stateId) => {
   };
 
   if (stateId) {
-    const similarStateIds = await getSimilarStateIds(stateId);
-    where.stateId = { [db.Sequelize.Op.in]: similarStateIds };
+    where.stateId = stateId;
   }
 
   const rows = await projects.findAll({
@@ -2273,8 +2231,7 @@ const getMilestoneList = async ({
 
   // Filters via project table
   if (stateId) {
-    const similarStateIds = await getSimilarStateIds(stateId);
-    projectWhere.stateId = { [db.Sequelize.Op.in]: similarStateIds };
+    projectWhere.stateId = stateId;
   }
   if (districtId) {
     projectWhere.districtId = districtId;

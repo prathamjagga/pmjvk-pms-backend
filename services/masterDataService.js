@@ -108,6 +108,20 @@ const getAllRoles = async () => {
   });
 };
 
+const getAllCGOs = async () => {
+  const rows = await db.sequelize.query(
+    `SELECT DISTINCT "organization"
+     FROM "projectUnitDetails"
+     WHERE "organization" IS NOT NULL
+       AND "organization" != 'state'
+       AND "organization" != 'State'
+     ORDER BY "organization" ASC`,
+    { type: db.sequelize.QueryTypes.SELECT }
+  );
+
+  return rows.map((row) => row.organization);
+};
+
 const withMasterDataCaching = (fn, name) => {
   return async (...args) => {
     const keyParts = args.map(arg => arg ?? "").join(":");
@@ -138,5 +152,6 @@ module.exports = {
   getAllOrganizationTypes: withMasterDataCaching(getAllOrganizationTypes, "organization_types"),
   getAllLineMinisteries: withMasterDataCaching(getAllLineMinisteries, "line_ministries"),
   getAllLandAreaUnits: withMasterDataCaching(getAllLandAreaUnits, "land_area_units"),
-  getAllRoles: withMasterDataCaching(getAllRoles, "roles")
+  getAllRoles: withMasterDataCaching(getAllRoles, "roles"),
+  getAllCGOs: withMasterDataCaching(getAllCGOs, "cgos"),
 };

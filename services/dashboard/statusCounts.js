@@ -1711,7 +1711,10 @@ const getPmjvkLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
   const { count, rows } = await db.projectUnitDetails.findAndCountAll({
     where: {
       isDeleted: 0,
-      projectId: { [db.Sequelize.Op.in]: matchingProjectIds }
+      projectId: { [db.Sequelize.Op.in]: matchingProjectIds },
+      ...(hasFilterValue(filters.organization)
+        ? { organization: String(filters.organization).trim() }
+        : {}),
     },
     include: [
       { model: db.blocks, as: "block", required: false },
@@ -1755,6 +1758,7 @@ const getPmjvkLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
       project: {
         projectId: p.legacyId || p.Id,
         projectName: p.projectName || row.titleOrProjectName || null,
+        organization: p.organization || row.organization || null,
         projectBlockName: p.blockTownName || row.block?.name || null,
         projectDistrictName: p.districtName || row.district?.name || null,
         projectStateName: p.stateName || row.state?.name || null,
@@ -1867,10 +1871,16 @@ const getNigraniLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
     unitWhereConditions.push(
       db.sequelize.literal(UNIT_FIELD_OFFICER_ASSIGNED_EXISTS_SQL)
     );
-  } else if (filters.isFieldOfficerAssigned === "false") {
+  } else   if (filters.isFieldOfficerAssigned === "false") {
     unitWhereConditions.push(
       db.sequelize.literal(UNIT_FIELD_OFFICER_NOT_ASSIGNED_EXISTS_SQL)
     );
+  }
+
+  if (hasFilterValue(filters.organization)) {
+    unitWhereConditions.push({
+      organization: String(filters.organization).trim(),
+    });
   }
 
   const { count, rows } = await db.projectUnitDetails.findAndCountAll({
@@ -1919,6 +1929,7 @@ const getNigraniLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
       project: {
         projectId: p.legacyId || p.Id,
         projectName: p.projectName || row.titleOrProjectName || null,
+        organization: p.organization || row.organization || null,
         projectBlockName: p.blockTownName || row.block?.name || null,
         projectDistrictName: p.districtName || row.district?.name || null,
         projectStateName: p.stateName || row.state?.name || null,

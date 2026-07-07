@@ -92,6 +92,108 @@ const addLegacyYearFilter = (filters, isMsdp) => {
   return filters; // "all" — no year filter
 };
 
+const buildUnitDetailsInclude = (filters = {}) => {
+  const hasOrg = hasFilterValue(filters.organization);
+  const whereConditions = [
+    db.sequelize.literal(
+      `("unitDetails"."isDeleted" IS NULL OR "unitDetails"."isDeleted" = '0')`
+    ),
+  ];
+  if (hasOrg) {
+    whereConditions.push({ organization: String(filters.organization).trim() });
+  }
+  return {
+    model: db.projectUnitDetails,
+    as: "unitDetails",
+    attributes: [],
+    required: hasOrg,
+    where:
+      whereConditions.length === 1
+        ? whereConditions[0]
+        : { [db.Sequelize.Op.and]: whereConditions },
+  };
+};
+
+const buildPmjvkProjectExclusionHaving = (filters = {}) => {
+  if (hasFilterValue(filters.organization)) {
+    return db.Sequelize.literal(`
+      (
+        "projects"."projectName" IS NOT NULL
+        AND TRIM("projects"."projectName") <> ''
+      )
+    `);
+  }
+
+  return db.Sequelize.literal(`
+    (
+      "projects"."projectName" IS NOT NULL
+      AND TRIM("projects"."projectName") <> ''
+      AND "projects"."typeString" NOT LIKE 'central%'
+      AND
+      (
+        (
+          "projects"."isPmjvk" = 1
+          AND (
+             "pqProjectType"."name" <> 'Non Civil works- Bicycle/ furniture/ Equipment/ Training'
+          )
+        )
+        OR
+        (
+          "projects"."isPmjvk" = 0
+          AND (
+             "pqProjectType"."name" NOT IN (
+              'IAY',
+              'AWC',
+              'HandPump',
+              'Drinking Water',
+              'Sanitation Projects',
+              'Non Civil works- Bicycle/ furniture/ Equipment/ Training',
+              'SMART Classroom/ Computer Lab/ Teaching Aid in school'
+            )
+          )
+          AND MIN("unitDetails"."unitCost") > 20
+        )
+      )
+    )
+  `);
+};
+
+const buildNigraniProjectExclusionHaving = (filters = {}) => {
+  if (hasFilterValue(filters.organization)) {
+    return db.Sequelize.literal(`
+      (
+        "projects"."projectName" IS NOT NULL
+        AND TRIM("projects"."projectName") <> ''
+      )
+    `);
+  }
+
+  return db.Sequelize.literal(`
+    (
+      "projects"."projectName" IS NOT NULL
+      AND TRIM("projects"."projectName") <> ''
+      AND "projects"."typeString" NOT LIKE 'central%'
+      AND
+      (
+        (
+          "projects"."isPmjvk" = 1
+          AND "pqProjectType"."name" <> 'Non Civil works- Bicycle/ furniture/ Equipment/ Training'
+        )
+        OR
+        (
+          "projects"."isPmjvk" = 0
+          AND "pqProjectType"."name" NOT IN (
+            'IAY', 'AWC', 'HandPump', 'Drinking Water', 'Sanitation Projects',
+            'Non Civil works- Bicycle/ furniture/ Equipment/ Training',
+            'SMART Classroom/ Computer Lab/ Teaching Aid in school'
+          )
+          AND MIN("unitDetails"."unitCost") > 20
+        )
+      )
+    )
+  `);
+};
+
 module.exports = {
   hasFilterValue,
   parseIsMsdp,
@@ -99,4 +201,7 @@ module.exports = {
   buildPmjvkOrmFilters,
   addLegacyYearFilter,
   getApprovedRefStatusInclude,
+  buildUnitDetailsInclude,
+  buildPmjvkProjectExclusionHaving,
+  buildNigraniProjectExclusionHaving,
 };

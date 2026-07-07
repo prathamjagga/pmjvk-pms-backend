@@ -5,6 +5,19 @@ const bcrypt = require("bcrypt");
 const { v4: uuidv4 } = require("uuid");
 const { pool } = require("./db");
 
+const SUCCESS_LOG = path.join(__dirname, "success.log");
+const FAILED_LOG = path.join(__dirname, "failed.log");
+const SKIPPED_LOG = path.join(__dirname, "skipped.log");
+
+// Clear old logs
+fs.writeFileSync(SUCCESS_LOG, "");
+fs.writeFileSync(FAILED_LOG, "");
+fs.writeFileSync(SKIPPED_LOG, "");
+
+function writeLog(file, message) {
+    fs.appendFileSync(file, message + "\n");
+}
+
 const USERS_FILE = path.join(__dirname, "users.json");
 const PASSWORD_SALT_ROUNDS = 10;
 
@@ -13,28 +26,86 @@ async function findScalar(client, query, params = []) {
     return result.rows[0] ? result.rows[0].id : null;
 }
 
-async function getProjectId(client, projectName) {
-    const query = `SELECT "Id" AS id FROM "projects" WHERE "projectUniqueId" = $1 OR "projectName" = $1 LIMIT 1`;
-    return findScalar(client, query, [projectName]);
+async function getProjectUnitId(client, unitCode) {
+
+    if (!unitCode) return null;
+
+    const result = await client.query(
+        `
+        SELECT "Id" AS id
+        FROM "projectUnitDetails"
+        WHERE LOWER(TRIM("unitCode")) = LOWER(TRIM($1))
+        LIMIT 1
+        `,
+        [unitCode]
+    );
+
+    return result.rows.length ? result.rows[0].id : null;
 }
 
 async function getStateId(client, stateName) {
-    const query = `SELECT "Id" AS id FROM "states" WHERE LOWER("name") = LOWER($1) LIMIT 1`;
-    return findScalar(client, query, [stateName]);
+
+    if (!stateName) return null;
+
+    const normalized = normalizeName(stateName);
+
+    const result = await client.query(
+        `
+        SELECT "Id" AS id
+        FROM "states"
+        WHERE
+            LOWER(REGEXP_REPLACE("name",'[^a-zA-Z0-9]','','g'))
+            LIKE '%' || $1 || '%'
+        LIMIT 1
+        `,
+        [normalized]
+    );
+
+    return result.rows.length ? result.rows[0].id : null;
 }
 
 async function getDistrictId(client, districtName, stateId) {
+
     if (!districtName) return null;
-    const query = `SELECT "Id" AS id FROM "districts" WHERE LOWER("name") = LOWER($1) ${stateId ? "AND \"stateId\" = $2" : ""} LIMIT 1`;
-    const params = stateId ? [districtName, stateId] : [districtName];
-    return findScalar(client, query, params);
+
+    const normalized = normalizeName(districtName);
+
+    const result = await client.query(
+        `
+        SELECT "Id" AS id
+        FROM "districts"
+        WHERE
+            LOWER(REGEXP_REPLACE("name",'[^a-zA-Z0-9]','','g'))
+            LIKE '%' || $1 || '%'
+            ${stateId ? 'AND "stateId" = $2' : ''}
+        LIMIT 1
+        `,
+        stateId ? [normalized, stateId] : [normalized]
+    );
+
+    return result.rows.length ? result.rows[0].id : null;
 }
 
 async function getBlockId(client, blockName, districtId) {
+
     if (!blockName) return null;
-    const query = `SELECT "Id" AS id FROM "blocks" WHERE LOWER("name") = LOWER($1) ${districtId ? "AND \"districtId\" = $2" : ""} LIMIT 1`;
-    const params = districtId ? [blockName, districtId] : [blockName];
-    return findScalar(client, query, params);
+
+    const normalized = normalizeName(blockName);
+
+    const result = await client.query(
+        `
+        SELECT "Id" AS id
+        FROM "blocks"
+        WHERE
+            LOWER(REGEXP_REPLACE("name",'[^a-zA-Z0-9]','','g'))
+            LIKE '%' || $1 || '%'
+            ${districtId ? 'AND "districtId" = $2' : ''}
+        LIMIT 1
+        `,
+        districtId ? [normalized, districtId] : [normalized]
+    );
+
+    return result.rows.length ? result.rows[0].id : null;
 }
 
 async function getRoleId(client, roleLabel) {
@@ -51,15 +122,21 @@ function truncate(value, maxLength) {
 async function findExistingUserId(client, user) {
     if (user.Email) {
         const result = await client.query(
-            `SELECT "Id" AS id FROM "users" WHERE LOWER("email") = LOWER($1) LIMIT 1`,
+            `SELECT "Id" AS id
+         FROM "users"
+         WHERE LOWER(TRIM("email")) = LOWER(TRIM($1))
+         LIMIT 1`,
             [user.Email]
         );
-        if (result.rows[0]) return result.rows[0].id;
+
+        if (result.rows.length) {
+            return result.rows[0].id;
+        }
     }
     if (user.Mobile) {
         const result = await client.query(
             `SELECT "Id" AS id FROM "users" WHERE "phoneNumber" = $1 LIMIT 1`,
-            [user.Mobile]
+            [user.Mobile ? user.Mobile.trim() : null]
         );
         if (result.rows[0]) return result.rows[0].id;
     }
@@ -67,69 +144,187 @@ async function findExistingUserId(client, user) {
 }
 
 async function insertUser(client, user) {
+
     const id = truncate(uuidv4().replace(/-/g, ""), 15);
-    const password = user.Mobile ? user.Mobile.slice(-4) : "1234";
+
+    const mobile = user.Mobile ? user.Mobile.trim() : "";
+
+    const password =
+        mobile.length >= 4
+            ? mobile.slice(-4)
+            : "1234";
+
     const passwordHash = await bcrypt.hash(password, PASSWORD_SALT_ROUNDS);
 
-    const query = `INSERT INTO "users" (
-      "Id", "phoneNumber", "name", "isActive", "createdAt", "updatedAt",
-      "profilePath", "username", "roleId", "email", "passwordHash", "firstName",
-      "lastName", "stateId", "districtId", "blockId", "legacyId", "alternateEmailId",
-      "designation", "nodelOfficerName", "gender", "userType", "userRights",
-      "status", "central", "lastLogin", "token", "passUpdatedCount",
-      "numLoginFailDateTime", "isFirst"
-    ) VALUES (
-      $1,$2,$3,$4,now(),now(),$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28
-    )`;
+    const query = `
+    INSERT INTO "users"
+    (
+        "Id",
+        "phoneNumber",
+        "name",
+        "isActive",
+        "createdAt",
+        "updatedAt",
+        "profilePath",
+        "username",
+        "roleId",
+        "email",
+        "passwordHash",
+        "firstName",
+        "lastName",
+        "stateId",
+        "districtId",
+        "blockId",
+        "legacyId",
+        "alternateEmailId",
+        "designation",
+        "nodelOfficerName",
+        "gender",
+        "userType",
+        "userRights",
+        "status",
+        "central",
+        "lastLogin",
+        "token",
+        "passUpdatedCount",
+        "numLoginFailDateTime",
+        "isFirst"
+    )
+    VALUES
+    (
+        $1,
+        $2,
+        $3,
+        $4,
+        now(),
+        now(),
+        $5,
+        $6,
+        $7,
+        $8,
+        $9,
+        $10,
+        $11,
+        $12,
+        $13,
+        $14,
+        $15,
+        $16,
+        $17,
+        $18,
+        $19,
+        $20,
+        $21,
+        $22,
+        $23,
+        $24,
+        $25,
+        $26,
+        $27,
+        $28
+    )
+    `;
 
     const params = [
-        id,
-        user.Mobile || null,
-        user.Name || null,
-        true,
-        null,
-        user.Email || user.Mobile || null,
-        truncate(user.roleId, 15),
-        user.Email || null,
-        passwordHash,
-        null,
-        null,
-        truncate(user.stateId, 15),
-        truncate(user.districtId, 15),
-        truncate(user.blockId, 15),
-        null,
-        null,
-        user.Designation || null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
+
+        id,                             //1
+        user.Mobile || null,            //2
+        user.Name || null,              //3
+        true,                           //4
+
+        null,                           //5 profilePath
+        null,                           //6 username
+
+        user.roleId || null,            //7 roleId
+        user.Email || null,             //8 email
+        passwordHash,                   //9 passwordHash
+
+        null,                           //10 firstName
+        null,                           //11 lastName   
+
+        user.stateId || null,           //12
+        user.districtId || null,        //13
+        user.blockId || null,           //14
+
+        null,                           //15 legacyId
+        user.Email || null,             //16 alternateEmailId
+
+        user.Designation || null,       //17 designation
+
+        null,                           //18 nodelOfficerName
+        null,                           //19 gender
+        null,                           //20 userType
+        null,                           //21 userRights
+        null,                           //22 status
+        null,                           //23 central
+        null,                           //24 lastLogin
+        null,                           //25 token
+        null,                           //26 passUpdatedCount
+        null,                           //27 numLoginFailDateTime
+        null                            //28 isFirst
+
     ];
 
-    try {
-        await client.query(query, params);
-        return id;
-    } catch (err) {
-        console.error("insertUser failed for user:", user.Name);
-        console.error("DB error:", err.message || err);
-        console.error("Param lengths:", params.map((p) => (typeof p === "string" ? `${p.slice(0, 50)} (${p.length})` : p)));
-        throw err;
-    }
+    await client.query(query, params);
+
+    return id;
+}
+
+// async function userProjectExists(client, userId, projectId) {
+//     const query = `SELECT 1 FROM "userProjects" WHERE "userId" = $1 AND "projectId" = $2 LIMIT 1`;
+//     const result = await client.query(query, [truncate(userId, 15), truncate(projectId, 15)]);
+//     return result.rows.length > 0;
+// }
+
+async function clearUserProjects(client, userId) {
+    await client.query('DELETE FROM "userProjects" WHERE "userId" = $1', [truncate(userId, 15)]);
 }
 
 async function insertUserProject(client, userId, projectId) {
-    const query = `INSERT INTO "userProjects" (
-      "Id", "userId", "projectId", "status", "createdAt", "updatedAt", "remarks", "isActive"
-    ) VALUES ($1,$2,$3,$4,now(),now(),$5,$6)`;
-    const id = truncate(uuidv4().replace(/-/g, ""), 15);
-    await client.query(query, [id, truncate(userId, 15), truncate(projectId, 15), null, null, true]);
+
+    const query = `
+    INSERT INTO "userProjects"
+    (
+        "Id",
+        "userId",
+        "projectId",
+        "status",
+        "createdAt",
+        "updatedAt",
+        "remarks",
+        "isActive",
+        "isManu"
+    )
+    VALUES
+    (
+        $1,
+        $2,
+        $3,
+        $4,
+        now(),
+        now(),
+        $5,
+        $6,
+        $7
+    )
+    `;
+
+    const result = await client.query(query, [
+        truncate(uuidv4().replace(/-/g, ""), 15),
+        truncate(userId, 15),
+        truncate(projectId, 15),
+        "Assigned",
+        null,
+        true,
+        1,
+    ]);
+
+    if (result.rowCount !== 1) {
+        throw new Error(
+            `Failed to insert project ${projectId}`
+        );
+    }
+
 }
 
 async function main() {
@@ -142,57 +337,422 @@ async function main() {
     let inserted = 0;
     let failed = 0;
 
-    for (let index = 0; index < users.length; index++) {
-        const user = users[index];
-        const client = await pool.connect();
-        console.log(`Processing User ${index + 1} (${user.Name})...`);
+    const client = await pool.connect();
 
-        try {
-            await client.query("BEGIN");
+    try {
 
-            const stateId = user.State ? await getStateId(client, user.State) : null;
-            const districtId = user.District ? await getDistrictId(client, user.District, stateId) : null;
-            const blockId = user.Block ? await getBlockId(client, user.Block, districtId) : null;
-            const roleId = await getRoleId(client, user.Designation || "Field Officer");
+        for (let index = 0; index < users.length; index++) {
 
-            user.stateId = stateId;
-            user.districtId = districtId;
-            user.blockId = blockId;
-            user.roleId = roleId;
+            const user = users[index];
 
-            let userId = await findExistingUserId(client, user);
-            if (userId) {
-                console.log(`Existing user found, reusing Id=${userId}`);
-            } else {
-                userId = await insertUser(client, user);
-            }
+            console.log(
+                `Processing User ${index + 1} (${user.Name})...`
+            );
 
-            let projectCount = 0;
-            if (Array.isArray(user.JurisdictionMapping)) {
-                for (const projectRef of user.JurisdictionMapping) {
-                    const projectId = await getProjectId(client, projectRef.ProjectName);
-                    if (projectId) {
-                        await insertUserProject(client, userId, projectId);
+            try {
+
+                await client.query("BEGIN");
+
+                const stateId = user.State
+                    ? await getStateId(client, user.State)
+                    : null;
+
+                if (user.State && !stateId) {
+                    throw new Error(`State not found : ${user.State}`);
+                }
+
+                const districtId = user.District
+                    ? await getDistrictId(client, user.District, stateId)
+                    : null;
+
+                if (user.District && !districtId) {
+                    throw new Error(`District not found : ${user.District}`);
+                }
+
+                const blockId = user.Block
+                    ? await getBlockId(client, user.Block, districtId)
+                    : null;
+
+                if (user.Block && !blockId) {
+                    throw new Error(`Block not found : ${user.Block}`);
+                }
+
+                const roleId = await getRoleId(
+                    client,
+                    user.Designation || "Field Officer"
+                );
+
+                if (!roleId) {
+                    throw new Error(
+                        `Role not found : ${user.Designation}`
+                    );
+                }
+
+                user.stateId = stateId;
+                user.districtId = districtId;
+                user.blockId = blockId;
+                user.roleId = roleId;
+
+                let userId = await findExistingUserId(client, user);
+
+                if (userId) {
+
+                    console.log(
+                        `Existing user found, reusing Id=${userId}`
+                    );
+
+                } else {
+
+                    userId = await insertUser(client, user);
+
+                }
+
+                await clearUserProjects(client, userId);
+
+                const insertedProjects = new Set();
+
+                let projectCount = 0;
+
+                if (Array.isArray(user.JurisdictionMapping)) {
+
+                    for (const project of user.JurisdictionMapping) {
+
+                        const unitCode =
+                            project.ProjectName ||
+                            project.projectName ||
+                            project.unitCode ||
+                            null;
+
+                        if (!unitCode) {
+                            continue;
+                        }
+
+                        const projectId =
+                            await getProjectUnitId(
+                                client,
+                                unitCode.trim()
+                            );
+
+                        if (!projectId) {
+
+                            const skipMsg = `
+========================================
+PROJECT NOT FOUND
+User        : ${user.Name}
+Email       : ${user.Email}
+ProjectCode : ${unitCode}
+Reason      : unitCode not found in projectUnitDetails
+========================================
+`;
+
+                            console.log(skipMsg);
+
+                            writeLog(SKIPPED_LOG, skipMsg);
+
+                            continue;
+                        }
+
+                        // if (insertedProjects.has(projectId)) {
+
+                        //     console.log(
+                        //         `Duplicate Project skipped : ${unitCode}`
+                        //     );
+
+                        //     continue;
+                        // }
+
+                        if (insertedProjects.has(projectId)) {
+
+                            const duplicateMsg = `
+========================================
+DUPLICATE PROJECT
+User        : ${user.Name}
+Email       : ${user.Email}
+ProjectId   : ${projectId}
+Reason      : Duplicate project in JSON
+========================================
+`;
+
+                            console.log(duplicateMsg);
+
+                            writeLog(SKIPPED_LOG, duplicateMsg);
+
+                            continue;
+                        }
+
+                        await insertUserProject(
+                            client,
+                            userId,
+                            projectId
+                        );
+
+                        insertedProjects.add(projectId);
+
                         projectCount++;
                     }
+
                 }
+
+                console.log(
+                    `Assigned ${projectCount} project(s)`
+                );
+                if (projectCount === 0) {
+
+                    const zeroProjectMsg = `
+========================================
+NO PROJECT ASSIGNED
+Name        : ${user.Name}
+Email       : ${user.Email}
+Mobile      : ${user.Mobile}
+Reason      : No valid ProjectCode matched
+========================================
+`;
+
+                    writeLog(SKIPPED_LOG, zeroProjectMsg);
+                }
+                const finalCheck = await client.query(`
+    SELECT
+        COUNT(*) AS cnt
+    FROM "userProjects"
+    WHERE "userId" = $1
+`, [userId]);
+
+                console.log(
+                    `Final Count for ${user.Name}:`,
+                    finalCheck.rows[0].cnt
+                );
+                await client.query("COMMIT");
+
+                inserted++;
+
+                inserted++;
+
+                const successMsg = `
+========================================
+SUCCESS
+Name        : ${user.Name}
+Mobile      : ${user.Mobile}
+Email       : ${user.Email}
+UserId      : ${userId}
+Projects     : ${projectCount}
+========================================
+`;
+
+                console.log(successMsg);
+
+                writeLog(SUCCESS_LOG, successMsg);
+
+            } catch (error) {
+
+                failed++;
+
+                try {
+
+                    await client.query("ROLLBACK");
+
+                } catch (rollbackError) {
+
+                    console.error(
+                        "Rollback Failed :",
+                        rollbackError.message
+                    );
+
+                }
+
+                const failedMsg = `
+========================================
+FAILED USER
+Index       : ${index + 1}
+Name        : ${user.Name}
+Mobile      : ${user.Mobile}
+Email       : ${user.Email}
+State       : ${user.State}
+District    : ${user.District}
+Block       : ${user.Block}
+Designation : ${user.Designation}
+Projects     : ${Array.isArray(user.JurisdictionMapping)
+                        ? user.JurisdictionMapping.length
+                        : 0
+                    }
+Reason      : ${error.message}
+Stack       : ${error.stack}
+========================================
+`;
+
+                console.error(failedMsg);
+
+                writeLog(FAILED_LOG, failedMsg);
+
             }
 
-            await client.query("COMMIT");
-            inserted += 1;
-            console.log(`User Inserted (${projectCount} projects assigned)`);
-        } catch (error) {
-            failed += 1;
-            try {
-                await client.query("ROLLBACK");
-            } catch (rollbackError) {
-                console.error(`Rollback failed for user ${index + 1}:`, rollbackError.message || rollbackError);
-            }
-            console.error(`User ${index + 1} failed:`, error.message || error);
-        } finally {
-            client.release();
         }
+
+    } finally {
+
+        client.release();
+
     }
+
+    // for (let index = 0; index < users.length; index++) {
+    //     const user = users[index];
+    //     const client = await pool.connect();
+    //     console.log(`Processing User ${index + 1} (${user.Name})...`);
+
+    //     try {
+    //         await client.query("BEGIN");
+
+    //         const stateId = user.State ? await getStateId(client, user.State) : null;
+
+    //         if (user.State && !stateId) {
+    //             throw new Error(`State not found : ${user.State}`);
+    //         }
+
+    //         const districtId = user.District
+    //             ? await getDistrictId(client, user.District, stateId)
+    //             : null;
+
+    //         if (user.District && !districtId) {
+    //             throw new Error(`District not found : ${user.District}`);
+    //         }
+
+    //         const blockId = user.Block
+    //             ? await getBlockId(client, user.Block, districtId)
+    //             : null;
+
+    //         if (user.Block && !blockId) {
+    //             throw new Error(`Block not found : ${user.Block}`);
+    //         }
+    //         const roleId = await getRoleId(client, user.Designation || "Field Officer");
+    //         if (!roleId) {
+    //             throw new Error(`Role not found : ${user.Designation}`);
+    //         }
+
+    //         user.stateId = stateId;
+    //         user.districtId = districtId;
+    //         user.blockId = blockId;
+    //         user.roleId = roleId;
+
+    //         let userId = await findExistingUserId(client, user);
+
+    //         if (userId) {
+    //             console.log(`Existing user found, reusing Id=${userId}`);
+    //         } else {
+    //             userId = await insertUser(client, user);
+    //         }
+
+    //         console.log("================================");
+    //         console.log("Name   :", user.Name);
+    //         console.log("Email  :", user.Email);
+    //         console.log("UserId :", userId);
+    //         console.log("================================");
+
+    //         await clearUserProjects(client, userId);
+    //         const insertedProjects = new Set();
+    //         let projectCount = 0;
+
+    //         // console.log("==================================");
+    //         // console.log("User:", user.Name);
+    //         // console.log("JurisdictionMapping:", JSON.stringify(user.JurisdictionMapping, null, 2));
+    //         // console.log("Is Array:", Array.isArray(user.JurisdictionMapping));
+
+    //         if (Array.isArray(user.JurisdictionMapping)) {
+
+    //             for (const project of user.JurisdictionMapping) {
+
+    //                 const unitCode =
+    //                     project.ProjectName ||
+    //                     project.projectName ||
+    //                     project.unitCode ||
+    //                     null;
+
+    //                 if (!unitCode) {
+    //                     continue;
+    //                 }
+
+    //                 // console.log("Searching UnitCode:", unitCode);
+
+    //                 // console.log("================================");
+    //                 // console.log("User :", user.Name);
+    //                 // console.log("Searching UnitCode :", unitCode);
+
+    //                 const projectId = await getProjectUnitId(
+    //                     client,
+    //                     unitCode.trim()
+    //                 );
+
+    //                 // console.log("Found ProjectId :", projectId);
+
+    //                 if (!projectId) {
+    //                     console.log(
+    //                         `User: ${user.Name} -> Project Unit not found: ${unitCode}`
+    //                     );
+    //                     continue;
+    //                 }
+
+    //                 if (insertedProjects.has(projectId))
+    //                     continue;
+    //                 // console.log("Inserting into userProjects...");
+    //                 // console.log({
+    //                 //     userId,
+    //                 //     projectId
+    //                 // });
+
+    //                 await insertUserProject(client, userId, projectId);
+    //                 const verify = await client.query(
+    //                     `SELECT COUNT(*) cnt
+    //  FROM "userProjects"
+    //  WHERE "userId"=$1`,
+    //                     [userId]
+    //                 );
+
+    //                 console.log(
+    //                     `${user.Name} -> After insert count =`,
+    //                     verify.rows[0].cnt
+    //                 );
+
+    //                 insertedProjects.add(projectId);
+    //                 projectCount++;
+    //             }
+
+    //         }
+
+    //         console.log(`Assigned ${projectCount} project(s) to ${user.Name}`);
+
+
+
+
+    //         await client.query("COMMIT");
+    //         const verifyAfter = await client.query(
+    //             `SELECT COUNT(*) cnt
+    //  FROM "userProjects"
+    //  WHERE "userId"=$1`,
+    //             [userId]
+    //         );
+
+    //         console.log(
+    //             `${user.Name} -> After commit count =`,
+    //             verifyAfter.rows[0].cnt
+    //         );
+    //         inserted += 1;
+    //         console.log(`User Inserted (${projectCount} projects assigned)`);
+    //     } catch (error) {
+    //         failed += 1;
+    //         try {
+    //             await client.query("ROLLBACK");
+    //         } catch (rollbackError) {
+    //             console.error(`Rollback failed for user ${index + 1}:`, rollbackError.message || rollbackError);
+    //         }
+    //         console.error("====================================");
+    //         console.error(`User ${index + 1} failed`);
+    //         console.error(`Name        : ${user.Name}`);
+    //         console.error(`Mobile      : ${user.Mobile}`);
+    //         console.error(`Email       : ${user.Email}`);
+    //         console.error(`Error       : ${error.message}`);
+    //         console.error("====================================");
+    //     } finally {
+    //         client.release();
+    //     }
+    // }
 
     console.log("Migration Completed");
     console.log(`Total Users : ${users.length}`);

@@ -7,7 +7,7 @@ module.exports = (sequelize, DataTypes) => {
     static associate(models) {
       userProjects.belongsTo(models.projects, {
         foreignKey: "projectId",
-        as:"projects"
+        as: "projects"
       });
       userProjects.belongsTo(models.projectUnitDetails, {
         foreignKey: "projectId",
@@ -48,6 +48,11 @@ module.exports = (sequelize, DataTypes) => {
         defaultValue: true,
       },
       remarks: DataTypes.TEXT,
+      isManu: {
+        type: DataTypes.INTEGER,
+        allowNull: false,
+        defaultValue: 0,
+      },
     },
     {
       sequelize,

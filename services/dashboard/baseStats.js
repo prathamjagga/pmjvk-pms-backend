@@ -3,19 +3,6 @@
 const db = require("../../models");
 const { buildPmjvkOrmFilters, getApprovedRefStatusInclude, buildNigraniGeotaggedUnitSql, buildNigraniNonGeotaggedUnitSql, buildUnitDetailsInclude, buildPmjvkProjectExclusionHaving, buildNigraniProjectExclusionHaving } = require("./filterUtils");
 
-// States whose legacy drops are NOT counted, to match the legacy PMJVK portal.
-// The old portal excluded these state_codes from the physical_progress dropped total,
-// giving dropped = 2,03,806 (instead of 2,04,088) and therefore an active total of
-// 9,03,107 (11,06,913 sanctioned − 2,03,806). Projects in these states are treated as
-// having zero dropped units so the grand total and every state/district/year drilldown
-// stay mutually consistent.
-const LEGACY_DROP_EXCLUDED_STATE_IDS = new Set([
-  "45f367ba59e3436",
-  "5dd1af5b6ef24f8",
-  "b04a20be6103486",
-  "3f3f2e699e8345e",
-]);
-
 const getPmjvkBaseStatsData = async (filters = {}, options = {}) => {
   const projectWhere = await buildPmjvkOrmFilters(filters);
 
@@ -206,10 +193,7 @@ const getPmjvkBaseStatsData = async (filters = {}, options = {}) => {
 
     let droppedUnits = parseFloat(p.droppedUnits || 0);
 
-    if (LEGACY_DROP_EXCLUDED_STATE_IDS.has(p.stateId)) {
-      // Legacy portal parity: these states' drops are not counted.
-      droppedUnits = 0;
-    } else if (keyOY && legacyCentralDrop[keyOY] !== undefined) {
+    if (keyOY && legacyCentralDrop[keyOY] !== undefined) {
       const totalNUnits = orgYearNUnits[keyOY] || 0;
       const legacyDrop = legacyCentralDrop[keyOY] || 0;
       droppedUnits = totalNUnits > 0 ? legacyDrop * (parseFloat(p.nUnits || 0) / totalNUnits) : 0;

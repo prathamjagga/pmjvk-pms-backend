@@ -690,9 +690,9 @@ const getProjectsByStatus = async (userId, query, protocol, host) => {
   if (statusValue === "proposal") {
     projectWhere.isProposal = true;
   } else if (statusValue === "functional") {
-    userProjectWhere.isFunctional = 1;
+    userProjectWhere.isFunctional = true;
   } else if (statusValue === "not functional") {
-    userProjectWhere.isFunctional = 0;
+    userProjectWhere.isFunctional = false;
   } else {
     userProjectWhere.status = status;
   }

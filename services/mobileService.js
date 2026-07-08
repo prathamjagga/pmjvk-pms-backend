@@ -49,11 +49,11 @@ const getDashboardData = async (req, userId) => {
   });
 
   const totalFunctional = await db.userProjects.count({
-    where: { userId, isFunctional: true },
+    where: { userId, status: "Completed",isFunctional: true },
   });
 
   const totalNonFunctional = await db.userProjects.count({
-    where: { userId, isFunctional: false },
+    where: { userId,status: "Completed", isFunctional: false },
   });
 
   const geoTagged = await db.userProjects.count({
@@ -267,11 +267,11 @@ const getStateDashboardData = async (req, userId) => {
     where: { userId, status: "Completed" },
   });
   const totalFunctional = await db.userProjects.count({
-      where: { userId, isFunctional: true },
+      where: { userId, status: "Completed",isFunctional: true },
     });
 
   const totalNonFunctional = await db.userProjects.count({
-      where: { userId, isFunctional: false },
+      where: { userId, status: "Completed",isFunctional: false },
     });
   const geoTagged = await db.userProjects.count({
     where: { userId },
@@ -681,28 +681,30 @@ const getProjectsByStatus = async (userId, query, protocol, host) => {
   const projectWhere = {};
   const unitWhere = {};
 
-  // -----------------------------
-  // Status Filter
-  // -----------------------------
   if (status && status.toLowerCase() !== "all") {
   const statusValue = status.toLowerCase();
 
-  if (statusValue === "proposal") {
-    projectWhere.isProposal = true;
-  } else if (statusValue === "functional") {
-    userProjectWhere.isFunctional = true;
-  } else if (statusValue === "not functional") {
-    userProjectWhere.isFunctional = false;
-  } else {
-    userProjectWhere.status = status;
+  switch (statusValue) {
+    case "proposal":
+      projectWhere.isProposal = true;
+      break;
+
+    case "functional":
+      userProjectWhere.isFunctional = true;
+      userProjectWhere.status = "Completed";
+      break;
+
+    case "not functional":
+      userProjectWhere.isFunctional = false;
+      userProjectWhere.status = "Completed";
+      break;
+
+    default:
+      userProjectWhere.status = status;
+      break;
   }
 }
 
-  console.log("userProjectWhere------------", userProjectWhere);
-
-  // -----------------------------
-  // GeoTagged Filter
-  // -----------------------------
   if (geoTagged === "true") {
     unitWhere.lat = { [Op.ne]: null };
     unitWhere.lng = { [Op.ne]: null };
@@ -713,9 +715,7 @@ const getProjectsByStatus = async (userId, query, protocol, host) => {
     ];
   }
 
-  // -----------------------------
-  // Project Filters
-  // -----------------------------
+
   if (sectorId) {
     projectWhere.sectorId = sectorId;
   }

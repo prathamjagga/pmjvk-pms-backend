@@ -2269,9 +2269,6 @@ const getUnitsListByRole = async (
   billDate = null,
   amount = null,
   bypassCache = "false",
-  fieldOfficerAssigned = null,
-  stateOfficerAssigned = null,
-  districtOfficerAssigned = null,
   roleBasedListing = "false",
   actorId = null,
   onlyIncludeGeoTagEligibleProjects = "false",
@@ -2319,7 +2316,7 @@ const getUnitsListByRole = async (
     throw error;
   }
 
-  const cacheKey = `pms:project:unitslistbyrole:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${billDate || ""}:${amount || ""}:${fieldOfficerAssigned ?? ""}:${stateOfficerAssigned ?? ""}:${districtOfficerAssigned ?? ""}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${sectorId || ""}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${minUnitCost ?? ""}:${maxUnitCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${isEligibleForGeotagging ?? ""}:${pqProjectTypeId || ""}:${approvalYear || ""}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}`;
+  const cacheKey = `pms:project:unitslistbyrole:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${billDate || ""}:${amount || ""}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${sectorId || ""}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${minUnitCost ?? ""}:${maxUnitCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${isEligibleForGeotagging ?? ""}:${pqProjectTypeId || ""}:${approvalYear || ""}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}`;
   let cached = null;
   if (bypassCache !== "true") {
     cached = await redisService.get(cacheKey);
@@ -2332,8 +2329,8 @@ const getUnitsListByRole = async (
   const shouldOnlyIncludeEligible = onlyIncludeEligibleAmtProjects === "true";
   const searchPattern = search ? `%${search.trim()}%` : null;
 
-  const projectWhere = {};
-  const projectAndConditions = [];
+  const projectListConditions = [];
+  const financialDetailsConditions = [];
 
   if (billDate) {
     const dateParsed = new Date(billDate);
@@ -2346,7 +2343,7 @@ const getUnitsListByRole = async (
           },
         });
         if (pmjvkScheme) {
-          projectWhere.projectSchemeId = pmjvkScheme.Id;
+          projectListConditions.push({ projectSchemeId: pmjvkScheme.Id });
         }
       }
     }
@@ -2357,219 +2354,141 @@ const getUnitsListByRole = async (
     if (amtNum > 1000) {
       amtNum = amtNum / 100000.0;
     }
-    projectAndConditions.push(
-      db.sequelize.literal(
-        `(("project->financialDetails"."centralSupport") - (COALESCE("project->financialDetails"."totalCentralUcReceived", 0) + COALESCE("project->financialDetails"."total_billed_amount", 0))) >= ${amtNum}`
+    financialDetailsConditions.push(
+      db.sequelize.where(
+        db.sequelize.literal(
+          '"centralSupport" - (COALESCE("totalCentralUcReceived", 0) + COALESCE("total_billed_amount", 0))'
+        ),
+        { [Op.gte]: amtNum }
       )
     );
   } else if (shouldOnlyIncludeEligible) {
-    projectAndConditions.push(
-      db.sequelize.literal(
-        `(("project->financialDetails"."centralSupport") - (COALESCE("project->financialDetails"."totalCentralUcReceived", 0) + COALESCE("project->financialDetails"."total_billed_amount", 0))) > 0`
+    financialDetailsConditions.push(
+      db.sequelize.where(
+        db.sequelize.literal(
+          '"centralSupport" - (COALESCE("totalCentralUcReceived", 0) + COALESCE("total_billed_amount", 0))'
+        ),
+        { [Op.gt]: 0 }
       )
     );
   }
 
   if (stateId) {
-    projectWhere.stateId = { [db.Sequelize.Op.in]: [stateId] };
+    projectListConditions.push({ stateId: { [db.Sequelize.Op.in]: [stateId] } });
   }
   if (districtId) {
-    projectWhere.districtId = { [db.Sequelize.Op.in]: [districtId] };
+    projectListConditions.push({ districtId: { [db.Sequelize.Op.in]: [districtId] } });
   }
   if (sectorId) {
-    projectWhere.sectorId = sectorId;
+    projectListConditions.push({ sectorId });
   }
   if (projectId) {
-    projectWhere.Id = projectId;
+    projectListConditions.push({ Id: projectId });
   }
   if (resolvedIsPmjvk === true) {
-    projectWhere.isPmjvk = 1;
+    projectListConditions.push({ isPmjvk: 1 });
   } else if (resolvedIsPmjvk === false) {
-    projectWhere.isPmjvk = 0;
+    projectListConditions.push({ isPmjvk: 0 });
   }
   if (pqProjectTypeId) {
-    projectWhere.pqProjectTypeId = pqProjectTypeId;
+    projectListConditions.push({ pqProjectTypeId });
   }
   if (approvalYear) {
-    projectWhere.yearApproval = approvalYear;
+    projectListConditions.push({ yearApproval: approvalYear });
   }
   if (resolvedWhetherGirlsCentric === true) {
-    projectWhere.whetherGirlsCentric = "Yes";
+    projectListConditions.push({ whetherGirlsCentric: "Yes" });
   } else if (resolvedWhetherGirlsCentric === false) {
-    projectAndConditions.push(
-      db.sequelize.literal(
-        `("project"."whetherGirlsCentric" IS NULL OR "project"."whetherGirlsCentric" <> 'Yes')`
-      )
-    );
+    projectListConditions.push({
+      [Op.or]: [
+        { whetherGirlsCentric: null },
+        { whetherGirlsCentric: { [Op.ne]: "Yes" } },
+      ],
+    });
   }
 
   if (resolvedMinCost != null) {
-    projectAndConditions.push(
-      db.sequelize.literal(
-        `COALESCE("project->financialDetails"."totalProjectCost", 0) >= ${resolvedMinCost}`
-      )
-    );
+    financialDetailsConditions.push({ totalProjectCost: { [Op.gte]: resolvedMinCost } });
   }
   if (resolvedMaxCost != null) {
-    projectAndConditions.push(
-      db.sequelize.literal(
-        `COALESCE("project->financialDetails"."totalProjectCost", 0) <= ${resolvedMaxCost}`
-      )
-    );
+    financialDetailsConditions.push({ totalProjectCost: { [Op.lte]: resolvedMaxCost } });
   }
   if (resolvedCentralUcPending === true) {
-    projectAndConditions.push(
-      db.sequelize.literal(
-        `(COALESCE("project->financialDetails"."centralSupport", 0) - COALESCE("project->financialDetails"."totalCentralUcReceived", 0)) > 0`
+    financialDetailsConditions.push(
+      db.sequelize.where(
+        db.sequelize.literal('"centralSupport" - COALESCE("totalCentralUcReceived", 0)'),
+        { [Op.gt]: 0 }
       )
     );
   } else if (resolvedCentralUcPending === false) {
-    projectAndConditions.push(
-      db.sequelize.literal(
-        `(COALESCE("project->financialDetails"."centralSupport", 0) - COALESCE("project->financialDetails"."totalCentralUcReceived", 0)) <= 0`
+    financialDetailsConditions.push(
+      db.sequelize.where(
+        db.sequelize.literal('"centralSupport" - COALESCE("totalCentralUcReceived", 0)'),
+        { [Op.lte]: 0 }
       )
     );
   }
   if (resolvedStateUcPending === true) {
-    projectAndConditions.push(
-      db.sequelize.literal(
-        `(COALESCE("project->financialDetails"."stateSupport", 0) - COALESCE("project->financialDetails"."totalStateUcReceived", 0)) > 0`
+    financialDetailsConditions.push(
+      db.sequelize.where(
+        db.sequelize.literal('"stateSupport" - COALESCE("totalStateUcReceived", 0)'),
+        { [Op.gt]: 0 }
       )
     );
   } else if (resolvedStateUcPending === false) {
-    projectAndConditions.push(
-      db.sequelize.literal(
-        `(COALESCE("project->financialDetails"."stateSupport", 0) - COALESCE("project->financialDetails"."totalStateUcReceived", 0)) <= 0`
+    financialDetailsConditions.push(
+      db.sequelize.where(
+        db.sequelize.literal('"stateSupport" - COALESCE("totalStateUcReceived", 0)'),
+        { [Op.lte]: 0 }
       )
     );
   }
 
   if (shouldApplyRoleBasedListing) {
-    await applyRoleBasedListingScope(projectWhere, actorId);
+    const roleScopeWhere = {};
+    await applyRoleBasedListingScope(roleScopeWhere, actorId);
+    if (Object.keys(roleScopeWhere).length > 0) {
+      projectListConditions.push(roleScopeWhere);
+    }
   }
 
-  projectAndConditions.push(
-    db.sequelize.literal(
-      `("project"."isDeleted" IS NULL OR "project"."isDeleted" = 0)`
-    )
+  projectListConditions.push({
+    [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }],
+  });
+  projectListConditions.push({ projectName: { [Op.ne]: null } });
+  projectListConditions.push(
+    db.sequelize.where(db.sequelize.fn("TRIM", db.sequelize.col("projectName")), {
+      [Op.ne]: "",
+    })
   );
-  projectAndConditions.push(
-    db.sequelize.literal(`
-      "project"."projectName" IS NOT NULL
-      AND TRIM("project"."projectName") <> ''
-      AND "project"."typeString" NOT LIKE 'central%'
-    `)
-  );
+  projectListConditions.push({ typeString: { [Op.notLike]: "central%" } });
 
-  const fieldOfficerAssignedExistsSql = `
-    EXISTS (
-      SELECT 1
-      FROM "userProjects" up
-      INNER JOIN "users" u ON u."Id" = up."userId"
-      INNER JOIN "roles" r ON r."Id" = u."roleId"
-      INNER JOIN "projectUnitDetails" pud ON up."projectId" = pud."Id"
-      WHERE pud."projectId" = "project"."Id"
-        AND r."name" = '${FIELD_OFFICER_ROLE_NAME}'
-        AND up."isActive" = true
-    )
-  `;
-  const fieldOfficerNotAssignedExistsSql = `
-    NOT EXISTS (
-      SELECT 1
-      FROM "userProjects" up
-      INNER JOIN "users" u ON u."Id" = up."userId"
-      INNER JOIN "roles" r ON r."Id" = u."roleId"
-      INNER JOIN "projectUnitDetails" pud ON up."projectId" = pud."Id"
-      WHERE pud."projectId" = "project"."Id"
-        AND r."name" = '${FIELD_OFFICER_ROLE_NAME}'
-        AND up."isActive" = true
-    )
-  `;
-  const stateOfficerAssignedExistsSql = `
-    EXISTS (
-      SELECT 1
-      FROM "userProjects" up
-      INNER JOIN "users" u ON u."Id" = up."userId"
-      INNER JOIN "roles" r ON r."Id" = u."roleId"
-      INNER JOIN "projectUnitDetails" pud ON up."projectId" = pud."Id"
-      WHERE pud."projectId" = "project"."Id"
-        AND r."name" = '${STATE_OFFICER_ROLE_NAME}'
-        AND up."isActive" = true
-    )
-  `;
-  const stateOfficerNotAssignedExistsSql = `
-    NOT EXISTS (
-      SELECT 1
-      FROM "userProjects" up
-      INNER JOIN "users" u ON u."Id" = up."userId"
-      INNER JOIN "roles" r ON r."Id" = u."roleId"
-      INNER JOIN "projectUnitDetails" pud ON up."projectId" = pud."Id"
-      WHERE pud."projectId" = "project"."Id"
-        AND r."name" = '${STATE_OFFICER_ROLE_NAME}'
-        AND up."isActive" = true
-    )
-  `;
-  const districtOfficerAssignedExistsSql = `
-    EXISTS (
-      SELECT 1
-      FROM "userProjects" up
-      INNER JOIN "users" u ON u."Id" = up."userId"
-      INNER JOIN "roles" r ON r."Id" = u."roleId"
-      INNER JOIN "projectUnitDetails" pud ON up."projectId" = pud."Id"
-      WHERE pud."projectId" = "project"."Id"
-        AND r."name" = '${DISTRICT_OFFICER_ROLE_NAME}'
-        AND up."isActive" = true
-    )
-  `;
-  const districtOfficerNotAssignedExistsSql = `
-    NOT EXISTS (
-      SELECT 1
-      FROM "userProjects" up
-      INNER JOIN "users" u ON u."Id" = up."userId"
-      INNER JOIN "roles" r ON r."Id" = u."roleId"
-      INNER JOIN "projectUnitDetails" pud ON up."projectId" = pud."Id"
-      WHERE pud."projectId" = "project"."Id"
-        AND r."name" = '${DISTRICT_OFFICER_ROLE_NAME}'
-        AND up."isActive" = true
-    )
-  `;
+  let projectListWhere =
+    projectListConditions.length === 0
+      ? {}
+      : projectListConditions.length === 1
+        ? projectListConditions[0]
+        : { [Op.and]: projectListConditions };
 
-  applyOfficerAssignmentFilter(
-    projectAndConditions,
-    fieldOfficerAssigned,
-    fieldOfficerAssignedExistsSql,
-    fieldOfficerNotAssignedExistsSql
-  );
-  applyOfficerAssignmentFilter(
-    projectAndConditions,
-    stateOfficerAssigned,
-    stateOfficerAssignedExistsSql,
-    stateOfficerNotAssignedExistsSql
-  );
-  applyOfficerAssignmentFilter(
-    projectAndConditions,
-    districtOfficerAssigned,
-    districtOfficerAssignedExistsSql,
-    districtOfficerNotAssignedExistsSql
-  );
-
-  const projectListWhere = { ...projectWhere };
   if (shouldOnlyIncludeGeoTagEligibleProjects) {
     const geoEligibleProjectWhere = buildGeoTagEligibleProjectWhere();
     if (projectListWhere[Op.and]) {
       projectListWhere[Op.and].push(geoEligibleProjectWhere);
+    } else if (Object.keys(projectListWhere).length > 0) {
+      projectListWhere = { [Op.and]: [projectListWhere, geoEligibleProjectWhere] };
     } else {
-      projectListWhere[Op.and] = [geoEligibleProjectWhere];
+      projectListWhere = geoEligibleProjectWhere;
     }
   }
 
-  const hasFinancialFilters =
-    shouldOnlyIncludeEligible ||
-    (amount && !isNaN(parseFloat(amount))) ||
-    resolvedMinCost != null ||
-    resolvedMaxCost != null ||
-    resolvedCentralUcPending !== null ||
-    resolvedStateUcPending !== null;
+  const financialDetailsWhere =
+    financialDetailsConditions.length === 0
+      ? undefined
+      : financialDetailsConditions.length === 1
+        ? financialDetailsConditions[0]
+        : { [Op.and]: financialDetailsConditions };
+
+  const hasFinancialFilters = financialDetailsConditions.length > 0;
   const requiresFinancialDetailsJoin = hasFinancialFilters;
 
   const unitsListByRoleSortKeys = ["updatedAt", "titleOrProjectName", "unitCost", "unitCode"];
@@ -2655,6 +2574,7 @@ const getUnitsListByRole = async (
         as: "financialDetails",
         attributes: [],
         required: requiresFinancialDetailsJoin,
+        where: financialDetailsWhere,
       },
     ],
   };
@@ -2665,9 +2585,6 @@ const getUnitsListByRole = async (
       { [Op.or]: [{ droppedUnit: null }, { droppedUnit: 0 }] },
     ],
   };
-  if (projectAndConditions.length > 0) {
-    unitWhere[Op.and].push(...projectAndConditions);
-  }
   if (resolvedMinUnitCost != null) {
     unitWhere[Op.and].push({ unitCost: { [Op.gte]: resolvedMinUnitCost } });
   }
@@ -2803,9 +2720,6 @@ const markUnmarkForGeotagging = async (payload = {}, actorId = null) => {
     districtId = null,
     billDate = null,
     amount = null,
-    fieldOfficerAssigned = null,
-    stateOfficerAssigned = null,
-    districtOfficerAssigned = null,
     onlyIncludeGeoTagEligibleProjects = "false",
     sectorId = null,
     projectId = null,
@@ -2845,9 +2759,6 @@ const markUnmarkForGeotagging = async (payload = {}, actorId = null) => {
       billDate,
       amount,
       "true",
-      fieldOfficerAssigned,
-      stateOfficerAssigned,
-      districtOfficerAssigned,
       "true",
       actorId,
       onlyIncludeGeoTagEligibleProjects,

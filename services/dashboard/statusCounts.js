@@ -191,7 +191,7 @@ const aggregateGeotaggedBreakdown = async (projects, allEntities, isDistrict = f
       percentageGeoTagged: overallPercentageGeoTagged,
       percentageNonGeoTagged: overallPercentageNonGeoTagged,
       totalFieldOfficerAssignedUnits: totalFieldOfficerAssigned,
-      totalFieldOfficerNotAssigned: totalFieldOfficerNotAssigned,
+      totalFieldOfficerNotAssigned,
       percentageFieldOfficerAssigned: overallPercentageFieldOfficerAssigned,
       percentageFieldOfficerNotAssigned: overallPercentageFieldOfficerNotAssigned,
     },
@@ -325,7 +325,7 @@ const aggregateNigraniGeotaggedBreakdown = async (
       percentageGeoTagged: overallPercentageGeoTagged,
       percentageNonGeoTagged: overallPercentageNonGeoTagged,
       totalFieldOfficerAssignedUnits: totalFieldOfficerAssigned,
-      totalFieldOfficerNotAssigned: totalFieldOfficerNotAssigned,
+      totalFieldOfficerNotAssigned,
       percentageFieldOfficerAssigned: overallPercentageFieldOfficerAssigned,
       percentageFieldOfficerNotAssigned: overallPercentageFieldOfficerNotAssigned,
     },
@@ -1594,7 +1594,10 @@ const getPmjvkLegacyYearwiseUcStatus = async (filters = {}) => {
     overall.msdpPendingUcCr = null;
   }
 
-  return { overall, yearWise };
+  return {
+    overall,
+    yearWise,
+  };
 };
 
 const getNigraniLegacyYearwiseUcStatus = async (filters = {}) => {
@@ -1732,7 +1735,10 @@ const getNigraniLegacyYearwiseUcStatus = async (filters = {}) => {
     ? Number(((overall.totalCentralUcReceived / overall.totalCentralSupport) * 100).toFixed(2))
     : 0;
 
-  return { overall, yearWise };
+  return {
+    overall,
+    yearWise,
+  };
 };
 
 const getPmjvkLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {

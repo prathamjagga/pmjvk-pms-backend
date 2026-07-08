@@ -690,9 +690,9 @@ const getProjectsByStatus = async (userId, query, protocol, host) => {
   if (statusValue === "proposal") {
     projectWhere.isProposal = true;
   } else if (statusValue === "functional") {
-    projectWhere.isFunctional = 1;
+    userProjectWhere.isFunctional = 1;
   } else if (statusValue === "not functional") {
-    projectWhere.isFunctional = 0;
+    userProjectWhere.isFunctional = 0;
   } else {
     userProjectWhere.status = status;
   }
@@ -1227,7 +1227,7 @@ const updateProposalLatLng = async (body, res) => {
 
   const project = await db.projectUnitDetails.findOne({ where: { Id: projectId } });
   if (!project) return resErrorOccured(res, { message: "Project not found" });
-
+ 
   await project.update({ lat, lng });
   await invalidateProjectCaches();
 
@@ -1237,13 +1237,39 @@ const updateProposalLatLng = async (body, res) => {
 const updateFunctionality = async (body, res) => {
   const { projectId, isFunctional } = body;
 
-  if (!projectId) return resErrorOccured(res, { message: "Project ID is required" });
-  if (!isFunctional) return resErrorOccured(res, { message: "Functionality is required" });
+  if (!projectId) {
+    return resErrorOccured(res, { message: "Project ID is required" });
+  }
 
-  const project = await db.projectUnitDetails.findOne({ where: { Id: projectId } });
-  if (!project) return resErrorOccured(res, { message: "Project not found" });
+  if (typeof isFunctional !== "boolean") {
+    return resErrorOccured(res, {
+      message: "Functionality is required",
+    });
+  }
 
-  await project.update({ lat, lng });
+  const project = await db.projectUnitDetails.findOne({
+    where: { Id: projectId },
+  });
+
+  if (!project) {
+    return resErrorOccured(res, { message: "Project not found" });
+  }
+
+  const updateData = {
+    noOfUnitsFunctional: isFunctional ? true : false,
+    noOfUnitsCompletedNotFunctional: isFunctional ? false : true,
+  };
+
+  await Promise.all([
+    project.update(updateData),
+    db.userProjects.update(
+      { isFunctional },
+      {
+        where: { projectId },
+      }
+    ),
+  ]);
+
   await invalidateProjectCaches();
 
   return { success: true };

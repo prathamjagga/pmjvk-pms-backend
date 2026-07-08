@@ -669,6 +669,44 @@ const ELIGIBLE_GEO_TAGGED_UNIT_WHERE = {
   ],
 };
 
+const GEO_TAG_INELIGIBLE_PMJVK_PQ_PROJECT_TYPE =
+  "Non Civil works- Bicycle/ furniture/ Equipment/ Training";
+const GEO_TAG_INELIGIBLE_MSDP_PQ_PROJECT_TYPES = [
+  GEO_TAG_INELIGIBLE_PMJVK_PQ_PROJECT_TYPE,
+  "HandPump",
+  "IAY",
+  "AWC",
+  "Drinking Water",
+  "Sanitation Projects",
+  "SMART Classroom/ Computer Lab/ Teaching Aid in school",
+];
+
+const buildGeoTagEligibleProjectWhere = () => ({
+  [Op.or]: [
+    {
+      [Op.and]: [
+        { isPmjvk: 1 },
+        {
+          "$pqProjectType.name$": {
+            [Op.ne]: GEO_TAG_INELIGIBLE_PMJVK_PQ_PROJECT_TYPE,
+          },
+        },
+      ],
+    },
+    {
+      [Op.and]: [
+        { isPmjvk: 0 },
+        { unit_cost: { [Op.gte]: 20 } },
+        {
+          "$pqProjectType.name$": {
+            [Op.notIn]: GEO_TAG_INELIGIBLE_MSDP_PQ_PROJECT_TYPES,
+          },
+        },
+      ],
+    },
+  ],
+});
+
 const GEO_TAG_ELIGIBLE_UNIT_EXISTS_SQL = `
  EXISTS (
   SELECT 1
@@ -2423,42 +2461,6 @@ const getUnitsListByRole = async (
     `)
   );
 
-  if (shouldOnlyIncludeGeoTagEligibleProjects) {
-    projectAndConditions.push(
-      db.sequelize.literal(`
-        EXISTS (
-          SELECT 1
-          FROM "projectUnitDetails" pud
-          LEFT JOIN "pqProjectTypes" ppt
-            ON ppt."Id" = "project"."pqProjectTypeId"
-          WHERE pud."projectId" = "project"."Id"
-            AND (pud."droppedUnit" IS NULL OR pud."droppedUnit" = 0)
-            AND (pud."isDeleted" IS NULL OR pud."isDeleted" = 0)
-            AND (
-              (
-                "project"."isPmjvk" = 1
-                AND ppt."name" <> 'Non Civil works- Bicycle/ furniture/ Equipment/ Training'
-              )
-              OR
-              (
-                "project"."isPmjvk" = 0
-                AND COALESCE(pud."unitCost", 0) >= 20
-                AND ppt."name" NOT IN (
-                  'Non Civil works- Bicycle/ furniture/ Equipment/ Training',
-                  'HandPump',
-                  'IAY',
-                  'AWC',
-                  'Drinking Water',
-                  'Sanitation Projects',
-                  'SMART Classroom/ Computer Lab/ Teaching Aid in school'
-                )
-              )
-            )
-        )
-      `)
-    );
-  }
-
   const fieldOfficerAssignedExistsSql = `
     EXISTS (
       SELECT 1
@@ -2552,6 +2554,14 @@ const getUnitsListByRole = async (
   );
 
   const projectListWhere = { ...projectWhere };
+  if (shouldOnlyIncludeGeoTagEligibleProjects) {
+    const geoEligibleProjectWhere = buildGeoTagEligibleProjectWhere();
+    if (projectListWhere[Op.and]) {
+      projectListWhere[Op.and].push(geoEligibleProjectWhere);
+    } else {
+      projectListWhere[Op.and] = [geoEligibleProjectWhere];
+    }
+  }
 
   const hasFinancialFilters =
     shouldOnlyIncludeEligible ||
@@ -2639,21 +2649,6 @@ const getUnitsListByRole = async (
         as: "pqProjectType",
         attributes: ["name"],
         required: false,
-        where: shouldOnlyIncludeGeoTagEligibleProjects
-          ? {
-              name: {
-                [Op.notIn]: [
-                  "Non Civil works- Bicycle/ furniture/ Equipment/ Training",
-                  "HandPump",
-                  "IAY",
-                  "AWC",
-                  "Drinking Water",
-                  "Sanitation Projects",
-                  "SMART Classroom/ Computer Lab/ Teaching Aid in school",
-                ],
-              },
-            }
-          : undefined,
       },
       {
         model: db.projectFinancialDetails,
@@ -2706,6 +2701,7 @@ const getUnitsListByRole = async (
       include: [projectInclude],
       order: listOrder,
       distinct: true,
+      subQuery: false,
       raw: true,
     };
     if (shouldFetchAllMatchingIds) {
@@ -2766,6 +2762,7 @@ const getUnitsListByRole = async (
     limit: limitNum,
     offset,
     distinct: true,
+    subQuery: false,
   });
 
   const result = {

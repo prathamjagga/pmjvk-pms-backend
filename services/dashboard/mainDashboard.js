@@ -6,6 +6,9 @@ const { getPmjvkBaseStatsData, getNigraniBaseStatsData, getNigraniGeoCounts, get
 const { getApprovedRefStatusInclude, hasFilterValue } = require("./filterUtils");
 const { getNigraniDashboardMeta } = require("../nigraniGeotagSyncService");
 
+// Unit counts must be whole numbers; legacy drop proportional split can leave tiny float tails.
+const roundUnits = (value) => Math.round(Number(value) || 0);
+
 const isUnfilteredGrandTotalView = (filters = {}) =>
   !hasFilterValue(filters.stateId) &&
   !hasFilterValue(filters.districtId) &&
@@ -509,13 +512,13 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
   const state_share_utilization_percentage = totalStateSupport > 0 ? (totalStateUcReceived / totalStateSupport) * 100 : 0;
 
   return {
-    totalProjects,
-    totalUnits,
-    totalGeoTaggedUnits,
-    totalNonGeoTaggedUnits,
-    totalDroppedUnits,
-    infraUnits,
-    nonInfraUnits,
+    totalProjects: roundUnits(totalProjects),
+    totalUnits: roundUnits(totalUnits),
+    totalGeoTaggedUnits: roundUnits(totalGeoTaggedUnits),
+    totalNonGeoTaggedUnits: roundUnits(totalNonGeoTaggedUnits),
+    totalDroppedUnits: roundUnits(totalDroppedUnits),
+    infraUnits: roundUnits(infraUnits),
+    nonInfraUnits: roundUnits(nonInfraUnits),
     totalProjectCostSum,
     totalInfraProjectCostSum,
     totalNonInfraProjectCostSum,
@@ -545,13 +548,13 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
     central_share_utilization_percentage,
     state_share_utilization_percentage,
     statusCounts: {
-      totalProjects: totalUnits,
-      totalGeoTaggedUnits,
-      totalNonGeoTaggedUnits,
-      Completed: !filters.status || filters.status === 'Completed' ? completed : 0,
-      WIP: !filters.status || filters.status === 'WIP' ? wip : 0,
-      "Not Started": !filters.status || filters.status === 'Not Started' ? notStarted : 0,
-      TBD: !filters.status || filters.status === 'TBD' ? tbd : 0,
+      totalProjects: roundUnits(totalUnits),
+      totalGeoTaggedUnits: roundUnits(totalGeoTaggedUnits),
+      totalNonGeoTaggedUnits: roundUnits(totalNonGeoTaggedUnits),
+      Completed: roundUnits(!filters.status || filters.status === 'Completed' ? completed : 0),
+      WIP: roundUnits(!filters.status || filters.status === 'WIP' ? wip : 0),
+      "Not Started": roundUnits(!filters.status || filters.status === 'Not Started' ? notStarted : 0),
+      TBD: roundUnits(!filters.status || filters.status === 'TBD' ? tbd : 0),
       Overdue: 0,
     },
   };

@@ -3,6 +3,43 @@
 const db = require("../../models");
 const { buildPmjvkOrmFilters, getApprovedRefStatusInclude, buildNigraniGeotaggedUnitSql, buildNigraniNonGeotaggedUnitSql, buildUnitDetailsInclude, buildPmjvkProjectExclusionHaving, buildNigraniProjectExclusionHaving } = require("./filterUtils");
 
+const toInt = (value) => Math.round(Number(value) || 0);
+
+// Distribute legacy drop as whole units across projects (no fractional droppedUnits).
+const distributeLegacyDrop = (groupProjects, legacyDrop) => {
+  const targetDrop = toInt(legacyDrop);
+  const totalNUnits = groupProjects.reduce((sum, p) => sum + toInt(p.nUnits), 0);
+
+  if (totalNUnits <= 0 || targetDrop <= 0) {
+    for (const p of groupProjects) {
+      p.droppedUnits = 0;
+      p.droppedUnitsNumber = 0;
+    }
+    return;
+  }
+
+  const shares = groupProjects.map((p) => {
+    const nUnits = toInt(p.nUnits);
+    const exact = targetDrop * (nUnits / totalNUnits);
+    const floor = Math.floor(exact);
+    return { p, nUnits, floor, remainder: exact - floor };
+  });
+
+  let remaining = targetDrop - shares.reduce((sum, row) => sum + row.floor, 0);
+  shares.sort((a, b) => b.remainder - a.remainder || b.nUnits - a.nUnits);
+
+  for (let i = 0; i < shares.length && remaining > 0; i++) {
+    shares[i].floor += 1;
+    remaining -= 1;
+  }
+
+  for (const { p, nUnits, floor } of shares) {
+    const dropped = Math.min(nUnits, floor);
+    p.droppedUnits = dropped;
+    p.droppedUnitsNumber = dropped;
+  }
+};
+
 const getPmjvkBaseStatsData = async (filters = {}, options = {}) => {
   const projectWhere = await buildPmjvkOrmFilters(filters);
 
@@ -179,38 +216,60 @@ const getPmjvkBaseStatsData = async (filters = {}, options = {}) => {
     const isCentral = p.organization && !["state", "State", "STATE"].includes(p.organization.trim());
     if (isCentral) {
       const keyOY = `${p.organization.trim()}_${p.yearApproval}`;
-      orgYearNUnits[keyOY] = (orgYearNUnits[keyOY] || 0) + parseFloat(p.nUnits || 0);
+      orgYearNUnits[keyOY] = (orgYearNUnits[keyOY] || 0) + toInt(p.nUnits);
     } else {
       const keySY = `${p.stateId}_${p.yearApproval}`;
-      stateYearNUnits[keySY] = (stateYearNUnits[keySY] || 0) + parseFloat(p.nUnits || 0);
+      stateYearNUnits[keySY] = (stateYearNUnits[keySY] || 0) + toInt(p.nUnits);
     }
   }
 
+  const centralGroups = {};
+  const stateGroups = {};
+  const noLegacyDropProjects = [];
+
   for (const p of projects) {
     const isCentral = p.organization && !["state", "State", "STATE"].includes(p.organization.trim());
-    const keySY = `${p.stateId}_${p.yearApproval}`;
-    const keyOY = isCentral ? `${p.organization.trim()}_${p.yearApproval}` : null;
-
-    let droppedUnits = parseFloat(p.droppedUnits || 0);
-
-    if (keyOY && legacyCentralDrop[keyOY] !== undefined) {
-      const totalNUnits = orgYearNUnits[keyOY] || 0;
-      const legacyDrop = legacyCentralDrop[keyOY] || 0;
-      droppedUnits = totalNUnits > 0 ? legacyDrop * (parseFloat(p.nUnits || 0) / totalNUnits) : 0;
-    } else if (!isCentral && legacyStateDrop[keySY] !== undefined) {
-      const totalNUnits = stateYearNUnits[keySY] || 0;
-      const legacyDrop = legacyStateDrop[keySY] || 0;
-      droppedUnits = totalNUnits > 0 ? legacyDrop * (parseFloat(p.nUnits || 0) / totalNUnits) : 0;
+    if (isCentral) {
+      const keyOY = `${p.organization.trim()}_${p.yearApproval}`;
+      if (legacyCentralDrop[keyOY] !== undefined) {
+        if (!centralGroups[keyOY]) centralGroups[keyOY] = [];
+        centralGroups[keyOY].push(p);
+      } else {
+        noLegacyDropProjects.push(p);
+      }
+      continue;
     }
 
-    droppedUnits = Math.min(parseFloat(p.nUnits || 0), droppedUnits);
+    const keySY = `${p.stateId}_${p.yearApproval}`;
+    if (legacyStateDrop[keySY] !== undefined) {
+      if (!stateGroups[keySY]) stateGroups[keySY] = [];
+      stateGroups[keySY].push(p);
+    } else {
+      noLegacyDropProjects.push(p);
+    }
+  }
 
-    p.droppedUnits = droppedUnits;
-    p.droppedUnitsNumber = droppedUnits;
+  for (const [key, group] of Object.entries(centralGroups)) {
+    distributeLegacyDrop(group, legacyCentralDrop[key]);
+  }
+  for (const [key, group] of Object.entries(stateGroups)) {
+    distributeLegacyDrop(group, legacyStateDrop[key]);
+  }
+  for (const p of noLegacyDropProjects) {
+    const dropped = Math.min(toInt(p.nUnits), toInt(p.droppedUnits));
+    p.droppedUnits = dropped;
+    p.droppedUnitsNumber = dropped;
+  }
 
-    // Adjust non-geotagged units to maintain totals consistency
-    const geotag = parseFloat(p.geotaggedUnits || 0);
-    p.nonGeotaggedUnits = Math.max(0, parseFloat(p.nUnits || 0) - droppedUnits - geotag);
+  for (const p of projects) {
+    const geotag = toInt(p.geotaggedUnits);
+    p.geotaggedUnits = geotag;
+    p.nonGeotaggedUnits = Math.max(0, toInt(p.nUnits) - p.droppedUnits - geotag);
+    p.fieldOfficerAssigned = toInt(p.fieldOfficerAssigned);
+    p.unitsCompleted = toInt(p.unitsCompleted);
+    p.wipUnits = toInt(p.wipUnits);
+    p.notStartedUnits = toInt(p.notStartedUnits);
+    p.tbdUnits = toInt(p.tbdUnits);
   }
 
   return projects;

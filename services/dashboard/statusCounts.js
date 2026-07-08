@@ -6,114 +6,6 @@ const { getPmjvkBaseStatsData, getNigraniBaseStatsData, getNigraniGeoCounts, get
 const { hasFilterValue, nigraniGeotaggedUnitWhere } = require("./filterUtils");
 const { getNigraniDashboardMeta } = require("../nigraniGeotagSyncService");
 
-const roundUnits = (value) => Math.round(Number(value) || 0);
-
-const UNIT_COUNT_KEYS = new Set([
-  "totalProjects", "totalUnits", "totalGeoTaggedUnits", "totalNonGeoTaggedUnits",
-  "totalDroppedUnits", "infraUnits", "nonInfraUnits", "completedProjects",
-  "wipProjects", "notStartedProjects", "overdueProjects", "tbdProjects",
-  "Completed", "WIP", "Not Started", "TBD", "Overdue",
-  "sanctioned", "dropped", "net", "completed", "wip", "notStarted", "tbd",
-  "geoTagged", "nonGeoTagged", "total", "fieldOfficerAssigned", "fieldOfficerNotAssigned",
-  "totalEligibleForGeotagging", "totalFieldOfficerAssignedUnits", "totalUnitsCompleted", "totalEffectiveUnits",
-]);
-
-const roundUnitFields = (obj, extraKeys = []) => {
-  if (!obj || typeof obj !== "object") return obj;
-  const result = { ...obj };
-  for (const key of Object.keys(result)) {
-    if (UNIT_COUNT_KEYS.has(key) || extraKeys.includes(key)) {
-      result[key] = roundUnits(result[key]);
-    }
-  }
-  return result;
-};
-
-const finalizeGeotaggedRow = (row) => {
-  const total = roundUnits(row.total);
-  const geoTagged = roundUnits(row.geoTagged);
-  const nonGeoTagged = Math.max(0, total - geoTagged);
-  const fieldOfficerAssigned = roundUnits(row.fieldOfficerAssigned);
-  const fieldOfficerNotAssigned = Math.max(0, total - fieldOfficerAssigned);
-
-  return {
-    ...row,
-    total,
-    geoTagged,
-    nonGeoTagged,
-    fieldOfficerAssigned,
-    fieldOfficerNotAssigned,
-    percentageGeoTagged: total > 0 ? Number(((geoTagged / total) * 100).toFixed(2)) : 0,
-    percentageNonGeoTagged: total > 0 ? Number(((nonGeoTagged / total) * 100).toFixed(2)) : 0,
-    percentageFieldOfficerAssigned: total > 0 ? Number(((fieldOfficerAssigned / total) * 100).toFixed(2)) : 0,
-    percentageFieldOfficerNotAssigned: total > 0 ? Number(((fieldOfficerNotAssigned / total) * 100).toFixed(2)) : 0,
-  };
-};
-
-const buildGeotaggedOverall = (rows) => {
-  const totalGeoTaggedUnits = rows.reduce((sum, row) => sum + row.geoTagged, 0);
-  const totalNonGeoTaggedUnits = rows.reduce((sum, row) => sum + row.nonGeoTagged, 0);
-  const totalUnits = rows.reduce((sum, row) => sum + row.total, 0);
-  const totalFieldOfficerAssignedUnits = rows.reduce((sum, row) => sum + row.fieldOfficerAssigned, 0);
-  const totalFieldOfficerNotAssigned = rows.reduce((sum, row) => sum + row.fieldOfficerNotAssigned, 0);
-
-  return {
-    totalGeoTaggedUnits,
-    totalNonGeoTaggedUnits,
-    totalUnits,
-    totalEligibleForGeotagging: totalUnits,
-    percentageGeoTagged: totalUnits > 0 ? Number(((totalGeoTaggedUnits / totalUnits) * 100).toFixed(2)) : 0,
-    percentageNonGeoTagged: totalUnits > 0 ? Number(((totalNonGeoTaggedUnits / totalUnits) * 100).toFixed(2)) : 0,
-    totalFieldOfficerAssignedUnits,
-    totalFieldOfficerNotAssigned,
-    percentageFieldOfficerAssigned: totalUnits > 0 ? Number(((totalFieldOfficerAssignedUnits / totalUnits) * 100).toFixed(2)) : 0,
-    percentageFieldOfficerNotAssigned: totalUnits > 0 ? Number(((totalFieldOfficerNotAssigned / totalUnits) * 100).toFixed(2)) : 0,
-  };
-};
-
-const roundBreakdownPayload = (payload, listKey) => {
-  if (!payload) return payload;
-  const rows = (payload[listKey] || []).map(finalizeGeotaggedRow);
-  return {
-    ...payload,
-    overall: buildGeotaggedOverall(rows),
-    [listKey]: rows,
-  };
-};
-
-const roundGroupedStatusPayload = (payload, listKey) => {
-  if (!payload) return payload;
-  const rows = (payload[listKey] || []).map((row) => roundUnitFields(row));
-  const overall = roundUnitFields(
-    rows.reduce(
-      (acc, row) => {
-        for (const key of UNIT_COUNT_KEYS) {
-          if (row[key] != null) {
-            acc[key] = (acc[key] || 0) + row[key];
-          }
-        }
-        return acc;
-      },
-      { ...(payload.overall || {}) }
-    )
-  );
-
-  if (payload.overall) {
-    for (const [key, value] of Object.entries(payload.overall)) {
-      if (!UNIT_COUNT_KEYS.has(key) && overall[key] == null) {
-        overall[key] = value;
-      }
-    }
-  }
-
-  return {
-    ...payload,
-    overall,
-    [listKey]: rows,
-  };
-};
-
-
 const isUnfilteredNigraniView = (filters = {}) =>
   !hasFilterValue(filters.stateId) &&
   !hasFilterValue(filters.districtId) &&
@@ -133,17 +25,17 @@ const applyNigraniSourceMetaToOverall = (overall, filters = {}) => {
   const totalNonGeoTaggedUnits = Math.max(0, totalUnits - totalGeoTaggedUnits);
   return {
     ...overall,
-    totalGeoTaggedUnits: roundUnits(totalGeoTaggedUnits),
-    totalNonGeoTaggedUnits: roundUnits(totalNonGeoTaggedUnits),
-    totalUnits: roundUnits(totalUnits),
-    totalEligibleForGeotagging: roundUnits(totalUnits),
+    totalGeoTaggedUnits,
+    totalNonGeoTaggedUnits,
+    totalUnits,
+    totalEligibleForGeotagging: totalUnits,
     percentageGeoTagged:
-      roundUnits(totalUnits) > 0
-        ? Number(((roundUnits(totalGeoTaggedUnits) / roundUnits(totalUnits)) * 100).toFixed(2))
+      totalUnits > 0
+        ? Number(((totalGeoTaggedUnits / totalUnits) * 100).toFixed(2))
         : 0,
     percentageNonGeoTagged:
-      roundUnits(totalUnits) > 0
-        ? Number(((roundUnits(totalNonGeoTaggedUnits) / roundUnits(totalUnits)) * 100).toFixed(2))
+      totalUnits > 0
+        ? Number(((totalNonGeoTaggedUnits / totalUnits) * 100).toFixed(2))
         : 0,
   };
 };
@@ -233,12 +125,24 @@ const aggregateGeotaggedBreakdown = async (projects, allEntities, isDistrict = f
       acc.fieldOfficerAssigned += Math.min(fieldOfficerAssigned, Math.max(total, 0));
   }
 
+  let totalGeoTagged = 0;
+  let totalNonGeoTagged = 0;
+  let totalFieldOfficerAssigned = 0;
+
   const mappedList = Array.from(entityMap.values()).map((entity) => {
     const geoTagged = entity.geoTagged;
     const total = entity.total;
     const nonGeoTagged = Math.max(0, total - geoTagged);
+    const percentageGeoTagged = total > 0 ? Number(((geoTagged / total) * 100).toFixed(2)) : 0;
+    const percentageNonGeoTagged = total > 0 ? Number(((nonGeoTagged / total) * 100).toFixed(2)) : 0;
     const fieldOfficerAssigned = entity.fieldOfficerAssigned;
     const fieldOfficerNotAssigned = Math.max(0, total - fieldOfficerAssigned);
+    const percentageFieldOfficerAssigned = total > 0 ? Number(((fieldOfficerAssigned / total) * 100).toFixed(2)) : 0;
+    const percentageFieldOfficerNotAssigned = total > 0 ? Number(((fieldOfficerNotAssigned / total) * 100).toFixed(2)) : 0;
+
+    totalGeoTagged += geoTagged;
+    totalNonGeoTagged += nonGeoTagged;
+    totalFieldOfficerAssigned += fieldOfficerAssigned;
 
     const baseObj = {
       geoTagged,
@@ -246,10 +150,10 @@ const aggregateGeotaggedBreakdown = async (projects, allEntities, isDistrict = f
       fieldOfficerAssigned,
       fieldOfficerNotAssigned,
       total,
-      percentageGeoTagged: 0,
-      percentageNonGeoTagged: 0,
-      percentageFieldOfficerAssigned: 0,
-      percentageFieldOfficerNotAssigned: 0,
+      percentageGeoTagged,
+      percentageNonGeoTagged,
+      percentageFieldOfficerAssigned,
+      percentageFieldOfficerNotAssigned,
     };
 
     if (isDistrict) {
@@ -271,8 +175,28 @@ const aggregateGeotaggedBreakdown = async (projects, allEntities, isDistrict = f
     return b.geoTagged - a.geoTagged;
   });
 
-  const listKey = isDistrict ? "districtWise" : "stateWise";
-  return roundBreakdownPayload({ [listKey]: mappedList }, listKey);
+  const overallTotal = totalGeoTagged + totalNonGeoTagged;
+  const overallPercentageGeoTagged = overallTotal > 0 ? Number(((totalGeoTagged / overallTotal) * 100).toFixed(2)) : 0;
+  const overallPercentageNonGeoTagged = overallTotal > 0 ? Number(((totalNonGeoTagged / overallTotal) * 100).toFixed(2)) : 0;
+  const totalFieldOfficerNotAssigned = Math.max(0, overallTotal - totalFieldOfficerAssigned);
+  const overallPercentageFieldOfficerAssigned = overallTotal > 0 ? Number(((totalFieldOfficerAssigned / overallTotal) * 100).toFixed(2)) : 0;
+  const overallPercentageFieldOfficerNotAssigned = overallTotal > 0 ? Number(((totalFieldOfficerNotAssigned / overallTotal) * 100).toFixed(2)) : 0;
+
+  return {
+    overall: {
+      totalGeoTaggedUnits: totalGeoTagged,
+      totalNonGeoTaggedUnits: totalNonGeoTagged,
+      totalUnits: overallTotal,
+      totalEligibleForGeotagging: overallTotal,
+      percentageGeoTagged: overallPercentageGeoTagged,
+      percentageNonGeoTagged: overallPercentageNonGeoTagged,
+      totalFieldOfficerAssignedUnits: totalFieldOfficerAssigned,
+      totalFieldOfficerNotAssigned,
+      percentageFieldOfficerAssigned: overallPercentageFieldOfficerAssigned,
+      percentageFieldOfficerNotAssigned: overallPercentageFieldOfficerNotAssigned,
+    },
+    [isDistrict ? "districtWise" : "stateWise"]: mappedList,
+  };
 };
 
 const aggregateNigraniGeotaggedBreakdown = async (
@@ -382,32 +306,31 @@ const aggregateNigraniGeotaggedBreakdown = async (
   // Overall geo = true unfiltered Nigrani count (matches source); non-geo stays the
   // eligible-scoped non-geo, and total = geo + non-geo so the card is internally
   // consistent and the total reflects geo units from ineligible projects too.
-  const listKey = isDistrict ? "districtWise" : "stateWise";
-  const payload = roundBreakdownPayload({ [listKey]: mappedList }, listKey);
   if (geoOverrideById && geoOverrideOverall != null) {
-    const totalNonGeoTaggedUnits = payload.overall.totalNonGeoTaggedUnits;
-    const totalUnits = roundUnits(geoOverrideOverall) + totalNonGeoTaggedUnits;
-    payload.overall.totalGeoTaggedUnits = roundUnits(geoOverrideOverall);
-    payload.overall.totalUnits = totalUnits;
-    payload.overall.totalEligibleForGeotagging = totalUnits;
-    payload.overall.percentageGeoTagged = totalUnits > 0
-      ? Number(((payload.overall.totalGeoTaggedUnits / totalUnits) * 100).toFixed(2))
-      : 0;
-    payload.overall.percentageNonGeoTagged = totalUnits > 0
-      ? Number(((totalNonGeoTaggedUnits / totalUnits) * 100).toFixed(2))
-      : 0;
-    payload.overall.totalFieldOfficerNotAssigned = Math.max(
-      0,
-      totalUnits - payload.overall.totalFieldOfficerAssignedUnits
-    );
-    payload.overall.percentageFieldOfficerAssigned = totalUnits > 0
-      ? Number(((payload.overall.totalFieldOfficerAssignedUnits / totalUnits) * 100).toFixed(2))
-      : 0;
-    payload.overall.percentageFieldOfficerNotAssigned = totalUnits > 0
-      ? Number(((payload.overall.totalFieldOfficerNotAssigned / totalUnits) * 100).toFixed(2))
-      : 0;
+    totalGeoTagged = geoOverrideOverall;
   }
-  return payload;
+  const overallTotal = totalGeoTagged + totalNonGeoTagged;
+  const overallPercentageGeoTagged = overallTotal > 0 ? Number(((totalGeoTagged / overallTotal) * 100).toFixed(2)) : 0;
+  const overallPercentageNonGeoTagged = overallTotal > 0 ? Number(((totalNonGeoTagged / overallTotal) * 100).toFixed(2)) : 0;
+  const totalFieldOfficerNotAssigned = Math.max(0, overallTotal - totalFieldOfficerAssigned);
+  const overallPercentageFieldOfficerAssigned = overallTotal > 0 ? Number(((totalFieldOfficerAssigned / overallTotal) * 100).toFixed(2)) : 0;
+  const overallPercentageFieldOfficerNotAssigned = overallTotal > 0 ? Number(((totalFieldOfficerNotAssigned / overallTotal) * 100).toFixed(2)) : 0;
+
+  return {
+    overall: {
+      totalGeoTaggedUnits: totalGeoTagged,
+      totalNonGeoTaggedUnits: totalNonGeoTagged,
+      totalUnits: overallTotal,
+      totalEligibleForGeotagging: overallTotal,
+      percentageGeoTagged: overallPercentageGeoTagged,
+      percentageNonGeoTagged: overallPercentageNonGeoTagged,
+      totalFieldOfficerAssignedUnits: totalFieldOfficerAssigned,
+      totalFieldOfficerNotAssigned,
+      percentageFieldOfficerAssigned: overallPercentageFieldOfficerAssigned,
+      percentageFieldOfficerNotAssigned: overallPercentageFieldOfficerNotAssigned,
+    },
+    [isDistrict ? "districtWise" : "stateWise"]: mappedList,
+  };
 };
 
 /* ─────────────────────────────────────────────
@@ -518,7 +441,7 @@ const getPmjvkLegacyDashboardSectorWise = async (filters = {}) => {
     const physicalProgressPercent = acc.totalEffectiveUnits > 0 ? (acc.totalUnitsCompleted / acc.totalEffectiveUnits) * 100 : 0;
     const financialProgressPercent = acc.totalCentralSupport > 0 ? (acc.totalCentralUcReceivedSum / acc.totalCentralSupport) * 100 : 0;
 
-    return roundUnitFields({
+    return {
       sectorId: acc.sectorId,
       sectorName: acc.sectorName,
       totalProjects: acc.totalProjects,
@@ -538,14 +461,14 @@ const getPmjvkLegacyDashboardSectorWise = async (filters = {}) => {
       totalCentralSupportForUnits: acc.totalCentralSupportForUnits,
       totalStateSupport: acc.totalStateSupport,
       totalStateSupportForUnits: acc.totalStateSupportForUnits,
-    });
+    };
   });
 
   const filteredProgress = sectorWiseProgress.filter(s => s.sectorId !== null);
   filteredProgress.sort((a, b) => b.totalProjectCost - a.totalProjectCost);
 
   return {
-    totalProjects: roundUnits(allProjectsCount),
+    totalProjects: allProjectsCount,
     sectorWiseProgress: filteredProgress,
   };
 };
@@ -651,7 +574,7 @@ const getNigraniLegacyDashboardSectorWise = async (filters = {}) => {
     const physicalProgressPercent = acc.totalEffectiveUnits > 0 ? (acc.totalUnitsCompleted / acc.totalEffectiveUnits) * 100 : 0;
     const financialProgressPercent = acc.totalCentralSupport > 0 ? (acc.totalCentralUcReceivedSum / acc.totalCentralSupport) * 100 : 0;
 
-    return roundUnitFields({
+    return {
       sectorId: acc.sectorId,
       sectorName: acc.sectorName,
       totalProjects: acc.totalProjects,
@@ -671,14 +594,14 @@ const getNigraniLegacyDashboardSectorWise = async (filters = {}) => {
       totalCentralSupportForUnits: acc.totalCentralSupportForUnits,
       totalStateSupport: acc.totalStateSupport,
       totalStateSupportForUnits: acc.totalStateSupportForUnits,
-    });
+    };
   });
 
   const filteredProgress = sectorWiseProgress.filter(s => s.sectorId !== null);
   filteredProgress.sort((a, b) => b.totalProjectCost - a.totalProjectCost);
 
   return {
-    totalProjects: roundUnits(allProjectsCount),
+    totalProjects: allProjectsCount,
     sectorWiseProgress: filteredProgress,
   };
 };
@@ -834,7 +757,10 @@ const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
   overall.central_share_utilization_percentage = overall.totalCentralSupport > 0 ? (overall.total_central_uc_received / overall.totalCentralSupport) * 100 : 0;
   overall.state_share_utilization_percentage = overall.totalStateSupport > 0 ? (overall.total_state_uc_received / overall.totalStateSupport) * 100 : 0;
 
-  return roundGroupedStatusPayload({ overall, stateWise }, "stateWise");
+  return {
+    overall,
+    stateWise,
+  };
 };
 
 const getNigraniLegacyStatewiseStatusCounts = async (filters = {}) => {
@@ -979,7 +905,10 @@ const getNigraniLegacyStatewiseStatusCounts = async (filters = {}) => {
   overall.central_share_utilization_percentage = overall.totalCentralSupport > 0 ? (overall.total_central_uc_received / overall.totalCentralSupport) * 100 : 0;
   overall.state_share_utilization_percentage = overall.totalStateSupport > 0 ? (overall.total_state_uc_received / overall.totalStateSupport) * 100 : 0;
 
-  return roundGroupedStatusPayload({ overall, stateWise }, "stateWise");
+  return {
+    overall,
+    stateWise,
+  };
 };
 
 const getPmjvkLegacyDistrictwiseStatusCounts = async (filters = {}) => {
@@ -1125,7 +1054,10 @@ const getPmjvkLegacyDistrictwiseStatusCounts = async (filters = {}) => {
   overall.central_share_utilization_percentage = overall.totalCentralSupport > 0 ? (overall.total_central_uc_received / overall.totalCentralSupport) * 100 : 0;
   overall.state_share_utilization_percentage = overall.totalStateSupport > 0 ? (overall.total_state_uc_received / overall.totalStateSupport) * 100 : 0;
 
-  return roundGroupedStatusPayload({ overall, districtWise }, "districtWise");
+  return {
+    overall,
+    districtWise,
+  };
 };
 
 const getNigraniLegacyDistrictwiseStatusCounts = async (filters = {}) => {
@@ -1261,7 +1193,10 @@ const getNigraniLegacyDistrictwiseStatusCounts = async (filters = {}) => {
   overall.central_share_utilization_percentage = overall.totalCentralSupport > 0 ? (overall.total_central_uc_received / overall.totalCentralSupport) * 100 : 0;
   overall.state_share_utilization_percentage = overall.totalStateSupport > 0 ? (overall.total_state_uc_received / overall.totalStateSupport) * 100 : 0;
 
-  return roundGroupedStatusPayload({ overall, districtWise }, "districtWise");
+  return {
+    overall,
+    districtWise,
+  };
 };
 
 const getPmjvkLegacyYearwiseStatusCounts = async (filters = {}) => {
@@ -1352,7 +1287,10 @@ const getPmjvkLegacyYearwiseStatusCounts = async (filters = {}) => {
     }
   );
 
-  return roundGroupedStatusPayload({ overall, yearWise }, "yearWise");
+  return {
+    overall,
+    yearWise,
+  };
 };
 
 const getNigraniLegacyYearwiseStatusCounts = async (filters = {}) => {
@@ -1432,7 +1370,10 @@ const getNigraniLegacyYearwiseStatusCounts = async (filters = {}) => {
     }
   );
 
-  return roundGroupedStatusPayload({ overall, yearWise }, "yearWise");
+  return {
+    overall,
+    yearWise,
+  };
 };
 
 const getPmjvkLegacyStatewiseGeotaggedBreakdown = async (filters = {}) => {
@@ -1653,7 +1594,10 @@ const getPmjvkLegacyYearwiseUcStatus = async (filters = {}) => {
     overall.msdpPendingUcCr = null;
   }
 
-  return roundGroupedStatusPayload({ overall, yearWise }, "yearWise");
+  return {
+    overall,
+    yearWise,
+  };
 };
 
 const getNigraniLegacyYearwiseUcStatus = async (filters = {}) => {
@@ -1791,7 +1735,10 @@ const getNigraniLegacyYearwiseUcStatus = async (filters = {}) => {
     ? Number(((overall.totalCentralUcReceived / overall.totalCentralSupport) * 100).toFixed(2))
     : 0;
 
-  return roundGroupedStatusPayload({ overall, yearWise }, "yearWise");
+  return {
+    overall,
+    yearWise,
+  };
 };
 
 const getPmjvkLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {

@@ -78,6 +78,11 @@ module.exports = (sequelize, DataTypes) => {
         allowNull: false,
         defaultValue: 0,
       },
+      isEligibleForGeotagging: {
+        type: DataTypes.INTEGER,
+        allowNull: false,
+        defaultValue: 0,
+      },
 
       // Cost and duration for the unit
       unitCost: DataTypes.DECIMAL(20, 4),

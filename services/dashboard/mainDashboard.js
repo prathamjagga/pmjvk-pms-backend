@@ -3,8 +3,17 @@
 const { Sequelize } = require("sequelize");
 const db = require("../../models");
 const { getPmjvkBaseStatsData, getNigraniBaseStatsData, getNigraniGeoCounts, getStatusAndScale } = require("./baseStats");
-const { getApprovedRefStatusInclude } = require("./filterUtils");
+const { getApprovedRefStatusInclude, hasFilterValue } = require("./filterUtils");
 const { getNigraniDashboardMeta } = require("../nigraniGeotagSyncService");
+
+const isUnfilteredGrandTotalView = (filters = {}) =>
+  !hasFilterValue(filters.stateId) &&
+  !hasFilterValue(filters.districtId) &&
+  !hasFilterValue(filters.year) &&
+  !hasFilterValue(filters.yearFrom) &&
+  !hasFilterValue(filters.yearUpTo) &&
+  !hasFilterValue(filters.status) &&
+  !hasFilterValue(filters.organization);
 
 /* ─────────────────────────────────────────────
    Internal helper: getStatusCounts

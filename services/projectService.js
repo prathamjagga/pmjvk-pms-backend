@@ -95,6 +95,23 @@ const parseBooleanQueryFilter = (value) => {
   return null;
 };
 
+const parseIdList = (value) => {
+  if (value === undefined || value === null) return [];
+  if (Array.isArray(value)) {
+    return value.map((id) => String(id).trim()).filter(Boolean);
+  }
+  if (typeof value === "string") {
+    return value
+      .split(",")
+      .map((id) => id.trim())
+      .filter(Boolean);
+  }
+  return [];
+};
+
+const isTruthyFlag = (value) =>
+  value === true || value === 1 || String(value).toLowerCase() === "true";
+
 const normalizeProjectCostFilter = (value) => {
   if (value === undefined || value === null || String(value).trim() === "") return null;
   const parsed = Number(value);
@@ -651,6 +668,44 @@ const ELIGIBLE_GEO_TAGGED_UNIT_WHERE = {
     { [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }] },
   ],
 };
+
+const GEO_TAG_INELIGIBLE_PMJVK_PQ_PROJECT_TYPE =
+  "Non Civil works- Bicycle/ furniture/ Equipment/ Training";
+const GEO_TAG_INELIGIBLE_MSDP_PQ_PROJECT_TYPES = [
+  GEO_TAG_INELIGIBLE_PMJVK_PQ_PROJECT_TYPE,
+  "HandPump",
+  "IAY",
+  "AWC",
+  "Drinking Water",
+  "Sanitation Projects",
+  "SMART Classroom/ Computer Lab/ Teaching Aid in school",
+];
+
+const buildGeoTagEligibleProjectWhere = () => ({
+  [Op.or]: [
+    {
+      [Op.and]: [
+        { isPmjvk: 1 },
+        {
+          "$pqProjectType.name$": {
+            [Op.ne]: GEO_TAG_INELIGIBLE_PMJVK_PQ_PROJECT_TYPE,
+          },
+        },
+      ],
+    },
+    {
+      [Op.and]: [
+        { isPmjvk: 0 },
+        { unit_cost: { [Op.gte]: 20 } },
+        {
+          "$pqProjectType.name$": {
+            [Op.notIn]: GEO_TAG_INELIGIBLE_MSDP_PQ_PROJECT_TYPES,
+          },
+        },
+      ],
+    },
+  ],
+});
 
 const GEO_TAG_ELIGIBLE_UNIT_EXISTS_SQL = `
  EXISTS (
@@ -1538,9 +1593,13 @@ const getProjectListByRole = async (
   approvalYear = null,
   sortKey = null,
   sortOrder = null,
+  onlySelectIds = "false",
+  fetchAllMatchingIds = "false",
   exportFlag = "false"
 ) => {
   const isExport = String(exportFlag).toLowerCase() === "true";
+  const shouldOnlySelectIds = isTruthyFlag(onlySelectIds);
+  const shouldFetchAllMatchingIds = isTruthyFlag(fetchAllMatchingIds);
   const shouldIncludeAssignments = includeProjectAssignments === "true";
   const shouldApplyRoleBasedListing = roleBasedListing === "true";
   const shouldOnlyIncludeGeoTagEligibleProjects = onlyIncludeGeoTagEligibleProjects === "true";
@@ -1557,15 +1616,15 @@ const getProjectListByRole = async (
     throw error;
   }
 
-  const cacheKey = `pms:project:listbyrole:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${billDate || ""}:${amount || ""}:${fieldOfficerAssigned ?? ""}:${stateOfficerAssigned ?? ""}:${districtOfficerAssigned ?? ""}:${includeProjectAssignments}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${sectorId || ""}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${pqProjectTypeId || ""}:${approvalYear || ""}:${sortKey || ""}:${sortOrder || ""}`;
+  const cacheKey = `pms:project:listbyrole:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${billDate || ""}:${amount || ""}:${fieldOfficerAssigned ?? ""}:${stateOfficerAssigned ?? ""}:${districtOfficerAssigned ?? ""}:${includeProjectAssignments}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${sectorId || ""}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${pqProjectTypeId || ""}:${approvalYear || ""}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}`;
   let cached = null;
   if (!isExport && bypassCache !== "true") {
     cached = await redisService.get(cacheKey);
   }
   if (cached) return cached;
-  const pageNum = Math.max(1, parseInt(page, 10) || 1);
-  const limitNum = isExport ? null : Math.max(1, parseInt(limit, 10) || 100);
-  const offset = isExport ? null : (pageNum - 1) * limitNum;
+  const pageNum = shouldFetchAllMatchingIds ? 1 : Math.max(1, parseInt(page, 10) || 1);
+  const limitNum = isExport ? null : shouldFetchAllMatchingIds ? null : Math.max(1, parseInt(limit, 10) || 100);
+  const offset = limitNum != null ? (pageNum - 1) * limitNum : null;
   const shouldOnlyIncludeEligible = onlyIncludeEligibleAmtProjects === "true";
   const searchPattern = search ? `%${search.trim()}%` : null;
 
@@ -1840,6 +1899,45 @@ const getProjectListByRole = async (
       required: false,
     },
   ];
+
+  if (shouldOnlySelectIds && !isExport) {
+    const idQuery = {
+      attributes: ["Id"],
+      where: listWhere,
+      include: listIncludes,
+      order: listOrder,
+      distinct: true,
+      raw: true,
+    };
+    if (shouldFetchAllMatchingIds) {
+      const rows = await projects.findAll(idQuery);
+      const result = {
+        data: rows.map((row) => row.Id),
+        page: 1,
+        limit: rows.length,
+        total: rows.length,
+        totalPages: rows.length > 0 ? 1 : 0,
+      };
+      if (bypassCache !== "true") {
+        await redisService.set(cacheKey, result, 600);
+      }
+      return result;
+    }
+    idQuery.limit = limitNum;
+    idQuery.offset = offset;
+    const { count, rows } = await projects.findAndCountAll(idQuery);
+    const result = {
+      data: rows.map((row) => row.Id),
+      page: pageNum,
+      limit: limitNum,
+      total: count,
+      totalPages: Math.ceil(count / limitNum),
+    };
+    if (bypassCache !== "true") {
+      await redisService.set(cacheKey, result, 600);
+    }
+    return result;
+  }
 
   const listQueryAttributes = [
     "Id",
@@ -2158,6 +2256,571 @@ if (shouldOnlyIncludeGeoTagEligibleProjects) {
   };
   await redisService.set(cacheKey, result, 600);
   return result;
+};
+
+const getUnitsListByRole = async (
+  search = "",
+  page = 1,
+  limit = 100,
+  onlyIncludeEligibleAmtProjects = "false",
+  stateName = null,
+  stateId = null,
+  districtId = null,
+  billDate = null,
+  amount = null,
+  bypassCache = "false",
+  roleBasedListing = "false",
+  actorId = null,
+  onlyIncludeGeoTagEligibleProjects = "false",
+  sectorId = null,
+  projectId = null,
+  minCost = null,
+  maxCost = null,
+  minUnitCost = null,
+  maxUnitCost = null,
+  centralUcPending = null,
+  stateUcPending = null,
+  whetherGirlsCentric = null,
+  isPmjvk = null,
+  isEligibleForGeotagging = null,
+  pqProjectTypeId = null,
+  approvalYear = null,
+  sortKey = null,
+  sortOrder = null,
+  onlySelectIds = "false",
+  fetchAllMatchingIds = "false"
+) => {
+  const shouldOnlySelectIds = isTruthyFlag(onlySelectIds);
+  const shouldFetchAllMatchingIds = isTruthyFlag(fetchAllMatchingIds);
+  const shouldApplyRoleBasedListing = roleBasedListing === "true";
+  const shouldOnlyIncludeGeoTagEligibleProjects = onlyIncludeGeoTagEligibleProjects === "true";
+  const resolvedMinCost = normalizeProjectCostFilter(minCost);
+  const resolvedMaxCost = normalizeProjectCostFilter(maxCost);
+  const resolvedMinUnitCost = normalizeProjectCostFilter(minUnitCost);
+  const resolvedMaxUnitCost = normalizeProjectCostFilter(maxUnitCost);
+  const resolvedCentralUcPending = parseBooleanQueryFilter(centralUcPending);
+  const resolvedStateUcPending = parseBooleanQueryFilter(stateUcPending);
+  const resolvedWhetherGirlsCentric = parseBooleanQueryFilter(whetherGirlsCentric);
+  const resolvedIsPmjvk = parseBooleanQueryFilter(isPmjvk);
+  const resolvedIsEligibleForGeotagging = parseBooleanQueryFilter(isEligibleForGeotagging);
+
+  if (resolvedMinCost != null && resolvedMaxCost != null && resolvedMinCost > resolvedMaxCost) {
+    const error = new Error("Invalid cost filter. minCost cannot be greater than maxCost.");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  if (resolvedMinUnitCost != null && resolvedMaxUnitCost != null && resolvedMinUnitCost > resolvedMaxUnitCost) {
+    const error = new Error("Invalid unit cost filter. minUnitCost cannot be greater than maxUnitCost.");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const cacheKey = `pms:project:unitslistbyrole:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${billDate || ""}:${amount || ""}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${sectorId || ""}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${minUnitCost ?? ""}:${maxUnitCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${isEligibleForGeotagging ?? ""}:${pqProjectTypeId || ""}:${approvalYear || ""}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}`;
+  let cached = null;
+  if (bypassCache !== "true") {
+    cached = await redisService.get(cacheKey);
+  }
+  if (cached) return cached;
+
+  const pageNum = shouldFetchAllMatchingIds ? 1 : Math.max(1, parseInt(page, 10) || 1);
+  const limitNum = shouldFetchAllMatchingIds ? null : Math.max(1, parseInt(limit, 10) || 100);
+  const offset = limitNum != null ? (pageNum - 1) * limitNum : null;
+  const shouldOnlyIncludeEligible = onlyIncludeEligibleAmtProjects === "true";
+  const searchPattern = search ? `%${search.trim()}%` : null;
+
+  const projectListConditions = [];
+  const financialDetailsConditions = [];
+
+  if (billDate) {
+    const dateParsed = new Date(billDate);
+    if (!isNaN(dateParsed.getTime())) {
+      const year = dateParsed.getFullYear();
+      if (year >= 2026) {
+        const pmjvkScheme = await db.projectSchemes.findOne({
+          where: {
+            [db.Sequelize.Op.or]: [{ name: "PMJVK" }, { label: "PMJVK" }],
+          },
+        });
+        if (pmjvkScheme) {
+          projectListConditions.push({ projectSchemeId: pmjvkScheme.Id });
+        }
+      }
+    }
+  }
+
+  if (amount && !isNaN(parseFloat(amount))) {
+    let amtNum = parseFloat(amount);
+    if (amtNum > 1000) {
+      amtNum = amtNum / 100000.0;
+    }
+    financialDetailsConditions.push(
+      db.sequelize.where(
+        db.sequelize.literal(
+          '"centralSupport" - (COALESCE("totalCentralUcReceived", 0) + COALESCE("total_billed_amount", 0))'
+        ),
+        { [Op.gte]: amtNum }
+      )
+    );
+  } else if (shouldOnlyIncludeEligible) {
+    financialDetailsConditions.push(
+      db.sequelize.where(
+        db.sequelize.literal(
+          '"centralSupport" - (COALESCE("totalCentralUcReceived", 0) + COALESCE("total_billed_amount", 0))'
+        ),
+        { [Op.gt]: 0 }
+      )
+    );
+  }
+
+  if (stateId) {
+    projectListConditions.push({ stateId: { [db.Sequelize.Op.in]: [stateId] } });
+  }
+  if (districtId) {
+    projectListConditions.push({ districtId: { [db.Sequelize.Op.in]: [districtId] } });
+  }
+  if (sectorId) {
+    projectListConditions.push({ sectorId });
+  }
+  if (projectId) {
+    projectListConditions.push({ Id: projectId });
+  }
+  if (resolvedIsPmjvk === true) {
+    projectListConditions.push({ isPmjvk: 1 });
+  } else if (resolvedIsPmjvk === false) {
+    projectListConditions.push({ isPmjvk: 0 });
+  }
+  if (pqProjectTypeId) {
+    projectListConditions.push({ pqProjectTypeId });
+  }
+  if (approvalYear) {
+    projectListConditions.push({ yearApproval: approvalYear });
+  }
+  if (resolvedWhetherGirlsCentric === true) {
+    projectListConditions.push({ whetherGirlsCentric: "Yes" });
+  } else if (resolvedWhetherGirlsCentric === false) {
+    projectListConditions.push({
+      [Op.or]: [
+        { whetherGirlsCentric: null },
+        { whetherGirlsCentric: { [Op.ne]: "Yes" } },
+      ],
+    });
+  }
+
+  if (resolvedMinCost != null) {
+    financialDetailsConditions.push({ totalProjectCost: { [Op.gte]: resolvedMinCost } });
+  }
+  if (resolvedMaxCost != null) {
+    financialDetailsConditions.push({ totalProjectCost: { [Op.lte]: resolvedMaxCost } });
+  }
+  if (resolvedCentralUcPending === true) {
+    financialDetailsConditions.push(
+      db.sequelize.where(
+        db.sequelize.literal('"centralSupport" - COALESCE("totalCentralUcReceived", 0)'),
+        { [Op.gt]: 0 }
+      )
+    );
+  } else if (resolvedCentralUcPending === false) {
+    financialDetailsConditions.push(
+      db.sequelize.where(
+        db.sequelize.literal('"centralSupport" - COALESCE("totalCentralUcReceived", 0)'),
+        { [Op.lte]: 0 }
+      )
+    );
+  }
+  if (resolvedStateUcPending === true) {
+    financialDetailsConditions.push(
+      db.sequelize.where(
+        db.sequelize.literal('"stateSupport" - COALESCE("totalStateUcReceived", 0)'),
+        { [Op.gt]: 0 }
+      )
+    );
+  } else if (resolvedStateUcPending === false) {
+    financialDetailsConditions.push(
+      db.sequelize.where(
+        db.sequelize.literal('"stateSupport" - COALESCE("totalStateUcReceived", 0)'),
+        { [Op.lte]: 0 }
+      )
+    );
+  }
+
+  if (shouldApplyRoleBasedListing) {
+    const roleScopeWhere = {};
+    await applyRoleBasedListingScope(roleScopeWhere, actorId);
+    if (Object.keys(roleScopeWhere).length > 0) {
+      projectListConditions.push(roleScopeWhere);
+    }
+  }
+
+  projectListConditions.push({
+    [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }],
+  });
+  projectListConditions.push({ projectName: { [Op.ne]: null } });
+  projectListConditions.push(
+    db.sequelize.where(db.sequelize.fn("TRIM", db.sequelize.col("projectName")), {
+      [Op.ne]: "",
+    })
+  );
+  projectListConditions.push({ typeString: { [Op.notLike]: "central%" } });
+
+  let projectListWhere =
+    projectListConditions.length === 0
+      ? {}
+      : projectListConditions.length === 1
+        ? projectListConditions[0]
+        : { [Op.and]: projectListConditions };
+
+  if (shouldOnlyIncludeGeoTagEligibleProjects) {
+    const geoEligibleProjectWhere = buildGeoTagEligibleProjectWhere();
+    if (projectListWhere[Op.and]) {
+      projectListWhere[Op.and].push(geoEligibleProjectWhere);
+    } else if (Object.keys(projectListWhere).length > 0) {
+      projectListWhere = { [Op.and]: [projectListWhere, geoEligibleProjectWhere] };
+    } else {
+      projectListWhere = geoEligibleProjectWhere;
+    }
+  }
+
+  const financialDetailsWhere =
+    financialDetailsConditions.length === 0
+      ? undefined
+      : financialDetailsConditions.length === 1
+        ? financialDetailsConditions[0]
+        : { [Op.and]: financialDetailsConditions };
+
+  const hasFinancialFilters = financialDetailsConditions.length > 0;
+  const requiresFinancialDetailsJoin = hasFinancialFilters;
+
+  const unitsListByRoleSortKeys = ["updatedAt", "titleOrProjectName", "unitCost", "unitCode"];
+  const resolvedSortKey = sortKey || "titleOrProjectName";
+  const resolvedSortOrder = (sortOrder || "ASC").toUpperCase();
+  if (!unitsListByRoleSortKeys.includes(resolvedSortKey)) {
+    const error = new Error(
+      `Invalid sortKey. Allowed values: ${unitsListByRoleSortKeys.join(", ")}`
+    );
+    error.statusCode = 400;
+    throw error;
+  }
+  if (!LIST_BY_ROLE_SORT_ORDERS.includes(resolvedSortOrder)) {
+    const error = new Error(
+      `Invalid sortOrder. Allowed values: ${LIST_BY_ROLE_SORT_ORDERS.join(", ")}`
+    );
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const listOrder = [[resolvedSortKey, resolvedSortOrder]];
+
+  const unitAttributes = ["unitCode", "titleOrProjectName"];
+  if (!unitAttributes.includes(resolvedSortKey)) {
+    unitAttributes.push(resolvedSortKey);
+  }
+
+  const projectInclude = {
+    model: db.projects,
+    as: "project",
+    required: true,
+    attributes: ["isPmjvk"],
+    where: projectListWhere,
+    include: [
+      {
+        model: db.states,
+        as: "state",
+        attributes: ["name"],
+        required: false,
+      },
+      {
+        model: db.blocks,
+        as: "block",
+        attributes: ["name"],
+        required: false,
+      },
+      {
+        model: db.districts,
+        as: "district",
+        attributes: ["name"],
+        required: !!stateName,
+        include: [
+          {
+            model: db.states,
+            as: "state",
+            attributes: ["name"],
+            required: !!stateName,
+            where: stateName
+              ? {
+                  name: {
+                    [db.Sequelize.Op.iLike]: `%${stateName.trim()}%`,
+                  },
+                }
+              : undefined,
+          },
+        ],
+      },
+      {
+        model: db.refStatuses,
+        as: "refStatus",
+        required: true,
+        where: { name: "APPROVED" },
+        attributes: [],
+      },
+      {
+        model: db.pqProjectTypes,
+        as: "pqProjectType",
+        attributes: ["name"],
+        required: false,
+      },
+      {
+        model: db.projectFinancialDetails,
+        as: "financialDetails",
+        attributes: [],
+        required: requiresFinancialDetailsJoin,
+        where: financialDetailsWhere,
+      },
+    ],
+  };
+
+  const unitWhere = {
+    [Op.and]: [
+      { [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }] },
+      { [Op.or]: [{ droppedUnit: null }, { droppedUnit: 0 }] },
+    ],
+  };
+  if (resolvedMinUnitCost != null) {
+    unitWhere[Op.and].push({ unitCost: { [Op.gte]: resolvedMinUnitCost } });
+  }
+  if (resolvedMaxUnitCost != null) {
+    unitWhere[Op.and].push({ unitCost: { [Op.lte]: resolvedMaxUnitCost } });
+  }
+  if (resolvedIsEligibleForGeotagging === true) {
+    unitWhere[Op.and].push({ isEligibleForGeotagging: 1 });
+  } else if (resolvedIsEligibleForGeotagging === false) {
+    unitWhere[Op.and].push({ isEligibleForGeotagging: 0 });
+  }
+  if (searchPattern) {
+    unitWhere[Op.and].push({
+      [Op.or]: [
+        { unitCode: { [Op.iLike]: searchPattern } },
+        { titleOrProjectName: { [Op.iLike]: searchPattern } },
+        db.sequelize.where(db.sequelize.col("project.projectName"), {
+          [Op.iLike]: searchPattern,
+        }),
+        db.sequelize.where(db.sequelize.col("project.projectUniqueId"), {
+          [Op.iLike]: searchPattern,
+        }),
+      ],
+    });
+  }
+
+  if (shouldOnlySelectIds) {
+    const idQuery = {
+      attributes: ["Id"],
+      where: unitWhere,
+      include: [projectInclude],
+      order: listOrder,
+      distinct: true,
+      subQuery: false,
+      raw: true,
+    };
+    if (shouldFetchAllMatchingIds) {
+      const rows = await db.projectUnitDetails.findAll(idQuery);
+      const result = {
+        data: rows.map((row) => row.Id),
+        page: 1,
+        limit: rows.length,
+        total: rows.length,
+        totalPages: rows.length > 0 ? 1 : 0,
+      };
+      if (bypassCache !== "true") {
+        await redisService.set(cacheKey, result, 600);
+      }
+      return result;
+    }
+    idQuery.limit = limitNum;
+    idQuery.offset = offset;
+    const { count, rows } = await db.projectUnitDetails.findAndCountAll(idQuery);
+    const result = {
+      data: rows.map((row) => row.Id),
+      page: pageNum,
+      limit: limitNum,
+      total: count,
+      totalPages: Math.ceil(count / limitNum),
+    };
+    if (bypassCache !== "true") {
+      await redisService.set(cacheKey, result, 600);
+    }
+    return result;
+  }
+
+  const { count, rows } = await db.projectUnitDetails.findAndCountAll({
+    attributes: unitAttributes,
+    where: unitWhere,
+    include: [
+      {
+        model: db.states,
+        as: "state",
+        attributes: ["name"],
+        required: false,
+      },
+      {
+        model: db.blocks,
+        as: "block",
+        attributes: ["name"],
+        required: false,
+      },
+      {
+        model: db.districts,
+        as: "district",
+        attributes: ["name"],
+        required: false,
+      },
+      projectInclude,
+    ],
+    order: listOrder,
+    limit: limitNum,
+    offset,
+    distinct: true,
+    subQuery: false,
+  });
+
+  const result = {
+    data: rows.map((row) => {
+      const plain = row.get({ plain: true });
+      return {
+        unitCode: plain.unitCode ?? null,
+        titleOrProjectName: plain.titleOrProjectName ?? null,
+        isPmjvk: plain.project?.isPmjvk ?? null,
+        pqProjectTypeName: plain.project?.pqProjectType?.name ?? null,
+        projectState: plain.project?.state?.name ?? null,
+        projectBlock: plain.project?.block?.name ?? null,
+        projectDistrict: plain.project?.district?.name ?? null,
+        unitState: plain.state?.name ?? null,
+        unitBlock: plain.block?.name ?? null,
+        unitDistrict: plain.district?.name ?? null,
+      };
+    }),
+    page: pageNum,
+    limit: limitNum,
+    total: count,
+    totalPages: Math.ceil(count / limitNum),
+  };
+  await redisService.set(cacheKey, result, 600);
+  return result;
+};
+
+const markUnmarkForGeotagging = async (payload = {}, actorId = null) => {
+  const {
+    mark,
+    unitIds,
+    selectAll,
+    excludedUnitIds,
+    search = "",
+    onlyIncludeEligibleAmtProjects = "false",
+    stateName = null,
+    stateId = null,
+    districtId = null,
+    billDate = null,
+    amount = null,
+    onlyIncludeGeoTagEligibleProjects = "false",
+    sectorId = null,
+    projectId = null,
+    minCost = null,
+    maxCost = null,
+    minUnitCost = null,
+    maxUnitCost = null,
+    centralUcPending = null,
+    stateUcPending = null,
+    whetherGirlsCentric = null,
+    isPmjvk = null,
+    isEligibleForGeotagging = null,
+    pqProjectTypeId = null,
+    approvalYear = null,
+    sortKey = null,
+    sortOrder = null,
+  } = payload;
+
+  const resolvedMark = parseBooleanQueryFilter(mark);
+  if (resolvedMark === null) {
+    const error = new Error("mark is required and must be true or false.");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  let targetUnitIds = [];
+
+  if (isTruthyFlag(selectAll)) {
+    const unitsResult = await getUnitsListByRole(
+      search,
+      null,
+      null,
+      onlyIncludeEligibleAmtProjects,
+      stateName,
+      stateId,
+      districtId,
+      billDate,
+      amount,
+      "true",
+      "true",
+      actorId,
+      onlyIncludeGeoTagEligibleProjects,
+      sectorId,
+      projectId,
+      minCost,
+      maxCost,
+      minUnitCost,
+      maxUnitCost,
+      centralUcPending,
+      stateUcPending,
+      whetherGirlsCentric,
+      isPmjvk,
+      isEligibleForGeotagging,
+      pqProjectTypeId,
+      approvalYear,
+      sortKey,
+      sortOrder,
+      "true",
+      "true"
+    );
+    targetUnitIds = unitsResult.data || [];
+    const excluded = parseIdList(excludedUnitIds);
+    if (excluded.length > 0) {
+      const excludedSet = new Set(excluded);
+      targetUnitIds = targetUnitIds.filter((id) => !excludedSet.has(id));
+    }
+  } else {
+    targetUnitIds = parseIdList(unitIds);
+    if (targetUnitIds.length === 0) {
+      const error = new Error("unitIds is required when selectAll is not true.");
+      error.statusCode = 400;
+      throw error;
+    }
+  }
+
+  if (targetUnitIds.length === 0) {
+    return {
+      mark: resolvedMark,
+      updatedCount: 0,
+      unitIds: [],
+    };
+  }
+
+  const [updatedCount] = await db.projectUnitDetails.update(
+    { isEligibleForGeotagging: resolvedMark ? 1 : 0 },
+    {
+      where: {
+        [Op.and]: [
+          { Id: { [Op.in]: targetUnitIds } },
+          { [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }] },
+          { [Op.or]: [{ droppedUnit: null }, { droppedUnit: 0 }] },
+        ],
+      },
+    }
+  );
+
+  return {
+    mark: resolvedMark,
+    updatedCount,
+    unitIds: targetUnitIds,
+  };
 };
 
 const getProjectListV2 = async (
@@ -6602,6 +7265,8 @@ module.exports = {
   checkProjectsFilled,
   invalidateProjectCache,
   getProjectListByRole,
+  getUnitsListByRole,
+  markUnmarkForGeotagging,
   searchProjects,
   getQprUnits
 };

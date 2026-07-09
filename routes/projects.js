@@ -64,6 +64,8 @@ routes.get(
 // New route for project list dropdown (onboarding + State Analytics export uses this API)
 routes.get("/list", projectController.getProjectList);
 routes.get("/list-by-role", projectController.getProjectListByRole);
+routes.get("/units-list-by-role", projectController.getUnitsListByRole);
+routes.post("/mark-unmark-for-geotagging", projectController.markUnmarkForGeotagging);
 routes.get(
   "/list-v2",
   checkPermission("project-onboarding", "view_projects_onboarding"),

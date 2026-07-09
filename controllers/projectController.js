@@ -110,6 +110,8 @@ const getProjectListByRole = async (req, res) => {
       sortKey,
       sortOrder,
       export: exportFlag,
+      onlySelectIds,
+      fetchAllMatchingIds,
     } = req.query;
     const roleBasedListing = "true";
     const actorId = resolveActorId(req);
@@ -143,6 +145,8 @@ const getProjectListByRole = async (req, res) => {
       approvalYear,
       sortKey,
       sortOrder,
+      onlySelectIds,
+      fetchAllMatchingIds,
       exportFlag
     );
     if (result?.isExport) {
@@ -164,6 +168,94 @@ const getProjectListByRole = async (req, res) => {
     return resServerError(res, error);
   }
 }
+
+const getUnitsListByRole = async (req, res) => {
+  try {
+    const {
+      search = "",
+      page = 1,
+      limit = 100,
+      onlyIncludeEligibleAmtProjects = "false",
+      stateName,
+      stateId,
+      districtId,
+      billDate,
+      amount,
+      bypassCache = "false",
+      onlyIncludeGeoTagEligibleProjects,
+      sectorId,
+      projectId,
+      minCost,
+      maxCost,
+      minUnitCost,
+      maxUnitCost,
+      centralUcPending,
+      stateUcPending,
+      whetherGirlsCentric,
+      isPmjvk,
+      isEligibleForGeotagging,
+      pqProjectTypeId,
+      approvalYear,
+      sortKey,
+      sortOrder,
+      onlySelectIds,
+      fetchAllMatchingIds,
+    } = req.query;
+    const roleBasedListing = "true";
+    const actorId = resolveActorId(req);
+    const result = await projectService.getUnitsListByRole(
+      search,
+      page,
+      limit,
+      onlyIncludeEligibleAmtProjects,
+      stateName,
+      stateId,
+      districtId,
+      billDate,
+      amount,
+      bypassCache,
+      roleBasedListing,
+      actorId,
+      onlyIncludeGeoTagEligibleProjects,
+      sectorId,
+      projectId,
+      minCost,
+      maxCost,
+      minUnitCost,
+      maxUnitCost,
+      centralUcPending,
+      stateUcPending,
+      whetherGirlsCentric,
+      isPmjvk,
+      isEligibleForGeotagging,
+      pqProjectTypeId,
+      approvalYear,
+      sortKey,
+      sortOrder,
+      onlySelectIds,
+      fetchAllMatchingIds
+    );
+    return resFound(res, result);
+  } catch (error) {
+    if (error.statusCode === 400) {
+      return resReqError(res, error.message);
+    }
+    return resServerError(res, error);
+  }
+};
+
+const markUnmarkForGeotagging = async (req, res) => {
+  try {
+    const actorId = resolveActorId(req);
+    const result = await projectService.markUnmarkForGeotagging(req.body || {}, actorId);
+    return resFound(res, result);
+  } catch (error) {
+    if (error.statusCode === 400) {
+      return resReqError(res, error.message);
+    }
+    return resServerError(res, error);
+  }
+};
 
 const getProjectListV2 = async (req, res) => {
   try {
@@ -921,6 +1013,8 @@ module.exports = {
   getAssignmentsForUser,
   getProject,
   getProjectListByRole,
+  getUnitsListByRole,
+  markUnmarkForGeotagging,
   getProjectUnitAttachments,
   searchProjects,
 };

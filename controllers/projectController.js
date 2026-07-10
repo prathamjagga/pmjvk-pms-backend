@@ -14,6 +14,15 @@ const {
 
 const resolveActorId = (req) => req?.user?.userId || req?.user?.id || null;
 
+const sendExportResponse = (res, result) => {
+  res.setHeader("Content-Type", result.contentType);
+  res.setHeader(
+    "Content-Disposition",
+    `attachment; filename="${result.fileName}"`
+  );
+  return res.send(result.buffer);
+};
+
 const handleProjectValidationError = (res, error) => {
   if (error.validationErrors) {
     return res.status(400).json({
@@ -107,9 +116,11 @@ const getProjectListByRole = async (req, res) => {
       isPmjvk,
       pqProjectTypeId,
       approvalYear,
+      projectPhysicalStatus,
       sortKey,
       sortOrder,
       export: exportFlag,
+      exportFormat,
       onlySelectIds,
       fetchAllMatchingIds,
     } = req.query;
@@ -143,22 +154,16 @@ const getProjectListByRole = async (req, res) => {
       isPmjvk,
       pqProjectTypeId,
       approvalYear,
+      projectPhysicalStatus,
       sortKey,
       sortOrder,
       onlySelectIds,
       fetchAllMatchingIds,
-      exportFlag
+      exportFlag,
+      exportFormat
     );
     if (result?.isExport) {
-      res.setHeader(
-        "Content-Type",
-        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-      );
-      res.setHeader(
-        "Content-Disposition",
-        `attachment; filename="${result.fileName}"`
-      );
-      return res.send(result.buffer);
+      return sendExportResponse(res, result);
     }
     return resFound(res, result);
   } catch (error) {
@@ -196,8 +201,11 @@ const getUnitsListByRole = async (req, res) => {
       isEligibleForGeotagging,
       pqProjectTypeId,
       approvalYear,
+      projectPhysicalStatus,
       sortKey,
       sortOrder,
+      export: exportFlag,
+      exportFormat,
       onlySelectIds,
       fetchAllMatchingIds,
     } = req.query;
@@ -230,11 +238,17 @@ const getUnitsListByRole = async (req, res) => {
       isEligibleForGeotagging,
       pqProjectTypeId,
       approvalYear,
+      projectPhysicalStatus,
       sortKey,
       sortOrder,
       onlySelectIds,
-      fetchAllMatchingIds
+      fetchAllMatchingIds,
+      exportFlag,
+      exportFormat
     );
+    if (result?.isExport) {
+      return sendExportResponse(res, result);
+    }
     return resFound(res, result);
   } catch (error) {
     if (error.statusCode === 400) {

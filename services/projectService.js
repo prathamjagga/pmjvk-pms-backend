@@ -138,7 +138,7 @@ const normalizeProjectCostFilter = (value) => {
   if (value === undefined || value === null || String(value).trim() === "") return null;
   const parsed = Number(value);
   if (!Number.isFinite(parsed) || parsed < 0) return null;
-  return parsed > 1000 ? parsed / 100000.0 : parsed;
+  return parsed;
 };
 
 const buildListByRoleOrderClause = (sortKey, sortOrder) => {
@@ -1747,10 +1747,7 @@ const getProjectListByRole = async (
 
   // 4. Maximum eligibility amount / check with amount
   if (amount && !isNaN(parseFloat(amount))) {
-    let amtNum = parseFloat(amount);
-    if (amtNum > 1000) {
-      amtNum = amtNum / 100000.0;
-    }
+    const amtNum = parseFloat(amount);
     andConditions.push(
       db.sequelize.literal(
         `(("financialDetails"."centralSupport") - (COALESCE("financialDetails"."totalCentralUcReceived", 0) + COALESCE("financialDetails"."total_billed_amount", 0))) >= ${amtNum}`
@@ -2121,9 +2118,9 @@ const getProjectListByRole = async (
 
   const matchingProjectIds = matchingProjectRows.map((row) => row.Id);
 
-  let totalCostSumLakhs = 0;
-  let totalCentralUcReceivedSumLakhs = 0;
-  let totalStateUcReceivedSumLakhs = 0;
+  let totalCostSum = 0;
+  let totalCentralUcReceivedSum = 0;
+  let totalStateUcReceivedSum = 0;
   if (matchingProjectIds.length > 0) {
     const financialAgg = await db.projectFinancialDetails.findOne({
       attributes: [
@@ -2137,9 +2134,9 @@ const getProjectListByRole = async (
       where: { projectId: { [Op.in]: matchingProjectIds } },
       raw: true,
     });
-    totalCostSumLakhs = Number(financialAgg?.totalProjectCostSum || 0);
-    totalCentralUcReceivedSumLakhs = Number(financialAgg?.totalCentralUcReceivedSum || 0);
-    totalStateUcReceivedSumLakhs = Number(financialAgg?.totalStateUcReceivedSum || 0);
+    totalCostSum = Number(financialAgg?.totalProjectCostSum || 0);
+    totalCentralUcReceivedSum = Number(financialAgg?.totalCentralUcReceivedSum || 0);
+    totalStateUcReceivedSum = Number(financialAgg?.totalStateUcReceivedSum || 0);
 
     const unitAgg = await db.projectUnitDetails.findOne({
       attributes: [
@@ -2244,8 +2241,8 @@ const getProjectListByRole = async (
     const totalDroppedUnitsForProject = unitStats.totalDroppedUnits;
     const totalCompletedUnitsForProject = unitStats.totalCompletedUnits;
 
-    const maxEligibleAmtLakhs = Number(project.getDataValue("maxEligibleAmt")) || 0;
-    const totalProjectCostLakhs = Number(project.financialDetails?.totalProjectCost) || 0;
+    const maxEligibleAmt = Number(project.getDataValue("maxEligibleAmt")) || 0;
+    const totalProjectCost = Number(project.financialDetails?.totalProjectCost) || 0;
     const totalEffectiveUnitsForProject = Math.max(0, totalUnits - totalDroppedUnitsForProject);
 
     const item = {
@@ -2257,8 +2254,8 @@ const getProjectListByRole = async (
       blockName: project.getDataValue("blockName"),
       projectUniqueId: project.projectUniqueId,
       unit_cost: project.unit_cost != null ? Number(project.unit_cost) : null,
-      maxEligibleAmt: maxEligibleAmtLakhs * 100000,
-      totalProjectCost: totalProjectCostLakhs * 100000,
+      maxEligibleAmt,
+      totalProjectCost,
       utilizationPercentage,
       financialProgress: computeListByRoleFinancialProgressPercent(project.financialDetails),
       physicalProgress: computeListByRolePhysicalProgressPercent(
@@ -2274,8 +2271,8 @@ const getProjectListByRole = async (
       totalEffectiveUnits: totalEffectiveUnitsForProject,
       projectPhysicalStatus: project.derivedProjectPhysicalStatus || null,
       sharingRatio: sharingRatioStr,
-      centralShare: centralShare * 100000,
-      stateShare: stateShare * 100000,
+      centralShare,
+      stateShare,
     };
 
     const geoTaggedUnit = geoTaggedUnitsByProjectId.get(project.Id);
@@ -2363,10 +2360,19 @@ if (shouldOnlyIncludeGeoTagEligibleProjects) {
     totalCompletedUnits,
     totalGeoTaggedUnits,
     totalEffectiveUnits,
-    totalCostSum: totalCostSumLakhs * 100000,
-    totalProjectCostSum: totalCostSumLakhs * 100000,
-    totalCentralUcReceivedSum: totalCentralUcReceivedSumLakhs * 100000,
-    totalStateUcReceivedSum: totalStateUcReceivedSumLakhs * 100000,
+    totalCostSum,
+    totalProjectCostSum: totalCostSum,
+    totalCentralUcReceivedSum,
+    totalStateUcReceivedSum,
+    averagePhysicalProgress: computeListByRolePhysicalProgressPercent(
+      totalCompletedUnits,
+      totalEffectiveUnits
+    ),
+    averageFinancialProgress: computeListByRoleFinancialProgressPercent({
+      totalProjectCost: totalCostSum,
+      totalCentralUcReceived: totalCentralUcReceivedSum,
+      totalStateUcReceived: totalStateUcReceivedSum,
+    }),
     ...officerAssignmentCounts,
   };
   await redisService.set(cacheKey, result, 600);
@@ -2474,10 +2480,7 @@ const getUnitsListByRole = async (
   }
 
   if (amount && !isNaN(parseFloat(amount))) {
-    let amtNum = parseFloat(amount);
-    if (amtNum > 1000) {
-      amtNum = amtNum / 100000.0;
-    }
+    const amtNum = parseFloat(amount);
     financialDetailsConditions.push(
       db.sequelize.where(
         db.sequelize.literal(

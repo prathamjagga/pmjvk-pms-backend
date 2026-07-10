@@ -68,7 +68,63 @@ const LNG_FIELD = "Longitude";
 const STATUS_FIELD = "CurrentStatus";
 const IMAGE_ENTITY_TYPE = "PROJECT_UNIT_IMAGE";
 const IMAGE_ATTACHMENT_TYPE = "image";
+const VIDEO_ENTITY_TYPE = "PROJECT_UNIT_VIDEO";
+const VIDEO_ATTACHMENT_TYPE = "video";
+const AUDIO_ENTITY_TYPE = "PROJECT_UNIT_AUDIO";
+const AUDIO_ATTACHMENT_TYPE = "audio";
+const ATTACHMENT_ENTITY_TYPES = [
+  IMAGE_ENTITY_TYPE,
+  VIDEO_ENTITY_TYPE,
+  AUDIO_ENTITY_TYPE,
+];
 const MAX_PAGES = Number(process.env.NIGRANI_SYNC_MAX_PAGES || 500);
+
+const NIGRANI_MONTHS = {
+  Jan: 0,
+  Feb: 1,
+  Mar: 2,
+  Apr: 3,
+  May: 4,
+  Jun: 5,
+  Jul: 6,
+  Aug: 7,
+  Sep: 8,
+  Oct: 9,
+  Nov: 10,
+  Dec: 11,
+};
+
+/** Parse Nigrani date strings like "09-Jun-2026 13:00:00" or "/Date(ms)/". */
+const parseNigraniDateTime = (value) => {
+  if (value == null || String(value).trim() === "") return null;
+  const raw = String(value).trim();
+
+  const named = raw.match(
+    /^(\d{1,2})-([A-Za-z]{3})-(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/
+  );
+  if (named) {
+    const month = NIGRANI_MONTHS[named[2]];
+    if (month == null) return null;
+    const date = new Date(
+      Number(named[3]),
+      month,
+      Number(named[1]),
+      Number(named[4] || 0),
+      Number(named[5] || 0),
+      Number(named[6] || 0)
+    );
+    return Number.isNaN(date.getTime()) ? null : date;
+  }
+
+  const msMatch = raw.match(/\/Date\((-?\d+)\)\//);
+  if (msMatch) {
+    const date = new Date(Number(msMatch[1]));
+    return Number.isNaN(date.getTime()) ? null : date;
+  }
+
+  const date = new Date(raw);
+  return Number.isNaN(date.getTime()) ? null : date;
+};
 
 let syncInProgress = false;
 
@@ -254,8 +310,10 @@ const createEmptyStats = () => ({
   wouldUpdate: 0,
   updated: 0,
   attachmentsCreated: 0,
+  attachmentsUpdated: 0,
   attachmentsSkipped: 0,
   attachmentsWouldCreate: 0,
+  attachmentsWouldUpdate: 0,
   attachmentsFailed: 0,
   failed: 0,
   errors: [],
@@ -263,6 +321,17 @@ const createEmptyStats = () => ({
 
 const normalizePath = (value) =>
   String(value || "").trim().toLowerCase().replace(/\\/g, "/");
+
+const sameTimestamp = (a, b) => {
+  if (a == null && b == null) return true;
+  if (a == null || b == null) return false;
+  const aMs = new Date(a).getTime();
+  const bMs = new Date(b).getTime();
+  if (Number.isNaN(aMs) || Number.isNaN(bMs)) return false;
+  return aMs === bMs;
+};
+
+const sameProgress = (a, b) => String(a ?? "") === String(b ?? "");
 
 const truncateProgress = (value) => {
   if (value == null || String(value).trim() === "") return null;
@@ -292,33 +361,133 @@ const getProjectUnits = (maps, projectId) => {
     .sort((a, b) => String(a.Id).localeCompare(String(b.Id)));
 };
 
-const extractApiImages = (apiRecord) => {
+/**
+ * Extract image / audio / video attachments from a Nigrani SOAP record.
+ * - Photos: lstImageFiles (createdAt from SnapTimeStampStr), else PPLImagePublicPath
+ * - Audio: lstAudioFiles (createdAt from parent strLogDateTime)
+ * - Video: lstVideoFiles (createdAt from parent strLogDateTime)
+ * - progress: unitCompleted / UnitsCompleted on the progress log
+ */
+const extractApiAttachments = (apiRecord) => {
   const logs = apiRecord.lstCDS_PPL;
   if (!logs) return [];
 
   const items = Array.isArray(logs) ? logs : [logs];
   const seenPaths = new Set();
-  const images = [];
+  const attachments = [];
+  const status = String(apiRecord.CurrentStatus || "").trim() || null;
 
-  for (const log of items) {
-    const path = String(log.PPLImagePublicPath || log.PPLImagePath || "").trim();
-    if (!path) continue;
-
-    const key = normalizePath(path);
-    if (seenPaths.has(key)) continue;
+  const pushAttachment = ({
+    filePath,
+    name,
+    entityType,
+    attachmentType,
+    remarks,
+    progress,
+    createdAt,
+  }) => {
+    const normalized = String(filePath || "").trim();
+    if (!normalized) return;
+    const key = normalizePath(normalized);
+    if (seenPaths.has(key)) return;
     seenPaths.add(key);
 
-    images.push({
-      path,
-      name: path.split("/").pop() || "nigrani-photo",
-      remarks: String(log.Remarks || "").trim() || null,
-      status: String(apiRecord.CurrentStatus || "").trim() || null,
-      progress: log.UnitsCompleted != null ? truncateProgress(log.UnitsCompleted) : null,
+    attachments.push({
+      path: normalized,
+      name: name || normalized.split("/").pop() || "nigrani-file",
+      entityType,
+      attachmentType,
+      remarks,
+      status,
+      progress,
+      createdAt: createdAt || null,
     });
+  };
+
+  for (const log of items) {
+    const remarks = String(log.Remarks || "").trim() || null;
+    const progress = truncateProgress(log.unitCompleted ?? log.UnitsCompleted);
+    const logCreatedAt = parseNigraniDateTime(log.strLogDateTime || log.LogDateTime);
+
+    const imageFiles = Array.isArray(log.lstImageFiles) ? log.lstImageFiles : [];
+    if (imageFiles.length > 0) {
+      for (const file of imageFiles) {
+        const filePath = String(
+          file.VtlSnapimage || file.PPLImagePublicPath || file.PPLImagePath || ""
+        ).trim();
+        pushAttachment({
+          filePath,
+          name: filePath.split("/").pop() || "nigrani-photo",
+          entityType: IMAGE_ENTITY_TYPE,
+          attachmentType: IMAGE_ATTACHMENT_TYPE,
+          remarks,
+          progress,
+          createdAt:
+            parseNigraniDateTime(
+              file.SnapTimeStampStr || file.snapTimeStampStr || file.SnapTimeStamp
+            ) || logCreatedAt,
+        });
+      }
+    } else {
+      const filePath = String(log.PPLImagePublicPath || log.PPLImagePath || "").trim();
+      pushAttachment({
+        filePath,
+        name: filePath.split("/").pop() || "nigrani-photo",
+        entityType: IMAGE_ENTITY_TYPE,
+        attachmentType: IMAGE_ATTACHMENT_TYPE,
+        remarks,
+        progress,
+        createdAt: logCreatedAt,
+      });
+    }
+
+    const audioFiles = Array.isArray(log.lstAudioFiles) ? log.lstAudioFiles : [];
+    for (const file of audioFiles) {
+      const filePath = String(
+        file.PPLogImagePublicPath || file.PPLogImagePath || ""
+      ).trim();
+      pushAttachment({
+        filePath,
+        name:
+          String(file.PPLogImageName || "").trim() ||
+          filePath.split("/").pop() ||
+          "nigrani-audio",
+        entityType: AUDIO_ENTITY_TYPE,
+        attachmentType: AUDIO_ATTACHMENT_TYPE,
+        remarks,
+        progress,
+        createdAt: logCreatedAt,
+      });
+    }
+
+    const videoFiles = Array.isArray(log.lstVideoFiles) ? log.lstVideoFiles : [];
+    for (const file of videoFiles) {
+      const filePath = String(
+        file.PPLogImagePublicPath || file.PPLogImagePath || ""
+      ).trim();
+      pushAttachment({
+        filePath,
+        name:
+          String(file.PPLogImageName || "").trim() ||
+          filePath.split("/").pop() ||
+          "nigrani-video",
+        entityType: VIDEO_ENTITY_TYPE,
+        attachmentType: VIDEO_ATTACHMENT_TYPE,
+        remarks,
+        progress,
+        createdAt: logCreatedAt,
+      });
+    }
   }
 
-  return images;
+  return attachments;
 };
+
+/** @deprecated Prefer extractApiAttachments — kept for callers that only need images. */
+const extractApiImages = (apiRecord) =>
+  extractApiAttachments(apiRecord).filter(
+    (item) => item.attachmentType === IMAGE_ATTACHMENT_TYPE
+  );
 
 const buildLookupMaps = async () => {
   const projects = await db.projects.findAll({
@@ -351,19 +520,20 @@ const buildLookupMaps = async () => {
   return { projectByUniqueId, unitByUnitId, unitsByProjectId };
 };
 
-const buildExistingAttachmentKeys = async () => {
+const buildExistingAttachmentsMap = async () => {
   const rows = await db.attachments.findAll({
     where: {
-      entityType: IMAGE_ENTITY_TYPE,
-      attachmentType: IMAGE_ATTACHMENT_TYPE,
+      entityType: { [db.Sequelize.Op.in]: ATTACHMENT_ENTITY_TYPES },
     },
-    attributes: ["entityId", "path"],
+    attributes: ["Id", "entityId", "path", "createdAt", "progress"],
     raw: true,
   });
 
-  return new Set(
-    rows.map((row) => `${row.entityId}|${normalizePath(row.path)}`)
-  );
+  const map = new Map();
+  for (const row of rows) {
+    map.set(`${row.entityId}|${normalizePath(row.path)}`, row);
+  }
+  return map;
 };
 
 const resolveTargetUnit = (apiRecord, maps) => {
@@ -414,13 +584,22 @@ const syncRecords = async (records, { dryRun = false } = {}) => {
   stats.total = records.length;
 
   const maps = await buildLookupMaps();
-  const existingAttachmentKeys = await buildExistingAttachmentKeys();
+  const existingAttachments = await buildExistingAttachmentsMap();
 
   // Group identical update payloads so many units collapse into a single
   // UPDATE ... WHERE Id IN (...) statement (e.g. units that already have coords
   // only need isNigrani/isGeotagged flags), and collect attachment rows for bulk insert.
   const updateGroups = new Map(); // payloadKey -> { updates, ids: [] }
   const attachmentRows = [];
+  const attachmentMetaUpdateGroups = new Map(); // payloadKey -> { updates, ids: [] }
+
+  const queueAttachmentMetaUpdate = (id, updates) => {
+    const payloadKey = JSON.stringify(updates);
+    if (!attachmentMetaUpdateGroups.has(payloadKey)) {
+      attachmentMetaUpdateGroups.set(payloadKey, { updates, ids: [] });
+    }
+    attachmentMetaUpdateGroups.get(payloadKey).ids.push(id);
+  };
 
   for (let i = 0; i < records.length; i++) {
     const apiRecord = records[i];
@@ -428,7 +607,7 @@ const syncRecords = async (records, { dryRun = false } = {}) => {
     const apiUnitId = String(apiRecord[UNIT_ID_FIELD] ?? "").trim();
     const apiLat = parseCoordinate(apiRecord[LAT_FIELD]);
     const apiLng = parseCoordinate(apiRecord[LNG_FIELD]);
-    const apiImages = extractApiImages(apiRecord);
+    const apiAttachments = extractApiAttachments(apiRecord);
 
     if (!apiProjectId) {
       stats.skippedNoId += 1;
@@ -450,15 +629,48 @@ const syncRecords = async (records, { dryRun = false } = {}) => {
     if (apiLng !== null && targetUnit.lng == null) updates.lng = apiLng;
     if (apiUnitId) updates.unitId = apiUnitId;
 
-    const newAttachments = apiImages.filter((image) => {
-      const key = `${targetUnit.Id}|${normalizePath(image.path)}`;
-      if (existingAttachmentKeys.has(key)) {
-        stats.attachmentsSkipped += 1;
-        return false;
+    const newAttachments = [];
+    let attachmentMetaUpdatesForUnit = 0;
+
+    for (const attachment of apiAttachments) {
+      const key = `${targetUnit.Id}|${normalizePath(attachment.path)}`;
+      const existing = existingAttachments.get(key);
+
+      if (existing) {
+        const patch = {};
+        if (
+          attachment.createdAt &&
+          !sameTimestamp(existing.createdAt, attachment.createdAt)
+        ) {
+          patch.createdAt = attachment.createdAt;
+        }
+        if (
+          attachment.progress != null &&
+          !sameProgress(existing.progress, attachment.progress)
+        ) {
+          patch.progress = attachment.progress;
+        }
+
+        if (Object.keys(patch).length > 0) {
+          queueAttachmentMetaUpdate(existing.Id, patch);
+          Object.assign(existing, patch);
+          attachmentMetaUpdatesForUnit += 1;
+          stats.attachmentsWouldUpdate += 1;
+        } else {
+          stats.attachmentsSkipped += 1;
+        }
+        continue;
       }
-      existingAttachmentKeys.add(key);
-      return true;
-    });
+
+      existingAttachments.set(key, {
+        Id: null,
+        entityId: targetUnit.Id,
+        path: attachment.path,
+        createdAt: attachment.createdAt || null,
+        progress: attachment.progress ?? null,
+      });
+      newAttachments.push(attachment);
+    }
 
     const hasCoordFieldUpdates = updates.lat != null || updates.lng != null;
     const finalLat = updates.lat ?? targetUnit.lat;
@@ -483,7 +695,11 @@ const syncRecords = async (records, { dryRun = false } = {}) => {
       stats.alreadyHasCoords += 1;
     }
 
-    if (!hasUnitUpdates && newAttachments.length === 0) {
+    if (
+      !hasUnitUpdates &&
+      newAttachments.length === 0 &&
+      attachmentMetaUpdatesForUnit === 0
+    ) {
       continue;
     }
 
@@ -502,16 +718,19 @@ const syncRecords = async (records, { dryRun = false } = {}) => {
       updateGroups.get(payloadKey).ids.push(targetUnit.Id);
     }
 
-    for (const image of newAttachments) {
+    for (const attachment of newAttachments) {
+      const timestamp = attachment.createdAt || new Date();
       attachmentRows.push({
         entityId: targetUnit.Id,
-        entityType: IMAGE_ENTITY_TYPE,
-        attachmentType: IMAGE_ATTACHMENT_TYPE,
-        path: image.path,
-        name: image.name,
-        remarks: image.remarks,
-        status: image.status,
-        progress: image.progress,
+        entityType: attachment.entityType,
+        attachmentType: attachment.attachmentType,
+        path: attachment.path,
+        name: attachment.name,
+        remarks: attachment.remarks,
+        status: attachment.status,
+        progress: attachment.progress,
+        createdAt: timestamp,
+        updatedAt: timestamp,
       });
     }
     stats.attachmentsWouldCreate += newAttachments.length;
@@ -532,6 +751,27 @@ const syncRecords = async (records, { dryRun = false } = {}) => {
       stats.updated -= group.ids.length;
       stats.failed += group.ids.length;
       stats.errors.push({ message: err.message, unitIds: group.ids.slice(0, 20) });
+    }
+  });
+
+  // Correct createdAt / progress on attachments that already exist from earlier syncs.
+  const metaGroups = Array.from(attachmentMetaUpdateGroups.values());
+  await runWithConcurrency(metaGroups, UPDATE_CONCURRENCY, async (group) => {
+    try {
+      await db.attachments.update(
+        { ...group.updates, updatedAt: new Date() },
+        {
+          where: { Id: { [db.Sequelize.Op.in]: group.ids } },
+          silent: true,
+        }
+      );
+      stats.attachmentsUpdated += group.ids.length;
+    } catch (err) {
+      stats.attachmentsFailed += group.ids.length;
+      stats.errors.push({
+        message: `attachment meta update: ${err.message}`,
+        attachmentIds: group.ids.slice(0, 20),
+      });
     }
   });
 
@@ -563,7 +803,12 @@ async function executeNigraniGeotagSync({ dryRun = false, onPageFetched } = {}) 
   });
   const stats = await syncRecords(records, { dryRun });
 
-  if (!dryRun && (stats.updated > 0 || stats.attachmentsCreated > 0)) {
+  if (
+    !dryRun &&
+    (stats.updated > 0 ||
+      stats.attachmentsCreated > 0 ||
+      stats.attachmentsUpdated > 0)
+  ) {
     await invalidateDashboardCache();
   }
 
@@ -606,7 +851,7 @@ async function executeNigraniGeotagSync({ dryRun = false, onPageFetched } = {}) 
     withCoordinates,
     distinctGeoUnits: geoKeys.size,
     geoStatusCounts,
-    withImages: records.filter((record) => extractApiImages(record).length > 0).length,
+    withImages: records.filter((record) => extractApiAttachments(record).length > 0).length,
   };
 }
 
@@ -685,9 +930,15 @@ module.exports = {
   LNG_FIELD,
   IMAGE_ENTITY_TYPE,
   IMAGE_ATTACHMENT_TYPE,
+  VIDEO_ENTITY_TYPE,
+  VIDEO_ATTACHMENT_TYPE,
+  AUDIO_ENTITY_TYPE,
+  AUDIO_ATTACHMENT_TYPE,
   fetchSoapPage,
   parsePageRecords,
   fetchAllRecords,
+  extractApiAttachments,
+  extractApiImages,
   syncRecords,
   syncNigraniGeotagData,
   startNigraniGeotagSync,

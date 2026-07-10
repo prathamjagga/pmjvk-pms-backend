@@ -1,53 +1,31 @@
-const ExcelJS = require("exceljs");
+const { generateTabularExport } = require("./tabularExport");
 
-async function generateProjectListByRoleExcel(rows) {
-  const workbook = new ExcelJS.Workbook();
-  const worksheet = workbook.addWorksheet("Projects");
+const PROJECT_LIST_BY_ROLE_COLUMNS = [
+  { header: "S.No.", key: "sno", width: 8, pdfWidth: 35 },
+  { header: "Project ID", key: "projectId", width: 22, pdfWidth: 70 },
+  { header: "Project Name", key: "projectName", width: 40, pdfWidth: 110 },
+  { header: "State / UT", key: "stateName", width: 20, pdfWidth: 65 },
+  { header: "District", key: "districtName", width: 20, pdfWidth: 65 },
+  { header: "Block / Tehsil", key: "blockName", width: 20, pdfWidth: 70 },
+  { header: "Sector", key: "sectorName", width: 24, pdfWidth: 75 },
+  { header: "Total Project Cost", key: "totalProjectCost", width: 22, pdfWidth: 70 },
+  { header: "Approval Year", key: "approvalYear", width: 16, pdfWidth: 60 },
+  { header: "Physical Progress", key: "physicalProgress", width: 18, pdfWidth: 65 },
+  { header: "Financial Progress", key: "financialProgress", width: 18, pdfWidth: 65 },
+  { header: "Last Activity", key: "lastActivity", width: 24, pdfWidth: 80 },
+];
 
-  worksheet.columns = [
-    { header: "S.No.", key: "sno", width: 8 },
-    { header: "Project ID", key: "projectId", width: 22 },
-    { header: "Project Name", key: "projectName", width: 40 },
-    { header: "State / UT", key: "stateName", width: 20 },
-    { header: "District", key: "districtName", width: 20 },
-    { header: "Block / Tehsil", key: "blockName", width: 20 },
-    { header: "Sector", key: "sectorName", width: 24 },
-    { header: "Total Project Cost", key: "totalProjectCost", width: 22 },
-    { header: "Approval Year", key: "approvalYear", width: 16 },
-    { header: "Physical Progress", key: "physicalProgress", width: 18 },
-    { header: "Financial Progress", key: "financialProgress", width: 18 },
-    { header: "Last Activity", key: "lastActivity", width: 24 },
-  ];
-
-  rows.forEach((row) => {
-    worksheet.addRow(row);
+async function generateProjectListByRoleExport(rows, format = "excel") {
+  const dateStamp = new Date().toISOString().slice(0, 10);
+  return generateTabularExport({
+    rows,
+    columns: PROJECT_LIST_BY_ROLE_COLUMNS,
+    format,
+    baseFileName: `project-list-${dateStamp}`,
+    sheetName: "Projects",
   });
-
-  const headerRow = worksheet.getRow(1);
-  headerRow.eachCell((cell) => {
-    cell.font = { bold: true, color: { argb: "FFFFFFFF" } };
-    cell.fill = {
-      type: "pattern",
-      pattern: "solid",
-      fgColor: { argb: "FF1F4E78" },
-    };
-    cell.alignment = { vertical: "middle", horizontal: "center" };
-  });
-
-  worksheet.eachRow((row) => {
-    row.eachCell((cell) => {
-      cell.border = {
-        top: { style: "thin" },
-        left: { style: "thin" },
-        bottom: { style: "thin" },
-        right: { style: "thin" },
-      };
-    });
-  });
-
-  return workbook.xlsx.writeBuffer();
 }
 
 module.exports = {
-  generateProjectListByRoleExcel,
+  generateProjectListByRoleExport,
 };

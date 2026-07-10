@@ -2273,6 +2273,8 @@ const getProjectListByRole = async (
       sharingRatio: sharingRatioStr,
       centralShare,
       stateShare,
+      updatedAt: project.updatedAt || null,
+      lastActivityAt: formatExportDateTime(project.updatedAt)
     };
 
     const geoTaggedUnit = geoTaggedUnitsByProjectId.get(project.Id);

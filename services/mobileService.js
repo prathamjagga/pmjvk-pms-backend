@@ -1174,6 +1174,7 @@ const uploadMilestoneFiles = async (files, req) => {
   // Save Attachments
   // -----------------------------
   let savedAttachments = [];
+  console.log(JSON.stringify(attachments, null, 2));
 
   if (attachments.length > 0) {
     savedAttachments = await db.attachments.bulkCreate(attachments, {

@@ -2,9 +2,14 @@
 
 const fs = require("fs");
 const path = require("path");
+const bcrypt = require("bcryptjs");
 const { parseStringPromise } = require("xml2js");
 const db = require("../models");
 const { invalidateDashboardCache } = require("../utils/cacheInvalidation");
+const {
+  encryptStringWithPublicKey,
+  decryptStringWithPrivateKey,
+} = require("../utils/crypto");
 
 // Persisted snapshot of the last sync so the Nigrani dashboard header can show the
 // exact source numbers: Geo Tagged = geo records the SOAP API returned, and Total =
@@ -315,6 +320,12 @@ const createEmptyStats = () => ({
   attachmentsWouldCreate: 0,
   attachmentsWouldUpdate: 0,
   attachmentsFailed: 0,
+  usersCreated: 0,
+  usersReused: 0,
+  userProjectsCreated: 0,
+  userProjectsReactivated: 0,
+  userProjectsSkipped: 0,
+  userProjectsWouldCreate: 0,
   failed: 0,
   errors: [],
 });
@@ -332,6 +343,214 @@ const sameTimestamp = (a, b) => {
 };
 
 const sameProgress = (a, b) => String(a ?? "") === String(b ?? "");
+
+/** Normalize Indian mobile numbers to last 10 digits. */
+const normalizePhone = (value) => {
+  const digits = String(value || "").replace(/\D/g, "");
+  if (!digits) return null;
+  if (digits.length >= 10) return digits.slice(-10);
+  return digits;
+};
+
+const splitOfficerName = (fullName) => {
+  const parts = String(fullName || "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length === 0) return { firstName: null, lastName: null, name: null };
+  if (parts.length === 1) {
+    return { firstName: parts[0], lastName: null, name: parts[0] };
+  }
+  return {
+    firstName: parts[0],
+    lastName: parts.slice(1).join(" "),
+    name: parts.join(" "),
+  };
+};
+
+const mapDesignationToRoleName = (designation) => {
+  const normalized = String(designation || "")
+    .trim()
+    .toLowerCase();
+  if (normalized.includes("state")) return "State Officer";
+  if (normalized.includes("district")) return "District Officer";
+  if (normalized.includes("field")) return "Field Officer";
+  return "Field Officer";
+};
+
+const decryptUserPhone = async (encryptedOrPlain) => {
+  if (encryptedOrPlain == null || encryptedOrPlain === "") return null;
+  const raw = String(encryptedOrPlain);
+  if (raw.startsWith("eyJ")) {
+    try {
+      return await decryptStringWithPrivateKey(
+        raw,
+        process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+  return raw;
+};
+
+/**
+ * Build a phone->userId resolver that reuses existing PMS users or creates
+ * officer accounts from Nigrani MobileNo / EmployeeName / Designation.
+ */
+const createNigraniOfficerResolver = async ({ allowCreate = true } = {}) => {
+  const phoneUserMap = new Map();
+  const pendingByPhone = new Map();
+  const roleIdByName = new Map();
+  const touchedPhones = new Set();
+  const stats = { usersCreated: 0, usersReused: 0 };
+
+  const users = await db.users.findAll({
+    attributes: ["Id", "phoneNumber"],
+    where: { phoneNumber: { [db.Sequelize.Op.ne]: null } },
+    raw: true,
+  });
+
+  for (const user of users) {
+    const phone = normalizePhone(await decryptUserPhone(user.phoneNumber));
+    if (phone && !phoneUserMap.has(phone)) {
+      phoneUserMap.set(phone, user.Id);
+    }
+  }
+
+  const getRoleId = async (designation) => {
+    const roleName = mapDesignationToRoleName(designation);
+    if (roleIdByName.has(roleName)) return roleIdByName.get(roleName);
+
+    let role = await db.roles.findOne({
+      where: { name: roleName },
+      attributes: ["Id", "name"],
+      raw: true,
+    });
+    if (!role && roleName !== "Field Officer") {
+      role = await db.roles.findOne({
+        where: { name: "Field Officer" },
+        attributes: ["Id", "name"],
+        raw: true,
+      });
+    }
+    const roleId = role?.Id || null;
+    roleIdByName.set(roleName, roleId);
+    return roleId;
+  };
+
+  const createOfficerUser = async ({ mobile, name, designation }) => {
+    const phone = normalizePhone(mobile);
+    if (!phone) return null;
+
+    const publicKey = process.env.LOGIN_CREDENTIALS_ENCRYPTION_PUBLIC_KEY;
+    if (!publicKey) {
+      throw new Error(
+        "LOGIN_CREDENTIALS_ENCRYPTION_PUBLIC_KEY is required to create Nigrani officer users"
+      );
+    }
+
+    const roleId = await getRoleId(designation);
+    const { firstName, lastName, name: fullName } = splitOfficerName(
+      name || `Nigrani Officer ${phone}`
+    );
+    const username = `officer_${phone}`;
+    const password = phone.length >= 4 ? phone.slice(-4) : "1234";
+    const passwordHash = await bcrypt.hash(password, 10);
+
+    const [encryptedPhone, encryptedUsername] = await Promise.all([
+      encryptStringWithPublicKey(phone, publicKey),
+      encryptStringWithPublicKey(username, publicKey),
+    ]);
+
+    const user = await db.users.create({
+      firstName,
+      lastName,
+      name: fullName,
+      username: encryptedUsername,
+      phoneNumber: encryptedPhone,
+      passwordHash,
+      roleId,
+      designation: String(designation || "").trim() || null,
+      isActive: true,
+    });
+
+    return user.Id;
+  };
+
+  const resolve = async (officer) => {
+    const phone = normalizePhone(officer?.mobile);
+    if (!phone) return null;
+
+    if (phoneUserMap.has(phone)) {
+      if (!touchedPhones.has(phone)) {
+        touchedPhones.add(phone);
+        stats.usersReused += 1;
+      }
+      return phoneUserMap.get(phone);
+    }
+
+    if (pendingByPhone.has(phone)) {
+      return pendingByPhone.get(phone);
+    }
+
+    if (!allowCreate) {
+      return null;
+    }
+
+    const createPromise = (async () => {
+      try {
+        const userId = await createOfficerUser({
+          mobile: phone,
+          name: officer?.name,
+          designation: officer?.designation,
+        });
+        if (userId) {
+          phoneUserMap.set(phone, userId);
+          if (!touchedPhones.has(phone)) {
+            touchedPhones.add(phone);
+            stats.usersCreated += 1;
+          }
+        }
+        return userId;
+      } catch (err) {
+        // Another concurrent insert may have won — rebuild lookup for this phone.
+        console.error(
+          `Failed to create Nigrani officer user for ${phone}:`,
+          err.message
+        );
+        const retryUsers = await db.users.findAll({
+          attributes: ["Id", "phoneNumber"],
+          where: { phoneNumber: { [db.Sequelize.Op.ne]: null } },
+          raw: true,
+        });
+        for (const user of retryUsers) {
+          const existingPhone = normalizePhone(
+            await decryptUserPhone(user.phoneNumber)
+          );
+          if (existingPhone === phone) {
+            phoneUserMap.set(phone, user.Id);
+            if (!touchedPhones.has(phone)) {
+              touchedPhones.add(phone);
+              stats.usersReused += 1;
+            }
+            return user.Id;
+          }
+        }
+        return null;
+      }
+    })();
+
+    pendingByPhone.set(phone, createPromise);
+    try {
+      return await createPromise;
+    } finally {
+      pendingByPhone.delete(phone);
+    }
+  };
+
+  return { resolve, stats };
+};
 
 const truncateProgress = (value) => {
   if (value == null || String(value).trim() === "") return null;
@@ -385,6 +604,7 @@ const extractApiAttachments = (apiRecord) => {
     remarks,
     progress,
     createdAt,
+    officer,
   }) => {
     const normalized = String(filePath || "").trim();
     if (!normalized) return;
@@ -401,6 +621,7 @@ const extractApiAttachments = (apiRecord) => {
       status,
       progress,
       createdAt: createdAt || null,
+      officer: officer || null,
     });
   };
 
@@ -408,6 +629,11 @@ const extractApiAttachments = (apiRecord) => {
     const remarks = String(log.Remarks || "").trim() || null;
     const progress = truncateProgress(log.unitCompleted ?? log.UnitsCompleted);
     const logCreatedAt = parseNigraniDateTime(log.strLogDateTime || log.LogDateTime);
+    const officer = {
+      mobile: String(log.MobileNo || log.mobileNo || "").trim() || null,
+      name: String(log.EmployeeName || log.employeeName || "").trim() || null,
+      designation: String(log.Designation || log.designation || "").trim() || null,
+    };
 
     const imageFiles = Array.isArray(log.lstImageFiles) ? log.lstImageFiles : [];
     if (imageFiles.length > 0) {
@@ -426,6 +652,7 @@ const extractApiAttachments = (apiRecord) => {
             parseNigraniDateTime(
               file.SnapTimeStampStr || file.snapTimeStampStr || file.SnapTimeStamp
             ) || logCreatedAt,
+          officer,
         });
       }
     } else {
@@ -438,6 +665,7 @@ const extractApiAttachments = (apiRecord) => {
         remarks,
         progress,
         createdAt: logCreatedAt,
+        officer,
       });
     }
 
@@ -457,6 +685,7 @@ const extractApiAttachments = (apiRecord) => {
         remarks,
         progress,
         createdAt: logCreatedAt,
+        officer,
       });
     }
 
@@ -476,6 +705,7 @@ const extractApiAttachments = (apiRecord) => {
         remarks,
         progress,
         createdAt: logCreatedAt,
+        officer,
       });
     }
   }
@@ -525,7 +755,15 @@ const buildExistingAttachmentsMap = async () => {
     where: {
       entityType: { [db.Sequelize.Op.in]: ATTACHMENT_ENTITY_TYPES },
     },
-    attributes: ["Id", "entityId", "path", "createdAt", "progress"],
+    attributes: [
+      "Id",
+      "entityId",
+      "path",
+      "createdAt",
+      "progress",
+      "createdBy",
+      "updatedBy",
+    ],
     raw: true,
   });
 
@@ -568,8 +806,24 @@ const resolveTargetUnit = (apiRecord, maps) => {
   );
 };
 
+const buildExistingUserProjectMap = async () => {
+  const rows = await db.userProjects.findAll({
+    attributes: ["Id", "userId", "projectId", "isActive"],
+    raw: true,
+  });
+
+  const map = new Map();
+  for (const row of rows) {
+    map.set(`${row.userId}|${row.projectId}`, row);
+  }
+  return map;
+};
+
 const UPDATE_CONCURRENCY = Number(process.env.NIGRANI_SYNC_UPDATE_CONCURRENCY || 10);
 const ATTACHMENT_INSERT_CHUNK = Number(process.env.NIGRANI_SYNC_ATTACHMENT_CHUNK || 500);
+const USER_PROJECT_INSERT_CHUNK = Number(
+  process.env.NIGRANI_SYNC_USER_PROJECT_CHUNK || 500
+);
 
 // Run async tasks with a bounded concurrency to avoid exhausting the DB pool.
 const runWithConcurrency = async (items, limit, worker) => {
@@ -589,23 +843,35 @@ const syncRecords = async (records, { dryRun = false } = {}) => {
 
   const maps = await buildLookupMaps();
   const { byEntityPath, byPath } = await buildExistingAttachmentsMap();
+  const existingUserProjects = await buildExistingUserProjectMap();
+  const officerResolver = await createNigraniOfficerResolver({
+    allowCreate: !dryRun,
+  });
 
   // Group identical update payloads so many units collapse into a single
   // UPDATE ... WHERE Id IN (...) statement (e.g. units that already have coords
   // only need isNigrani/isGeotagged flags), and collect attachment rows for bulk insert.
   const updateGroups = new Map(); // payloadKey -> { updates, ids: [] }
   const attachmentRows = [];
-  const attachmentMetaUpdateGroups = new Map(); // payloadKey -> { updates, ids: [] }
-  const queuedAttachmentMetaIds = new Set();
+  const attachmentMetaById = new Map(); // id -> updates
+  const userProjectsToCreate = [];
+  const userProjectIdsToReactivate = [];
+  const queuedUserProjectKeys = new Set();
+  const seenActiveUserProjectKeys = new Set();
 
   const queueAttachmentMetaUpdate = (id, updates) => {
-    if (!id || queuedAttachmentMetaIds.has(id)) return false;
-    queuedAttachmentMetaIds.add(id);
-    const payloadKey = JSON.stringify(updates);
-    if (!attachmentMetaUpdateGroups.has(payloadKey)) {
-      attachmentMetaUpdateGroups.set(payloadKey, { updates, ids: [] });
+    if (!id || !updates || Object.keys(updates).length === 0) return false;
+    const prev = attachmentMetaById.get(id) || {};
+    const next = { ...prev };
+    let changed = false;
+    for (const [key, value] of Object.entries(updates)) {
+      if (prev[key] !== value) {
+        next[key] = value;
+        changed = true;
+      }
     }
-    attachmentMetaUpdateGroups.get(payloadKey).ids.push(id);
+    if (!changed) return false;
+    attachmentMetaById.set(id, next);
     return true;
   };
 
@@ -623,6 +889,12 @@ const syncRecords = async (records, { dryRun = false } = {}) => {
     ) {
       patch.progress = attachment.progress;
     }
+    if (attachment.createdBy && existing.createdBy !== attachment.createdBy) {
+      patch.createdBy = attachment.createdBy;
+    }
+    if (attachment.updatedBy && existing.updatedBy !== attachment.updatedBy) {
+      patch.updatedBy = attachment.updatedBy;
+    }
     return patch;
   };
 
@@ -633,6 +905,12 @@ const syncRecords = async (records, { dryRun = false } = {}) => {
     const apiLat = parseCoordinate(apiRecord[LAT_FIELD]);
     const apiLng = parseCoordinate(apiRecord[LNG_FIELD]);
     const apiAttachments = extractApiAttachments(apiRecord);
+
+    for (const attachment of apiAttachments) {
+      const userId = await officerResolver.resolve(attachment.officer);
+      attachment.createdBy = userId;
+      attachment.updatedBy = userId;
+    }
 
     if (!apiProjectId) {
       stats.skippedNoId += 1;
@@ -649,6 +927,49 @@ const syncRecords = async (records, { dryRun = false } = {}) => {
       continue;
     }
 
+    // Link Nigrani officers to this unit in userProjects (projectId = unit Id).
+    const officerIds = new Set(
+      apiAttachments.map((attachment) => attachment.createdBy).filter(Boolean)
+    );
+    for (const userId of officerIds) {
+      const key = `${userId}|${targetUnit.Id}`;
+      if (queuedUserProjectKeys.has(key) || seenActiveUserProjectKeys.has(key)) {
+        continue;
+      }
+
+      const existing = existingUserProjects.get(key);
+      if (existing?.Id) {
+        const isActive = existing.isActive === true || existing.isActive === 1;
+        if (isActive) {
+          seenActiveUserProjectKeys.add(key);
+          stats.userProjectsSkipped += 1;
+        } else {
+          queuedUserProjectKeys.add(key);
+          userProjectIdsToReactivate.push(existing.Id);
+          existing.isActive = true;
+          stats.userProjectsWouldCreate += 1;
+        }
+        continue;
+      }
+
+      queuedUserProjectKeys.add(key);
+      existingUserProjects.set(key, {
+        Id: null,
+        userId,
+        projectId: targetUnit.Id,
+        isActive: true,
+      });
+      userProjectsToCreate.push({
+        userId,
+        projectId: targetUnit.Id,
+        status: "Assigned",
+        isActive: true,
+        isManu: 1,
+        remarks: "Nigrani sync",
+      });
+      stats.userProjectsWouldCreate += 1;
+    }
+
     const updates = {};
     if (apiLat !== null && targetUnit.lat == null) updates.lat = apiLat;
     if (apiLng !== null && targetUnit.lng == null) updates.lng = apiLng;
@@ -663,8 +984,8 @@ const syncRecords = async (records, { dryRun = false } = {}) => {
       const samePathRows = byPath.get(pathKey) || [];
       let patchedAnyForPath = false;
 
-      // Repair createdAt/progress on ALL rows with this path (including older
-      // duplicates under a different entityId). Never deletes rows.
+      // Repair createdAt/progress/createdBy on ALL rows with this path (including
+      // older duplicates under a different entityId). Never deletes rows.
       for (const existing of samePathRows) {
         const patch = buildAttachmentMetaPatch(existing, attachment);
         if (Object.keys(patch).length === 0) continue;
@@ -687,6 +1008,8 @@ const syncRecords = async (records, { dryRun = false } = {}) => {
         path: attachment.path,
         createdAt: attachment.createdAt || null,
         progress: attachment.progress ?? null,
+        createdBy: attachment.createdBy || null,
+        updatedBy: attachment.updatedBy || null,
       };
       byEntityPath.set(entityPathKey, placeholder);
       if (!byPath.has(pathKey)) byPath.set(pathKey, []);
@@ -751,12 +1074,17 @@ const syncRecords = async (records, { dryRun = false } = {}) => {
         remarks: attachment.remarks,
         status: attachment.status,
         progress: attachment.progress,
+        createdBy: attachment.createdBy || null,
+        updatedBy: attachment.updatedBy || null,
         createdAt: timestamp,
         updatedAt: timestamp,
       });
     }
     stats.attachmentsWouldCreate += newAttachments.length;
   }
+
+  stats.usersCreated = officerResolver.stats.usersCreated;
+  stats.usersReused = officerResolver.stats.usersReused;
 
   if (dryRun) {
     return stats;
@@ -776,14 +1104,23 @@ const syncRecords = async (records, { dryRun = false } = {}) => {
     }
   });
 
-  // Correct createdAt / progress on attachments that already exist from earlier syncs.
+  // Correct createdAt / progress / createdBy on existing attachments.
   // Includes duplicate/orphan rows that share the same path under another entityId.
   // No attachment rows are deleted.
+  const attachmentMetaUpdateGroups = new Map();
+  for (const [id, updates] of attachmentMetaById.entries()) {
+    const payloadKey = JSON.stringify(updates);
+    if (!attachmentMetaUpdateGroups.has(payloadKey)) {
+      attachmentMetaUpdateGroups.set(payloadKey, { updates, ids: [] });
+    }
+    attachmentMetaUpdateGroups.get(payloadKey).ids.push(id);
+  }
+
   const metaGroups = Array.from(attachmentMetaUpdateGroups.values());
   await runWithConcurrency(metaGroups, UPDATE_CONCURRENCY, async (group) => {
     try {
       await db.attachments.update(
-        { ...group.updates, updatedAt: new Date() },
+        { ...group.updates, updatedAt: group.updates.updatedAt || new Date() },
         {
           where: { Id: { [db.Sequelize.Op.in]: group.ids } },
           silent: true,
@@ -808,6 +1145,42 @@ const syncRecords = async (records, { dryRun = false } = {}) => {
     } catch (err) {
       stats.attachmentsFailed += chunk.length;
       stats.errors.push({ message: `attachment bulk insert: ${err.message}` });
+    }
+  }
+
+  // Upsert officer -> unit links in userProjects (projectId stores unit Id).
+  if (userProjectIdsToReactivate.length > 0) {
+    try {
+      await db.userProjects.update(
+        { isActive: true, status: "Assigned", updatedAt: new Date() },
+        {
+          where: { Id: { [db.Sequelize.Op.in]: userProjectIdsToReactivate } },
+        }
+      );
+      stats.userProjectsReactivated += userProjectIdsToReactivate.length;
+    } catch (err) {
+      stats.errors.push({
+        message: `userProjects reactivate: ${err.message}`,
+      });
+    }
+  }
+
+  for (
+    let start = 0;
+    start < userProjectsToCreate.length;
+    start += USER_PROJECT_INSERT_CHUNK
+  ) {
+    const chunk = userProjectsToCreate.slice(
+      start,
+      start + USER_PROJECT_INSERT_CHUNK
+    );
+    try {
+      await db.userProjects.bulkCreate(chunk);
+      stats.userProjectsCreated += chunk.length;
+    } catch (err) {
+      stats.errors.push({
+        message: `userProjects bulk insert: ${err.message}`,
+      });
     }
   }
 

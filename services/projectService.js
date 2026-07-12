@@ -6061,6 +6061,8 @@ const mapUnitAttachmentInstance = (att) => {
     progress: att.progress ?? null,
     remarks: att.remarks ?? null,
     status: att.status ?? null,
+    createdBy: att.createdBy ?? null,
+    updatedBy: att.updatedBy ?? null,
     createdAt: att.createdAt ?? null,
     updatedAt: att.updatedAt ?? null,
   };
@@ -6091,6 +6093,8 @@ const fetchMatchedUnitAttachments = async (unitId) => {
       "progress",
       "remarks",
       "status",
+      "createdBy",
+      "updatedBy",
       "createdAt",
       "updatedAt",
     ],

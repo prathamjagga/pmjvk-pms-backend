@@ -729,7 +729,7 @@ router.get("/mother-sanction", verifyServiceKey, async (req, res) => {
       return res.status(200).json({ status: "success", totalAllocatedLakhs: 0 });
     }
 
-    const totalRemaining = await db.motherSanction.sum("amountRemaining", {
+    const totalAllocated = await db.motherSanction.sum("amountAllocated", {
       where: {
         stateId,
         financialYear: fy.Id,
@@ -738,7 +738,7 @@ router.get("/mother-sanction", verifyServiceKey, async (req, res) => {
 
     return res.status(200).json({
       status: "success",
-      totalAllocatedLakhs: Number(totalRemaining) || 0,
+      totalAllocatedLakhs: Number(totalAllocated) || 0,
     });
   } catch (error) {
     console.error("Internal API /mother-sanction Error:", error.message);

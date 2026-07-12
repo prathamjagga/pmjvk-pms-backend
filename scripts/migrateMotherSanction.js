@@ -155,7 +155,7 @@ async function run() {
           financialYear,
           releaseDate,
           amountAllocated,
-          amountAllocated,                                // amountRemaining — initialize to amountAllocated
+          null,                                           // amountRemaining — not in source
           row.created_at || new Date(),
           row.updated_at || new Date(),
         ]

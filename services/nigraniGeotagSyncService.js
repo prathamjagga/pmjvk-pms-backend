@@ -529,11 +529,15 @@ const buildExistingAttachmentsMap = async () => {
     raw: true,
   });
 
-  const map = new Map();
+  const byEntityPath = new Map();
+  const byPath = new Map();
   for (const row of rows) {
-    map.set(`${row.entityId}|${normalizePath(row.path)}`, row);
+    const pathKey = normalizePath(row.path);
+    byEntityPath.set(`${row.entityId}|${pathKey}`, row);
+    if (!byPath.has(pathKey)) byPath.set(pathKey, []);
+    byPath.get(pathKey).push(row);
   }
-  return map;
+  return { byEntityPath, byPath };
 };
 
 const resolveTargetUnit = (apiRecord, maps) => {
@@ -584,7 +588,7 @@ const syncRecords = async (records, { dryRun = false } = {}) => {
   stats.total = records.length;
 
   const maps = await buildLookupMaps();
-  const existingAttachments = await buildExistingAttachmentsMap();
+  const { byEntityPath, byPath } = await buildExistingAttachmentsMap();
 
   // Group identical update payloads so many units collapse into a single
   // UPDATE ... WHERE Id IN (...) statement (e.g. units that already have coords
@@ -592,13 +596,34 @@ const syncRecords = async (records, { dryRun = false } = {}) => {
   const updateGroups = new Map(); // payloadKey -> { updates, ids: [] }
   const attachmentRows = [];
   const attachmentMetaUpdateGroups = new Map(); // payloadKey -> { updates, ids: [] }
+  const queuedAttachmentMetaIds = new Set();
 
   const queueAttachmentMetaUpdate = (id, updates) => {
+    if (!id || queuedAttachmentMetaIds.has(id)) return false;
+    queuedAttachmentMetaIds.add(id);
     const payloadKey = JSON.stringify(updates);
     if (!attachmentMetaUpdateGroups.has(payloadKey)) {
       attachmentMetaUpdateGroups.set(payloadKey, { updates, ids: [] });
     }
     attachmentMetaUpdateGroups.get(payloadKey).ids.push(id);
+    return true;
+  };
+
+  const buildAttachmentMetaPatch = (existing, attachment) => {
+    const patch = {};
+    if (
+      attachment.createdAt &&
+      !sameTimestamp(existing.createdAt, attachment.createdAt)
+    ) {
+      patch.createdAt = attachment.createdAt;
+    }
+    if (
+      attachment.progress != null &&
+      !sameProgress(existing.progress, attachment.progress)
+    ) {
+      patch.progress = attachment.progress;
+    }
+    return patch;
   };
 
   for (let i = 0; i < records.length; i++) {
@@ -633,42 +658,39 @@ const syncRecords = async (records, { dryRun = false } = {}) => {
     let attachmentMetaUpdatesForUnit = 0;
 
     for (const attachment of apiAttachments) {
-      const key = `${targetUnit.Id}|${normalizePath(attachment.path)}`;
-      const existing = existingAttachments.get(key);
+      const pathKey = normalizePath(attachment.path);
+      const entityPathKey = `${targetUnit.Id}|${pathKey}`;
+      const samePathRows = byPath.get(pathKey) || [];
+      let patchedAnyForPath = false;
 
-      if (existing) {
-        const patch = {};
-        if (
-          attachment.createdAt &&
-          !sameTimestamp(existing.createdAt, attachment.createdAt)
-        ) {
-          patch.createdAt = attachment.createdAt;
-        }
-        if (
-          attachment.progress != null &&
-          !sameProgress(existing.progress, attachment.progress)
-        ) {
-          patch.progress = attachment.progress;
-        }
-
-        if (Object.keys(patch).length > 0) {
-          queueAttachmentMetaUpdate(existing.Id, patch);
+      // Repair createdAt/progress on ALL rows with this path (including older
+      // duplicates under a different entityId). Never deletes rows.
+      for (const existing of samePathRows) {
+        const patch = buildAttachmentMetaPatch(existing, attachment);
+        if (Object.keys(patch).length === 0) continue;
+        if (queueAttachmentMetaUpdate(existing.Id, patch)) {
           Object.assign(existing, patch);
+          patchedAnyForPath = true;
           attachmentMetaUpdatesForUnit += 1;
           stats.attachmentsWouldUpdate += 1;
-        } else {
-          stats.attachmentsSkipped += 1;
         }
+      }
+
+      if (byEntityPath.has(entityPathKey)) {
+        if (!patchedAnyForPath) stats.attachmentsSkipped += 1;
         continue;
       }
 
-      existingAttachments.set(key, {
+      const placeholder = {
         Id: null,
         entityId: targetUnit.Id,
         path: attachment.path,
         createdAt: attachment.createdAt || null,
         progress: attachment.progress ?? null,
-      });
+      };
+      byEntityPath.set(entityPathKey, placeholder);
+      if (!byPath.has(pathKey)) byPath.set(pathKey, []);
+      byPath.get(pathKey).push(placeholder);
       newAttachments.push(attachment);
     }
 
@@ -755,6 +777,8 @@ const syncRecords = async (records, { dryRun = false } = {}) => {
   });
 
   // Correct createdAt / progress on attachments that already exist from earlier syncs.
+  // Includes duplicate/orphan rows that share the same path under another entityId.
+  // No attachment rows are deleted.
   const metaGroups = Array.from(attachmentMetaUpdateGroups.values());
   await runWithConcurrency(metaGroups, UPDATE_CONCURRENCY, async (group) => {
     try {

@@ -2,7 +2,7 @@
 
 const { Sequelize } = require("sequelize");
 const db = require("../../models");
-const { getPmjvkBaseStatsData, getNigraniBaseStatsData, getNigraniGeoCounts, getStatusAndScale } = require("./baseStats");
+const { getPmjvkBaseStatsData, getNigraniBaseStatsData, getNigraniGeoCounts, getStatusAndScale, isProjectPhysicallyComplete } = require("./baseStats");
 const { getApprovedRefStatusInclude, hasFilterValue } = require("./filterUtils");
 const { getNigraniDashboardMeta } = require("../nigraniGeotagSyncService");
 
@@ -444,7 +444,7 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
     const notStartedUnits = parseFloat(p.notStartedUnits || 0);
     const tbdUnits = parseFloat(p.tbdUnits || 0);
 
-    const isComplete = (nUnits === (completedUnits + droppedUnits));
+    const isComplete = isProjectPhysicallyComplete(p);
     const physicalStatus = isComplete ? 'Complete' : 'Not Complete';
 
     totalProjects += effectiveUnits;

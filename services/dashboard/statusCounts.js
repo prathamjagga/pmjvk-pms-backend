@@ -2,7 +2,7 @@
 
 const { filter } = require("pdfkit");
 const db = require("../../models");
-const { getPmjvkBaseStatsData, getNigraniBaseStatsData, getNigraniGeoCounts, getStatusAndScale } = require("./baseStats");
+const { getPmjvkBaseStatsData, getNigraniBaseStatsData, getNigraniGeoCounts, getStatusAndScale, isProjectPhysicallyComplete } = require("./baseStats");
 const { hasFilterValue, nigraniGeotaggedUnitWhere } = require("./filterUtils");
 const { getNigraniDashboardMeta } = require("../nigraniGeotagSyncService");
 
@@ -657,7 +657,7 @@ const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
     const wipUnits = parseFloat(p.wipUnits || 0);
     const notStartedUnits = parseFloat(p.notStartedUnits || 0);
 
-    const isComplete = (nUnits === (completedUnits + droppedUnits));
+    const isComplete = isProjectPhysicallyComplete(p);
     const physicalStatus = isComplete ? 'Complete' : 'Not Complete';
 
     const acc = stateMap.get(key);
@@ -666,9 +666,9 @@ const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
       acc.completedProjects += effectiveUnits;
     } else {
       acc.completedProjects += completedUnits;
+      acc.wipProjects += wipUnits;
+      acc.notStartedProjects += notStartedUnits;
     }
-    acc.wipProjects += wipUnits;
-    acc.notStartedProjects += notStartedUnits;
     acc.totalGeoTaggedUnits += parseFloat(p.geotaggedUnits || 0) * scale;
     acc.totalNonGeoTaggedUnits += parseFloat(p.nonGeoTaggedUnits || 0) * scale;
     acc.totalDroppedUnits += droppedUnits;
@@ -960,7 +960,7 @@ const getPmjvkLegacyDistrictwiseStatusCounts = async (filters = {}) => {
     const wipUnits = parseFloat(p.wipUnits || 0);
     const notStartedUnits = parseFloat(p.notStartedUnits || 0);
 
-    const isComplete = (nUnits === (completedUnits + droppedUnits));
+    const isComplete = isProjectPhysicallyComplete(p);
     const physicalStatus = isComplete ? 'Complete' : 'Not Complete';
 
     const acc = districtMap.get(key);
@@ -969,9 +969,9 @@ const getPmjvkLegacyDistrictwiseStatusCounts = async (filters = {}) => {
       acc.completedProjects += effectiveUnits;
     } else {
       acc.completedProjects += completedUnits;
+      acc.wipProjects += wipUnits;
+      acc.notStartedProjects += notStartedUnits;
     }
-    acc.wipProjects += wipUnits;
-    acc.notStartedProjects += notStartedUnits;
     acc.totalGeoTaggedUnits += parseFloat(p.geotaggedUnits || 0) * scale;
     acc.totalNonGeoTaggedUnits += parseFloat(p.nonGeoTaggedUnits || 0) * scale;
     acc.totalProjectCost += parseFloat(p.totalProjectCost || 0) * scale;
@@ -1236,7 +1236,7 @@ const getPmjvkLegacyYearwiseStatusCounts = async (filters = {}) => {
     const wipUnits = parseFloat(p.wipUnits || 0);
     const notStartedUnits = parseFloat(p.notStartedUnits || 0);
 
-    const isComplete = (nUnits === (completedUnits + droppedUnits));
+    const isComplete = isProjectPhysicallyComplete(p);
     const physicalStatus = isComplete ? 'Complete' : 'Not Complete';
 
     const acc = yearMap.get(yearVal);
@@ -1244,9 +1244,13 @@ const getPmjvkLegacyYearwiseStatusCounts = async (filters = {}) => {
     acc.totalDroppedUnits += droppedUnits * scale;
     acc.totalGeoTaggedUnits += parseFloat(p.geotaggedUnits || 0) * scale;
     acc.totalNonGeoTaggedUnits += parseFloat(p.nonGeoTaggedUnits || 0) * scale;
-    acc.completedProjects += completedUnits * scale;
-    acc.wipProjects += wipUnits * scale;
-    acc.notStartedProjects += notStartedUnits * scale;
+    if (physicalStatus === 'Complete') {
+      acc.completedProjects += Math.max(0, nUnits - droppedUnits) * scale;
+    } else {
+      acc.completedProjects += completedUnits * scale;
+      acc.wipProjects += wipUnits * scale;
+      acc.notStartedProjects += notStartedUnits * scale;
+    }
   }
 
   const yearWise = Array.from(yearMap.values()).map((acc) => {
@@ -1446,7 +1450,7 @@ const getPmjvkLegacyYearwiseUcStatus = async (filters = {}) => {
     const notStartedUnits = parseFloat(p.notStartedUnits || 0);
     const tbdUnits = parseFloat(p.tbdUnits || 0);
 
-    const isComplete = (nUnits === (completedUnits + droppedUnits));
+    const isComplete = isProjectPhysicallyComplete(p);
     const physicalStatus = isComplete ? 'Complete' : 'Not Complete';
 
     const acc = yearMap.get(yearVal);

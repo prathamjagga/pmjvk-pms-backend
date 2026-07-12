@@ -6058,8 +6058,20 @@ const mapUnitAttachmentInstance = (att) => {
     attachmentType: att.attachmentType,
     name: att.name,
     path: att.path,
+    progress: att.progress ?? null,
+    remarks: att.remarks ?? null,
+    status: att.status ?? null,
+    createdAt: att.createdAt ?? null,
+    updatedAt: att.updatedAt ?? null,
   };
 };
+
+const UNIT_MEDIA_ENTITY_TYPES = [
+  "PROJECT_UNIT",
+  "PROJECT_UNIT_IMAGE",
+  "PROJECT_UNIT_VIDEO",
+  "PROJECT_UNIT_AUDIO",
+];
 
 const fetchMatchedUnitAttachments = async (unitId) => {
   if (!unitId) return [];
@@ -6067,8 +6079,21 @@ const fetchMatchedUnitAttachments = async (unitId) => {
   const rows = await db.attachments.findAll({
     where: {
       entityId: unitId,
-      entityType: { [Op.in]: ["PROJECT_UNIT", "PROJECT_UNIT_IMAGE"] },
+      entityType: { [Op.in]: UNIT_MEDIA_ENTITY_TYPES },
     },
+    attributes: [
+      "Id",
+      "entityId",
+      "entityType",
+      "attachmentType",
+      "name",
+      "path",
+      "progress",
+      "remarks",
+      "status",
+      "createdAt",
+      "updatedAt",
+    ],
     order: [["createdAt", "DESC"]],
   });
 
@@ -6221,7 +6246,19 @@ const UNIT_IMAGE_ATTACHMENT_TYPES = [
   "image",
 ];
 
+const UNIT_MEDIA_ATTACHMENT_TYPES = [
+  ...UNIT_IMAGE_ATTACHMENT_TYPES,
+  "video",
+  "audio",
+];
+
 const NIGRANI_IMAGE_ENTITY_TYPES = ["PROJECT_UNIT_IMAGE", "image"];
+const NIGRANI_MEDIA_ENTITY_TYPES = [
+  "PROJECT_UNIT_IMAGE",
+  "PROJECT_UNIT_VIDEO",
+  "PROJECT_UNIT_AUDIO",
+  "image",
+];
 
 const isBhuvanImagePath = (path) => {
   const normalized = String(path || "").toLowerCase();
@@ -6260,10 +6297,36 @@ const isUnitImageAttachment = (attachment) => {
   return false;
 };
 
+const isUnitMediaAttachment = (attachment) => {
+  if (!attachment) return false;
+
+  if (attachment.entityType === "PROJECT_UNIT_VIDEO") {
+    const type = String(attachment.attachmentType || "").toLowerCase();
+    return type === "video" || type === "";
+  }
+  if (attachment.entityType === "PROJECT_UNIT_AUDIO") {
+    const type = String(attachment.attachmentType || "").toLowerCase();
+    return type === "audio" || type === "";
+  }
+
+  return isUnitImageAttachment(attachment);
+};
+
 const unitImageAttachmentWhereClause = () => ({
   [Op.or]: [
     { entityType: { [Op.in]: NIGRANI_IMAGE_ENTITY_TYPES } },
     { attachmentType: { [Op.in]: UNIT_IMAGE_ATTACHMENT_TYPES } },
+    {
+      entityType: "PROJECT_UNIT",
+      attachmentType: "PROJECT_UNIT",
+    },
+  ],
+});
+
+const unitMediaAttachmentWhereClause = () => ({
+  [Op.or]: [
+    { entityType: { [Op.in]: NIGRANI_MEDIA_ENTITY_TYPES } },
+    { attachmentType: { [Op.in]: UNIT_MEDIA_ATTACHMENT_TYPES } },
     {
       entityType: "PROJECT_UNIT",
       attachmentType: "PROJECT_UNIT",
@@ -6349,14 +6412,14 @@ const fetchUnitImageAttachmentsForProject = async ({
   const whereClauses = [
     {
       entityId: { [Op.in]: entityIds },
-      ...unitImageAttachmentWhereClause(),
+      ...unitMediaAttachmentWhereClause(),
     },
   ];
 
   if (projectUniqueId) {
     whereClauses.push({
       path: { [Op.iLike]: `%${projectUniqueId}%` },
-      ...unitImageAttachmentWhereClause(),
+      ...unitMediaAttachmentWhereClause(),
     });
   }
 
@@ -6369,7 +6432,9 @@ const fetchUnitImageAttachmentsForProject = async ({
       "attachmentType",
       "name",
       "path",
+      "progress",
       "remarks",
+      "status",
       "createdBy",
       "updatedBy",
       "createdAt",
@@ -6383,7 +6448,7 @@ const fetchUnitImageAttachmentsForProject = async ({
 
   for (const row of rows) {
     const plain = row.get ? row.get({ plain: true }) : row;
-    if (!isUnitImageAttachment(plain)) continue;
+    if (!isUnitMediaAttachment(plain)) continue;
     if (seen.has(plain.Id)) continue;
     seen.add(plain.Id);
 
@@ -7173,7 +7238,9 @@ const buildProjectUnitAttachmentUsersPayload = async (projectId, options = {}) =
       attachmentType: attachment.attachmentType,
       name: attachment.name ?? null,
       path: attachment.path,
+      progress: attachment.progress ?? null,
       remarks: attachment.remarks ?? null,
+      status: attachment.status ?? null,
       createdBy: attachment.createdBy ?? null,
       updatedBy: attachment.updatedBy ?? null,
       createdAt: attachment.createdAt,

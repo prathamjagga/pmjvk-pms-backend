@@ -729,16 +729,26 @@ router.get("/mother-sanction", verifyServiceKey, async (req, res) => {
       return res.status(200).json({ status: "success", totalAllocatedLakhs: 0 });
     }
 
-    const totalAllocated = await db.motherSanction.sum("amountAllocated", {
+    const result = await db.motherSanction.findOne({
+      attributes: [
+        [
+          db.sequelize.fn(
+            "SUM",
+            db.sequelize.literal('COALESCE("amountRemaining", "amountAllocated")')
+          ),
+          "totalAllocated"
+        ]
+      ],
       where: {
         stateId,
         financialYear: fy.Id,
       },
+      raw: true
     });
 
     return res.status(200).json({
       status: "success",
-      totalAllocatedLakhs: Number(totalAllocated) || 0,
+      totalAllocatedLakhs: Number(result?.totalAllocated || 0),
     });
   } catch (error) {
     console.error("Internal API /mother-sanction Error:", error.message);

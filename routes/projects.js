@@ -66,6 +66,11 @@ routes.get("/list", projectController.getProjectList);
 routes.get("/list-by-role", projectController.getProjectListByRole);
 routes.get("/units-list-by-role", projectController.getUnitsListByRole);
 routes.post("/mark-unmark-for-geotagging", projectController.markUnmarkForGeotagging);
+routes.get("/mark-unmark-activity", projectController.getMarkUnmarkActivity);
+routes.get(
+  "/geotagging-eligible-units-summary",
+  projectController.getGeotaggingEligibleUnitsSummary
+);
 routes.get(
   "/list-v2",
   checkPermission("project-onboarding", "view_projects_onboarding"),

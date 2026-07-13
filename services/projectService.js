@@ -2908,6 +2908,8 @@ const markUnmarkForGeotagging = async (payload = {}, actorId = null) => {
     projectPhysicalStatus = null,
     sortKey = null,
     sortOrder = null,
+    reason = null,
+    notes = null,
   } = payload;
 
   const resolvedMark = parseBooleanQueryFilter(mark);
@@ -2915,6 +2917,21 @@ const markUnmarkForGeotagging = async (payload = {}, actorId = null) => {
     const error = new Error("mark is required and must be true or false.");
     error.statusCode = 400;
     throw error;
+  }
+
+  let resolvedReason = null;
+  if (reason !== undefined && reason !== null && String(reason).trim() !== "") {
+    resolvedReason = String(reason).trim();
+    if (resolvedReason.length > 100) {
+      const error = new Error("reason must be at most 100 characters.");
+      error.statusCode = 400;
+      throw error;
+    }
+  }
+
+  let resolvedNotes = null;
+  if (notes !== undefined && notes !== null && String(notes).trim() !== "") {
+    resolvedNotes = String(notes).trim();
   }
 
   let targetUnitIds = [];
@@ -2976,23 +2993,262 @@ const markUnmarkForGeotagging = async (payload = {}, actorId = null) => {
     };
   }
 
+  const unitUpdateWhere = {
+    [Op.and]: [
+      { Id: { [Op.in]: targetUnitIds } },
+      { [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }] },
+      { [Op.or]: [{ droppedUnit: null }, { droppedUnit: 0 }] },
+    ],
+  };
+
+  const matchedUnits = await db.projectUnitDetails.findAll({
+    attributes: ["Id"],
+    where: unitUpdateWhere,
+    raw: true,
+  });
+  const matchedUnitIds = matchedUnits.map((row) => row.Id);
+
+  if (matchedUnitIds.length === 0) {
+    return {
+      mark: resolvedMark,
+      updatedCount: 0,
+      unitIds: [],
+    };
+  }
+
   const [updatedCount] = await db.projectUnitDetails.update(
     { isEligibleForGeotagging: resolvedMark ? 1 : 0 },
-    {
-      where: {
-        [Op.and]: [
-          { Id: { [Op.in]: targetUnitIds } },
-          { [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }] },
-          { [Op.or]: [{ droppedUnit: null }, { droppedUnit: 0 }] },
-        ],
-      },
-    }
+    { where: unitUpdateWhere }
   );
+
+  let assignmentLog = null;
+  if (updatedCount > 0) {
+    assignmentLog = await db.geotaggingEligibilityAssignmentLogs.create({
+      actorId: actorId || null,
+      action: resolvedMark ? "mark" : "unmark",
+      unitCount: updatedCount,
+      unitIds: matchedUnitIds,
+      reason: resolvedReason,
+      notes: resolvedNotes,
+      createdBy: actorId || null,
+      updatedBy: actorId || null,
+    });
+  }
 
   return {
     mark: resolvedMark,
     updatedCount,
-    unitIds: targetUnitIds,
+    unitIds: matchedUnitIds,
+    assignmentLogId: assignmentLog?.Id || null,
+  };
+};
+
+const getMarkUnmarkActivity = async (page = 1, limit = 10, action = null) => {
+  const pageNum = Math.max(1, parseInt(page, 10) || 1);
+  const limitNum = Math.max(1, parseInt(limit, 10) || 10);
+  const offset = (pageNum - 1) * limitNum;
+
+  const where = {};
+  if (action !== undefined && action !== null && String(action).trim() !== "") {
+    const resolvedAction = String(action).trim().toLowerCase();
+    if (!["mark", "unmark"].includes(resolvedAction)) {
+      const error = new Error('Invalid action. Allowed values: mark, unmark');
+      error.statusCode = 400;
+      throw error;
+    }
+    where.action = resolvedAction;
+  }
+
+  const { count, rows } = await db.geotaggingEligibilityAssignmentLogs.findAndCountAll({
+    where,
+    include: [
+      {
+        model: db.users,
+        as: "actor",
+        attributes: ["Id", "name", "firstName", "lastName"],
+        required: false,
+      },
+    ],
+    order: [["createdAt", "DESC"]],
+    limit: limitNum,
+    offset,
+    distinct: true,
+  });
+
+  const allUnitIds = [
+    ...new Set(rows.flatMap((row) => (Array.isArray(row.unitIds) ? row.unitIds : []))),
+  ];
+
+  const unitProjectRows =
+    allUnitIds.length > 0
+      ? await db.projectUnitDetails.findAll({
+          attributes: ["Id", "projectId"],
+          where: { Id: { [Op.in]: allUnitIds } },
+          raw: true,
+        })
+      : [];
+
+  const projectIds = [
+    ...new Set(unitProjectRows.map((row) => row.projectId).filter(Boolean)),
+  ];
+
+  const projects =
+    projectIds.length > 0
+      ? await db.projects.findAll({
+          attributes: ["Id"],
+          where: { Id: { [Op.in]: projectIds } },
+          include: [
+            {
+              model: db.pqProjectTypes,
+              as: "pqProjectType",
+              attributes: ["name"],
+              required: false,
+            },
+            {
+              model: db.states,
+              as: "state",
+              attributes: ["name"],
+              required: false,
+            },
+          ],
+        })
+      : [];
+
+  const projectMetaById = new Map(
+    projects.map((project) => {
+      const plain = project.get({ plain: true });
+      return [
+        plain.Id,
+        {
+          pqProjectTypeName: plain.pqProjectType?.name || null,
+          stateName: plain.state?.name || null,
+        },
+      ];
+    })
+  );
+
+  const unitMetaById = new Map(
+    unitProjectRows.map((row) => [
+      row.Id,
+      projectMetaById.get(row.projectId) || {
+        pqProjectTypeName: null,
+        stateName: null,
+      },
+    ])
+  );
+
+  const resolveActorName = async (actor) => {
+    if (!actor) return null;
+    const decryptedName = await userService.decryptFieldIfEncrypted(actor.name);
+    if (decryptedName && String(decryptedName).trim()) {
+      return String(decryptedName).trim();
+    }
+    const decryptedFirstName = await userService.decryptFieldIfEncrypted(actor.firstName);
+    const decryptedLastName = await userService.decryptFieldIfEncrypted(actor.lastName);
+    const fullName = [decryptedFirstName, decryptedLastName].filter(Boolean).join(" ").trim();
+    return fullName || null;
+  };
+
+  const actorNameById = new Map();
+  await Promise.all(
+    rows.map(async (row) => {
+      if (!row.actorId || actorNameById.has(row.actorId)) return;
+      actorNameById.set(row.actorId, await resolveActorName(row.actor));
+    })
+  );
+
+  const data = rows.map((row) => {
+    const logUnitIds = Array.isArray(row.unitIds) ? row.unitIds : [];
+    const pqProjectTypeNames = [
+      ...new Set(
+        logUnitIds
+          .map((unitId) => unitMetaById.get(unitId)?.pqProjectTypeName)
+          .filter((name) => name != null && String(name).trim() !== "")
+      ),
+    ];
+    const stateNames = [
+      ...new Set(
+        logUnitIds
+          .map((unitId) => unitMetaById.get(unitId)?.stateName)
+          .filter((name) => name != null && String(name).trim() !== "")
+      ),
+    ];
+
+    return {
+      unitCount: row.unitCount,
+      unitIds: logUnitIds,
+      action: row.action,
+      actorId: row.actorId,
+      actorName: row.actorId ? actorNameById.get(row.actorId) || null : null,
+      pqProjectTypeNames,
+      stateNames,
+      reason: row.reason || null,
+      notes: row.notes || null,
+      createdAt: row.createdAt,
+    };
+  });
+
+  return {
+    data,
+    page: pageNum,
+    limit: limitNum,
+    total: count,
+    totalPages: Math.ceil(count / limitNum),
+  };
+};
+
+const getGeotaggingEligibleUnitsSummary = async () => {
+  const eligibleWhere = { isEligibleForGeotagging: 1 };
+  const geotaggedWhere = {
+    isEligibleForGeotagging: 1,
+    lat: { [Op.ne]: null },
+    lng: { [Op.ne]: null },
+  };
+  const nonGeotaggedWhere = {
+    isEligibleForGeotagging: 1,
+    [Op.or]: [{ lat: null }, { lng: null }],
+  };
+  const notEligibleWhere = {
+    [Op.or]: [{ isEligibleForGeotagging: 0 }, { isEligibleForGeotagging: null }],
+  };
+
+  const [
+    totalGeotaggingEligibleUnits,
+    geotaggedUnits,
+    nonGeotaggedUnits,
+    eligibleStateRows,
+    totalUnits,
+    totalUnitsNotEligibleForGeotagging,
+  ] = await Promise.all([
+    db.projectUnitDetails.count({ where: eligibleWhere }),
+    db.projectUnitDetails.count({ where: geotaggedWhere }),
+    db.projectUnitDetails.count({ where: nonGeotaggedWhere }),
+    db.projects.findAll({
+      attributes: ["stateId"],
+      where: { stateId: { [Op.ne]: null } },
+      include: [
+        {
+          model: db.projectUnitDetails,
+          as: "unitDetails",
+          attributes: [],
+          where: eligibleWhere,
+          required: true,
+        },
+      ],
+      group: ["projects.stateId"],
+      raw: true,
+    }),
+    db.projectUnitDetails.count(),
+    db.projectUnitDetails.count({ where: notEligibleWhere }),
+  ]);
+
+  return {
+    totalGeotaggingEligibleUnits,
+    geotaggedUnits,
+    nonGeotaggedUnits,
+    totalGeotaggingEligibleUnitsStates: eligibleStateRows.length,
+    totalUnits,
+    totalUnitsNotEligibleForGeotagging,
   };
 };
 
@@ -7511,6 +7767,8 @@ module.exports = {
   getProjectListByRole,
   getUnitsListByRole,
   markUnmarkForGeotagging,
+  getMarkUnmarkActivity,
+  getGeotaggingEligibleUnitsSummary,
   searchProjects,
   getQprUnits
 };

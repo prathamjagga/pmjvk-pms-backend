@@ -6049,13 +6049,30 @@ const getProjectById = async (projectId) => {
       ALLOWED_INCLUDES.tenderDetails,
       ALLOWED_INCLUDES.contractor,
       ALLOWED_INCLUDES.fundingPartners,
-      ALLOWED_INCLUDES.unitDetails,
+      {
+        model: db.projectUnitDetails,
+        as: "unitDetails",
+        include: [
+          {
+            model: db.sharingRatios,
+            as: "sharingRatioDetails",
+            attributes: ["central_share", "state_share"],
+            required: false,
+          },
+        ],
+      },
       ALLOWED_INCLUDES.sector,
       ALLOWED_INCLUDES.projectType,
       ALLOWED_INCLUDES.district,
       ALLOWED_INCLUDES.state,
       ALLOWED_INCLUDES.block,
       { model: db.financialYears, as: "approvalFinancialYear" },
+      {
+        model: db.sharingRatios,
+        as: "sharingRatio",
+        attributes: ["central_share", "state_share"],
+        required: false,
+      },
     ];
 
     const result = await projects.findByPk(canonicalId, {
@@ -6076,6 +6093,20 @@ const getProjectById = async (projectId) => {
     if (plainResult) {
       if (plainResult.unitDetails?.length) {
         for (const unit of plainResult.unitDetails) {
+          const ratioRecord = unit.sharingRatioDetails || null;
+          delete unit.sharingRatioDetails;
+          if (ratioRecord) {
+            const central = Number(ratioRecord.central_share);
+            const stateShare = Number(ratioRecord.state_share);
+            if (Number.isFinite(central) && Number.isFinite(stateShare) && central + stateShare) {
+              const total = central + stateShare;
+              unit.sharingRatio = `${Math.round((central / total) * 100)}:${Math.round((stateShare / total) * 100)}`;
+            } else {
+              unit.sharingRatio = null;
+            }
+          } else {
+            unit.sharingRatio = null;
+          }
           applyUnitDisplayFallbacks(unit, plainResult);
           enrichUnitWorkStatus(unit);
         }

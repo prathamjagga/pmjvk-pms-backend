@@ -5,42 +5,12 @@ const { buildPmjvkOrmFilters, getApprovedRefStatusInclude, buildNigraniGeotagged
 
 const toInt = (value) => Math.round(Number(value) || 0);
 
-// Reduce NS / WIP / TBD by the assigned drop so Completed is never eaten into.
-const absorbDropFromIncompleteStatuses = (p, dropped) => {
-  let remaining = toInt(dropped);
-  const takeFrom = (field) => {
-    if (remaining <= 0) return;
-    const available = toInt(p[field]);
-    const take = Math.min(available, remaining);
-    p[field] = available - take;
-    remaining -= take;
-  };
-  // Apply only on Not Started / In Progress / TBD — never on Completed.
-  takeFrom("notStartedUnits");
-  takeFrom("wipUnits");
-  takeFrom("tbdUnits");
-};
-
-const getIncompleteUnits = (p) =>
-  toInt(p.wipUnits) + toInt(p.notStartedUnits) + toInt(p.tbdUnits);
-
-// Project is Complete when no incomplete statuses remain (drop must not flip Completed → WIP).
-const isProjectPhysicallyComplete = (p) => {
-  const completed = toInt(p.unitsCompleted);
-  return (
-    completed > 0 &&
-    toInt(p.wipUnits) === 0 &&
-    toInt(p.notStartedUnits) === 0 &&
-    toInt(p.tbdUnits) === 0
-  );
-};
-
-// Distribute full legacy drop as whole units (keeps net = sanctioned − legacy drop).
-// Prefer Not Started / WIP / TBD projects first so Completed stays Completed in drilldowns.
+// Distribute legacy drop as whole units across projects (no fractional droppedUnits).
 const distributeLegacyDrop = (groupProjects, legacyDrop) => {
   const targetDrop = toInt(legacyDrop);
+  const totalNUnits = groupProjects.reduce((sum, p) => sum + toInt(p.nUnits), 0);
 
-  if (targetDrop <= 0) {
+  if (totalNUnits <= 0 || targetDrop <= 0) {
     for (const p of groupProjects) {
       p.droppedUnits = 0;
       p.droppedUnitsNumber = 0;
@@ -48,85 +18,37 @@ const distributeLegacyDrop = (groupProjects, legacyDrop) => {
     return;
   }
 
-  for (const p of groupProjects) {
-    p.droppedUnits = 0;
-    p.droppedUnitsNumber = 0;
+  const shares = groupProjects.map((p) => {
+    const nUnits = toInt(p.nUnits);
+    const exact = targetDrop * (nUnits / totalNUnits);
+    const floor = Math.floor(exact);
+    return { p, nUnits, floor, remainder: exact - floor };
+  });
+
+  let remaining = targetDrop - shares.reduce((sum, row) => sum + row.floor, 0);
+  shares.sort((a, b) => b.remainder - a.remainder || b.nUnits - a.nUnits);
+
+  for (let i = 0; i < shares.length && remaining > 0; i++) {
+    shares[i].floor += 1;
+    remaining -= 1;
   }
 
-  const assignByWeight = (candidates, dropToAssign, weightFn) => {
-    if (dropToAssign <= 0 || !candidates.length) return dropToAssign;
-
-    const shares = candidates.map((p) => {
-      const weight = weightFn(p);
-      const nUnits = toInt(p.nUnits);
-      const already = toInt(p.droppedUnits);
-      const room = Math.max(0, nUnits - already);
-      return { p, weight, room, floor: 0, remainder: 0 };
-    }).filter((row) => row.room > 0 && row.weight > 0);
-
-    const totalWeight = shares.reduce((sum, row) => sum + row.weight, 0);
-    if (!shares.length || totalWeight <= 0) return dropToAssign;
-
-    const totalRoom = shares.reduce((sum, row) => sum + row.room, 0);
-    const applyDrop = Math.min(dropToAssign, totalRoom);
-
-    for (const row of shares) {
-      const exact = applyDrop * (row.weight / totalWeight);
-      row.floor = Math.min(row.room, Math.floor(exact));
-      row.remainder = exact - Math.floor(exact);
-    }
-
-    let assigned = shares.reduce((sum, row) => sum + row.floor, 0);
-    let remaining = applyDrop - assigned;
-    shares.sort((a, b) => b.remainder - a.remainder || b.weight - a.weight || b.room - a.room);
-
+  // Fill leftover if some floors were capped by nUnits.
+  if (remaining > 0) {
+    shares.sort((a, b) => (b.nUnits - b.floor) - (a.nUnits - a.floor));
     for (let i = 0; i < shares.length && remaining > 0; i++) {
-      const room = shares[i].room - shares[i].floor;
+      const room = shares[i].nUnits - shares[i].floor;
       if (room <= 0) continue;
-      shares[i].floor += 1;
-      remaining -= 1;
+      const take = Math.min(room, remaining);
+      shares[i].floor += take;
+      remaining -= take;
     }
-
-    // Fill any leftover caused by room caps (largest-remainder alone only adds +1 each).
-    if (remaining > 0) {
-      shares.sort((a, b) => (b.room - b.floor) - (a.room - a.floor));
-      for (let i = 0; i < shares.length && remaining > 0; i++) {
-        const room = shares[i].room - shares[i].floor;
-        if (room <= 0) continue;
-        const take = Math.min(room, remaining);
-        shares[i].floor += take;
-        remaining -= take;
-      }
-    }
-
-    for (const { p, floor } of shares) {
-      if (floor <= 0) continue;
-      p.droppedUnits = toInt(p.droppedUnits) + floor;
-      p.droppedUnitsNumber = p.droppedUnits;
-    }
-
-    return dropToAssign - applyDrop + remaining;
-  };
-
-  // 1) Apply on incomplete projects only (NS / WIP / TBD).
-  let remainingDrop = assignByWeight(
-    groupProjects.filter((p) => getIncompleteUnits(p) > 0),
-    targetDrop,
-    (p) => getIncompleteUnits(p)
-  );
-
-  // 2) Only if incomplete projects can't absorb full legacy drop, use remaining room on any project.
-  //    Status absorption still protects Completed display (see absorb + isProjectPhysicallyComplete).
-  if (remainingDrop > 0) {
-    remainingDrop = assignByWeight(
-      groupProjects,
-      remainingDrop,
-      (p) => Math.max(0, toInt(p.nUnits) - toInt(p.droppedUnits))
-    );
   }
 
-  for (const p of groupProjects) {
-    absorbDropFromIncompleteStatuses(p, p.droppedUnits);
+  for (const { p, nUnits, floor } of shares) {
+    const dropped = Math.min(nUnits, floor);
+    p.droppedUnits = dropped;
+    p.droppedUnitsNumber = dropped;
   }
 };
 
@@ -349,8 +271,6 @@ const getPmjvkBaseStatsData = async (filters = {}, options = {}) => {
     const dropped = Math.min(toInt(p.nUnits), toInt(p.droppedUnits));
     p.droppedUnits = dropped;
     p.droppedUnitsNumber = dropped;
-    // Keep Completed intact: status reduction only from NS / WIP / TBD.
-    absorbDropFromIncompleteStatuses(p, dropped);
   }
 
   for (const p of projects) {
@@ -561,9 +481,8 @@ const getStatusAndScale = (p, statusFilter) => {
   const notStartedUnits = parseFloat(p.notStartedUnits || 0);
   const tbdUnits = parseFloat(p.tbdUnits || 0);
 
-  // Do NOT use (nUnits === completed + dropped) — legacy drop on a Completed project
-  // would flip it to Not Complete and surface stale WIP in district drilldowns.
-  const physicalStatus = isProjectPhysicallyComplete(p) ? 'Complete' : 'Not Complete';
+  const isComplete = (nUnits === (unitsCompleted + droppedUnits));
+  const physicalStatus = isComplete ? 'Complete' : 'Not Complete';
 
   const effectiveUnits = nUnits - droppedUnits;
 
@@ -611,13 +530,12 @@ const getStatusAndScale = (p, statusFilter) => {
     }
   }
 
-  return { matchesFilter, statusUnits, scale, physicalStatus };
+  return { matchesFilter, statusUnits, scale };
 };
 
 module.exports = {
   getPmjvkBaseStatsData,
   getNigraniBaseStatsData,
   getNigraniGeoCounts,
-  getStatusAndScale,
-  isProjectPhysicallyComplete,
+  getStatusAndScale
 };

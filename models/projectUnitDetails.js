@@ -25,6 +25,10 @@ module.exports = (sequelize, DataTypes) => {
         foreignKey: "stateId",
         as: "state",
       });
+      projectUnitDetails.belongsTo(models.sharingRatios, {
+        foreignKey: "sharingRatio",
+        as: "sharingRatioDetails",
+      });
       projectUnitDetails.hasMany(models.projectUnitOfficers, {
         foreignKey: "projectUnitId",
         as: "officers",

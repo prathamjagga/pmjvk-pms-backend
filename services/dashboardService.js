@@ -19,7 +19,8 @@ const {
   getPmjvkLegacyDashboard,
   getNigraniLegacyDashboard,
   getPmjvkLegacyDashboardHeaderData,
-  getNigraniLegacyDashboardHeaderData
+  getNigraniLegacyDashboardHeaderData,
+  getPmjvkDashboardMotherSanction,
 } = require("./dashboard/mainDashboard");
 
 // Import status counts, paginated units and breakdowns
@@ -194,5 +195,9 @@ module.exports = {
   getPmjvkStatewiseGeotaggedBreakdown: withCaching(getPmjvkStatewiseGeotaggedBreakdown, "getPmjvkStatewiseGeotaggedBreakdown"),
   getPmjvkDistrictwiseGeotaggedBreakdown: withCaching(getPmjvkDistrictwiseGeotaggedBreakdown, "getPmjvkDistrictwiseGeotaggedBreakdown"),
   getPmjvkYearwiseUcStatus: withCaching(getPmjvkYearwiseUcStatus, "getPmjvkYearwiseUcStatus"),
+  getPmjvkDashboardMotherSanction: withCaching(
+    getPmjvkDashboardMotherSanction,
+    "getPmjvkDashboardMotherSanction"
+  ),
   VALID_PMJVK_STATUSES,
 };

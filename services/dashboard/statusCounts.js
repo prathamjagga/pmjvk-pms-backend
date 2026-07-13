@@ -394,6 +394,9 @@ const getPmjvkLegacyDashboardSectorWise = async (filters = {}) => {
         totalUnitsCompleted: 0,
         totalEffectiveUnits: 0,
         totalProjectCost: 0,
+        centralShareBill: 0,
+        stateShareBill: 0,
+        totalBilledAmount: 0,
         totalProjectCostForUnits: 0,
         totalInfraProjectCostSumForUnits: 0,
         totalNonInfraProjectCostSumForUnits: 0,
@@ -421,6 +424,9 @@ const getPmjvkLegacyDashboardSectorWise = async (filters = {}) => {
     acc.totalUnitsCompleted += completedUnits * scale;
     acc.totalEffectiveUnits += effectiveUnits * scale;
     acc.totalProjectCost += totalCost * scale;
+    acc.centralShareBill += parseFloat(p.centralShareBill || 0) * scale;
+    acc.stateShareBill += parseFloat(p.stateShareBill || 0) * scale;
+    acc.totalBilledAmount += parseFloat(p.totalBilledAmount || 0) * scale;
     acc.totalProjectCostForUnits += totalCost * scale;
     if (isBicycle) {
       acc.totalNonInfraProjectCostSumForUnits += totalCost * scale;
@@ -454,6 +460,9 @@ const getPmjvkLegacyDashboardSectorWise = async (filters = {}) => {
       financialProgressPercent,
       physicalProgressPercent,
       totalProjectCost: acc.totalProjectCost,
+      centralShareBill: acc.centralShareBill,
+      stateShareBill: acc.stateShareBill,
+      totalBilledAmount: acc.totalBilledAmount,
       totalProjectCostForUnits: acc.totalProjectCostForUnits,
       totalInfraProjectCostSumForUnits: acc.totalInfraProjectCostSumForUnits,
       totalNonInfraProjectCostSumForUnits: acc.totalNonInfraProjectCostSumForUnits,
@@ -527,6 +536,9 @@ const getNigraniLegacyDashboardSectorWise = async (filters = {}) => {
         totalUnitsCompleted: 0,
         totalEffectiveUnits: 0,
         totalProjectCost: 0,
+        centralShareBill: 0,
+        stateShareBill: 0,
+        totalBilledAmount: 0,
         totalProjectCostForUnits: 0,
         totalInfraProjectCostSumForUnits: 0,
         totalNonInfraProjectCostSumForUnits: 0,
@@ -554,6 +566,9 @@ const getNigraniLegacyDashboardSectorWise = async (filters = {}) => {
     acc.totalUnitsCompleted += completedNigUnits;
     acc.totalEffectiveUnits += totalNigUnits;
     acc.totalProjectCost += totalCost;
+    acc.centralShareBill += parseFloat(p.centralShareBill || 0);
+    acc.stateShareBill += parseFloat(p.stateShareBill || 0);
+    acc.totalBilledAmount += parseFloat(p.totalBilledAmount || 0);
     acc.totalProjectCostForUnits += totalCost;
     if (isBicycle) {
       acc.totalNonInfraProjectCostSumForUnits += totalCost;
@@ -587,6 +602,9 @@ const getNigraniLegacyDashboardSectorWise = async (filters = {}) => {
       financialProgressPercent,
       physicalProgressPercent,
       totalProjectCost: acc.totalProjectCost,
+      centralShareBill: acc.centralShareBill,
+      stateShareBill: acc.stateShareBill,
+      totalBilledAmount: acc.totalBilledAmount,
       totalProjectCostForUnits: acc.totalProjectCostForUnits,
       totalInfraProjectCostSumForUnits: acc.totalInfraProjectCostSumForUnits,
       totalNonInfraProjectCostSumForUnits: acc.totalNonInfraProjectCostSumForUnits,
@@ -643,6 +661,9 @@ const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
         totalDroppedUnits: 0,
         totalCentralRelease: 0,
         totalProjectCost: 0,
+        centralShareBill: 0,
+        stateShareBill: 0,
+        totalBilledAmount: 0,
         totalCentralSupport: 0,
         totalStateSupport: 0,
         totalCentralUcReceived: 0,
@@ -674,6 +695,9 @@ const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
     acc.totalDroppedUnits += droppedUnits;
     acc.totalCentralRelease += parseFloat(p.totalCentralRelease || 0) * scale;
     acc.totalProjectCost += parseFloat(p.totalProjectCost || 0) * scale;
+    acc.centralShareBill += parseFloat(p.centralShareBill || 0) * scale;
+    acc.stateShareBill += parseFloat(p.stateShareBill || 0) * scale;
+    acc.totalBilledAmount += parseFloat(p.totalBilledAmount || 0) * scale;
     acc.totalCentralSupport += parseFloat(p.centralSupport || 0) * scale;
     acc.totalStateSupport += parseFloat(p.stateSupport || 0) * scale;
     acc.totalCentralUcReceived += parseFloat(p.totalCentralUcReceived || 0) * scale;
@@ -700,6 +724,9 @@ const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
       totalDroppedUnits: acc.totalDroppedUnits,
       totalCentralRelease: Number(acc.totalCentralRelease.toFixed(2)),
       totalProjectCost: Number(acc.totalProjectCost.toFixed(2)),
+      centralShareBill: Number(acc.centralShareBill.toFixed(2)),
+      stateShareBill: Number(acc.stateShareBill.toFixed(2)),
+      totalBilledAmount: Number(acc.totalBilledAmount.toFixed(2)),
       totalProjectCostForUnits: Number(acc.totalProjectCost.toFixed(2)),
       totalInfraProjectCostSumForUnits: Number(acc.totalProjectCost.toFixed(2)),
       totalNonInfraProjectCostSumForUnits: 0,
@@ -733,6 +760,9 @@ const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
       acc.totalDroppedUnits += s.totalDroppedUnits;
       acc.totalCentralRelease = Number((acc.totalCentralRelease + s.totalCentralRelease).toFixed(2));
       acc.totalProjectCost = Number((acc.totalProjectCost + s.totalProjectCost).toFixed(2));
+      acc.centralShareBill = Number((acc.centralShareBill + s.centralShareBill).toFixed(2));
+      acc.stateShareBill = Number((acc.stateShareBill + s.stateShareBill).toFixed(2));
+      acc.totalBilledAmount = Number((acc.totalBilledAmount + s.totalBilledAmount).toFixed(2));
       acc.totalProjectCostForUnits = Number((acc.totalProjectCostForUnits + s.totalProjectCostForUnits).toFixed(2));
       acc.totalInfraProjectCostSumForUnits = Number((acc.totalInfraProjectCostSumForUnits + s.totalInfraProjectCostSumForUnits).toFixed(2));
       acc.totalCentralSupport = Number((acc.totalCentralSupport + s.totalCentralSupport).toFixed(2));
@@ -746,6 +776,7 @@ const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
     {
       totalProjects: 0, completedProjects: 0, wipProjects: 0, notStartedProjects: 0, overdueProjects: 0,
       totalGeoTaggedUnits: 0, totalNonGeoTaggedUnits: 0, totalDroppedUnits: 0, totalCentralRelease: 0, totalProjectCost: 0,
+      centralShareBill: 0, stateShareBill: 0, totalBilledAmount: 0,
       totalProjectCostForUnits: 0, totalInfraProjectCostSumForUnits: 0, totalNonInfraProjectCostSumForUnits: 0,
       totalCentralSupport: 0, totalCentralSupportForUnits: 0, totalStateSupport: 0, totalStateSupportForUnits: 0,
       total_central_uc_received: 0, total_state_uc_received: 0,
@@ -797,6 +828,9 @@ const getNigraniLegacyStatewiseStatusCounts = async (filters = {}) => {
         totalDroppedUnits: 0,
         totalCentralRelease: 0,
         totalProjectCost: 0,
+        centralShareBill: 0,
+        stateShareBill: 0,
+        totalBilledAmount: 0,
         totalCentralSupport: 0,
         totalStateSupport: 0,
         totalCentralUcReceived: 0,
@@ -822,6 +856,9 @@ const getNigraniLegacyStatewiseStatusCounts = async (filters = {}) => {
     acc.totalDroppedUnits += dropped;
     acc.totalCentralRelease += parseFloat(p.totalCentralRelease || 0);
     acc.totalProjectCost += parseFloat(p.totalProjectCost || 0);
+    acc.centralShareBill += parseFloat(p.centralShareBill || 0);
+    acc.stateShareBill += parseFloat(p.stateShareBill || 0);
+    acc.totalBilledAmount += parseFloat(p.totalBilledAmount || 0);
     acc.totalCentralSupport += parseFloat(p.centralSupport || 0);
     acc.totalStateSupport += parseFloat(p.stateSupport || 0);
     acc.totalCentralUcReceived += parseFloat(p.totalCentralUcReceived || 0);
@@ -848,6 +885,9 @@ const getNigraniLegacyStatewiseStatusCounts = async (filters = {}) => {
       totalDroppedUnits: acc.totalDroppedUnits,
       totalCentralRelease: Number(acc.totalCentralRelease.toFixed(2)),
       totalProjectCost: Number(acc.totalProjectCost.toFixed(2)),
+      centralShareBill: Number(acc.centralShareBill.toFixed(2)),
+      stateShareBill: Number(acc.stateShareBill.toFixed(2)),
+      totalBilledAmount: Number(acc.totalBilledAmount.toFixed(2)),
       totalProjectCostForUnits: Number(acc.totalProjectCost.toFixed(2)),
       totalInfraProjectCostSumForUnits: Number(acc.totalProjectCost.toFixed(2)),
       totalNonInfraProjectCostSumForUnits: 0,
@@ -881,6 +921,9 @@ const getNigraniLegacyStatewiseStatusCounts = async (filters = {}) => {
       acc.totalDroppedUnits += s.totalDroppedUnits;
       acc.totalCentralRelease = Number((acc.totalCentralRelease + s.totalCentralRelease).toFixed(2));
       acc.totalProjectCost = Number((acc.totalProjectCost + s.totalProjectCost).toFixed(2));
+      acc.centralShareBill = Number((acc.centralShareBill + s.centralShareBill).toFixed(2));
+      acc.stateShareBill = Number((acc.stateShareBill + s.stateShareBill).toFixed(2));
+      acc.totalBilledAmount = Number((acc.totalBilledAmount + s.totalBilledAmount).toFixed(2));
       acc.totalProjectCostForUnits = Number((acc.totalProjectCostForUnits + s.totalProjectCostForUnits).toFixed(2));
       acc.totalInfraProjectCostSumForUnits = Number((acc.totalInfraProjectCostSumForUnits + s.totalInfraProjectCostSumForUnits).toFixed(2));
       acc.totalCentralSupport = Number((acc.totalCentralSupport + s.totalCentralSupport).toFixed(2));
@@ -894,6 +937,7 @@ const getNigraniLegacyStatewiseStatusCounts = async (filters = {}) => {
     {
       totalProjects: 0, completedProjects: 0, wipProjects: 0, notStartedProjects: 0, overdueProjects: 0,
       totalGeoTaggedUnits: 0, totalNonGeoTaggedUnits: 0, totalDroppedUnits: 0, totalCentralRelease: 0, totalProjectCost: 0,
+      centralShareBill: 0, stateShareBill: 0, totalBilledAmount: 0,
       totalProjectCostForUnits: 0, totalInfraProjectCostSumForUnits: 0, totalNonInfraProjectCostSumForUnits: 0,
       totalCentralSupport: 0, totalCentralSupportForUnits: 0, totalStateSupport: 0, totalStateSupportForUnits: 0,
       total_central_uc_received: 0, total_state_uc_received: 0,
@@ -946,6 +990,9 @@ const getPmjvkLegacyDistrictwiseStatusCounts = async (filters = {}) => {
         totalGeoTaggedUnits: 0,
         totalNonGeoTaggedUnits: 0,
         totalProjectCost: 0,
+        centralShareBill: 0,
+        stateShareBill: 0,
+        totalBilledAmount: 0,
         totalCentralSupport: 0,
         totalStateSupport: 0,
         totalCentralUcReceived: 0,
@@ -975,6 +1022,9 @@ const getPmjvkLegacyDistrictwiseStatusCounts = async (filters = {}) => {
     acc.totalGeoTaggedUnits += parseFloat(p.geotaggedUnits || 0) * scale;
     acc.totalNonGeoTaggedUnits += parseFloat(p.nonGeoTaggedUnits || 0) * scale;
     acc.totalProjectCost += parseFloat(p.totalProjectCost || 0) * scale;
+    acc.centralShareBill += parseFloat(p.centralShareBill || 0) * scale;
+    acc.stateShareBill += parseFloat(p.stateShareBill || 0) * scale;
+    acc.totalBilledAmount += parseFloat(p.totalBilledAmount || 0) * scale;
     acc.totalCentralSupport += parseFloat(p.centralSupport || 0) * scale;
     acc.totalStateSupport += parseFloat(p.stateSupport || 0) * scale;
     acc.totalCentralUcReceived += parseFloat(p.totalCentralUcReceived || 0) * scale;
@@ -999,6 +1049,9 @@ const getPmjvkLegacyDistrictwiseStatusCounts = async (filters = {}) => {
       totalGeoTaggedUnits: acc.totalGeoTaggedUnits,
       totalNonGeoTaggedUnits: acc.totalNonGeoTaggedUnits,
       totalProjectCost: Number(acc.totalProjectCost.toFixed(2)),
+      centralShareBill: Number(acc.centralShareBill.toFixed(2)),
+      stateShareBill: Number(acc.stateShareBill.toFixed(2)),
+      totalBilledAmount: Number(acc.totalBilledAmount.toFixed(2)),
       totalProjectCostForUnits: Number(acc.totalProjectCost.toFixed(2)),
       totalInfraProjectCostSumForUnits: Number(acc.totalProjectCost.toFixed(2)),
       totalNonInfraProjectCostSumForUnits: 0,
@@ -1030,6 +1083,9 @@ const getPmjvkLegacyDistrictwiseStatusCounts = async (filters = {}) => {
       acc.totalGeoTaggedUnits += d.totalGeoTaggedUnits;
       acc.totalNonGeoTaggedUnits += d.totalNonGeoTaggedUnits;
       acc.totalProjectCost = Number((acc.totalProjectCost + d.totalProjectCost).toFixed(2));
+      acc.centralShareBill = Number((acc.centralShareBill + d.centralShareBill).toFixed(2));
+      acc.stateShareBill = Number((acc.stateShareBill + d.stateShareBill).toFixed(2));
+      acc.totalBilledAmount = Number((acc.totalBilledAmount + d.totalBilledAmount).toFixed(2));
       acc.totalProjectCostForUnits = Number((acc.totalProjectCostForUnits + d.totalProjectCostForUnits).toFixed(2));
       acc.totalInfraProjectCostSumForUnits = Number((acc.totalInfraProjectCostSumForUnits + d.totalInfraProjectCostSumForUnits).toFixed(2));
       acc.totalCentralSupport = Number((acc.totalCentralSupport + d.totalCentralSupport).toFixed(2));
@@ -1043,6 +1099,7 @@ const getPmjvkLegacyDistrictwiseStatusCounts = async (filters = {}) => {
     {
       totalProjects: 0, completedProjects: 0, wipProjects: 0, notStartedProjects: 0, overdueProjects: 0,
       totalGeoTaggedUnits: 0, totalNonGeoTaggedUnits: 0, totalProjectCost: 0,
+      centralShareBill: 0, stateShareBill: 0, totalBilledAmount: 0,
       totalProjectCostForUnits: 0, totalInfraProjectCostSumForUnits: 0, totalNonInfraProjectCostSumForUnits: 0,
       totalCentralSupport: 0, totalCentralSupportForUnits: 0, totalStateSupport: 0, totalStateSupportForUnits: 0,
       total_central_uc_received: 0, total_state_uc_received: 0,
@@ -1092,6 +1149,9 @@ const getNigraniLegacyDistrictwiseStatusCounts = async (filters = {}) => {
         totalGeoTaggedUnits: 0,
         totalNonGeoTaggedUnits: 0,
         totalProjectCost: 0,
+        centralShareBill: 0,
+        stateShareBill: 0,
+        totalBilledAmount: 0,
         totalCentralSupport: 0,
         totalStateSupport: 0,
         totalCentralUcReceived: 0,
@@ -1114,6 +1174,9 @@ const getNigraniLegacyDistrictwiseStatusCounts = async (filters = {}) => {
     acc.totalGeoTaggedUnits += geotagged;
     acc.totalNonGeoTaggedUnits += nonGeotagged;
     acc.totalProjectCost += parseFloat(p.totalProjectCost || 0);
+    acc.centralShareBill += parseFloat(p.centralShareBill || 0);
+    acc.stateShareBill += parseFloat(p.stateShareBill || 0);
+    acc.totalBilledAmount += parseFloat(p.totalBilledAmount || 0);
     acc.totalCentralSupport += parseFloat(p.centralSupport || 0);
     acc.totalStateSupport += parseFloat(p.stateSupport || 0);
     acc.totalCentralUcReceived += parseFloat(p.totalCentralUcReceived || 0);
@@ -1138,6 +1201,9 @@ const getNigraniLegacyDistrictwiseStatusCounts = async (filters = {}) => {
       totalGeoTaggedUnits: acc.totalGeoTaggedUnits,
       totalNonGeoTaggedUnits: acc.totalNonGeoTaggedUnits,
       totalProjectCost: Number(acc.totalProjectCost.toFixed(2)),
+      centralShareBill: Number(acc.centralShareBill.toFixed(2)),
+      stateShareBill: Number(acc.stateShareBill.toFixed(2)),
+      totalBilledAmount: Number(acc.totalBilledAmount.toFixed(2)),
       totalProjectCostForUnits: Number(acc.totalProjectCost.toFixed(2)),
       totalInfraProjectCostSumForUnits: Number(acc.totalProjectCost.toFixed(2)),
       totalNonInfraProjectCostSumForUnits: 0,
@@ -1169,6 +1235,9 @@ const getNigraniLegacyDistrictwiseStatusCounts = async (filters = {}) => {
       acc.totalGeoTaggedUnits += d.totalGeoTaggedUnits;
       acc.totalNonGeoTaggedUnits += d.totalNonGeoTaggedUnits;
       acc.totalProjectCost = Number((acc.totalProjectCost + d.totalProjectCost).toFixed(2));
+      acc.centralShareBill = Number((acc.centralShareBill + d.centralShareBill).toFixed(2));
+      acc.stateShareBill = Number((acc.stateShareBill + d.stateShareBill).toFixed(2));
+      acc.totalBilledAmount = Number((acc.totalBilledAmount + d.totalBilledAmount).toFixed(2));
       acc.totalProjectCostForUnits = Number((acc.totalProjectCostForUnits + d.totalProjectCostForUnits).toFixed(2));
       acc.totalInfraProjectCostSumForUnits = Number((acc.totalInfraProjectCostSumForUnits + d.totalInfraProjectCostSumForUnits).toFixed(2));
       acc.totalCentralSupport = Number((acc.totalCentralSupport + d.totalCentralSupport).toFixed(2));
@@ -1182,6 +1251,7 @@ const getNigraniLegacyDistrictwiseStatusCounts = async (filters = {}) => {
     {
       totalProjects: 0, completedProjects: 0, wipProjects: 0, notStartedProjects: 0, overdueProjects: 0,
       totalGeoTaggedUnits: 0, totalNonGeoTaggedUnits: 0, totalProjectCost: 0,
+      centralShareBill: 0, stateShareBill: 0, totalBilledAmount: 0,
       totalProjectCostForUnits: 0, totalInfraProjectCostSumForUnits: 0, totalNonInfraProjectCostSumForUnits: 0,
       totalCentralSupport: 0, totalCentralSupportForUnits: 0, totalStateSupport: 0, totalStateSupportForUnits: 0,
       total_central_uc_received: 0, total_state_uc_received: 0,
@@ -1431,6 +1501,9 @@ const getPmjvkLegacyYearwiseUcStatus = async (filters = {}) => {
         notStarted: 0,
         tbd: 0,
         totalProjectCost: 0,
+        centralShareBill: 0,
+        stateShareBill: 0,
+        totalBilledAmount: 0,
         totalCentralSupport: 0,
         totalStateSupport: 0,
         totalCentralUcReceived: 0,
@@ -1464,6 +1537,9 @@ const getPmjvkLegacyYearwiseUcStatus = async (filters = {}) => {
     }
 
     acc.totalProjectCost += parseFloat(p.totalProjectCost || 0) * scale;
+    acc.centralShareBill += parseFloat(p.centralShareBill || 0) * scale;
+    acc.stateShareBill += parseFloat(p.stateShareBill || 0) * scale;
+    acc.totalBilledAmount += parseFloat(p.totalBilledAmount || 0) * scale;
     acc.totalCentralSupport += parseFloat(p.centralSupport || 0) * scale;
     acc.totalStateSupport += parseFloat(p.stateSupport || 0) * scale;
     acc.totalCentralUcReceived += parseFloat(p.totalCentralUcReceived || 0) * scale;
@@ -1503,6 +1579,9 @@ const getPmjvkLegacyYearwiseUcStatus = async (filters = {}) => {
       notStarted: acc.notStarted,
       tbd: acc.tbd,
       totalProjectCost: Number(acc.totalProjectCost || 0),
+      centralShareBill: Number(acc.centralShareBill || 0),
+      stateShareBill: Number(acc.stateShareBill || 0),
+      totalBilledAmount: Number(acc.totalBilledAmount || 0),
       totalCentralSupport,
       totalStateSupport,
       totalCentralUcReceived,
@@ -1532,6 +1611,9 @@ const getPmjvkLegacyYearwiseUcStatus = async (filters = {}) => {
       acc.notStarted += row.notStarted;
       acc.tbd += row.tbd;
       acc.totalProjectCost = Number((acc.totalProjectCost + row.totalProjectCost).toFixed(2));
+      acc.centralShareBill = Number((acc.centralShareBill + row.centralShareBill).toFixed(2));
+      acc.stateShareBill = Number((acc.stateShareBill + row.stateShareBill).toFixed(2));
+      acc.totalBilledAmount = Number((acc.totalBilledAmount + row.totalBilledAmount).toFixed(2));
       acc.totalCentralSupport = Number((acc.totalCentralSupport + row.totalCentralSupport).toFixed(2));
       acc.totalStateSupport = Number((acc.totalStateSupport + row.totalStateSupport).toFixed(2));
       acc.totalCentralUcReceived = Number((acc.totalCentralUcReceived + row.totalCentralUcReceived).toFixed(2));
@@ -1541,6 +1623,7 @@ const getPmjvkLegacyYearwiseUcStatus = async (filters = {}) => {
     {
       sanctioned: 0, dropped: 0, net: 0, completed: 0, wip: 0,
       notStarted: 0, tbd: 0, totalProjectCost: 0,
+      centralShareBill: 0, stateShareBill: 0, totalBilledAmount: 0,
       totalCentralSupport: 0, totalStateSupport: 0,
       totalCentralUcReceived: 0, totalStateUcReceived: 0,
     }
@@ -1619,6 +1702,9 @@ const getNigraniLegacyYearwiseUcStatus = async (filters = {}) => {
         notStarted: 0,
         tbd: 0,
         totalProjectCost: 0,
+        centralShareBill: 0,
+        stateShareBill: 0,
+        totalBilledAmount: 0,
         totalCentralSupport: 0,
         totalStateSupport: 0,
         totalCentralUcReceived: 0,
@@ -1643,6 +1729,9 @@ const getNigraniLegacyYearwiseUcStatus = async (filters = {}) => {
     acc.notStarted += notStartedNigUnits;
     acc.tbd += 0;
     acc.totalProjectCost += parseFloat(p.totalProjectCost || 0);
+    acc.centralShareBill += parseFloat(p.centralShareBill || 0);
+    acc.stateShareBill += parseFloat(p.stateShareBill || 0);
+    acc.totalBilledAmount += parseFloat(p.totalBilledAmount || 0);
     acc.totalCentralSupport += parseFloat(p.centralSupport || 0);
     acc.totalStateSupport += parseFloat(p.stateSupport || 0);
     acc.totalCentralUcReceived += parseFloat(p.totalCentralUcReceived || 0);
@@ -1679,6 +1768,9 @@ const getNigraniLegacyYearwiseUcStatus = async (filters = {}) => {
       notStarted: acc.notStarted,
       tbd: acc.tbd,
       totalProjectCost: Number(acc.totalProjectCost || 0),
+      centralShareBill: Number(acc.centralShareBill || 0),
+      stateShareBill: Number(acc.stateShareBill || 0),
+      totalBilledAmount: Number(acc.totalBilledAmount || 0),
       totalCentralSupport,
       totalStateSupport,
       totalCentralUcReceived,
@@ -1708,6 +1800,9 @@ const getNigraniLegacyYearwiseUcStatus = async (filters = {}) => {
       acc.notStarted += row.notStarted;
       acc.tbd += row.tbd;
       acc.totalProjectCost = Number((acc.totalProjectCost + row.totalProjectCost).toFixed(2));
+      acc.centralShareBill = Number((acc.centralShareBill + row.centralShareBill).toFixed(2));
+      acc.stateShareBill = Number((acc.stateShareBill + row.stateShareBill).toFixed(2));
+      acc.totalBilledAmount = Number((acc.totalBilledAmount + row.totalBilledAmount).toFixed(2));
       acc.totalCentralSupport = Number((acc.totalCentralSupport + row.totalCentralSupport).toFixed(2));
       acc.totalStateSupport = Number((acc.totalStateSupport + row.totalStateSupport).toFixed(2));
       acc.totalCentralUcReceived = Number((acc.totalCentralUcReceived + row.totalCentralUcReceived).toFixed(2));
@@ -1717,6 +1812,7 @@ const getNigraniLegacyYearwiseUcStatus = async (filters = {}) => {
     {
       sanctioned: 0, dropped: 0, net: 0, completed: 0, wip: 0,
       notStarted: 0, tbd: 0, totalProjectCost: 0,
+      centralShareBill: 0, stateShareBill: 0, totalBilledAmount: 0,
       totalCentralSupport: 0, totalStateSupport: 0,
       totalCentralUcReceived: 0, totalStateUcReceived: 0,
     }
@@ -1838,6 +1934,9 @@ const getPmjvkLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
         projectDistrictName: p.districtName || row.district?.name || null,
         projectStateName: p.stateName || row.state?.name || null,
         totalProjectCost: Number(p.totalProjectCost || 0),
+        centralShareBill: Number(p.centralShareBill || 0),
+        stateShareBill: Number(p.stateShareBill || 0),
+        totalBilledAmount: Number(p.totalBilledAmount || 0),
       },
     };
   });
@@ -2029,6 +2128,9 @@ const getNigraniLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
         projectDistrictName: p.districtName || row.district?.name || null,
         projectStateName: p.stateName || row.state?.name || null,
         totalProjectCost: Number(p.totalProjectCost || 0),
+        centralShareBill: Number(p.centralShareBill || 0),
+        stateShareBill: Number(p.stateShareBill || 0),
+        totalBilledAmount: Number(p.totalBilledAmount || 0),
       },
     };
   });

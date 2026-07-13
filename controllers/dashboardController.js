@@ -249,6 +249,19 @@ const getNigraniGeotagSyncStatusHandler = async (req, res) => {
   }
 };
 
+const getPmjvkDashboardMotherSanction = async (req, res) => {
+  try {
+    const { stateId, yearId } = req.query;
+    const data = await dashboardService.getPmjvkDashboardMotherSanction({
+      stateId,
+      yearId,
+    });
+    return resFound(res, data);
+  } catch (error) {
+    return resServerError(res, error);
+  }
+};
+
 module.exports = {
   getDashboard,
   getFinancialSummary,
@@ -265,6 +278,7 @@ module.exports = {
   getPmjvkStatewiseGeotaggedBreakdown,
   getPmjvkDistrictwiseGeotaggedBreakdown,
   getPmjvkYearwiseUcStatus,
+  getPmjvkDashboardMotherSanction,
   syncNigraniGeotag,
   getNigraniGeotagSyncStatusHandler,
 };

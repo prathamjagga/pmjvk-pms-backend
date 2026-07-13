@@ -108,6 +108,9 @@ const getSectorDistribution = async () => {
     attributes: [
       "Id",
       [db.Sequelize.col("financialDetails.totalProjectCost"), "totalProjectCost"],
+      [db.Sequelize.col("financialDetails.central_share_bill"), "centralShareBill"],
+      [db.Sequelize.col("financialDetails.state_share_bill"), "stateShareBill"],
+      [db.Sequelize.col("financialDetails.total_billed_amount"), "totalBilledAmount"],
       [db.Sequelize.col("sector.name"), "sectorName"],
       [db.Sequelize.col("sector.Id"), "sectorId"]
     ],
@@ -167,13 +170,19 @@ const getSectorDistribution = async () => {
         sectorId,
         sectorName,
         count: 0,
-        totalProjectCost: 0
+        totalProjectCost: 0,
+        centralShareBill: 0,
+        stateShareBill: 0,
+        totalBilledAmount: 0
       });
     }
 
     const acc = sectorMap.get(sectorName);
     acc.count += 1;
     acc.totalProjectCost += parseFloat(p.totalProjectCost || 0);
+    acc.centralShareBill += parseFloat(p.centralShareBill || 0);
+    acc.stateShareBill += parseFloat(p.stateShareBill || 0);
+    acc.totalBilledAmount += parseFloat(p.totalBilledAmount || 0);
   }
 
   const sectorRows = Array.from(sectorMap.values());
@@ -197,6 +206,9 @@ const getSectorDistribution = async () => {
       count: row.count,
       percentage,
       totalProjectCost: row.totalProjectCost,
+      centralShareBill: row.centralShareBill,
+      stateShareBill: row.stateShareBill,
+      totalBilledAmount: row.totalBilledAmount,
       costPercentage,
     };
   });
@@ -220,17 +232,23 @@ const getDashboard = async () => {
 };
 
 const getFinancialSummary = async () => {
-  const [totalProjects, totalProjectCost, totalCentralShare, totalStateShare] =
+  const [totalProjects, totalProjectCost, totalCentralShare, totalStateShare, centralShareBill, stateShareBill, totalBilledAmount] =
     await Promise.all([
       db.projects.count(),
       db.projectFinancialDetails.sum("totalProjectCost"),
       db.projectFinancialDetails.sum("centralSupport"),
       db.projectFinancialDetails.sum("stateSupport"),
+      db.projectFinancialDetails.sum("central_share_bill"),
+      db.projectFinancialDetails.sum("state_share_bill"),
+      db.projectFinancialDetails.sum("total_billed_amount"),
     ]);
 
   return {
     totalProjects: totalProjects || 0,
     totalProjectCost: totalProjectCost ?? 0,
+    centralShareBill: centralShareBill ?? 0,
+    stateShareBill: stateShareBill ?? 0,
+    totalBilledAmount: totalBilledAmount ?? 0,
     totalCentralShare: totalCentralShare ?? 0,
     totalStateShare: totalStateShare ?? 0,
   };
@@ -259,6 +277,18 @@ const getProjectTypeStateSummary = async () => {
       [
         db.Sequelize.fn("COALESCE", db.Sequelize.fn("SUM", db.Sequelize.col("financialDetails.totalProjectCost")), 0),
         "amount"
+      ],
+      [
+        db.Sequelize.fn("COALESCE", db.Sequelize.fn("SUM", db.Sequelize.col("financialDetails.central_share_bill")), 0),
+        "centralShareBill"
+      ],
+      [
+        db.Sequelize.fn("COALESCE", db.Sequelize.fn("SUM", db.Sequelize.col("financialDetails.state_share_bill")), 0),
+        "stateShareBill"
+      ],
+      [
+        db.Sequelize.fn("COALESCE", db.Sequelize.fn("SUM", db.Sequelize.col("financialDetails.total_billed_amount")), 0),
+        "totalBilledAmount"
       ]
     ],
     include: [
@@ -420,6 +450,9 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
   let totalProjectCostSum = 0;
   let totalInfraProjectCostSum = 0;
   let totalNonInfraProjectCostSum = 0;
+  let centralShareBillSum = 0;
+  let stateShareBillSum = 0;
+  let totalBilledAmountSum = 0;
   let totalCentralSupport = 0;
   let totalStateSupport = 0;
   let totalCentralUcReceived = 0;
@@ -472,6 +505,9 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
     const subUc = submittedMap[p.legacyId] || 0;
 
     totalProjectCostSum += totalCost * scale;
+    centralShareBillSum += parseFloat(p.centralShareBill || 0) * scale;
+    stateShareBillSum += parseFloat(p.stateShareBill || 0) * scale;
+    totalBilledAmountSum += parseFloat(p.totalBilledAmount || 0) * scale;
     if (isBicycle) {
       totalNonInfraProjectCostSum += totalCost * scale;
     } else {
@@ -520,6 +556,9 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
     totalInfraProjectCostSum,
     totalNonInfraProjectCostSum,
     totalProjectCost: totalProjectCostSum,
+    centralShareBill: centralShareBillSum,
+    stateShareBill: stateShareBillSum,
+    totalBilledAmount: totalBilledAmountSum,
     totalProjectCostForUnits: totalProjectCostSum,
     totalInfraProjectCostSumForUnits: totalInfraProjectCostSum,
     totalNonInfraProjectCostSumForUnits: totalNonInfraProjectCostSum,
@@ -580,6 +619,9 @@ const getNigraniLegacyDashboard = async (filters = {}) => {
   let infraUnits = 0;
   let nonInfraUnits = 0;
   let totalProjectCostSum = 0;
+  let centralShareBillSum = 0;
+  let stateShareBillSum = 0;
+  let totalBilledAmountSum = 0;
   let totalCentralSupport = 0;
   let totalStateSupport = 0;
   let totalCentralUcReceived = 0;
@@ -618,6 +660,9 @@ const getNigraniLegacyDashboard = async (filters = {}) => {
   }
 
   totalProjectCostSum += parseFloat(p.totalProjectCost || 0);
+  centralShareBillSum += parseFloat(p.centralShareBill || 0);
+  stateShareBillSum += parseFloat(p.stateShareBill || 0);
+  totalBilledAmountSum += parseFloat(p.totalBilledAmount || 0);
   totalCentralSupport += parseFloat(p.centralSupport || 0);
   totalStateSupport += parseFloat(p.stateSupport || 0);
   totalCentralUcReceived += parseFloat(p.totalCentralUcReceived || 0);
@@ -683,6 +728,9 @@ const getNigraniLegacyDashboard = async (filters = {}) => {
     nonInfraUnits,
     totalProjectCostSum,
     totalProjectCost: totalProjectCostSum,
+    centralShareBill: centralShareBillSum,
+    stateShareBill: stateShareBillSum,
+    totalBilledAmount: totalBilledAmountSum,
     totalProjectCostForUnits: totalProjectCostSum,
     totalInfraProjectCostSumForUnits: totalProjectCostSum,
     totalNonInfraProjectCostSumForUnits: 0,
@@ -769,6 +817,114 @@ const getNigraniLegacyDashboardHeaderData = async (filters = {}) => {
   };
 };
 
+const getPmjvkDashboardMotherSanction = async (filters = {}) => {
+  const where = {};
+  if (hasFilterValue(filters.stateId)) {
+    where.stateId = String(filters.stateId).trim();
+  }
+  if (hasFilterValue(filters.yearId)) {
+    where.financialYear = String(filters.yearId).trim();
+  }
+
+  const [allocatedAmountSum, stateWiseRows, yearWiseRows, stateYearWiseRows] = await Promise.all([
+    db.motherSanction.sum("amountAllocated", { where }),
+    db.motherSanction.findAll({
+      attributes: [
+        "stateId",
+        [db.Sequelize.fn("SUM", db.Sequelize.col("motherSanction.amountAllocated")), "allocatedAmountSum"],
+        [db.Sequelize.col("state.name"), "stateName"],
+      ],
+      where,
+      include: [
+        {
+          model: db.states,
+          as: "state",
+          attributes: [],
+          required: false,
+        },
+      ],
+      group: ["motherSanction.stateId", "state.Id", "state.name"],
+      raw: true,
+    }),
+    db.motherSanction.findAll({
+      attributes: [
+        ["financialYear", "yearId"],
+        [db.Sequelize.fn("SUM", db.Sequelize.col("motherSanction.amountAllocated")), "allocatedAmountSum"],
+        [db.Sequelize.col("financialYearDetails.value"), "year"],
+      ],
+      where,
+      include: [
+        {
+          model: db.financialYears,
+          as: "financialYearDetails",
+          attributes: [],
+          required: false,
+        },
+      ],
+      group: [
+        "motherSanction.financialYear",
+        "financialYearDetails.Id",
+        "financialYearDetails.value",
+      ],
+      raw: true,
+    }),
+    db.motherSanction.findAll({
+      attributes: [
+        "stateId",
+        ["financialYear", "yearId"],
+        [db.Sequelize.fn("SUM", db.Sequelize.col("motherSanction.amountAllocated")), "allocatedAmountSum"],
+        [db.Sequelize.col("state.name"), "stateName"],
+        [db.Sequelize.col("financialYearDetails.value"), "year"],
+      ],
+      where,
+      include: [
+        {
+          model: db.states,
+          as: "state",
+          attributes: [],
+          required: false,
+        },
+        {
+          model: db.financialYears,
+          as: "financialYearDetails",
+          attributes: [],
+          required: false,
+        },
+      ],
+      group: [
+        "motherSanction.stateId",
+        "motherSanction.financialYear",
+        "state.Id",
+        "state.name",
+        "financialYearDetails.Id",
+        "financialYearDetails.value",
+      ],
+      raw: true,
+    }),
+  ]);
+
+  return {
+    allocatedAmountSum: Number(allocatedAmountSum || 0),
+    stateWise: stateWiseRows.map((row) => ({
+      stateId: row.stateId || null,
+      stateName: row.stateName || null,
+      allocatedAmountSum: Number(row.allocatedAmountSum || 0),
+    })),
+    yearWise: yearWiseRows.map((row) => ({
+      yearId: row.yearId || null,
+      year: row.year || null,
+      allocatedAmountSum: Number(row.allocatedAmountSum || 0),
+    })),
+    stateYearWise: stateYearWiseRows.map((row) => ({
+      stateId: row.stateId || null,
+      stateName: row.stateName || null,
+      yearId: row.yearId || null,
+      year: row.year || null,
+      allocatedAmountSum: Number(row.allocatedAmountSum || 0),
+    })),
+  };
+};
+
 module.exports = {
   getDashboard,
   getFinancialSummary,
@@ -777,5 +933,6 @@ module.exports = {
   getPmjvkLegacyDashboard,
   getNigraniLegacyDashboard,
   getPmjvkLegacyDashboardHeaderData,
-  getNigraniLegacyDashboardHeaderData
+  getNigraniLegacyDashboardHeaderData,
+  getPmjvkDashboardMotherSanction,
 };

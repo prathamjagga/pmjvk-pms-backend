@@ -55,6 +55,10 @@ routes.get(
   "/pmjvk-dashboard-yearwise-uc-status",
   dashboardController.getPmjvkYearwiseUcStatus
 );
+routes.get(
+  "/pmjvk-dashboard-mother-sanction",
+  dashboardController.getPmjvkDashboardMotherSanction
+);
 routes.post(
   "/sync-nigrani-geotag",
   authMiddleware,

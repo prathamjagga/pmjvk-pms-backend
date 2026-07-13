@@ -271,6 +271,28 @@ const markUnmarkForGeotagging = async (req, res) => {
   }
 };
 
+const getMarkUnmarkActivity = async (req, res) => {
+  try {
+    const { page = 1, limit = 10, action } = req.query;
+    const result = await projectService.getMarkUnmarkActivity(page, limit, action);
+    return resFound(res, result);
+  } catch (error) {
+    if (error.statusCode === 400) {
+      return resReqError(res, error.message);
+    }
+    return resServerError(res, error);
+  }
+};
+
+const getGeotaggingEligibleUnitsSummary = async (req, res) => {
+  try {
+    const result = await projectService.getGeotaggingEligibleUnitsSummary();
+    return resFound(res, result);
+  } catch (error) {
+    return resServerError(res, error);
+  }
+};
+
 const getProjectListV2 = async (req, res) => {
   try {
     const {
@@ -1029,6 +1051,8 @@ module.exports = {
   getProjectListByRole,
   getUnitsListByRole,
   markUnmarkForGeotagging,
+  getMarkUnmarkActivity,
+  getGeotaggingEligibleUnitsSummary,
   getProjectUnitAttachments,
   searchProjects,
 };

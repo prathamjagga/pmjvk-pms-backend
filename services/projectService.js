@@ -2643,7 +2643,7 @@ const getUnitsListByRole = async (
 
   const listOrder = [[resolvedSortKey, resolvedSortOrder]];
 
-  const unitAttributes = ["unitCode", "titleOrProjectName"];
+  const unitAttributes = ["Id", "unitCode", "titleOrProjectName"];
   if (!unitAttributes.includes(resolvedSortKey)) {
     unitAttributes.push(resolvedSortKey);
   }
@@ -2859,6 +2859,7 @@ const getUnitsListByRole = async (
     data: rows.map((row) => {
       const plain = row.get({ plain: true });
       return {
+        Id: plain.Id ?? null,
         unitCode: plain.unitCode ?? null,
         titleOrProjectName: plain.titleOrProjectName ?? null,
         isPmjvk: plain.project?.isPmjvk ?? null,
@@ -3022,6 +3023,10 @@ const markUnmarkForGeotagging = async (payload = {}, actorId = null) => {
     { isEligibleForGeotagging: resolvedMark ? 1 : 0 },
     { where: unitUpdateWhere }
   );
+
+  if (updatedCount > 0) {
+    await invalidateProjectCache();
+  }
 
   let assignmentLog = null;
   if (updatedCount > 0) {

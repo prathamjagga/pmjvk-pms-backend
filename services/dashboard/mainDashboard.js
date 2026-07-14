@@ -15,6 +15,41 @@ const isUnfilteredGrandTotalView = (filters = {}) =>
   !hasFilterValue(filters.status) &&
   !hasFilterValue(filters.organization);
 
+/** UC under evaluation by project: status=4, reconcile_status null, sum(total_uc_received) */
+const getUcUnderEvalByProjectId = async (projectIds = []) => {
+  const underEvalMap = {};
+  const ids = [...new Set((projectIds || []).filter(Boolean))];
+  if (ids.length === 0) return underEvalMap;
+
+  const underEvalRows = await db.msdpUcCertificate.findAll({
+    attributes: [
+      "project_id",
+      [
+        db.Sequelize.fn(
+          "SUM",
+          db.Sequelize.fn("COALESCE", db.Sequelize.col("total_uc_received"), 0)
+        ),
+        "sum_uc",
+      ],
+    ],
+    where: {
+      project_id: { [db.Sequelize.Op.in]: ids },
+      status: 4,
+      reconcile_status: null,
+      [db.Sequelize.Op.or]: [{ is_deleted: null }, { is_deleted: 0 }],
+    },
+    group: ["project_id"],
+    raw: true,
+  });
+
+  for (const row of underEvalRows) {
+    if (row.project_id) {
+      underEvalMap[row.project_id] = parseFloat(row.sum_uc || 0);
+    }
+  }
+  return underEvalMap;
+};
+
 /* ─────────────────────────────────────────────
    Internal helper: getStatusCounts
    Used by getDashboard
@@ -424,15 +459,18 @@ const getHomepageData = async () => {
 const getPmjvkLegacyDashboard = async (filters = {}) => {
   const projects = await getPmjvkBaseStatsData(filters);
 
-  const submittedRows = await db.msdpSubmitedUcCertificatePostSna.findAll({
-    attributes: [
-      "pmjvk_uc_legacy_id",
-      [db.Sequelize.fn("SUM", db.Sequelize.col("total_uc_submitted")), "total_uc_submitted"]
-    ],
-    where: { is_deleted: 0 },
-    group: ["pmjvk_uc_legacy_id"],
-    raw: true
-  });
+  const [submittedRows, underEvalMap] = await Promise.all([
+    db.msdpSubmitedUcCertificatePostSna.findAll({
+      attributes: [
+        "pmjvk_uc_legacy_id",
+        [db.Sequelize.fn("SUM", db.Sequelize.col("total_uc_submitted")), "total_uc_submitted"]
+      ],
+      where: { is_deleted: 0 },
+      group: ["pmjvk_uc_legacy_id"],
+      raw: true
+    }),
+    getUcUnderEvalByProjectId(projects.map((p) => p.Id)),
+  ]);
   const submittedMap = {};
   for (const row of submittedRows) {
     if (row.pmjvk_uc_legacy_id) {
@@ -457,6 +495,8 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
   let totalStateSupport = 0;
   let totalCentralUcReceived = 0;
   let totalStateUcReceived = 0;
+  let totalUcPending = 0;
+  let totalUcUnderEval = 0;
   let totalCentralRelease = 0;
   let totalStateRelease = 0;
   let totalCentralUcSubmitted = 0;
@@ -518,6 +558,8 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
     totalStateSupport += stateShare * scale;
     totalCentralUcReceived += ucReceivedCentral * scale;
     totalStateUcReceived += ucReceivedState * scale;
+    totalUcPending += parseFloat(p.totalUcPending || 0) * scale;
+    totalUcUnderEval += (underEvalMap[p.Id] || 0) * scale;
     totalCentralRelease += centralRel * scale;
     totalStateRelease += stateRel * scale;
     totalCentralUcSubmitted += subUc * scale;
@@ -578,7 +620,8 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
     total_uc_yet_to_submit: totalCentralUcYetToSubmit,
     yet_to_submit: totalCentralUcYetToSubmit,
     uc_submitted: totalCentralUcSubmitted,
-    uc_pending: totalCentralUcPending,
+    uc_pending: totalUcPending,
+    uc_under_eval: totalUcUnderEval,
     totalCentralShareReleased: totalCentralRelease,
     totalStateShareReleased: totalStateRelease,
     central_share_utilization_percentage,
@@ -601,6 +644,7 @@ const getNigraniLegacyDashboard = async (filters = {}) => {
     getNigraniBaseStatsData(filters),
     getNigraniGeoCounts(filters),
   ]);
+  const underEvalMap = await getUcUnderEvalByProjectId(projects.map((p) => p.Id));
 
   let totalProjects = 0;
   let totalUnits = 0;
@@ -626,6 +670,8 @@ const getNigraniLegacyDashboard = async (filters = {}) => {
   let totalStateSupport = 0;
   let totalCentralUcReceived = 0;
   let totalStateUcReceived = 0;
+  let totalUcPending = 0;
+  let totalUcUnderEval = 0;
   let totalCentralRelease = 0;
   let totalStateRelease = 0;
 
@@ -667,6 +713,8 @@ const getNigraniLegacyDashboard = async (filters = {}) => {
   totalStateSupport += parseFloat(p.stateSupport || 0);
   totalCentralUcReceived += parseFloat(p.totalCentralUcReceived || 0);
   totalStateUcReceived += parseFloat(p.totalStateUcReceived || 0);
+  totalUcPending += parseFloat(p.totalUcPending || 0);
+  totalUcUnderEval += underEvalMap[p.Id] || 0;
   totalCentralRelease += parseFloat(p.totalCentralRelease || 0);
   totalStateRelease += parseFloat(p.totalStateRelease || 0);
 }
@@ -750,7 +798,8 @@ const getNigraniLegacyDashboard = async (filters = {}) => {
     total_uc_yet_to_submit: totalCentralUcYetToSubmit,
     yet_to_submit: totalCentralUcYetToSubmit,
     uc_submitted: 0,
-    uc_pending: totalCentralUcPending,
+    uc_pending: totalUcPending,
+    uc_under_eval: totalUcUnderEval,
     totalCentralShareReleased: totalCentralRelease,
     totalStateShareReleased: totalStateRelease,
     central_share_utilization_percentage,

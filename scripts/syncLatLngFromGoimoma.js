@@ -1,17 +1,5 @@
 "use strict";
 
-/**
- * syncLatLngFromGoimoma.js
- *
- * CLI wrapper around services/nigraniGeotagSyncService.js
- *
- * Usage:
- *   node scripts/syncLatLngFromGoimoma.js             # dry-run (no DB writes)
- *   node scripts/syncLatLngFromGoimoma.js --run        # live update.
- *   node scripts/syncLatLngFromGoimoma.js --discover   # print raw page-1 response and exit.
- *   node scripts/syncLatLngFromGoimoma.js --save       # fetch all pages, save to JSON file, no DB writes
- */
-
 require("dotenv").config();
 
 const fs = require("fs");

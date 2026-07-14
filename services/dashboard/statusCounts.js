@@ -673,6 +673,7 @@ const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
 
     const nUnits = parseFloat(p.nUnits || 0);
     const droppedUnits = parseFloat(p.droppedUnits || 0);
+    const actualDroppedUnits = parseFloat(p.unitDroppedUnits ?? p.droppedUnits ?? 0);
     const effectiveUnits = nUnits - droppedUnits;
     const completedUnits = parseFloat(p.unitsCompleted || 0);
     const wipUnits = parseFloat(p.wipUnits || 0);
@@ -692,7 +693,7 @@ const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
     acc.notStartedProjects += notStartedUnits;
     acc.totalGeoTaggedUnits += parseFloat(p.geotaggedUnits || 0) * scale;
     acc.totalNonGeoTaggedUnits += parseFloat(p.nonGeoTaggedUnits || 0) * scale;
-    acc.totalDroppedUnits += droppedUnits;
+    acc.totalDroppedUnits += actualDroppedUnits;
     acc.totalCentralRelease += parseFloat(p.totalCentralRelease || 0) * scale;
     acc.totalProjectCost += parseFloat(p.totalProjectCost || 0) * scale;
     acc.centralShareBill += parseFloat(p.centralShareBill || 0) * scale;
@@ -1837,6 +1838,84 @@ const getNigraniLegacyYearwiseUcStatus = async (filters = {}) => {
   };
 };
 
+/** Unit pin status — same rules as projectService.resolveUnitWorkStatusKey */
+const resolveUnitMapStatus = (unit) => {
+  if (Number(unit.droppedUnit || 0) > 0) return "Dropped";
+  const completed =
+    Number(unit.noOfUnitsCompleted || 0) +
+    Number(unit.noOfUnitsCompletedNotFunctional || 0) +
+    Number(unit.noOfUnitsFunctional || 0);
+  const wip = Number(unit.noOfUnitsWorkInProgress || 0);
+  if (completed > 0) return "Completed";
+  if (wip > 0) return "WIP";
+  return "Not Started";
+};
+
+const buildUnitStatusWhere = (statusFilter) => {
+  if (!statusFilter || statusFilter === "All") return null;
+  const completedExpr = `(COALESCE("projectUnitDetails"."noOfUnitsCompleted", 0) + COALESCE("projectUnitDetails"."noOfUnitsCompletedNotFunctional", 0) + COALESCE("projectUnitDetails"."noOfUnitsFunctional", 0))`;
+  const wipExpr = `COALESCE("projectUnitDetails"."noOfUnitsWorkInProgress", 0)`;
+  const notDropped = `COALESCE("projectUnitDetails"."droppedUnit", 0) = 0`;
+  if (statusFilter === "Completed") {
+    return db.sequelize.literal(`${notDropped} AND ${completedExpr} > 0`);
+  }
+  if (statusFilter === "WIP") {
+    return db.sequelize.literal(`${notDropped} AND ${completedExpr} = 0 AND ${wipExpr} > 0`);
+  }
+  if (statusFilter === "Not Started") {
+    return db.sequelize.literal(`${notDropped} AND ${completedExpr} = 0 AND ${wipExpr} = 0`);
+  }
+  // Overdue has no unit-level mapping in this dashboard
+  if (statusFilter === "Overdue") {
+    return db.sequelize.literal("1 = 0");
+  }
+  return null;
+};
+
+const mapPmjvkUnitGeoRow = (row, projectRow = {}) => {
+  const status = resolveUnitMapStatus(row);
+  return {
+    Id: row.Id,
+    /* Prefer unitCode — unitId is often stale/mismatched in legacy data */
+    unitId: row.unitCode || row.unitId || null,
+    titleOrProjectName: row.titleOrProjectName,
+    lat: row.lat != null ? Number(row.lat) : null,
+    lng: row.lng != null ? Number(row.lng) : null,
+    pincode: row.pincode != null ? Number(row.pincode) : null,
+    block: row.block ? { name: row.block.name } : null,
+    district: row.district ? { name: row.district.name } : null,
+    state: row.state ? { name: row.state.name } : null,
+    unitBlockName: row.block?.name ?? null,
+    unitDistrictName: row.district?.name ?? null,
+    unitStateName: row.state?.name ?? null,
+    isGeoTagged: Boolean(row.lat != null && row.lng != null),
+    departmentName: row.departmentName || row.organization || row.nameOfTheExecutingDepartment || null,
+    address: row.address || row.completeAddress || null,
+    projectDurationMonths: row.projectDurationMonths != null ? Number(row.projectDurationMonths) : null,
+    noOfUnitsCompleted: Number(row.noOfUnitsCompleted || 0),
+    noOfUnitsCompletedNotFunctional: Number(row.noOfUnitsCompletedNotFunctional || 0),
+    noOfUnitsFunctional: Number(row.noOfUnitsFunctional || 0),
+    noOfUnitsWorkInProgress: Number(row.noOfUnitsWorkInProgress || 0),
+    noOfUnitsNotStarted: Number(row.noOfUnitsNotStarted || 0),
+    droppedUnit: Number(row.droppedUnit || 0),
+    status,
+    attachments: (row.attachments || []).map(mapAttachmentInstance),
+    project: {
+      projectId: projectRow.legacyId || projectRow.Id,
+      projectName: projectRow.projectName || row.titleOrProjectName || null,
+      organization: projectRow.organization || row.organization || null,
+      projectBlockName: projectRow.blockTownName || row.block?.name || null,
+      projectDistrictName: projectRow.districtName || row.district?.name || null,
+      projectStateName: projectRow.stateName || row.state?.name || null,
+      totalProjectCost: Number(projectRow.totalProjectCost || 0),
+      centralShareBill: Number(projectRow.centralShareBill || 0),
+      stateShareBill: Number(projectRow.stateShareBill || 0),
+      totalBilledAmount: Number(projectRow.totalBilledAmount || 0),
+      status,
+    },
+  };
+};
+
 const getPmjvkLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
   const page = Math.max(1, parseInt(filters.page, 10) || 1);
   const size = Math.min(100000, Math.max(1, parseInt(filters.size, 10) || 1000));
@@ -1847,7 +1926,9 @@ const getPmjvkLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
   // Fetch all base stats matching standard filters
   const projects = await getPmjvkBaseStatsData(filters);
 
-  // Apply project-level exclusions and cost filter
+  // Apply project-level exclusions and cost filter.
+  // When status is set we still restrict to projects that can contribute that bucket,
+  // then further filter individual units by unit-level progress (pin color source of truth).
   const matchingProjectIds = [];
   const projectMap = {};
   for (const p of projects) {
@@ -1879,14 +1960,20 @@ const getPmjvkLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
     };
   }
 
+  const unitWhereAnd = [
+    { isDeleted: 0 },
+    { projectId: { [db.Sequelize.Op.in]: matchingProjectIds } },
+    // Dropped units must not appear as map pins (they look like "Not Started")
+    db.sequelize.literal(`COALESCE("projectUnitDetails"."droppedUnit", 0) = 0`),
+  ];
+  if (hasFilterValue(filters.organization)) {
+    unitWhereAnd.push({ organization: String(filters.organization).trim() });
+  }
+  const unitStatusWhere = buildUnitStatusWhere(filters.status);
+  if (unitStatusWhere) unitWhereAnd.push(unitStatusWhere);
+
   const { count, rows } = await db.projectUnitDetails.findAndCountAll({
-    where: {
-      isDeleted: 0,
-      projectId: { [db.Sequelize.Op.in]: matchingProjectIds },
-      ...(hasFilterValue(filters.organization)
-        ? { organization: String(filters.organization).trim() }
-        : {}),
-    },
+    where: { [db.Sequelize.Op.and]: unitWhereAnd },
     include: [
       { model: db.blocks, as: "block", required: false },
       { model: db.districts, as: "district", required: false },
@@ -1906,40 +1993,7 @@ const getPmjvkLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
     distinct: true
   });
 
-  const mappedList = rows.map((row) => {
-    const p = projectMap[row.projectId] || {};
-    return {
-      Id: row.Id,
-      unitId: row.unitId || row.unitCode || null,
-      titleOrProjectName: row.titleOrProjectName,
-      lat: row.lat != null ? Number(row.lat) : null,
-      lng: row.lng != null ? Number(row.lng) : null,
-      pincode: row.pincode != null ? Number(row.pincode) : null,
-      block: row.block ? { name: row.block.name } : null,
-      district: row.district ? { name: row.district.name } : null,
-      state: row.state ? { name: row.state.name } : null,
-      unitBlockName: row.block?.name ?? null,
-      unitDistrictName: row.district?.name ?? null,
-      unitStateName: row.state?.name ?? null,
-      isGeoTagged: Boolean(row.lat != null && row.lng != null),
-      departmentName: row.departmentName || row.organization || row.nameOfTheExecutingDepartment || null,
-      address: row.address || row.completeAddress || null,
-      projectDurationMonths: row.projectDurationMonths != null ? Number(row.projectDurationMonths) : null,
-      attachments: (row.attachments || []).map(mapAttachmentInstance),
-      project: {
-        projectId: p.legacyId || p.Id,
-        projectName: p.projectName || row.titleOrProjectName || null,
-        organization: p.organization || row.organization || null,
-        projectBlockName: p.blockTownName || row.block?.name || null,
-        projectDistrictName: p.districtName || row.district?.name || null,
-        projectStateName: p.stateName || row.state?.name || null,
-        totalProjectCost: Number(p.totalProjectCost || 0),
-        centralShareBill: Number(p.centralShareBill || 0),
-        stateShareBill: Number(p.stateShareBill || 0),
-        totalBilledAmount: Number(p.totalBilledAmount || 0),
-      },
-    };
-  });
+  const mappedList = rows.map((row) => mapPmjvkUnitGeoRow(row, projectMap[row.projectId] || {}));
 
   return {
     unitsList: mappedList,
@@ -1996,12 +2050,18 @@ const getNigraniLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
 
     let matchesFilter = true;
     if (filters.status && filters.status !== 'All') {
+      const completedNigrani = parseFloat(p.completedNigraniUnits || 0);
+      const wipNigrani = parseFloat(p.wipNigraniUnits || 0);
       if (filters.status === 'Completed') {
-        matchesFilter = (physicalStatus === 'Complete');
+        // Any completed unit in the project (unit-level filter applied below)
+        matchesFilter = physicalStatus === 'Complete' || completedNigrani > 0;
       } else if (filters.status === 'WIP') {
-        matchesFilter = (physicalStatus === 'Not Complete' && parseFloat(p.wipNigraniUnits || 0) > 0);
+        matchesFilter = physicalStatus === 'Not Complete' && wipNigrani > 0;
       } else if (filters.status === 'Not Started') {
-        matchesFilter = (physicalStatus === 'Not Complete' && parseFloat(p.completedNigraniUnits || 0) === 0 && parseFloat(p.wipNigraniUnits || 0) === 0);
+        matchesFilter =
+          physicalStatus === 'Not Complete' &&
+          completedNigrani === 0 &&
+          wipNigrani === 0;
       } else if (filters.status === 'Overdue') {
         matchesFilter = false;
       } else {
@@ -2025,6 +2085,7 @@ const getNigraniLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
   const unitWhereConditions = [
     { isDeleted: 0 },
     { projectId: { [db.Sequelize.Op.in]: matchingProjectIds } },
+    db.sequelize.literal(`COALESCE("projectUnitDetails"."droppedUnit", 0) = 0`),
   ];
 
   if (filters.isGeotagged === "true") {
@@ -2067,6 +2128,9 @@ const getNigraniLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
     });
   }
 
+  const unitStatusWhere = buildUnitStatusWhere(filters.status);
+  if (unitStatusWhere) unitWhereConditions.push(unitStatusWhere);
+
   const { count, rows } = await db.projectUnitDetails.findAndCountAll({
     where: {
       [db.Sequelize.Op.and]: unitWhereConditions,
@@ -2092,9 +2156,10 @@ const getNigraniLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
 
   const mappedList = rows.map((row) => {
     const p = projectMap[row.projectId] || {};
+    const status = resolveUnitMapStatus(row);
     return {
       Id: row.Id,
-      unitId: row.unitId || row.unitCode || null,
+      unitId: row.unitCode || row.unitId || null,
       titleOrProjectName: row.titleOrProjectName,
       lat: row.lat != null ? Number(row.lat) : null,
       lng: row.lng != null ? Number(row.lng) : null,
@@ -2119,6 +2184,13 @@ const getNigraniLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
       departmentName: row.departmentName || row.organization || row.nameOfTheExecutingDepartment || null,
       address: row.address || row.completeAddress || null,
       projectDurationMonths: row.projectDurationMonths != null ? Number(row.projectDurationMonths) : null,
+      noOfUnitsCompleted: Number(row.noOfUnitsCompleted || 0),
+      noOfUnitsCompletedNotFunctional: Number(row.noOfUnitsCompletedNotFunctional || 0),
+      noOfUnitsFunctional: Number(row.noOfUnitsFunctional || 0),
+      noOfUnitsWorkInProgress: Number(row.noOfUnitsWorkInProgress || 0),
+      noOfUnitsNotStarted: Number(row.noOfUnitsNotStarted || 0),
+      droppedUnit: Number(row.droppedUnit || 0),
+      status,
       attachments: (row.attachments || []).map(mapAttachmentInstance),
       project: {
         projectId: p.legacyId || p.Id,
@@ -2131,6 +2203,7 @@ const getNigraniLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
         centralShareBill: Number(p.centralShareBill || 0),
         stateShareBill: Number(p.stateShareBill || 0),
         totalBilledAmount: Number(p.totalBilledAmount || 0),
+        status,
       },
     };
   });

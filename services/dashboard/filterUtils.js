@@ -178,14 +178,14 @@ const buildPmjvkProjectExclusionHaving = (filters = {}) => {
       AND
       (
         (
-          "projects"."isPmjvk" = 1
+          EXISTS (SELECT 1 FROM "financialYears" fy WHERE fy."Id" = "projects"."yearApproval" AND fy."startYear" > 2017)
           AND (
              "pqProjectType"."name" <> 'Non Civil works- Bicycle/ furniture/ Equipment/ Training'
           )
         )
         OR
         (
-          "projects"."isPmjvk" = 0
+          EXISTS (SELECT 1 FROM "financialYears" fy WHERE fy."Id" = "projects"."yearApproval" AND fy."startYear" <= 2017)
           AND (
              "pqProjectType"."name" NOT IN (
               'IAY',
@@ -221,12 +221,12 @@ const buildNigraniProjectExclusionHaving = (filters = {}) => {
       AND
       (
         (
-          "projects"."isPmjvk" = 1
+          EXISTS (SELECT 1 FROM "financialYears" fy WHERE fy."Id" = "projects"."yearApproval" AND fy."startYear" > 2017)
           AND "pqProjectType"."name" <> 'Non Civil works- Bicycle/ furniture/ Equipment/ Training'
         )
         OR
         (
-          "projects"."isPmjvk" = 0
+          EXISTS (SELECT 1 FROM "financialYears" fy WHERE fy."Id" = "projects"."yearApproval" AND fy."startYear" <= 2017)
           AND "pqProjectType"."name" NOT IN (
             'IAY', 'AWC', 'HandPump', 'Drinking Water', 'Sanitation Projects',
             'Non Civil works- Bicycle/ furniture/ Equipment/ Training',

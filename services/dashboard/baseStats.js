@@ -33,7 +33,6 @@ const distributeLegacyDrop = (groupProjects, legacyDrop) => {
     remaining -= 1;
   }
 
-  // Fill leftover if some floors were capped by nUnits.
   if (remaining > 0) {
     shares.sort((a, b) => (b.nUnits - b.floor) - (a.nUnits - a.floor));
     for (let i = 0; i < shares.length && remaining > 0; i++) {
@@ -52,160 +51,141 @@ const distributeLegacyDrop = (groupProjects, legacyDrop) => {
   }
 };
 
-const getPmjvkBaseStatsData = async (filters = {}, options = {}) => {
+/** Dedupe identical in-flight base-stats loads (dashboard fires many endpoints at once). */
+const pmjvkBaseStatsInflight = new Map();
+const PMJVK_BASE_STATS_INFLIGHT_TTL_MS = 15000;
+
+const stableStringify = (value) => {
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map(stableStringify).join(",")}]`;
+  return `{${Object.keys(value)
+    .sort()
+    .map((k) => `${JSON.stringify(k)}:${stableStringify(value[k])}`)
+    .join(",")}}`;
+};
+
+const FIELD_OFFICER_ASSIGNED_SUM = db.Sequelize.fn(
+  "SUM",
+  db.Sequelize.literal(`
+    CASE WHEN "unitDetails"."Id" IN (
+      SELECT up."projectId"
+      FROM "userProjects" AS up
+      INNER JOIN "users" AS u ON u."Id" = up."userId"
+      INNER JOIN "roles" AS r ON r."Id" = u."roleId"
+      WHERE r."name" = 'Field Officer'
+        AND up."isActive" = true
+    ) THEN 1 ELSE 0 END
+  `)
+);
+
+const loadPmjvkBaseStatsData = async (filters = {}, options = {}) => {
   const projectWhere = await buildPmjvkOrmFilters(filters);
+  const unitDetailsInclude = buildUnitDetailsInclude(filters);
+  const includeFieldOfficer =
+    options.includeFieldOfficer === true || options.isGeotaggedBreakdown === true;
 
-  // ✅ New logic only for geotagged breakdown
-  if (options.isGeotaggedBreakdown) {
-    // Get excluded pqProjectType IDs based on isPmjvk logic
-    const [pmjvkExcluded, msdpExcluded] = await Promise.all([
-      db.pqProjectTypes.findAll({
-        attributes: ["Id"],
-        where: {
-          name: 'Non Civil works- Bicycle/ furniture/ Equipment/ Training'
-        },
-        raw: true
-      }),
-      db.pqProjectTypes.findAll({
-        attributes: ["Id"],
-        where: {
-          name: {
-            [db.Sequelize.Op.in]: [
-              'Non Civil works- Bicycle/ furniture/ Equipment/ Training',
-              'IAY', 'AWC', 'HandPump', 'Drinking Water',
-              'Sanitation Projects',
-              'SMART Classroom/ Computer Lab/ Teaching Aid in school'
-            ]
-          }
-        },
-        raw: true
-      })
-    ]);
+  const attributes = [
+    "Id",
+    "nUnits",
+    "droppedUnitsNumber",
+    "stateId",
+    "districtId",
+    "yearApproval",
+    "sectorId",
+    "projectName",
+    "legacyId",
+    "msdpItemsName",
+    "refSubItemsName",
+    "pqProjectTypeId",
+    "blockTownName",
+    "districtName",
+    "stateName",
+    [db.Sequelize.col("financialDetails.totalProjectCost"), "totalProjectCost"],
+    [db.Sequelize.col("financialDetails.central_share_bill"), "centralShareBill"],
+    [db.Sequelize.col("financialDetails.state_share_bill"), "stateShareBill"],
+    [db.Sequelize.col("financialDetails.total_billed_amount"), "totalBilledAmount"],
+    [db.Sequelize.col("financialDetails.centralSupport"), "centralSupport"],
+    [db.Sequelize.col("financialDetails.stateSupport"), "stateSupport"],
+    [db.Sequelize.col("financialDetails.totalCentralUcReceived"), "totalCentralUcReceived"],
+    [db.Sequelize.col("financialDetails.totalStateUcReceived"), "totalStateUcReceived"],
+    [db.Sequelize.col("financialDetails.total_central_release"), "totalCentralRelease"],
+    [db.Sequelize.col("financialDetails.total_state_release"), "totalStateRelease"],
+    [db.Sequelize.col("financialDetails.total_central_expenditure"), "totalCentralExpenditure"],
+    [db.Sequelize.col("pqProjectType.name"), "pqProjectTypeName"],
+    [db.Sequelize.col("sector.name"), "sectorName"],
+    [db.Sequelize.col("approvalFinancialYear.startYear"), "approvalFyStartYear"],
+    [db.Sequelize.col("approvalFinancialYear.value"), "approvalFyValue"],
+    [db.Sequelize.fn("MAX", db.Sequelize.col("unitDetails.organization")), "organization"],
+    [db.Sequelize.fn("SUM", db.Sequelize.literal('COALESCE("unitDetails"."noOfUnitsCompleted", 0) + COALESCE("unitDetails"."noOfUnitsCompletedNotFunctional", 0) + COALESCE("unitDetails"."noOfUnitsFunctional", 0)')), "unitsCompleted"],
+    [db.Sequelize.fn("SUM", db.Sequelize.col("unitDetails.noOfUnitsWorkInProgress")), "wipUnits"],
+    [db.Sequelize.fn("SUM", db.Sequelize.col("unitDetails.noOfUnitsNotStarted")), "notStartedUnits"],
+    [db.Sequelize.fn("SUM", db.Sequelize.col("unitDetails.noOfUnitsTobedropped")), "tbdUnits"],
+    [db.Sequelize.fn("SUM", db.Sequelize.col("unitDetails.droppedUnit")), "droppedUnits"],
+    [db.Sequelize.fn("SUM", db.Sequelize.literal('CASE WHEN "unitDetails".lat IS NOT NULL AND "unitDetails".lng IS NOT NULL AND COALESCE("unitDetails"."droppedUnit", 0) = 0 THEN 1 ELSE 0 END')), "geotaggedUnits"],
+    [db.Sequelize.fn("SUM", db.Sequelize.literal('CASE WHEN ("unitDetails".lat IS NULL OR "unitDetails".lng IS NULL) AND COALESCE("unitDetails"."droppedUnit", 0) = 0 THEN 1 ELSE 0 END')), "nonGeotaggedUnits"],
+  ];
 
-    const pmjvkExcludedIds = pmjvkExcluded.map(t => t.Id);
-    const msdpExcludedIds = msdpExcluded.map(t => t.Id);
-
-    projectWhere[db.Sequelize.Op.and] = projectWhere[db.Sequelize.Op.and] || [];
-    projectWhere[db.Sequelize.Op.and].push({
-      [db.Sequelize.Op.or]: [
-        // PMJVK: isPmjvk=1, exclude Non Civil only
-        {
-          isPmjvk: 1,
-          pqProjectTypeId: {
-            [db.Sequelize.Op.notIn]: pmjvkExcludedIds
-          }
-        },
-        // MSDP: isPmjvk=0, exclude 7 types + unitCost > 20
-        {
-          isPmjvk: 0,
-          pqProjectTypeId: {
-            [db.Sequelize.Op.notIn]: msdpExcludedIds
-          },
-        }
-      ]
-    });
+  if (includeFieldOfficer) {
+    attributes.push([FIELD_OFFICER_ASSIGNED_SUM, "fieldOfficerAssigned"]);
   }
 
-  // Dynamic unitDetails include (supports organization filter)
-  const unitDetailsInclude = buildUnitDetailsInclude(filters);
+  const projects = await db.sequelize.transaction(async (transaction) => {
+    // Default work_mem is 4MB — this join+agg OOMs nationwide (35k projects / 400k units).
+    await db.sequelize.query("SET LOCAL work_mem = '256MB'", { transaction });
+    await db.sequelize.query("SET LOCAL hash_mem_multiplier = 2.0", { transaction }).catch(() => {});
 
-  const projects = await db.projects.findAll({
-    attributes: [
-      "Id",
-      "nUnits",
-      "isPmjvk",           // ✅ added for geotagged breakdown
-      "droppedUnitsNumber", // ✅ added for geotagged breakdown
-      "stateId",
-      "districtId",
-      "yearApproval",
-      "sectorId",
-      "projectName",
-      "legacyId",
-      "msdpItemsName",
-      "refSubItemsName",
-      "pqProjectTypeId",
-      "blockTownName",
-      "districtName",
-      "stateName",
-      [db.Sequelize.col("financialDetails.totalProjectCost"), "totalProjectCost"],
-      [db.Sequelize.col("financialDetails.central_share_bill"), "centralShareBill"],
-      [db.Sequelize.col("financialDetails.state_share_bill"), "stateShareBill"],
-      [db.Sequelize.col("financialDetails.total_billed_amount"), "totalBilledAmount"],
-      [db.Sequelize.col("financialDetails.centralSupport"), "centralSupport"],
-      [db.Sequelize.col("financialDetails.stateSupport"), "stateSupport"],
-      [db.Sequelize.col("financialDetails.totalCentralUcReceived"), "totalCentralUcReceived"],
-      [db.Sequelize.col("financialDetails.totalStateUcReceived"), "totalStateUcReceived"],
-      [db.Sequelize.col("financialDetails.total_central_release"), "totalCentralRelease"],
-      [db.Sequelize.col("financialDetails.total_state_release"), "totalStateRelease"],
-      [db.Sequelize.col("financialDetails.total_central_expenditure"), "totalCentralExpenditure"],
-      [db.Sequelize.col("pqProjectType.name"), "pqProjectTypeName"],
-      [db.Sequelize.col("sector.name"), "sectorName"],
-      [db.Sequelize.col("approvalFinancialYear.startYear"), "approvalFyStartYear"],
-      [db.Sequelize.col("approvalFinancialYear.value"), "approvalFyValue"],
-      [db.Sequelize.fn("MAX", db.Sequelize.col("unitDetails.organization")), "organization"],
-      [db.Sequelize.fn("SUM", db.Sequelize.literal('COALESCE("unitDetails"."noOfUnitsCompleted", 0) + COALESCE("unitDetails"."noOfUnitsCompletedNotFunctional", 0) + COALESCE("unitDetails"."noOfUnitsFunctional", 0)')), "unitsCompleted"],
-      [db.Sequelize.fn("SUM", db.Sequelize.col("unitDetails.noOfUnitsWorkInProgress")), "wipUnits"],
-      [db.Sequelize.fn("SUM", db.Sequelize.col("unitDetails.noOfUnitsNotStarted")), "notStartedUnits"],
-      [db.Sequelize.fn("SUM", db.Sequelize.col("unitDetails.noOfUnitsTobedropped")), "tbdUnits"],
-      [db.Sequelize.fn("SUM", db.Sequelize.col("unitDetails.droppedUnit")), "droppedUnits"],
-      [db.Sequelize.fn("SUM", db.Sequelize.literal('CASE WHEN "unitDetails".lat IS NOT NULL AND "unitDetails".lng IS NOT NULL AND COALESCE("unitDetails"."droppedUnit", 0) = 0 THEN 1 ELSE 0 END')), "geotaggedUnits"],
-      [db.Sequelize.fn("SUM", db.Sequelize.literal('CASE WHEN ("unitDetails".lat IS NULL OR "unitDetails".lng IS NULL) AND COALESCE("unitDetails"."droppedUnit", 0) = 0 THEN 1 ELSE 0 END')), "nonGeotaggedUnits"],
-      [db.Sequelize.fn("SUM", db.Sequelize.literal(`
-        CASE WHEN EXISTS (
-          SELECT 1
-          FROM "userProjects" AS up
-          INNER JOIN "users" AS u ON u."Id" = up."userId"
-          INNER JOIN "roles" AS r ON r."Id" = u."roleId"
-          WHERE up."projectId" = "unitDetails"."Id"
-            AND r."name" = 'Field Officer'
-            AND up."isActive" = true
-        ) THEN 1 ELSE 0 END
-      `)), "fieldOfficerAssigned"]
-    ],
-    include: [
-      getApprovedRefStatusInclude(),
-      {
-        model: db.projectFinancialDetails,
-        as: "financialDetails",
-        attributes: [],
-        required: false,
-      },
-      {
-        model: db.pqProjectTypes,
-        as: "pqProjectType",
-        attributes: [],
-        required: false,
-      },
-      {
-        model: db.sectors,
-        as: "sector",
-        attributes: [],
-        required: false,
-      },
-      {
-        model: db.financialYears,
-        as: "approvalFinancialYear",
-        attributes: [],
-        required: false,
-      },
-      unitDetailsInclude
-    ],
-    where: projectWhere,
-    group: [
-      "projects.Id",
-      "refStatus.Id",
-      "financialDetails.Id",
-      "pqProjectType.Id",
-      "sector.Id",
-      "approvalFinancialYear.Id"
-    ],
-    // HAVING only for geotagged breakdown, none for original
-    ...(options.isGeotaggedBreakdown ? {
-      having: buildPmjvkProjectExclusionHaving(filters)
-    } : {}),
-    subQuery: false,
-    raw: true,
+    return db.projects.findAll({
+      attributes,
+      include: [
+        getApprovedRefStatusInclude(),
+        {
+          model: db.projectFinancialDetails,
+          as: "financialDetails",
+          attributes: [],
+          required: false,
+        },
+        {
+          model: db.pqProjectTypes,
+          as: "pqProjectType",
+          attributes: [],
+          required: false,
+        },
+        {
+          model: db.sectors,
+          as: "sector",
+          attributes: [],
+          required: false,
+        },
+        {
+          model: db.financialYears,
+          as: "approvalFinancialYear",
+          attributes: [],
+          required: false,
+        },
+        unitDetailsInclude,
+      ],
+      where: projectWhere,
+      group: [
+        "projects.Id",
+        "refStatus.Id",
+        "financialDetails.Id",
+        "pqProjectType.Id",
+        "sector.Id",
+        "approvalFinancialYear.Id",
+      ],
+      ...(options.isGeotaggedBreakdown
+        ? { having: buildPmjvkProjectExclusionHaving(filters) }
+        : {}),
+      subQuery: false,
+      raw: true,
+      transaction,
+    });
   });
+
+  for (const p of projects) {
+    p.unitDroppedUnits = toInt(p.droppedUnits);
+    if (!includeFieldOfficer) p.fieldOfficerAssigned = 0;
+  }
 
   const [legacyStates, legacyCentrals] = await Promise.all([
     db.physicalProgressTill01052025.findAll({ raw: true }),
@@ -222,20 +202,6 @@ const getPmjvkBaseStatsData = async (filters = {}, options = {}) => {
   for (const row of legacyCentrals) {
     const key = `${row.organization ? row.organization.trim() : ""}_${row.year_approval}`;
     legacyCentralDrop[key] = parseFloat(row.droped_unit || 0) + parseFloat(row.new_drop || 0);
-  }
-
-  const stateYearNUnits = {};
-  const orgYearNUnits = {};
-
-  for (const p of projects) {
-    const isCentral = p.organization && !["state", "State", "STATE"].includes(p.organization.trim());
-    if (isCentral) {
-      const keyOY = `${p.organization.trim()}_${p.yearApproval}`;
-      orgYearNUnits[keyOY] = (orgYearNUnits[keyOY] || 0) + toInt(p.nUnits);
-    } else {
-      const keySY = `${p.stateId}_${p.yearApproval}`;
-      stateYearNUnits[keySY] = (stateYearNUnits[keySY] || 0) + toInt(p.nUnits);
-    }
   }
 
   const centralGroups = {};
@@ -288,6 +254,23 @@ const getPmjvkBaseStatsData = async (filters = {}, options = {}) => {
   }
 
   return projects;
+};
+
+const getPmjvkBaseStatsData = async (filters = {}, options = {}) => {
+  const cacheKey = stableStringify({ f: filters, o: options });
+  const existing = pmjvkBaseStatsInflight.get(cacheKey);
+  if (existing) return existing;
+
+  const pending = loadPmjvkBaseStatsData(filters, options).finally(() => {
+    setTimeout(() => {
+      if (pmjvkBaseStatsInflight.get(cacheKey) === pending) {
+        pmjvkBaseStatsInflight.delete(cacheKey);
+      }
+    }, PMJVK_BASE_STATS_INFLIGHT_TTL_MS);
+  });
+
+  pmjvkBaseStatsInflight.set(cacheKey, pending);
+  return pending;
 };
 
 const getNigraniBaseStatsData = async (filters = {}) => {

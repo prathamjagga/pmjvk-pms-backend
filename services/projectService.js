@@ -6113,7 +6113,7 @@ const getProjectById = async (projectId) => {
             unit.sharingRatio = null;
           }
           applyUnitDisplayFallbacks(unit, plainResult);
-          enrichUnitWorkStatus(unit);
+          enrichUnitWorkStatus(unit, plainResult);
         }
       }
       await redisService.set(cacheKey, plainResult, 600);
@@ -6121,6 +6121,11 @@ const getProjectById = async (projectId) => {
   }
 
   if (plainResult) {
+    if (plainResult.unitDetails?.length) {
+      for (const unit of plainResult.unitDetails) {
+        enrichUnitWorkStatus(unit, plainResult);
+      }
+    }
     await applyProjectDisplayFallbacks(plainResult, { matchedUnitId: projectId });
     if (!plainResult.status) {
       plainResult.status = resolveOverallUnitStatus(
@@ -6997,23 +7002,38 @@ const UNIT_WORK_STATUS_LABELS = {
   Completed: "Completed",
   WIP: "Work in progress",
   NotStarted: "Not Started",
+  Dropped: "Dropped",
 };
 
 const formatUnitWorkStatusLabel = (statusKey) =>
   UNIT_WORK_STATUS_LABELS[statusKey] || statusKey;
 
 const resolveUnitWorkStatusKey = (unit, project = null) => {
-  const completed = Number(unit.noOfUnitsCompleted || 0);
+  if (Number(unit.droppedUnit || 0) > 0) return "Dropped";
+
+  const completed =
+    Number(unit.noOfUnitsCompleted || 0) +
+    Number(unit.noOfUnitsCompletedNotFunctional || 0) +
+    Number(unit.noOfUnitsFunctional || 0);
   const wip = Number(unit.noOfUnitsWorkInProgress || 0);
 
   if (completed > 0) return "Completed";
   if (wip > 0) return "WIP";
 
   if (project && completed === 0 && wip === 0) {
-    const projectCompleted = Number(project.unitsCompleted || 0);
+    const projectCompleted =
+      Number(project.unitsCompleted || 0) +
+      Number(project.unitsFunctional || 0) +
+      Number(project.completedFunctionalUnits || 0) +
+      Number(project.completedNotFunctionalUnits || 0);
     const projectWip = Number(project.workInProgressUnits || 0);
-    if (projectCompleted > 0) return "Completed";
-    if (projectWip > 0) return "WIP";
+    const derived = String(
+      project.derivedProjectPhysicalStatus || project.status || ""
+    ).toLowerCase();
+    if (projectCompleted > 0 || derived.includes("complet")) return "Completed";
+    if (projectWip > 0 || derived.includes("progress") || derived === "wip") {
+      return "WIP";
+    }
   }
 
   return "NotStarted";
@@ -7023,13 +7043,20 @@ const resolveUnitWorkStatus = (unit, project = null) =>
   formatUnitWorkStatusLabel(resolveUnitWorkStatusKey(unit, project));
 
 const resolveProjectWorkStatusKey = (project) => {
-  const completed = Number(project?.unitsCompleted || 0);
+  const completed =
+    Number(project?.unitsCompleted || 0) +
+    Number(project?.unitsFunctional || 0) +
+    Number(project?.completedFunctionalUnits || 0) +
+    Number(project?.completedNotFunctionalUnits || 0);
   const wip = Number(project?.workInProgressUnits || 0);
   const notStarted = Number(project?.unitsNotStarted || 0);
+  const derived = String(
+    project?.derivedProjectPhysicalStatus || project?.status || ""
+  ).toLowerCase();
 
-  if (completed > 0) return "Completed";
-  if (wip > 0) return "WIP";
-  if (notStarted > 0) return "NotStarted";
+  if (completed > 0 || derived.includes("complet")) return "Completed";
+  if (wip > 0 || derived.includes("progress") || derived === "wip") return "WIP";
+  if (notStarted > 0 || derived.includes("not started")) return "NotStarted";
   return null;
 };
 
@@ -7060,6 +7087,7 @@ const emptyGroupedUnitsByStatus = () => ({
   NotStarted: { Units: [] },
   WIP: { Units: [] },
   Completed: { Units: [] },
+  Dropped: { Units: [] },
 });
 
 const groupUnitsByWorkStatus = (units, project = null) => {
@@ -7068,7 +7096,8 @@ const groupUnitsByWorkStatus = (units, project = null) => {
   for (const unit of units) {
     enrichUnitWorkStatus(unit, project);
     const statusKey = resolveUnitWorkStatusKey(unit, project);
-    grouped[statusKey].Units.push(unit);
+    const bucket = grouped[statusKey] || grouped.NotStarted;
+    bucket.Units.push(unit);
   }
 
   return grouped;

@@ -875,7 +875,7 @@ const getPmjvkDashboardMotherSanction = async (filters = {}) => {
     where.financialYear = String(filters.yearId).trim();
   }
 
-  const [allocatedAmountSum, stateWiseRows, yearWiseRows, stateYearWiseRows, releaseDateWiseRows] = await Promise.all([
+  const [allocatedAmountSum, stateWiseRows, yearWiseRows, stateYearWiseRows, releaseDateWiseRows, monthWiseRows] = await Promise.all([
     db.motherSanction.sum("amountAllocated", { where }),
     db.motherSanction.findAll({
       attributes: [
@@ -960,6 +960,16 @@ const getPmjvkDashboardMotherSanction = async (filters = {}) => {
       order: [["releaseDate", "ASC"]],
       raw: true,
     }),
+    db.motherSanction.findAll({
+      attributes: [
+        [db.Sequelize.literal(`TO_CHAR("releaseDate", 'YYYY-MM')`), "month"],
+        [db.Sequelize.fn("SUM", db.Sequelize.col("amountAllocated")), "allocatedAmountSum"],
+      ],
+      where,
+      group: [db.Sequelize.literal(`TO_CHAR("releaseDate", 'YYYY-MM')`)],
+      order: [[db.Sequelize.literal(`TO_CHAR("releaseDate", 'YYYY-MM')`), "ASC"]],
+      raw: true,
+    }),
   ]);
 
   return {
@@ -985,6 +995,16 @@ const getPmjvkDashboardMotherSanction = async (filters = {}) => {
       releaseDate: row.releaseDate || null,
       allocatedAmountSum: Number(row.allocatedAmountSum || 0),
     })),
+    monthWise: monthWiseRows.map((row) => {
+      const month = row.month || null;
+      const [yearStr, monthStr] = month ? String(month).split("-") : [null, null];
+      return {
+        month,
+        year: yearStr != null ? Number(yearStr) : null,
+        monthNumber: monthStr != null ? Number(monthStr) : null,
+        allocatedAmountSum: Number(row.allocatedAmountSum || 0),
+      };
+    }),
   };
 };
 

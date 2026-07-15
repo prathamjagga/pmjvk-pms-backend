@@ -3,7 +3,86 @@
 const { genrateUUI } = require('../utils/generateUniqueId');
 
 const USER_MANAGEMENT_MODULE_NAME = 'User Management';
-const PERMISSION_SLUGS = ['view_users', 'create_user', 'edit_user'];
+const USER_MANAGEMENT_MODULE_SLUG = 'user-management';
+const PERMISSION_DEFS = [
+  { name: 'View Users', slug: 'view_users' },
+  { name: 'Create User', slug: 'create_user' },
+  { name: 'Edit User', slug: 'edit_user' },
+];
+const PERMISSION_SLUGS = PERMISSION_DEFS.map((permission) => permission.slug);
+
+const ensureUserManagementModule = async (queryInterface) => {
+  const [modules] = await queryInterface.sequelize.query(
+    `SELECT "Id" FROM "appModules"
+     WHERE name = :moduleName OR slug = :moduleSlug
+     LIMIT 1`,
+    {
+      replacements: {
+        moduleName: USER_MANAGEMENT_MODULE_NAME,
+        moduleSlug: USER_MANAGEMENT_MODULE_SLUG,
+      },
+    }
+  );
+
+  if (modules.length) {
+    return modules[0].Id;
+  }
+
+  const moduleId = genrateUUI();
+  const now = new Date();
+
+  await queryInterface.bulkInsert('appModules', [
+    {
+      Id: moduleId,
+      name: USER_MANAGEMENT_MODULE_NAME,
+      slug: USER_MANAGEMENT_MODULE_SLUG,
+      icon: 'users',
+      order: 10,
+      isActive: true,
+      createdAt: now,
+      updatedAt: now,
+    },
+  ]);
+
+  return moduleId;
+};
+
+const ensureUserManagementPermissions = async (queryInterface, moduleId) => {
+  const [permissions] = await queryInterface.sequelize.query(
+    `SELECT "Id", slug
+     FROM "appPermissions"
+     WHERE "moduleId" = :moduleId
+       AND slug IN (:slugs)`,
+    { replacements: { moduleId, slugs: PERMISSION_SLUGS } }
+  );
+
+  const permissionBySlug = Object.fromEntries(
+    permissions.map((permission) => [permission.slug, permission.Id])
+  );
+
+  const now = new Date();
+  const missing = PERMISSION_DEFS.filter((permission) => !permissionBySlug[permission.slug]);
+
+  if (missing.length) {
+    const rows = missing.map((permission) => {
+      const id = genrateUUI();
+      permissionBySlug[permission.slug] = id;
+      return {
+        Id: id,
+        moduleId,
+        name: permission.name,
+        slug: permission.slug,
+        isActive: true,
+        createdAt: now,
+        updatedAt: now,
+      };
+    });
+
+    await queryInterface.bulkInsert('appPermissions', rows);
+  }
+
+  return permissionBySlug;
+};
 
 const MAPPINGS = [
   {
@@ -302,33 +381,8 @@ module.exports = {
     const now = new Date();
     const roleNames = collectRoleNames();
 
-    const [modules] = await queryInterface.sequelize.query(
-      `SELECT "Id" FROM "appModules" WHERE name = :moduleName LIMIT 1`,
-      { replacements: { moduleName: USER_MANAGEMENT_MODULE_NAME } }
-    );
-
-    if (!modules.length) {
-      throw new Error(`Module "${USER_MANAGEMENT_MODULE_NAME}" not found`);
-    }
-
-    const moduleId = modules[0].Id;
-
-    const [permissions] = await queryInterface.sequelize.query(
-      `SELECT "Id", slug
-       FROM "appPermissions"
-       WHERE "moduleId" = :moduleId
-         AND slug IN (:slugs)`,
-      { replacements: { moduleId, slugs: PERMISSION_SLUGS } }
-    );
-
-    const permissionBySlug = Object.fromEntries(
-      permissions.map((permission) => [permission.slug, permission.Id])
-    );
-
-    const missingSlugs = PERMISSION_SLUGS.filter((slug) => !permissionBySlug[slug]);
-    if (missingSlugs.length) {
-      throw new Error(`Permissions not found: ${missingSlugs.join(', ')}`);
-    }
+    const moduleId = await ensureUserManagementModule(queryInterface);
+    const permissionBySlug = await ensureUserManagementPermissions(queryInterface, moduleId);
 
     const [roles] = await queryInterface.sequelize.query(
       `SELECT "Id", name, label

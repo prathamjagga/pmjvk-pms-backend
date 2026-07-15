@@ -942,6 +942,80 @@ const getProject = async (req, res) => {
       return resNotFound(res, "Project not found");
     }
 
+    // Helper to check if an attachment is an image, video, or audio file
+    const isMediaFile = (att) => {
+      if (!att) return false;
+      const type = String(att.attachmentType || "").toLowerCase();
+      const entityType = String(att.entityType || "").toLowerCase();
+      const path = String(att.path || "").toLowerCase();
+      const name = String(att.name || "").toLowerCase();
+
+      // Explicitly reject PDF files
+      if (name.endsWith(".pdf") || path.endsWith(".pdf")) {
+        return false;
+      }
+
+      // Check explicit attachmentType values
+      if (["image", "video", "audio"].includes(type)) return true;
+
+      // Check legacy/entityType-based values
+      if (
+        entityType.includes("image") ||
+        entityType.includes("video") ||
+        entityType.includes("audio")
+      ) {
+        return true;
+      }
+
+      // Check if attachmentType is a known unit media attachment type
+      const UNIT_MEDIA_ATTACHMENT_TYPES = [
+        "PHOTO1",
+        "PHOTO2",
+        "UNIT_PHOTO",
+        "image",
+        "video",
+        "audio"
+      ];
+      if (UNIT_MEDIA_ATTACHMENT_TYPES.some(t => t.toLowerCase() === type)) {
+        return true;
+      }
+
+      // Fallback to extension check
+      const mediaExtensions = 
+        /\.(jpe?g|png|gif|bmp|webp|mp4|mov|avi|mkv|3gp|flv|wmv|mp3|wav|wma|ogg|aac|m4a)$/i;
+      if (mediaExtensions.test(path) || mediaExtensions.test(name)) return true;
+
+      return false;
+    };
+
+    // Filter project-level attachments
+    if (result.attachments && Array.isArray(result.attachments)) {
+      result.attachments = result.attachments.filter(isMediaFile);
+    }
+
+    // Filter matchedUnit attachments
+    if (result.matchedUnit && result.matchedUnit.attachments && Array.isArray(result.matchedUnit.attachments)) {
+      result.matchedUnit.attachments = result.matchedUnit.attachments.filter(isMediaFile);
+    }
+
+    // Filter unitDetails attachments
+    if (result.unitDetails && Array.isArray(result.unitDetails)) {
+      for (const unit of result.unitDetails) {
+        if (unit.attachments && Array.isArray(unit.attachments)) {
+          unit.attachments = unit.attachments.filter(isMediaFile);
+        }
+      }
+    }
+
+    // Filter projectMilestones attachments
+    if (result.projectMilestones && Array.isArray(result.projectMilestones)) {
+      for (const milestone of result.projectMilestones) {
+        if (milestone.attachments && Array.isArray(milestone.attachments)) {
+          milestone.attachments = milestone.attachments.filter(isMediaFile);
+        }
+      }
+    }
+
     return resFound(res, result);
   } catch (error) {
     return resServerError(res, error);

@@ -302,13 +302,62 @@ const resolveListV2ActorContext = async (actorId) => {
   };
 };
 
+const UC_SEARCH_STATE_SCOPED_ROLES = new Set([
+  "State Agency",
+  "State Officer",
+  "Implementing Agency",
+  "PMU State Agency",
+  "PMU Implementing Agency",
+]);
+
+const UC_SEARCH_DISTRICT_SCOPED_ROLES = new Set([
+  "District Officer",
+  "Field Officer",
+  "District Agency",
+  "PMU District Agency",
+]);
+
+const resolveUcSearchStateId = async ({ stateId = null, actorId = null } = {}) => {
+  if (!actorId) {
+    return stateId || null;
+  }
+
+  const actor = await db.users.findByPk(actorId, {
+    attributes: ["stateId", "districtId"],
+    include: [{ model: db.roles, as: "role", attributes: ["name"] }],
+  });
+
+  const roleName = actor?.role?.name;
+  if (!roleName) {
+    return stateId || null;
+  }
+
+  // State-scoped roles must only see their own state's projects.
+  if (UC_SEARCH_STATE_SCOPED_ROLES.has(roleName) && actor.stateId) {
+    return actor.stateId;
+  }
+
+  // District-scoped roles: keep assigned state when present.
+  if (UC_SEARCH_DISTRICT_SCOPED_ROLES.has(roleName)) {
+    return actor.stateId || null;
+  }
+
+  // Ministry / Admin / national roles: ignore accidental user.stateId from the client.
+  return null;
+};
+
 const searchProjects = async (options = {}) => {
   const {
     search = null,
-    stateId = null,
     minUcPercentage = null,
     maxUcPercentage = null,
+    actorId = null,
   } = options;
+
+  const stateId = await resolveUcSearchStateId({
+    stateId: options.stateId || null,
+    actorId,
+  });
 
   const parsedMinUc =
     minUcPercentage != null && minUcPercentage !== ""

@@ -1041,6 +1041,7 @@ const searchProjects = async (req, res) => {
       stateId,
       minUcPercentage,
       maxUcPercentage,
+      actorId: req.user?.userId || null,
     });
 
     return resDocCreated(res, {

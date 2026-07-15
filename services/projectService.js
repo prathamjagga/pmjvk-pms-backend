@@ -7773,7 +7773,7 @@ const getQprUnits = async (query, actorId) => {
         {
           model: db.projectFinancialDetails,
           as: "financialDetails",
-          attributes: ["centralSupport", "totalCentralUcReceived"]
+          attributes: ["centralSupport", "stateSupport", "totalProjectCost", "totalCentralUcReceived"]
         }
       ]
     },
@@ -7828,8 +7828,13 @@ const getQprUnits = async (query, actorId) => {
     }
 
     const fin = u.project?.financialDetails;
-    const centralSupport = fin ? parseFloat(fin.centralSupport) : 0;
-    const centralUcReceived = fin ? parseFloat(fin.totalCentralUcReceived) : 0;
+    const centralSupport = fin ? (parseFloat(fin.centralSupport) || 0) : 0;
+    const stateSupport = fin ? (parseFloat(fin.stateSupport) || 0) : 0;
+    const totalProjectCost = fin ? (parseFloat(fin.totalProjectCost) || 0) : 0;
+    const centralUcReceived = fin ? (parseFloat(fin.totalCentralUcReceived) || 0) : 0;
+
+    const formatLakhsVal = (val) => "₹" + val.toFixed(2) + " L";
+
     const ucPct = centralSupport > 0 ? Math.round((centralUcReceived / centralSupport) * 100) : 0;
 
     return {
@@ -7845,7 +7850,13 @@ const getQprUnits = async (query, actorId) => {
       executingAgency: u.nameOfTheExecutingDepartment || "N/A",
       workCompletedPct: ucPct,
       expectedDropDate: u.expectedDateOfCompletion || "",
-      unitCost: costFormatted
+      unitCost: costFormatted,
+      totalProjectCost,
+      centralSupport,
+      stateSupport,
+      totalProjectCostFormatted: formatLakhsVal(totalProjectCost),
+      centralSupportFormatted: formatLakhsVal(centralSupport),
+      stateSupportFormatted: formatLakhsVal(stateSupport)
     };
   });
 };

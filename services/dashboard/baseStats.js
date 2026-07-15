@@ -405,7 +405,7 @@ const getNigraniBaseStatsData = async (filters = {}) => {
  * Returns { overall, byStateId, byDistrictId }.
  */
 const getNigraniGeoCounts = async (filters = {}) => {
-  const { stateId, districtId } = filters;
+  const { stateId, districtId, year, yearFrom, yearUpTo, organization } = filters;
 
   const conditions = [
     `(p."isDeleted" IS NULL OR p."isDeleted" = '0')`,
@@ -432,6 +432,62 @@ const getNigraniGeoCounts = async (filters = {}) => {
   if (districtId) {
     conditions.push(`p."districtId" = :districtId`);
     replacements.districtId = districtId;
+  }
+  if (organization !== undefined && organization !== null && String(organization).trim() !== "") {
+    conditions.push(`ud."organization" = :organization`);
+    replacements.organization = String(organization).trim();
+  }
+
+  if (year && year !== "All") {
+    const fy = await db.financialYears.findOne({
+      where: {
+        [db.Sequelize.Op.or]: [
+          { startYear: parseInt(year, 10) || 0 },
+          { value: year },
+        ],
+      },
+      raw: true,
+    });
+    if (fy?.Id) {
+      conditions.push(`p."yearApproval" = :yearApproval`);
+      replacements.yearApproval = fy.Id;
+    } else {
+      conditions.push(`p."yearApproval" = :yearApproval`);
+      replacements.yearApproval = year;
+    }
+  } else {
+    const yearIds = [];
+    if (yearFrom) {
+      const fromYears = await db.financialYears.findAll({
+        where: { value: { [db.Sequelize.Op.gte]: yearFrom } },
+        attributes: ["Id"],
+        raw: true,
+      });
+      yearIds.push(...fromYears.map((f) => f.Id));
+    }
+    if (yearUpTo) {
+      const upToYears = await db.financialYears.findAll({
+        where: { value: { [db.Sequelize.Op.lte]: yearUpTo } },
+        attributes: ["Id"],
+        raw: true,
+      });
+      const upToSet = new Set(upToYears.map((f) => f.Id));
+      if (yearFrom) {
+        // intersection when both bounds present
+        const intersected = yearIds.filter((id) => upToSet.has(id));
+        yearIds.length = 0;
+        yearIds.push(...intersected);
+      } else {
+        yearIds.push(...upToYears.map((f) => f.Id));
+      }
+    }
+    if (yearFrom || yearUpTo) {
+      if (yearIds.length === 0) {
+        return { overall: 0, byStateId: new Map(), byDistrictId: new Map() };
+      }
+      conditions.push(`p."yearApproval" IN (:yearApprovalIds)`);
+      replacements.yearApprovalIds = yearIds;
+    }
   }
 
   const rows = await db.sequelize.query(

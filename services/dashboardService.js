@@ -140,6 +140,11 @@ const getPmjvkStatewiseGeotaggedBreakdown = async (filters = {}) => {
     return getNigraniLegacyStatewiseGeotaggedBreakdown(filters);
   }
   const isMsdp = parseIsMsdp(filters.isMsdp);
+  // Exception: isMsdp modes use the same Nigrani geotag breakdown logic;
+  // true/false only add the approval-year window via addLegacyYearFilter.
+  if (isMsdp === true || isMsdp === false || isMsdp === "all") {
+    return getNigraniLegacyStatewiseGeotaggedBreakdown(addLegacyYearFilter(filters, isMsdp));
+  }
   return getPmjvkLegacyStatewiseGeotaggedBreakdown(addLegacyYearFilter(filters, isMsdp));
 };
 

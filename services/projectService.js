@@ -423,8 +423,17 @@ const searchProjects = async (options = {}) => {
   };
 
   const queryOptions = {
-    attributes: ["Id", "projectUniqueId", "projectName", "projectEndDate", "expectedCompletionDate"],
-    include: [financialInclude,refStatusInclude],
+    attributes: ["Id", "projectUniqueId", "projectName", "projectEndDate", "expectedCompletionDate", "stateId", "districtId"],
+    include: [
+      financialInclude,
+      refStatusInclude,
+      {
+        model: db.districts,
+        as: "district",
+        attributes: ["name"],
+        include: [{ model: db.states, as: "state", attributes: ["name"] }]
+      }
+    ],
     ...(andConditions.length > 0 ? { where: { [Op.and]: andConditions } } : {}),
   };
 
@@ -494,6 +503,8 @@ const searchProjects = async (options = {}) => {
         Id: project.Id,
         projectUniqueId: project.projectUniqueId,
         projectName: project.projectName,
+        stateName: project.district?.state?.name || null,
+        districtName: project.district?.name || null,
         ...(search ? { match_rank: getMatchRank(project) } : {}),
         ...(project.financialDetails
           ? { utilizationPercentage: getUtilizationPercentage(project.financialDetails) }

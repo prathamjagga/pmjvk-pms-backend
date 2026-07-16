@@ -231,10 +231,10 @@ router.patch("/projects/:projectId/uc-reconciliation", verifyServiceKey, async (
     const previousStateUc = Number(fin.totalStateUcReceived) || 0;
     const centralSupport = Number(fin.centralSupport) || 0;
     const stateSupport = Number(fin.stateSupport) || 0;
-    const newCentralUc = previousCentralUc + centralAdd;
-    const newStateUc = previousStateUc + stateAdd;
+    const newCentralUc = centralAdd; // Direct overwrite
+    const newStateUc = stateAdd > 0 ? stateAdd : previousStateUc;
 
-    if (centralAdd > 0 && centralSupport > 0 && newCentralUc > centralSupport) {
+    if (centralSupport > 0 && newCentralUc > centralSupport) {
       await transaction.rollback();
       return res.status(400).json({
         status: "error",
@@ -242,7 +242,7 @@ router.patch("/projects/:projectId/uc-reconciliation", verifyServiceKey, async (
       });
     }
 
-    if (stateAdd > 0 && stateSupport > 0 && newStateUc > stateSupport) {
+    if (stateSupport > 0 && newStateUc > stateSupport) {
       await transaction.rollback();
       return res.status(400).json({
         status: "error",

@@ -399,17 +399,6 @@ const searchProjects = async (options = {}) => {
       ? {
           where: {
             centralSupport: { [Op.gt]: 0 },
-            [Op.and]: [
-              db.Sequelize.where(
-                db.Sequelize.fn(
-                  "COALESCE",
-                  db.Sequelize.col("totalCentralUcReceived"),
-                  0
-                ),
-                Op.lt,
-                db.Sequelize.col("centralSupport")
-              ),
-            ],
           },
         }
       : {}),
@@ -453,7 +442,7 @@ const searchProjects = async (options = {}) => {
     const centralShare = Number(financialDetails?.centralSupport || 0);
     const ucReceived = Number(financialDetails?.totalCentralUcReceived || 0);
     if (centralShare <= 0) return 0;
-    return Math.min(100, (ucReceived / centralShare) * 100);
+    return (ucReceived / centralShare) * 100;
   };
 
   const LAKHS_TO_RUPEES = 100000;
@@ -486,7 +475,7 @@ const searchProjects = async (options = {}) => {
   if (applyUcFilter) {
     filteredRows = rows.filter((project) => {
       const pct = getUtilizationPercentage(project.financialDetails);
-      return pct >= parsedMinUc && pct < parsedMaxUc;
+      return (pct >= parsedMinUc && pct < parsedMaxUc) || pct > 100;
     });
   }
 

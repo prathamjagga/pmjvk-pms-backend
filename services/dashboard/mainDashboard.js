@@ -1008,6 +1008,105 @@ const getPmjvkDashboardMotherSanction = async (filters = {}) => {
   };
 };
 
+const mapPfmsAggregateRow = (row, groupFields = {}) => {
+  const result = { ...groupFields };
+  for (const [key, value] of Object.entries(row)) {
+    if (Object.prototype.hasOwnProperty.call(groupFields, key)) continue;
+    result[key] = value == null ? 0 : Number(value);
+  }
+  return result;
+};
+
+const getPfmsDataAggregates = async (filters = {}) => {
+  const conditions = [
+    `pf.status = 3`,
+    `pf.old_approved_status IS DISTINCT FROM 3`,
+  ];
+  const replacements = {};
+
+  if (hasFilterValue(filters.stateId)) {
+    conditions.push(`pf."stateId" = :stateId`);
+    replacements.stateId = String(filters.stateId).trim();
+  }
+
+  const whereSql = conditions.join(" AND ");
+  const aggregateSql = `
+    COALESCE(SUM(pf.gross_amount), 0) AS gross_amount_sum,
+    COALESCE(SUM(pf.net_amount), 0) AS net_amount_sum,
+    COALESCE(SUM(pf.center_share_bill), 0) AS center_share_bill_sum,
+    COALESCE(SUM(pf.state_share_bill), 0) AS state_share_bill_sum,
+    COALESCE(SUM(COALESCE(pf.center_share_bill, 0) + COALESCE(pf.state_share_bill, 0)), 0) AS total_billed_amount_sum
+  `;
+
+  const [overallRows, dateWiseRows, monthWiseRows, yearWiseRows, stateWiseRows] = await Promise.all([
+    db.sequelize.query(
+      `SELECT ${aggregateSql}
+       FROM "pfmsData" pf
+       WHERE ${whereSql}`,
+      { replacements, type: db.Sequelize.QueryTypes.SELECT }
+    ),
+    db.sequelize.query(
+      `SELECT pf.bill_date_pfms AS date, ${aggregateSql}
+       FROM "pfmsData" pf
+       WHERE ${whereSql}
+       GROUP BY pf.bill_date_pfms
+       ORDER BY pf.bill_date_pfms ASC NULLS LAST`,
+      { replacements, type: db.Sequelize.QueryTypes.SELECT }
+    ),
+    db.sequelize.query(
+      `SELECT TO_CHAR(pf.bill_date_pfms, 'YYYY-MM') AS month, ${aggregateSql}
+       FROM "pfmsData" pf
+       WHERE ${whereSql}
+       GROUP BY TO_CHAR(pf.bill_date_pfms, 'YYYY-MM')
+       ORDER BY TO_CHAR(pf.bill_date_pfms, 'YYYY-MM') ASC NULLS LAST`,
+      { replacements, type: db.Sequelize.QueryTypes.SELECT }
+    ),
+    db.sequelize.query(
+      `SELECT EXTRACT(YEAR FROM pf.bill_date_pfms)::int AS year, ${aggregateSql}
+       FROM "pfmsData" pf
+       WHERE ${whereSql}
+       GROUP BY EXTRACT(YEAR FROM pf.bill_date_pfms)
+       ORDER BY EXTRACT(YEAR FROM pf.bill_date_pfms) ASC NULLS LAST`,
+      { replacements, type: db.Sequelize.QueryTypes.SELECT }
+    ),
+    db.sequelize.query(
+      `SELECT pf."stateId" AS "stateId", MAX(pf."stateName") AS "stateName", ${aggregateSql}
+       FROM "pfmsData" pf
+       WHERE ${whereSql}
+       GROUP BY pf."stateId"
+       ORDER BY MAX(pf."stateName") ASC NULLS LAST`,
+      { replacements, type: db.Sequelize.QueryTypes.SELECT }
+    ),
+  ]);
+
+  return {
+    overall: mapPfmsAggregateRow(overallRows[0] || {}),
+    dateWise: dateWiseRows.map((row) =>
+      mapPfmsAggregateRow(row, { date: row.date || null })
+    ),
+    monthWise: monthWiseRows.map((row) => {
+      const month = row.month || null;
+      const [yearStr, monthStr] = month ? String(month).split("-") : [null, null];
+      return mapPfmsAggregateRow(row, {
+        month,
+        year: yearStr != null ? Number(yearStr) : null,
+        monthNumber: monthStr != null ? Number(monthStr) : null,
+      });
+    }),
+    yearWise: yearWiseRows.map((row) =>
+      mapPfmsAggregateRow(row, {
+        year: row.year == null ? null : Number(row.year),
+      })
+    ),
+    stateWise: stateWiseRows.map((row) =>
+      mapPfmsAggregateRow(row, {
+        stateId: row.stateId || null,
+        stateName: row.stateName || null,
+      })
+    ),
+  };
+};
+
 module.exports = {
   getDashboard,
   getFinancialSummary,
@@ -1018,4 +1117,5 @@ module.exports = {
   getPmjvkLegacyDashboardHeaderData,
   getNigraniLegacyDashboardHeaderData,
   getPmjvkDashboardMotherSanction,
+  getPfmsDataAggregates,
 };

@@ -13,51 +13,67 @@ routes.get(
   dashboardController.getProjectTypeStateSummary
 );
 routes.get("/homepage-data", dashboardController.getHomepageData);
-routes.get("/pmjvk-dashboard", dashboardController.getPmjvkDashboard);
+routes.get("/pmjvk-dashboard", authMiddleware, dashboardController.getPmjvkDashboard);
 routes.get(
   "/pmjvk-dashboard-sector-wise",
+  authMiddleware,
   dashboardController.getPmjvkDashboardSectorWise
 );
 routes.get(
   "/pmjvk-dashboard-project-units-paginated",
+  authMiddleware,
   dashboardController.getPmjvkDashboardProjectUnitsPaginated
 );
 routes.get(
   "/pmjvk-dashboard-header-data",
+  authMiddleware,
   dashboardController.getPmjvkDashboardHeaderData
 );
 
 routes.get(
   "/pmjvk-dashboard-statewise-status-counts",
+  authMiddleware,
   dashboardController.getPmjvkStatewiseStatusCounts
 );
 routes.get(
   "/pmjvk-dashboard-districtwise-status-counts",
+  authMiddleware,
   dashboardController.getPmjvkDistrictwiseStatusCounts
 );
 routes.get(
   "/pmjvk-dashboard-yearwise-status-counts",
+  authMiddleware,
   dashboardController.getPmjvkYearwiseStatusCounts
 );
 routes.get(
   "/pmjvk-dashboard-statewise-aspirational-block-counts",
+  authMiddleware,
   dashboardController.getPmjvkStatewiseAspirationalBlockCounts
 );
 routes.get(
   "/pmjvk-dashboard-statewise-geotagged-breakdown",
+  authMiddleware,
   dashboardController.getPmjvkStatewiseGeotaggedBreakdown
 );
 routes.get(
   "/pmjvk-dashboard-districtwise-geotagged-breakdown",
+  authMiddleware,
   dashboardController.getPmjvkDistrictwiseGeotaggedBreakdown
 );
 routes.get(
   "/pmjvk-dashboard-yearwise-uc-status",
+  authMiddleware,
   dashboardController.getPmjvkYearwiseUcStatus
 );
 routes.get(
   "/pmjvk-dashboard-mother-sanction",
+  authMiddleware,
   dashboardController.getPmjvkDashboardMotherSanction
+);
+routes.get(
+  "/pfms-data-aggregates",
+  authMiddleware,
+  dashboardController.getPfmsDataAggregates
 );
 routes.post(
   "/sync-nigrani-geotag",

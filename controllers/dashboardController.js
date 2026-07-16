@@ -262,6 +262,16 @@ const getPmjvkDashboardMotherSanction = async (req, res) => {
   }
 };
 
+const getPfmsDataAggregates = async (req, res) => {
+  try {
+    const { stateId } = req.query;
+    const data = await dashboardService.getPfmsDataAggregates({ stateId });
+    return resFound(res, data);
+  } catch (error) {
+    return resServerError(res, error);
+  }
+};
+
 module.exports = {
   getDashboard,
   getFinancialSummary,
@@ -279,6 +289,7 @@ module.exports = {
   getPmjvkDistrictwiseGeotaggedBreakdown,
   getPmjvkYearwiseUcStatus,
   getPmjvkDashboardMotherSanction,
+  getPfmsDataAggregates,
   syncNigraniGeotag,
   getNigraniGeotagSyncStatusHandler,
 };

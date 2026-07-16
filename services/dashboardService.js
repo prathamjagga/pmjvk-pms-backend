@@ -21,6 +21,7 @@ const {
   getPmjvkLegacyDashboardHeaderData,
   getNigraniLegacyDashboardHeaderData,
   getPmjvkDashboardMotherSanction,
+  getPfmsDataAggregates,
 } = require("./dashboard/mainDashboard");
 
 // Import status counts, paginated units and breakdowns
@@ -199,5 +200,6 @@ module.exports = {
     getPmjvkDashboardMotherSanction,
     "getPmjvkDashboardMotherSanction"
   ),
+  getPfmsDataAggregates: withCaching(getPfmsDataAggregates, "getPfmsDataAggregates"),
   VALID_PMJVK_STATUSES,
 };

@@ -7729,6 +7729,28 @@ const searchProjectUnitAttachmentUsers = async ({
 const getProjectUnitAttachmentUsersByUniqueId = async (projectUniqueId) =>
   searchProjectUnitAttachmentUsers({ projectUniqueId });
 
+const getDefaultSharingRatioForState = (stateName) => {
+  if (!stateName) return { central: 60, state: 40 };
+  const name = stateName.toUpperCase();
+  const specialStates = [
+    "TRIPURA", "ASSAM", "ARUNACHAL PRADESH", "MANIPUR", 
+    "MEGHALAYA", "MIZORAM", "NAGALAND", "SIKKIM", 
+    "HIMACHAL PRADESH", "UTTARAKHAND", "JAMMU & KASHMIR", "JAMMU AND KASHMIR"
+  ];
+  if (specialStates.includes(name)) {
+    return { central: 90, state: 10 };
+  }
+  const ut100 = [
+    "LADAKH", "LAKSHADWEEP", "ANDAMAN & NICOBAR", "ANDAMAN AND NICOBAR ISLANDS",
+    "DADRA & NAGAR HAVELI AND DAMAN & DIU", "DADRA AND NAGAR HAVELI AND DAMAN AND DIU",
+    "CHANDIGANDH", "CHANDIGARH"
+  ];
+  if (ut100.includes(name)) {
+    return { central: 100, state: 0 };
+  }
+  return { central: 60, state: 40 };
+};
+
 const getQprUnits = async (query, actorId) => {
   const { search = "", unitIds, page, limit } = query;
   
@@ -7754,8 +7776,9 @@ const getQprUnits = async (query, actorId) => {
   }
 
   if (unitIds) {
-    const idList = Array.isArray(unitIds) ? unitIds : String(unitIds).split(",");
-    baseWhere.Id = { [db.Sequelize.Op.in]: idList };
+    baseWhere[db.Sequelize.Op.and].push({
+      Id: { [db.Sequelize.Op.in]: unitIds.split(",") }
+    });
   }
 
   const includeBlock = [
@@ -7774,6 +7797,11 @@ const getQprUnits = async (query, actorId) => {
           model: db.projectFinancialDetails,
           as: "financialDetails",
           attributes: ["centralSupport", "stateSupport", "totalProjectCost", "totalCentralUcReceived"]
+        },
+        {
+          model: db.sharingRatios,
+          as: "sharingRatio",
+          attributes: ["central_share", "state_share"]
         }
       ]
     },
@@ -7817,14 +7845,14 @@ const getQprUnits = async (query, actorId) => {
   });
 
   return units.map(u => {
-    let costFormatted = "₹0.00";
+    let unitCostValue = 0;
     if (u.unitCost) {
-      const costNum = parseFloat(u.unitCost);
-      if (costNum >= 100) {
-        costFormatted = `₹${(costNum / 100).toFixed(2)}Cr`;
-      } else {
-        costFormatted = `₹${costNum.toFixed(2)}Lakh`;
-      }
+      unitCostValue = parseFloat(u.unitCost);
+    }
+
+    const isLakhs = unitCostValue < 10000;
+    if (isLakhs) {
+      unitCostValue = unitCostValue * 100000;
     }
 
     const fin = u.project?.financialDetails;
@@ -7833,9 +7861,43 @@ const getQprUnits = async (query, actorId) => {
     const totalProjectCost = fin ? (parseFloat(fin.totalProjectCost) || 0) : 0;
     const centralUcReceived = fin ? (parseFloat(fin.totalCentralUcReceived) || 0) : 0;
 
-    const formatLakhsVal = (val) => "₹" + val.toFixed(2) + " L";
+    let centralShare = 0;
+    let stateShare = 0;
+
+    if (totalProjectCost > 0 && (centralSupport > 0 || stateSupport > 0)) {
+      centralShare = unitCostValue * (centralSupport / totalProjectCost);
+      stateShare = unitCostValue * (stateSupport / totalProjectCost);
+    } else {
+      const sr = u.project?.sharingRatio;
+      if (sr && sr.central_share !== null && sr.state_share !== null) {
+        const totalShareRatio = (parseFloat(sr.central_share) || 0) + (parseFloat(sr.state_share) || 0);
+        if (totalShareRatio > 0) {
+          centralShare = unitCostValue * ((parseFloat(sr.central_share) || 0) / totalShareRatio);
+          stateShare = unitCostValue * ((parseFloat(sr.state_share) || 0) / totalShareRatio);
+        }
+      } else {
+        const stateName = u.state?.name || "";
+        const defaultRatio = getDefaultSharingRatioForState(stateName);
+        const totalShareRatio = defaultRatio.central + defaultRatio.state;
+        centralShare = unitCostValue * (defaultRatio.central / totalShareRatio);
+        stateShare = unitCostValue * (defaultRatio.state / totalShareRatio);
+      }
+    }
+
+    const formatRupeesVal = (val) => {
+      return "₹" + Number(val).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    };
+
+    const costFormatted = formatRupeesVal(unitCostValue);
+    const centralShareFormatted = formatRupeesVal(centralShare);
+    const stateShareFormatted = formatRupeesVal(stateShare);
+
+    const totalProjectCostValue = totalProjectCost * 100000;
+    const centralSupportValue = centralSupport * 100000;
+    const stateSupportValue = stateSupport * 100000;
 
     const ucPct = centralSupport > 0 ? Math.round((centralUcReceived / centralSupport) * 100) : 0;
+    const statusKey = resolveUnitWorkStatusKey(u, u.project);
 
     return {
       id: u.Id,
@@ -7851,12 +7913,19 @@ const getQprUnits = async (query, actorId) => {
       workCompletedPct: ucPct,
       expectedDropDate: u.expectedDateOfCompletion || "",
       unitCost: costFormatted,
-      totalProjectCost,
-      centralSupport,
-      stateSupport,
-      totalProjectCostFormatted: formatLakhsVal(totalProjectCost),
-      centralSupportFormatted: formatLakhsVal(centralSupport),
-      stateSupportFormatted: formatLakhsVal(stateSupport)
+      unitCostValue,
+      centralShare,
+      stateShare,
+      totalProjectCost: totalProjectCostValue,
+      centralSupport: centralSupportValue,
+      stateSupport: stateSupportValue,
+      totalProjectCostFormatted: formatRupeesVal(totalProjectCostValue),
+      centralSupportFormatted: formatRupeesVal(centralSupportValue),
+      stateSupportFormatted: formatRupeesVal(stateSupportValue),
+      centralShareFormatted: centralShareFormatted,
+      stateShareFormatted: stateShareFormatted,
+      workStatus: statusKey,
+      isGeotagged: u.isGeotagged > 0
     };
   });
 };

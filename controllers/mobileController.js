@@ -188,7 +188,9 @@ const updateLatLng = async (req, res) => {
 
 const updateFunctionality = async (req, res) => {
   try {
-    const result = await mobileService.updateFunctionality(req.body, res);
+    const files = req.files;
+    console.log("files------------", files)
+    const result = await mobileService.updateFunctionality(req,files, res);
 
     if (result?.success) {
       return resDocCreated(res, "Functionality Updated Successfully");

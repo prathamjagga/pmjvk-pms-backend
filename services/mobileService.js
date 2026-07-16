@@ -1235,45 +1235,112 @@ const updateProposalLatLng = async (body, res) => {
   return { success: true }; // ← flag
 };
 
-const updateFunctionality = async (body, res) => {
-  const { projectId, isFunctional } = body;
+const updateFunctionality = async (req, files, res) => {
+  const transaction = await db.sequelize.transaction();
 
-  if (!projectId) {
-    return resErrorOccured(res, { message: "Project ID is required" });
-  }
+  try {
+    const { projectId, isFunctional } = req.body;
+    const userId = req.user?.userId;
 
-  if (typeof isFunctional !== "boolean") {
-    return resErrorOccured(res, {
-      message: "Functionality is required",
+    if (!projectId) {
+      await transaction.rollback();
+      return resErrorOccured(res, { message: "Project ID is required" });
+    }
+
+    if (typeof isFunctional !== "boolean") {
+      await transaction.rollback();
+      return resErrorOccured(res, {
+        message: "Functionality is required",
+      });
+    }
+
+    const projectUnit = await db.projectUnitDetails.findOne({
+      where: { Id: projectId },
+      transaction,
     });
-  }
 
-  const project = await db.projectUnitDetails.findOne({
-    where: { Id: projectId },
-  });
+    if (!projectUnit) {
+      await transaction.rollback();
+      return resErrorOccured(res, { message: "Project not found" });
+    }
 
-  if (!project) {
-    return resErrorOccured(res, { message: "Project not found" });
-  }
+    const getRelativePath = (filePath) => {
+      const normalizedPath = filePath.replace(/\\/g, "/");
+      const uploadsIndex = normalizedPath.indexOf("/uploads");
 
-  const updateData = {
-    noOfUnitsFunctional: isFunctional ? true : false,
-    noOfUnitsCompletedNotFunctional: isFunctional ? false : true,
-  };
-
-  await Promise.all([
-    project.update(updateData),
-    db.userProjects.update(
-      { isFunctional },
-      {
-        where: { projectId },
+      if (uploadsIndex === -1) {
+        return normalizedPath;
       }
-    ),
-  ]);
 
-  await invalidateProjectCaches();
+      let relativePath = normalizedPath.substring(uploadsIndex);
 
-  return { success: true };
+      if (!relativePath.startsWith("/uploads/pms")) {
+        relativePath = relativePath.replace("/uploads", "/uploads/pms");
+      }
+
+      return relativePath;
+    };
+
+    const promises = [];
+
+    // Update project functionality
+    promises.push(
+      projectUnit.update(
+        {
+          noOfUnitsFunctional: isFunctional,
+          noOfUnitsCompletedNotFunctional: !isFunctional,
+        },
+        { transaction }
+      )
+    );
+
+    // Update user projects
+    promises.push(
+      db.userProjects.update(
+        {
+          isFunctional,
+        },
+        {
+          where: { projectId },
+          transaction,
+        }
+      )
+    );
+
+    // Save video attachment if uploaded
+    if (files?.video?.length) {
+      promises.push(
+        db.attachments.create(
+          {
+            entityId: projectId,
+            entityType: "PROJECT_UNIT_VIDEO",
+            attachmentType: "video",
+            path: getRelativePath(files.video[0].path),
+            remarks: "",
+            progress: "100",
+            status: "Completed",
+            createdBy: userId,
+            updatedBy: userId,
+          },
+          { transaction }
+        )
+      );
+    }
+
+    await Promise.all(promises);
+
+    await transaction.commit();
+
+    await invalidateProjectCaches();
+
+    return {
+      success: true,
+      message: "Project functionality updated successfully.",
+    };
+  } catch (error) {
+    await transaction.rollback();
+    throw error;
+  }
 };
 
 const projectsNotVisited = async (userId) => {

@@ -59,6 +59,10 @@ routes.get(
   "/pmjvk-dashboard-mother-sanction",
   dashboardController.getPmjvkDashboardMotherSanction
 );
+routes.get(
+  "/pfms-data-aggregates",
+  dashboardController.getPfmsDataAggregates
+);
 routes.post(
   "/sync-nigrani-geotag",
   authMiddleware,

@@ -18,6 +18,6 @@ routes.get("/getProjectNotVisited",authMiddleware,mobileController.projectsNotVi
 // routes.get("/getAllAssignedProjects",authMiddleware,mobileController.getAllAssignedProjects);
 routes.post("/uploadMilestoneFiles", getMulterUpload(), authMiddleware,mobileController.uploadMilestoneFiles);
 routes.post("/updateLatLng", authMiddleware, mobileController.updateLatLng);
-routes.post("/updateFunctionality", authMiddleware, mobileController.updateFunctionality);
+routes.post("/updateFunctionality", getMulterUpload(),authMiddleware, mobileController.updateFunctionality);
 
 module.exports = routes;

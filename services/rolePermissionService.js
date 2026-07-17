@@ -5,57 +5,90 @@ const { Op } = require("sequelize");
 const utils = require("../utils/generateUniqueId");
 const userService = require("./userService");
 
-const USER_MANAGEMENT_MODULE_SLUG = "user-management";
-const USER_MANAGEMENT_ROLE_LIST_PERMISSIONS = ["view_users", "create_user", "edit_user"];
 const PERMISSION_MAPPING_SCOPE_TYPES = ["all", "same_state", "same_district"];
 const OFFICER_ROLE_NAMES = userService.OFFICER_ROLE_NAMES;
 
-const getUserManagementTargetRoleIds = async (actorId) => {
-    if (!actorId) {
-        return [];
-    }
+const ROLES_ADMIN_MODULE_SLUG = "roles-admin";
+const VIEW_ROLES_PERMISSION_SLUG = "view_roles";
+const ADMIN_ROLE_NAME = "Admin";
 
-    const actor = await users.findByPk(actorId, {
-        attributes: ["roleId"],
-    });
+const makeForbiddenError = (message) => {
+    const err = new Error(message);
+    err.statusCode = 403;
+    return err;
+};
 
-    if (!actor?.roleId) {
+/**
+ * Target role Ids from permissionMappings for view_roles.
+ */
+const getViewRolesTargetRoleIds = async (actorRoleId) => {
+    if (!actorRoleId) {
         return [];
     }
 
     const module = await appModules.findOne({
-        where: { slug: USER_MANAGEMENT_MODULE_SLUG, isActive: true },
+        where: { slug: ROLES_ADMIN_MODULE_SLUG, isActive: true },
         attributes: ["Id"],
     });
-
     if (!module) {
         return [];
     }
 
-    const permissions = await appPermissions.findAll({
+    const permission = await appPermissions.findOne({
         where: {
-            slug: { [Op.in]: USER_MANAGEMENT_ROLE_LIST_PERMISSIONS },
+            slug: VIEW_ROLES_PERMISSION_SLUG,
             moduleId: module.Id,
             isActive: true,
         },
         attributes: ["Id"],
     });
-
-    if (!permissions.length) {
+    if (!permission) {
         return [];
     }
 
-    const permissionIds = permissions.map((permission) => permission.Id);
-
     const mappings = await permissionMappings.findAll({
         where: {
-            actorRoleId: actor.roleId,
-            permissionId: { [Op.in]: permissionIds },
+            actorRoleId,
+            permissionId: permission.Id,
         },
         attributes: ["targetRoleId"],
     });
 
     return [...new Set(mappings.map((mapping) => mapping.targetRoleId))];
+};
+
+/**
+ * Hierarchy guard for editing a role's permissions.
+ * Only Admin may edit their own role; others follow view_roles mappings.
+ */
+const assertCanEditRolePermissions = async (actorId, targetRoleId) => {
+    if (!actorId || !targetRoleId) {
+        throw makeForbiddenError("You do not have permission to perform this action.");
+    }
+
+    const actor = await users.findByPk(actorId, { attributes: ["roleId"] });
+    if (!actor?.roleId) {
+        throw makeForbiddenError("You do not have permission to perform this action.");
+    }
+
+    const actorRole = await roles.findByPk(actor.roleId, { attributes: ["name"] });
+    if (!actorRole) {
+        throw makeForbiddenError("You do not have permission to perform this action.");
+    }
+
+    if (actor.roleId === targetRoleId) {
+        if (actorRole.name === ADMIN_ROLE_NAME) {
+            return;
+        }
+        throw makeForbiddenError("You are not allowed to edit permissions of your own role.");
+    }
+
+    const assignableRoleIds = await getViewRolesTargetRoleIds(actor.roleId);
+    if (!assignableRoleIds.includes(targetRoleId)) {
+        throw makeForbiddenError(
+            "You do not have permission to edit permissions for this role."
+        );
+    }
 };
 
 /**
@@ -129,7 +162,7 @@ const getRolePermissions = async (roleId) => {
 /**
  * Update permissions for a specific role (Bulk update).
  */
-const updateRolePermissions = async (roleId, data) => {
+const updateRolePermissions = async (roleId, data, actorId) => {
     console.log(`[updateRolePermissions] Starting update for roleId: ${roleId}`);
     // console.log(`[updateRolePermissions] Received data:`, JSON.stringify(data, null, 2));
 
@@ -143,6 +176,8 @@ const updateRolePermissions = async (roleId, data) => {
         throw new Error(`Role not found for roleId: ${roleId}`);
     }
     console.log(`[updateRolePermissions] Found role: ${role.name}`);
+
+    await assertCanEditRolePermissions(actorId, roleId);
 
     const targetPermissions = [];
     const resolvedModuleIds = new Set();
@@ -315,28 +350,39 @@ const createPermission = async (data) => {
 };
 
 /**
- * Get roles the actor can view, create, or edit users for.
+ * Get roles the actor can edit permissions for (view_roles hierarchy).
+ * Optional officer filter for officer-assignment flows.
  */
 const getAllRoles = async (actorId, { officer } = {}) => {
-    const targetRoleIds = await getUserManagementTargetRoleIds(actorId);
-
-    if (!targetRoleIds.length) {
+    if (!actorId) {
         return [];
     }
 
-    const where = { Id: { [Op.in]: targetRoleIds } };
-    const officerFilter = userService.parseOfficerFilter(officer);
-
-    if (officerFilter !== undefined) {
-        where.name = officerFilter
-            ? { [Op.in]: OFFICER_ROLE_NAMES }
-            : { [Op.notIn]: OFFICER_ROLE_NAMES };
+    const actor = await users.findByPk(actorId, { attributes: ["roleId"] });
+    if (!actor?.roleId) {
+        return [];
     }
 
-    return await roles.findAll({
-        where,
+    const assignableRoleIds = await getViewRolesTargetRoleIds(actor.roleId);
+    if (!assignableRoleIds.length) {
+        return [];
+    }
+
+    const roleList = await roles.findAll({
+        where: { Id: { [Op.in]: assignableRoleIds } },
         order: [["label", "ASC"]],
     });
+
+    const officerFilter = userService.parseOfficerFilter(officer);
+    if (officerFilter === undefined) {
+        return roleList;
+    }
+
+    return roleList.filter((role) =>
+        officerFilter
+            ? OFFICER_ROLE_NAMES.includes(role.name)
+            : !OFFICER_ROLE_NAMES.includes(role.name)
+    );
 };
 
 /**
@@ -610,7 +656,6 @@ module.exports = {
     getAllRoles,
     getAllModules,
     getPermissionsByModule,
-    getUserManagementTargetRoleIds,
     updateRole,
     deleteRole,
     updateModule,

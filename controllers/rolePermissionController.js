@@ -1,7 +1,7 @@
 "use strict";
 
 const rolePermissionService = require("../services/rolePermissionService");
-const { resServerError, resFound, resDocUpdated } = require("../utils/response");
+const { resFound, resDocUpdated } = require("../utils/response");
 const notificationService = require("../services/notificationService");
 
 const resolveActorId = (req) => req?.user?.userId || req?.user?.id || null;
@@ -76,7 +76,8 @@ const updateRolePermissions = async (req, res) => {
             }
         }
 
-        const result = await rolePermissionService.updateRolePermissions(roleId, finalData);
+        const actorId = resolveActorId(req);
+        const result = await rolePermissionService.updateRolePermissions(roleId, finalData, actorId);
         await safeBroadcast({
             title: "Role Permissions Updated",
             message: `Permissions were updated for role ${roleId}.`,
@@ -84,12 +85,15 @@ const updateRolePermissions = async (req, res) => {
             entityType: "ROLE",
             entityId: roleId,
             meta: { totalModules: finalData.length },
-            createdBy: resolveActorId(req),
-            updatedBy: resolveActorId(req),
+            createdBy: actorId,
+            updatedBy: actorId,
         });
         return resDocUpdated(res, result);
     } catch (error) {
         console.error(error);
+        if (error.statusCode === 403) {
+            return res.status(403).json({ status: "error", message: error.message });
+        }
         return res.status(500).json({ status: "error", message: error.message || "Server Error", error: error });
     }
 };
@@ -165,7 +169,8 @@ const createPermission = async (req, res) => {
 };
 
 /**
- * Fetch all roles.
+ * Fetch roles for the current actor (Roles & Permissions hierarchy).
+ * Optional ?officer=true|false filters officer roles.
  */
 const getRoles = async (req, res) => {
     try {

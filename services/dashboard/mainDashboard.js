@@ -2,7 +2,7 @@
 
 const { Sequelize } = require("sequelize");
 const db = require("../../models");
-const { getPmjvkBaseStatsData, getNigraniBaseStatsData, getNigraniGeoCounts, getStatusAndScale } = require("./baseStats");
+const { getPmjvkBaseStatsData, getNigraniBaseStatsData, getNigraniGeoCounts, getStatusAndScale, resolveYearApprovalIds, scaleWholeNumbersToSum, getLegacyTotalsForState } = require("./baseStats");
 const { getApprovedRefStatusInclude, hasFilterValue } = require("./filterUtils");
 const { getNigraniDashboardMeta } = require("../nigraniGeotagSyncService");
 
@@ -505,20 +505,29 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
   let notStarted = 0;
   let tbd = 0;
 
+  // A STATE's dashboard totals should reflect state-executed projects only — Central
+  // Government Organization (CGO — e.g. Kendriya Vidyalaya Sangathan, CCRUM) projects
+  // physically located in the state are centrally administered/funded and don't belong in
+  // that state's own total. But at the INDIA-wide (unfiltered) level, CGO projects are still
+  // part of the national PMJVK program and must be counted — only exclude when a specific
+  // state was requested, and not when the caller explicitly asked for a specific organization
+  // (already scoped correctly upstream in that case).
+  const excludeCgoProjects = hasFilterValue(filters.stateId) && !hasFilterValue(filters.organization);
+
   for (const p of projects) {
+    if (excludeCgoProjects && p.organization && !["state", "State", "STATE"].includes(String(p.organization).trim())) {
+      continue;
+    }
+
     const { matchesFilter, statusUnits, scale } = getStatusAndScale(p, filters.status);
     if (!matchesFilter) continue;
 
    const nUnits = parseFloat(p.nUnits || 0);
     const droppedUnits = parseFloat(p.droppedUnitsNumber || 0); // ← from projects table
     const effectiveUnits = nUnits - droppedUnits;
-    const completedUnits = parseFloat(p.unitsCompleted || 0);
     const wipUnits = parseFloat(p.wipUnits || 0);
     const notStartedUnits = parseFloat(p.notStartedUnits || 0);
     const tbdUnits = parseFloat(p.tbdUnits || 0);
-
-    const isComplete = (nUnits === (completedUnits + droppedUnits));
-    const physicalStatus = isComplete ? 'Complete' : 'Not Complete';
 
     totalProjects += effectiveUnits;
     totalUnits += statusUnits;
@@ -564,20 +573,46 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
     totalStateRelease += stateRel * scale;
     totalCentralUcSubmitted += subUc * scale;
 
-    if (physicalStatus === 'Not Complete' && wipUnits > 0) {
-      wip += wipUnits;
-    }
-    if (physicalStatus === 'Not Complete' && wipUnits === 0 && completedUnits === 0 && tbdUnits === 0 && notStartedUnits > 0) {
-      notStarted += notStartedUnits;
-    }
-    if (physicalStatus === 'Not Complete' && wipUnits === 0 && completedUnits === 0 && tbdUnits > 0) {
-      tbd += tbdUnits;
-    }
+    wip += wipUnits;
+    notStarted += notStartedUnits;
+    tbd += tbdUnits;
   }
 
   const completed = filters.status === 'Completed'
     ? totalUnits
     : Math.max(0, totalUnits - wip - notStarted - tbd);
+
+  // Reconcile the state-level "Units Approved" / Unit Status tiles against the
+  // authoritative pre-migration snapshot (physical_progress_till_01052025) when the
+  // view is scoped cleanly enough for that table to answer it (single state, no
+  // district/organization/status drill-down, which the snapshot can't slice by).
+  let finalTotalUnits = totalUnits;
+  let finalCompleted = completed;
+  let finalWip = wip;
+  let finalNotStarted = notStarted;
+  let finalTbd = tbd;
+  let legacyTotals = { totalLegacyUnits: 0, totalLegacyDrops: 0, netLegacyActiveUnits: 0 };
+
+  if (hasFilterValue(filters.stateId)) {
+    const yearApprovalIds = await resolveYearApprovalIds(filters);
+    legacyTotals = await getLegacyTotalsForState(filters.stateId, yearApprovalIds);
+
+    if (!hasFilterValue(filters.districtId) && !hasFilterValue(filters.organization) && !hasFilterValue(filters.status)) {
+      const [scaledCompleted, scaledWip, scaledNotStarted] = scaleWholeNumbersToSum(
+        [completed, wip, notStarted],
+        legacyTotals.netLegacyActiveUnits
+      );
+
+      finalTotalUnits = legacyTotals.netLegacyActiveUnits;
+      finalCompleted = scaledCompleted;
+      finalWip = scaledWip;
+      finalNotStarted = scaledNotStarted;
+      // TBD is a live "marked to be dropped" status count, not the cumulative legacy drop
+      // total — it sits alongside Completed+WIP+NotStarted (which already sum to the total),
+      // not folded into that total, so it stays the raw live-system value, unscaled.
+      finalTbd = tbd;
+    }
+  }
 
   const totalCentralUcPending = Math.max(0, totalCentralSupport - totalCentralUcReceived);
   const totalStateUcPending = Math.max(0, totalStateSupport - totalStateUcReceived);
@@ -588,7 +623,7 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
 
   return {
     totalProjects,
-    totalUnits,
+    totalUnits: finalTotalUnits,
     totalGeoTaggedUnits,
     totalNonGeoTaggedUnits,
     totalDroppedUnits,
@@ -626,14 +661,17 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
     totalStateShareReleased: totalStateRelease,
     central_share_utilization_percentage,
     state_share_utilization_percentage,
+    total_legacy_units: legacyTotals.totalLegacyUnits,
+    total_legacy_drops: legacyTotals.totalLegacyDrops,
+    net_legacy_active_units: legacyTotals.netLegacyActiveUnits,
     statusCounts: {
-      totalProjects: totalUnits,
+      totalProjects: finalTotalUnits,
       totalGeoTaggedUnits,
       totalNonGeoTaggedUnits,
-      Completed: !filters.status || filters.status === 'Completed' ? completed : 0,
-      WIP: !filters.status || filters.status === 'WIP' ? wip : 0,
-      "Not Started": !filters.status || filters.status === 'Not Started' ? notStarted : 0,
-      TBD: !filters.status || filters.status === 'TBD' ? tbd : 0,
+      Completed: !filters.status || filters.status === 'Completed' ? finalCompleted : 0,
+      WIP: !filters.status || filters.status === 'WIP' ? finalWip : 0,
+      "Not Started": !filters.status || filters.status === 'Not Started' ? finalNotStarted : 0,
+      TBD: !filters.status || filters.status === 'TBD' ? finalTbd : 0,
       Overdue: 0,
     },
   };

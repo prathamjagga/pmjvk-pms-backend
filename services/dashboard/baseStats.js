@@ -520,6 +520,137 @@ const getNigraniGeoCounts = async (filters = {}) => {
   return { overall, byStateId, byDistrictId };
 };
 
+/**
+ * Scale a set of whole-number parts (e.g. completed/wip/notStarted unit counts) so they
+ * sum to exactly targetSum, using largest-remainder rounding — keeps every value a whole
+ * unit (no fractional "0.29 completed units") instead of naive proportional multiplication.
+ */
+const scaleWholeNumbersToSum = (parts, targetSum) => {
+  const total = parts.reduce((sum, v) => sum + (Number(v) || 0), 0);
+  const target = Math.round(Number(targetSum) || 0);
+
+  if (total <= 0 || target <= 0) return parts.map(() => 0);
+
+  const rows = parts.map((v, i) => {
+    const exact = target * ((Number(v) || 0) / total);
+    const floor = Math.floor(exact);
+    return { i, floor, remainder: exact - floor };
+  });
+
+  let remaining = target - rows.reduce((sum, r) => sum + r.floor, 0);
+  const byRemainder = [...rows].sort((a, b) => b.remainder - a.remainder);
+  for (let k = 0; k < byRemainder.length && remaining > 0; k++) {
+    byRemainder[k].floor += 1;
+    remaining -= 1;
+  }
+
+  const result = new Array(parts.length);
+  for (const r of rows) result[r.i] = r.floor;
+  return result;
+};
+
+/**
+ * Resolve filters.year / yearFrom / yearUpTo into the matching financialYears.Id list,
+ * mirroring buildPmjvkOrmFilters' year resolution so legacy-table queries stay in sync
+ * with the isMsdp/year filtering applied to current projects. Returns null for "no
+ * restriction" (all years), or an array (possibly empty, meaning "no years match").
+ */
+const resolveYearApprovalIds = async (filters = {}) => {
+  const { year, yearFrom, yearUpTo } = filters;
+
+  if (year && year !== "All") {
+    const fy = await db.financialYears.findOne({
+      where: {
+        [db.Sequelize.Op.or]: [
+          { startYear: parseInt(year, 10) || 0 },
+          { value: year },
+        ],
+      },
+      raw: true,
+    });
+    return [fy ? fy.Id : year];
+  }
+
+  if (!yearFrom && !yearUpTo) return null;
+
+  const yearConds = [];
+  if (yearFrom) yearConds.push({ value: { [db.Sequelize.Op.gte]: yearFrom } });
+  if (yearUpTo) yearConds.push({ value: { [db.Sequelize.Op.lte]: yearUpTo } });
+
+  const fyears = await db.financialYears.findAll({
+    where: yearConds.length > 1 ? { [db.Sequelize.Op.and]: yearConds } : yearConds[0],
+    attributes: ["Id"],
+    raw: true,
+  });
+  return fyears.map((f) => f.Id);
+};
+
+/** Raw totals from the pre-migration snapshot table, grouped by state_code. */
+const getLegacyTotalsByState = async (yearApprovalIds = null) => {
+  if (Array.isArray(yearApprovalIds) && yearApprovalIds.length === 0) return {};
+
+  const conditions = [];
+  const replacements = {};
+  if (yearApprovalIds) {
+    conditions.push(`"year_approval" IN (:yearApprovalIds)`);
+    replacements.yearApprovalIds = yearApprovalIds;
+  }
+  const whereSql = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
+
+  const rows = await db.sequelize.query(
+    `SELECT
+       "state_code" AS "stateCode",
+       SUM(CAST(COALESCE(units_number, '0') AS INTEGER)) AS "totalLegacyUnits",
+       SUM(CAST(COALESCE(droped_unit, '0') AS INTEGER) + CAST(COALESCE(new_drop, '0') AS INTEGER)) AS "totalLegacyDrops"
+     FROM "physical_progress_till_01052025"
+     ${whereSql}
+     GROUP BY "state_code"`,
+    { replacements, type: db.Sequelize.QueryTypes.SELECT }
+  );
+
+  const byState = {};
+  for (const row of rows) {
+    const totalLegacyUnits = Number(row.totalLegacyUnits || 0);
+    const totalLegacyDrops = Number(row.totalLegacyDrops || 0);
+    byState[row.stateCode] = {
+      totalLegacyUnits,
+      totalLegacyDrops,
+      netLegacyActiveUnits: totalLegacyUnits - totalLegacyDrops,
+    };
+  }
+  return byState;
+};
+
+/** Same totals as getLegacyTotalsByState, scoped to one state (matches the single-state raw SQL). */
+const getLegacyTotalsForState = async (stateId, yearApprovalIds = null) => {
+  const empty = { totalLegacyUnits: 0, totalLegacyDrops: 0, netLegacyActiveUnits: 0 };
+  if (Array.isArray(yearApprovalIds) && yearApprovalIds.length === 0) return empty;
+
+  const conditions = [`"state_code" = :stateId`];
+  const replacements = { stateId };
+  if (yearApprovalIds) {
+    conditions.push(`"year_approval" IN (:yearApprovalIds)`);
+    replacements.yearApprovalIds = yearApprovalIds;
+  }
+
+  const rows = await db.sequelize.query(
+    `SELECT
+       SUM(CAST(COALESCE(units_number, '0') AS INTEGER)) AS "totalLegacyUnits",
+       SUM(CAST(COALESCE(droped_unit, '0') AS INTEGER) + CAST(COALESCE(new_drop, '0') AS INTEGER)) AS "totalLegacyDrops"
+     FROM "physical_progress_till_01052025"
+     WHERE ${conditions.join(" AND ")}`,
+    { replacements, type: db.Sequelize.QueryTypes.SELECT }
+  );
+
+  const totalLegacyUnits = Number(rows[0]?.totalLegacyUnits || 0);
+  const totalLegacyDrops = Number(rows[0]?.totalLegacyDrops || 0);
+  return {
+    totalLegacyUnits,
+    totalLegacyDrops,
+    netLegacyActiveUnits: totalLegacyUnits - totalLegacyDrops,
+  };
+};
+
 const getStatusAndScale = (p, statusFilter) => {
   const nUnits = parseFloat(p.nUnits || 0);
   const unitsCompleted = parseFloat(p.unitsCompleted || 0);
@@ -584,5 +715,9 @@ module.exports = {
   getPmjvkBaseStatsData,
   getNigraniBaseStatsData,
   getNigraniGeoCounts,
-  getStatusAndScale
+  getStatusAndScale,
+  resolveYearApprovalIds,
+  scaleWholeNumbersToSum,
+  getLegacyTotalsByState,
+  getLegacyTotalsForState
 };

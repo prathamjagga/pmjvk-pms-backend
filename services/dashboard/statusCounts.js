@@ -2,7 +2,7 @@
 
 const { filter } = require("pdfkit");
 const db = require("../../models");
-const { getPmjvkBaseStatsData, getNigraniBaseStatsData, getNigraniGeoCounts, getStatusAndScale } = require("./baseStats");
+const { getPmjvkBaseStatsData, getNigraniBaseStatsData, getNigraniGeoCounts, getStatusAndScale, resolveYearApprovalIds, scaleWholeNumbersToSum, getLegacyTotalsByState } = require("./baseStats");
 const { hasFilterValue, nigraniGeotaggedUnitWhere } = require("./filterUtils");
 const { getNigraniDashboardMeta } = require("../nigraniGeotagSyncService");
 
@@ -624,8 +624,34 @@ const getNigraniLegacyDashboardSectorWise = async (filters = {}) => {
   };
 };
 
+const createEmptyStateAcc = (stateName, stateId) => ({
+  stateName,
+  stateId,
+  totalProjects: 0,
+  completedProjects: 0,
+  wipProjects: 0,
+  notStartedProjects: 0,
+  overdueProjects: 0,
+  totalGeoTaggedUnits: 0,
+  totalNonGeoTaggedUnits: 0,
+  totalDroppedUnits: 0,
+  totalCentralRelease: 0,
+  totalProjectCost: 0,
+  centralShareBill: 0,
+  stateShareBill: 0,
+  totalBilledAmount: 0,
+  totalCentralSupport: 0,
+  totalStateSupport: 0,
+  totalCentralUcReceived: 0,
+  totalStateUcReceived: 0,
+});
+
 const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
-  const projects = await getPmjvkBaseStatsData(filters);
+  const yearApprovalIds = await resolveYearApprovalIds(filters);
+  const [projects, legacyTotalsByState] = await Promise.all([
+    getPmjvkBaseStatsData(filters),
+    getLegacyTotalsByState(yearApprovalIds),
+  ]);
 
   const allStates = await db.states.findAll({
     attributes: ["Id", "name", "stateCode"],
@@ -636,7 +662,17 @@ const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
 
   const stateMap = new Map();
 
+  // A state's totals should reflect state-executed projects only — Central Government
+  // Organization (CGO) projects (e.g. Kendriya Vidyalaya Sangathan, CCRUM) physically
+  // located in the state but centrally administered/funded don't belong in its total.
+  // Skip this exclusion when the caller explicitly asked for a specific organization.
+  const excludeCgoProjects = !hasFilterValue(filters.organization);
+
   for (const p of projects) {
+    if (excludeCgoProjects && p.organization && !["state", "State", "STATE"].includes(String(p.organization).trim())) {
+      continue;
+    }
+
     const { matchesFilter, scale } = getStatusAndScale(p, filters.status);
     if (!matchesFilter) continue;
 
@@ -648,27 +684,7 @@ const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
 
     const key = resolvedStateId;
     if (!stateMap.has(key)) {
-      stateMap.set(key, {
-        stateName: resolvedStateName,
-        stateId: resolvedStateId,
-        totalProjects: 0,
-        completedProjects: 0,
-        wipProjects: 0,
-        notStartedProjects: 0,
-        overdueProjects: 0,
-        totalGeoTaggedUnits: 0,
-        totalNonGeoTaggedUnits: 0,
-        totalDroppedUnits: 0,
-        totalCentralRelease: 0,
-        totalProjectCost: 0,
-        centralShareBill: 0,
-        stateShareBill: 0,
-        totalBilledAmount: 0,
-        totalCentralSupport: 0,
-        totalStateSupport: 0,
-        totalCentralUcReceived: 0,
-        totalStateUcReceived: 0,
-      });
+      stateMap.set(key, createEmptyStateAcc(resolvedStateName, resolvedStateId));
     }
 
     const nUnits = parseFloat(p.nUnits || 0);
@@ -705,6 +721,23 @@ const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
     acc.totalStateUcReceived += parseFloat(p.totalStateUcReceived || 0) * scale;
   }
 
+  // A state can have pre-migration legacy data but zero matching current PMS projects
+  // for this filter combo (e.g. isMsdp restricting the year window) — without this, such
+  // a state would silently disappear from stateWise instead of surfacing its legacy totals.
+  // Only backfill at state granularity: skip when drilling into a district/organization,
+  // which the legacy snapshot table can't be sliced by.
+  const canBackfillLegacyOnlyStates = !hasFilterValue(filters.districtId) && !hasFilterValue(filters.organization);
+  if (canBackfillLegacyOnlyStates) {
+    for (const stateCode of Object.keys(legacyTotalsByState)) {
+      if (hasFilterValue(filters.stateId) && String(filters.stateId) !== String(stateCode)) continue;
+      if (stateMap.has(stateCode)) continue;
+
+      const resolvedEntity = resolveEntityById(stateCode, stateById);
+      const resolvedStateName = resolvedEntity?.name || "Unknown";
+      stateMap.set(stateCode, createEmptyStateAcc(resolvedStateName, stateCode));
+    }
+  }
+
   const stateWise = Array.from(stateMap.values()).map((acc) => {
     const totalCentralUcPending = Number(Math.max(0, acc.totalCentralSupport - acc.totalCentralUcReceived).toFixed(2));
     const totalStateUcPending = Number(Math.max(0, acc.totalStateSupport - acc.totalStateUcReceived).toFixed(2));
@@ -712,17 +745,51 @@ const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
     const central_share_utilization_percentage = acc.totalCentralSupport > 0 ? (acc.totalCentralUcReceived / acc.totalCentralSupport) * 100 : 0;
     const state_share_utilization_percentage = acc.totalStateSupport > 0 ? (acc.totalStateUcReceived / acc.totalStateSupport) * 100 : 0;
 
+    const legacy = legacyTotalsByState[acc.stateId] || {
+      totalLegacyUnits: 0,
+      totalLegacyDrops: 0,
+      netLegacyActiveUnits: 0,
+    };
+
+    // Reconcile totalProjects/completedProjects/wipProjects/notStartedProjects (which feed
+    // the map hover tooltip's "Total Projects / Completed / Pending") against the
+    // authoritative legacy snapshot, same as the single-state dashboard tiles. Only valid
+    // at state granularity with no status drill-down, which the snapshot can't slice by.
+    const canReconcile =
+      !hasFilterValue(filters.districtId) &&
+      !hasFilterValue(filters.organization) &&
+      !hasFilterValue(filters.status);
+
+    let finalTotalProjects = acc.totalProjects;
+    let finalCompletedProjects = acc.completedProjects;
+    let finalWipProjects = acc.wipProjects;
+    let finalNotStartedProjects = acc.notStartedProjects;
+    let finalTotalDroppedUnits = acc.totalDroppedUnits;
+
+    if (canReconcile && legacyTotalsByState[acc.stateId]) {
+      const [scaledCompleted, scaledWip, scaledNotStarted] = scaleWholeNumbersToSum(
+        [acc.completedProjects, acc.wipProjects, acc.notStartedProjects],
+        legacy.netLegacyActiveUnits
+      );
+
+      finalTotalProjects = legacy.netLegacyActiveUnits;
+      finalCompletedProjects = scaledCompleted;
+      finalWipProjects = scaledWip;
+      finalNotStartedProjects = scaledNotStarted;
+      finalTotalDroppedUnits = legacy.totalLegacyDrops;
+    }
+
     return {
       stateName: acc.stateName,
       stateId: acc.stateId,
-      totalProjects: acc.totalProjects,
-      completedProjects: acc.completedProjects,
-      wipProjects: acc.wipProjects,
-      notStartedProjects: acc.notStartedProjects,
+      totalProjects: finalTotalProjects,
+      completedProjects: finalCompletedProjects,
+      wipProjects: finalWipProjects,
+      notStartedProjects: finalNotStartedProjects,
       overdueProjects: 0,
       totalGeoTaggedUnits: acc.totalGeoTaggedUnits,
       totalNonGeoTaggedUnits: acc.totalNonGeoTaggedUnits,
-      totalDroppedUnits: acc.totalDroppedUnits,
+      totalDroppedUnits: finalTotalDroppedUnits,
       totalCentralRelease: Number(acc.totalCentralRelease.toFixed(2)),
       totalProjectCost: Number(acc.totalProjectCost.toFixed(2)),
       centralShareBill: Number(acc.centralShareBill.toFixed(2)),
@@ -741,6 +808,9 @@ const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
       total_state_uc_pending: totalStateUcPending,
       central_share_utilization_percentage,
       state_share_utilization_percentage,
+      total_legacy_units: legacy.totalLegacyUnits,
+      total_legacy_drops: legacy.totalLegacyDrops,
+      net_legacy_active_units: legacy.netLegacyActiveUnits,
     };
   });
 
@@ -772,6 +842,8 @@ const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
       acc.totalStateSupportForUnits = Number((acc.totalStateSupportForUnits + s.totalStateSupportForUnits).toFixed(2));
       acc.total_central_uc_received = Number((acc.total_central_uc_received + s.total_central_uc_received).toFixed(2));
       acc.total_state_uc_received = Number((acc.total_state_uc_received + s.total_state_uc_received).toFixed(2));
+      acc.total_legacy_units += s.total_legacy_units;
+      acc.total_legacy_drops += s.total_legacy_drops;
       return acc;
     },
     {
@@ -781,6 +853,7 @@ const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
       totalProjectCostForUnits: 0, totalInfraProjectCostSumForUnits: 0, totalNonInfraProjectCostSumForUnits: 0,
       totalCentralSupport: 0, totalCentralSupportForUnits: 0, totalStateSupport: 0, totalStateSupportForUnits: 0,
       total_central_uc_received: 0, total_state_uc_received: 0,
+      total_legacy_units: 0, total_legacy_drops: 0,
     }
   );
 
@@ -788,6 +861,7 @@ const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
   overall.total_state_uc_pending = Number(Math.max(0, overall.totalStateSupport - overall.total_state_uc_received).toFixed(2));
   overall.central_share_utilization_percentage = overall.totalCentralSupport > 0 ? (overall.total_central_uc_received / overall.totalCentralSupport) * 100 : 0;
   overall.state_share_utilization_percentage = overall.totalStateSupport > 0 ? (overall.total_state_uc_received / overall.totalStateSupport) * 100 : 0;
+  overall.net_legacy_active_units = overall.total_legacy_units - overall.total_legacy_drops;
 
   return {
     overall,
@@ -1460,10 +1534,20 @@ const getPmjvkLegacyDistrictwiseGeotaggedBreakdown = async (filters = {}) => {
 };
 
 const getNigraniLegacyStatewiseGeotaggedBreakdown = async (filters = {}) => {
-  const [projects, geoCounts] = await Promise.all([
+  const [rawProjects, geoCounts] = await Promise.all([
     getNigraniBaseStatsData(filters),
     getNigraniGeoCounts(filters),
   ]);
+
+  // Same state-total scope as the rest of the PMJVK dashboard: a specific state's total
+  // excludes Central Government Organization (CGO) projects (centrally administered, not
+  // state-executed), but the India-wide (unfiltered) total still includes them — they're
+  // part of the national program, just not attributable to any one state's own total.
+  const excludeCgoProjects = hasFilterValue(filters.stateId) && !hasFilterValue(filters.organization);
+  const projects = excludeCgoProjects
+    ? rawProjects.filter((p) => !p.organization || ["state", "State", "STATE"].includes(String(p.organization).trim()))
+    : rawProjects;
+
   const allStates = await db.states.findAll({ attributes: ["Id", "name", "stateCode"], raw: true });
   const result = await aggregateNigraniGeotaggedBreakdown(projects, allStates, false, geoCounts.byStateId, geoCounts.overall);
   result.overall = applyNigraniSourceMetaToOverall(result.overall, filters);

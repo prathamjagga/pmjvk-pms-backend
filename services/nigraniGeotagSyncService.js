@@ -279,9 +279,9 @@ const mapApiStatusToBucket = (status) => {
   ) {
     return "wip";
   }
+  if (normalized === "new") return "new";
   if (
     normalized === "not started" ||
-    normalized === "new" ||
     normalized === "" ||
     normalized === "not started yet"
   ) {
@@ -292,7 +292,7 @@ const mapApiStatusToBucket = (status) => {
 
 /** Tally geo-tagged record statuses from the SOAP API (matches source Nigrani app). */
 const tallyGeoStatusFromApi = (records) => {
-  const counts = { completed: 0, wip: 0, notStarted: 0, other: 0, total: 0 };
+  const counts = { completed: 0, wip: 0, notStarted: 0, new: 0, other: 0, total: 0 };
   for (const record of records) {
     const hasCoords =
       parseCoordinate(record[LAT_FIELD]) !== null &&
@@ -1018,15 +1018,11 @@ const syncRecords = async (records, { dryRun = false } = {}) => {
     }
 
     const hasCoordFieldUpdates = updates.lat != null || updates.lng != null;
-    const finalLat = updates.lat ?? targetUnit.lat;
-    const finalLng = updates.lng ?? targetUnit.lng;
 
-    // Mark as Nigrani whenever lat/lng are updated, or API has coordinates for this unit.
+    // Do NOT set isGeotagged here — legacy nigrani.csv (Geo Tagged Status) is the
+    // source of truth for that flag. Sync may still fill missing lat/lng / attachments.
     if (hasCoordFieldUpdates || (apiLat !== null && apiLng !== null)) {
       updates.isNigrani = 1;
-      if (finalLat != null && finalLng != null) {
-        updates.isGeotagged = 1;
-      }
     } else if (newAttachments.length > 0) {
       updates.isNigrani = 1;
     }

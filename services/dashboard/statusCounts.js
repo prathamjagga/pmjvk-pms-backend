@@ -2,43 +2,8 @@
 
 const { filter } = require("pdfkit");
 const db = require("../../models");
-const { getPmjvkBaseStatsData, getNigraniBaseStatsData, getNigraniGeoCounts, getStatusAndScale, resolveYearApprovalIds, scaleWholeNumbersToSum, getLegacyTotalsByState } = require("./baseStats");
-const { hasFilterValue, nigraniGeotaggedUnitWhere } = require("./filterUtils");
-const { getNigraniDashboardMeta } = require("../nigraniGeotagSyncService");
-
-const isUnfilteredNigraniView = (filters = {}) =>
-  !hasFilterValue(filters.stateId) &&
-  !hasFilterValue(filters.districtId) &&
-  !hasFilterValue(filters.year) &&
-  !hasFilterValue(filters.yearFrom) &&
-  !hasFilterValue(filters.yearUpTo) &&
-  !hasFilterValue(filters.status) &&
-  !hasFilterValue(filters.organization);
-
-const applyNigraniSourceMetaToOverall = (overall, filters = {}) => {
-  if (!isUnfilteredNigraniView(filters)) return overall;
-  const meta = getNigraniDashboardMeta();
-  if (meta.geoTaggedCount == null || !meta.sourceTotal) return overall;
-
-  const totalGeoTaggedUnits = meta.geoTaggedCount;
-  const totalUnits = meta.sourceTotal;
-  const totalNonGeoTaggedUnits = Math.max(0, totalUnits - totalGeoTaggedUnits);
-  return {
-    ...overall,
-    totalGeoTaggedUnits,
-    totalNonGeoTaggedUnits,
-    totalUnits,
-    totalEligibleForGeotagging: totalUnits,
-    percentageGeoTagged:
-      totalUnits > 0
-        ? Number(((totalGeoTaggedUnits / totalUnits) * 100).toFixed(2))
-        : 0,
-    percentageNonGeoTagged:
-      totalUnits > 0
-        ? Number(((totalNonGeoTaggedUnits / totalUnits) * 100).toFixed(2))
-        : 0,
-  };
-};
+const { getPmjvkBaseStatsData, getNigraniBaseStatsData, getStatusAndScale, resolveYearApprovalIds, scaleWholeNumbersToSum, getLegacyTotalsByState } = require("./baseStats");
+const { hasFilterValue, nigraniGeotaggedUnitWhere, nigraniSourcedUnitWhere } = require("./filterUtils");
 
 /* ─────────────────────────────────────────────
    Local Helpers for project cost filtering
@@ -199,20 +164,199 @@ const aggregateGeotaggedBreakdown = async (projects, allEntities, isDistrict = f
   };
 };
 
+/** State-executed units: organization is null/blank or "state" (any case). */
+const isNigraniStateOrganization = (organization) => {
+  if (organization === undefined || organization === null) return true;
+  const v = String(organization).trim();
+  if (v === "") return true;
+  return ["state", "State", "STATE"].includes(v);
+};
+
+const sortByNameUnknownLast = (aName, bName) => {
+  if (aName === "Unknown") return 1;
+  if (bName === "Unknown") return -1;
+  return String(aName || "").localeCompare(String(bName || ""));
+};
+
+const sortNigraniStateWiseByStateName = (list = []) => {
+  list.sort((a, b) => sortByNameUnknownLast(a.stateName, b.stateName));
+  return list;
+};
+
+const sortNigraniCgoWiseByOrganization = (list = []) => {
+  list.sort((a, b) => sortByNameUnknownLast(a.organization, b.organization));
+  return list;
+};
+
+/** Project-level money fields repeat on every org row when grouping by organization — prorate. */
+const buildNigraniProjectUnitTotals = (projects = []) => {
+  const totals = new Map();
+  for (const p of projects) {
+    const id = p.Id;
+    if (id == null) continue;
+    totals.set(id, (totals.get(id) || 0) + parseInt(p.totalNigraniUnits || 0, 10));
+  }
+  return totals;
+};
+
+const getNigraniFinancialScale = (p, projectUnitTotals) => {
+  const nigUnits = parseInt(p.totalNigraniUnits || 0, 10);
+  const projectTotal = projectUnitTotals.get(p.Id) || 0;
+  if (nigUnits <= 0 || projectTotal <= 0) return 0;
+  return nigUnits / projectTotal;
+};
+
+const createEmptyNigraniUnitStatusCounts = () => ({
+  completed: 0,
+  wip: 0,
+  notStarted: 0,
+  newStatus: 0,
+  completedGeotagged: 0,
+  wipGeotagged: 0,
+  notStartedGeotagged: 0,
+  newGeotagged: 0,
+  completedNonGeotagged: 0,
+  wipNonGeotagged: 0,
+  notStartedNonGeotagged: 0,
+  newNonGeotagged: 0,
+});
+
+const readNigraniUnitStatusCountsFromProject = (p = {}) => ({
+  completed: parseInt(p.completedNigraniUnits || 0, 10),
+  wip: parseInt(p.wipNigraniUnits || 0, 10),
+  notStarted: parseInt(p.notStartedNigraniUnits || 0, 10),
+  newStatus: parseInt(p.newNigraniUnits || 0, 10),
+  completedGeotagged: parseInt(p.completedGeotaggedNigraniUnits || 0, 10),
+  wipGeotagged: parseInt(p.wipGeotaggedNigraniUnits || 0, 10),
+  notStartedGeotagged: parseInt(p.notStartedGeotaggedNigraniUnits || 0, 10),
+  newGeotagged: parseInt(p.newGeotaggedNigraniUnits || 0, 10),
+  completedNonGeotagged: parseInt(p.completedNonGeotaggedNigraniUnits || 0, 10),
+  wipNonGeotagged: parseInt(p.wipNonGeotaggedNigraniUnits || 0, 10),
+  notStartedNonGeotagged: parseInt(p.notStartedNonGeotaggedNigraniUnits || 0, 10),
+  newNonGeotagged: parseInt(p.newNonGeotaggedNigraniUnits || 0, 10),
+});
+
+const addNigraniUnitStatusCounts = (target, source = {}) => {
+  target.completed += source.completed || 0;
+  target.wip += source.wip || 0;
+  target.notStarted += source.notStarted || 0;
+  target.newStatus += source.newStatus || 0;
+  target.completedGeotagged += source.completedGeotagged || 0;
+  target.wipGeotagged += source.wipGeotagged || 0;
+  target.notStartedGeotagged += source.notStartedGeotagged || 0;
+  target.newGeotagged += source.newGeotagged || 0;
+  target.completedNonGeotagged += source.completedNonGeotagged || 0;
+  target.wipNonGeotagged += source.wipNonGeotagged || 0;
+  target.notStartedNonGeotagged += source.notStartedNonGeotagged || 0;
+  target.newNonGeotagged += source.newNonGeotagged || 0;
+  return target;
+};
+
+const buildNigraniStatusCountsPayload = (counts = {}) => ({
+  Completed: counts.completed || 0,
+  WIP: counts.wip || 0,
+  "Not Started": counts.notStarted || 0,
+  New: counts.newStatus || 0,
+  geoTaggedStatusCounts: {
+    Completed: counts.completedGeotagged || 0,
+    WIP: counts.wipGeotagged || 0,
+    "Not Started": counts.notStartedGeotagged || 0,
+    New: counts.newGeotagged || 0,
+  },
+  nonGeoTaggedStatusCounts: {
+    Completed: counts.completedNonGeotagged || 0,
+    WIP: counts.wipNonGeotagged || 0,
+    "Not Started": counts.notStartedNonGeotagged || 0,
+    New: counts.newNonGeotagged || 0,
+  },
+});
+
+const readNigraniUnitStatusCountsFromPayload = (statusCounts = {}) => ({
+  completed: statusCounts.Completed || 0,
+  wip: statusCounts.WIP || 0,
+  notStarted: statusCounts["Not Started"] || 0,
+  newStatus: statusCounts.New || 0,
+  completedGeotagged: statusCounts.geoTaggedStatusCounts?.Completed || 0,
+  wipGeotagged: statusCounts.geoTaggedStatusCounts?.WIP || 0,
+  notStartedGeotagged: statusCounts.geoTaggedStatusCounts?.["Not Started"] || 0,
+  newGeotagged: statusCounts.geoTaggedStatusCounts?.New || 0,
+  completedNonGeotagged: statusCounts.nonGeoTaggedStatusCounts?.Completed || 0,
+  wipNonGeotagged: statusCounts.nonGeoTaggedStatusCounts?.WIP || 0,
+  notStartedNonGeotagged: statusCounts.nonGeoTaggedStatusCounts?.["Not Started"] || 0,
+  newNonGeotagged: statusCounts.nonGeoTaggedStatusCounts?.New || 0,
+});
+
+const buildGeotaggedBreakdownOverall = (
+  totalGeoTagged,
+  totalNonGeoTagged,
+  totalFieldOfficerAssigned,
+  statusCountsAcc = null
+) => {
+  const overallTotal = totalGeoTagged + totalNonGeoTagged;
+  const totalFieldOfficerNotAssigned = Math.max(0, overallTotal - totalFieldOfficerAssigned);
+  const overall = {
+    totalGeoTaggedUnits: totalGeoTagged,
+    totalNonGeoTaggedUnits: totalNonGeoTagged,
+    totalUnits: overallTotal,
+    totalEligibleForGeotagging: overallTotal,
+    percentageGeoTagged:
+      overallTotal > 0 ? Number(((totalGeoTagged / overallTotal) * 100).toFixed(2)) : 0,
+    percentageNonGeoTagged:
+      overallTotal > 0 ? Number(((totalNonGeoTagged / overallTotal) * 100).toFixed(2)) : 0,
+    totalFieldOfficerAssignedUnits: totalFieldOfficerAssigned,
+    totalFieldOfficerNotAssigned,
+    percentageFieldOfficerAssigned:
+      overallTotal > 0
+        ? Number(((totalFieldOfficerAssigned / overallTotal) * 100).toFixed(2))
+        : 0,
+    percentageFieldOfficerNotAssigned:
+      overallTotal > 0
+        ? Number(((totalFieldOfficerNotAssigned / overallTotal) * 100).toFixed(2))
+        : 0,
+  };
+  if (statusCountsAcc) {
+    overall.statusCounts = buildNigraniStatusCountsPayload(statusCountsAcc);
+  }
+  return overall;
+};
+
+const mergeGeotaggedBreakdownOveralls = (a = {}, b = {}) => {
+  const totalGeoTagged =
+    Number(a.totalGeoTaggedUnits || 0) + Number(b.totalGeoTaggedUnits || 0);
+  const totalNonGeoTagged =
+    Number(a.totalNonGeoTaggedUnits || 0) + Number(b.totalNonGeoTaggedUnits || 0);
+  const totalFieldOfficerAssigned =
+    Number(a.totalFieldOfficerAssignedUnits || 0) +
+    Number(b.totalFieldOfficerAssignedUnits || 0);
+  const statusCountsAcc = createEmptyNigraniUnitStatusCounts();
+  addNigraniUnitStatusCounts(
+    statusCountsAcc,
+    readNigraniUnitStatusCountsFromPayload(a.statusCounts)
+  );
+  addNigraniUnitStatusCounts(
+    statusCountsAcc,
+    readNigraniUnitStatusCountsFromPayload(b.statusCounts)
+  );
+  return buildGeotaggedBreakdownOverall(
+    totalGeoTagged,
+    totalNonGeoTagged,
+    totalFieldOfficerAssigned,
+    statusCountsAcc
+  );
+};
+
 const aggregateNigraniGeotaggedBreakdown = async (
   projects,
   allEntities,
-  isDistrict = false,
-  geoOverrideById = null,
-  geoOverrideOverall = null
+  isDistrict = false
 ) => {
   const entityMap = new Map();
   const entityById = buildEntityByIdMap(allEntities);
 
   for (const p of projects) {
-    const total = parseFloat(p.nUnits || 0) - parseFloat(p.droppedUnits || 0);
     const geoTagged = parseFloat(p.geotaggedUnits || 0);
-    const nonGeoTagged = total - geoTagged;
+    const nonGeoTagged = parseFloat(p.nonGeotaggedUnits || 0);
+    const total = geoTagged + nonGeoTagged;
     const fieldOfficerAssigned = parseFloat(p.fieldOfficerAssigned || 0);
 
     const resolvedId = isDistrict ? p.districtId : p.stateId;
@@ -231,6 +375,7 @@ const aggregateNigraniGeotaggedBreakdown = async (
         nonGeoTagged: 0,
         total: 0,
         fieldOfficerAssigned: 0,
+        statusCounts: createEmptyNigraniUnitStatusCounts(),
       });
     }
 
@@ -239,27 +384,18 @@ const aggregateNigraniGeotaggedBreakdown = async (
     acc.nonGeoTagged += nonGeoTagged;
     acc.total += total;
     acc.fieldOfficerAssigned += Math.min(fieldOfficerAssigned, Math.max(total, 0));
+    addNigraniUnitStatusCounts(acc.statusCounts, readNigraniUnitStatusCountsFromProject(p));
   }
 
   let totalGeoTagged = 0;
   let totalNonGeoTagged = 0;
   let totalFieldOfficerAssigned = 0;
+  const overallStatusCounts = createEmptyNigraniUnitStatusCounts();
 
   const mappedList = Array.from(entityMap.values()).map((entity) => {
-    let total = entity.total;
-    let geoTagged = entity.geoTagged;
-    let nonGeoTagged = entity.nonGeoTagged;
-
-    if (geoOverrideById) {
-      // Geo-tagged = all Nigrani geo units for this entity (unfiltered, matches source).
-      // Geo units that live in projects excluded by the eligibility filter are added to
-      // BOTH geo and total, so the geo-tag % can never exceed 100% and totals match source.
-      const unfilteredGeo = geoOverrideById.get(String(entity.id)) ?? 0;
-      const extraGeo = Math.max(0, unfilteredGeo - entity.geoTagged);
-      geoTagged = unfilteredGeo;
-      total = entity.total + extraGeo;
-      nonGeoTagged = Math.max(0, entity.total - entity.geoTagged);
-    }
+    const total = entity.total;
+    const geoTagged = entity.geoTagged;
+    const nonGeoTagged = entity.nonGeoTagged;
 
     const percentageGeoTagged = total > 0 ? Number(((geoTagged / total) * 100).toFixed(2)) : 0;
     const percentageNonGeoTagged = total > 0 ? Number(((nonGeoTagged / total) * 100).toFixed(2)) : 0;
@@ -271,6 +407,7 @@ const aggregateNigraniGeotaggedBreakdown = async (
     totalGeoTagged += geoTagged;
     totalNonGeoTagged += nonGeoTagged;
     totalFieldOfficerAssigned += fieldOfficerAssigned;
+    addNigraniUnitStatusCounts(overallStatusCounts, entity.statusCounts);
 
     const baseObj = {
       geoTagged,
@@ -282,6 +419,7 @@ const aggregateNigraniGeotaggedBreakdown = async (
       percentageNonGeoTagged,
       percentageFieldOfficerAssigned,
       percentageFieldOfficerNotAssigned,
+      statusCounts: buildNigraniStatusCountsPayload(entity.statusCounts),
     };
 
     if (isDistrict) {
@@ -296,40 +434,97 @@ const aggregateNigraniGeotaggedBreakdown = async (
   });
 
   mappedList.sort((a, b) => {
-    const nameA = isDistrict ? a.districtName : a.stateName;
-    const nameB = isDistrict ? b.districtName : b.stateName;
-    if (nameA === "Unknown") return 1;
-    if (nameB === "Unknown") return -1;
-    return b.geoTagged - a.geoTagged;
+    if (isDistrict) {
+      return sortByNameUnknownLast(a.districtName, b.districtName);
+    }
+    return sortByNameUnknownLast(a.stateName, b.stateName);
   });
 
-  // Overall geo = true unfiltered Nigrani count (matches source); non-geo stays the
-  // eligible-scoped non-geo, and total = geo + non-geo so the card is internally
-  // consistent and the total reflects geo units from ineligible projects too.
-  if (geoOverrideById && geoOverrideOverall != null) {
-    totalGeoTagged = geoOverrideOverall;
+  return {
+    overall: buildGeotaggedBreakdownOverall(
+      totalGeoTagged,
+      totalNonGeoTagged,
+      totalFieldOfficerAssigned,
+      overallStatusCounts
+    ),
+    [isDistrict ? "districtWise" : "stateWise"]: mappedList,
+  };
+};
+
+/** Group Nigrani geotag stats by CGO / non-state organization name. */
+const aggregateNigraniCgoGeotaggedBreakdown = (projects = []) => {
+  const orgMap = new Map();
+
+  for (const p of projects) {
+    const orgName = String(p.organization || "").trim() || "Unknown";
+    const geoTagged = parseFloat(p.geotaggedUnits || 0);
+    const nonGeoTagged = parseFloat(p.nonGeotaggedUnits || 0);
+    const total = geoTagged + nonGeoTagged;
+    const fieldOfficerAssigned = parseFloat(p.fieldOfficerAssigned || 0);
+
+    if (!orgMap.has(orgName)) {
+      orgMap.set(orgName, {
+        organization: orgName,
+        geoTagged: 0,
+        nonGeoTagged: 0,
+        total: 0,
+        fieldOfficerAssigned: 0,
+        statusCounts: createEmptyNigraniUnitStatusCounts(),
+      });
+    }
+
+    const acc = orgMap.get(orgName);
+    acc.geoTagged += geoTagged;
+    acc.nonGeoTagged += nonGeoTagged;
+    acc.total += total;
+    acc.fieldOfficerAssigned += Math.min(fieldOfficerAssigned, Math.max(total, 0));
+    addNigraniUnitStatusCounts(acc.statusCounts, readNigraniUnitStatusCountsFromProject(p));
   }
-  const overallTotal = totalGeoTagged + totalNonGeoTagged;
-  const overallPercentageGeoTagged = overallTotal > 0 ? Number(((totalGeoTagged / overallTotal) * 100).toFixed(2)) : 0;
-  const overallPercentageNonGeoTagged = overallTotal > 0 ? Number(((totalNonGeoTagged / overallTotal) * 100).toFixed(2)) : 0;
-  const totalFieldOfficerNotAssigned = Math.max(0, overallTotal - totalFieldOfficerAssigned);
-  const overallPercentageFieldOfficerAssigned = overallTotal > 0 ? Number(((totalFieldOfficerAssigned / overallTotal) * 100).toFixed(2)) : 0;
-  const overallPercentageFieldOfficerNotAssigned = overallTotal > 0 ? Number(((totalFieldOfficerNotAssigned / overallTotal) * 100).toFixed(2)) : 0;
+
+  let totalGeoTagged = 0;
+  let totalNonGeoTagged = 0;
+  let totalFieldOfficerAssigned = 0;
+  const overallStatusCounts = createEmptyNigraniUnitStatusCounts();
+
+  const cgoWise = Array.from(orgMap.values()).map((entity) => {
+    const total = entity.total;
+    const geoTagged = entity.geoTagged;
+    const nonGeoTagged = entity.nonGeoTagged;
+    const fieldOfficerAssigned = entity.fieldOfficerAssigned;
+    const fieldOfficerNotAssigned = Math.max(0, total - fieldOfficerAssigned);
+
+    totalGeoTagged += geoTagged;
+    totalNonGeoTagged += nonGeoTagged;
+    totalFieldOfficerAssigned += fieldOfficerAssigned;
+    addNigraniUnitStatusCounts(overallStatusCounts, entity.statusCounts);
+
+    return {
+      organization: entity.organization,
+      geoTagged,
+      nonGeoTagged,
+      fieldOfficerAssigned,
+      fieldOfficerNotAssigned,
+      total,
+      percentageGeoTagged: total > 0 ? Number(((geoTagged / total) * 100).toFixed(2)) : 0,
+      percentageNonGeoTagged: total > 0 ? Number(((nonGeoTagged / total) * 100).toFixed(2)) : 0,
+      percentageFieldOfficerAssigned:
+        total > 0 ? Number(((fieldOfficerAssigned / total) * 100).toFixed(2)) : 0,
+      percentageFieldOfficerNotAssigned:
+        total > 0 ? Number(((fieldOfficerNotAssigned / total) * 100).toFixed(2)) : 0,
+      statusCounts: buildNigraniStatusCountsPayload(entity.statusCounts),
+    };
+  });
+
+  sortNigraniCgoWiseByOrganization(cgoWise);
 
   return {
-    overall: {
-      totalGeoTaggedUnits: totalGeoTagged,
-      totalNonGeoTaggedUnits: totalNonGeoTagged,
-      totalUnits: overallTotal,
-      totalEligibleForGeotagging: overallTotal,
-      percentageGeoTagged: overallPercentageGeoTagged,
-      percentageNonGeoTagged: overallPercentageNonGeoTagged,
-      totalFieldOfficerAssignedUnits: totalFieldOfficerAssigned,
-      totalFieldOfficerNotAssigned,
-      percentageFieldOfficerAssigned: overallPercentageFieldOfficerAssigned,
-      percentageFieldOfficerNotAssigned: overallPercentageFieldOfficerNotAssigned,
-    },
-    [isDistrict ? "districtWise" : "stateWise"]: mappedList,
+    overall: buildGeotaggedBreakdownOverall(
+      totalGeoTagged,
+      totalNonGeoTagged,
+      totalFieldOfficerAssigned,
+      overallStatusCounts
+    ),
+    cgoWise,
   };
 };
 
@@ -872,128 +1067,108 @@ const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
   };
 };
 
-const getNigraniLegacyStatewiseStatusCounts = async (filters = {}) => {
-  const projects = await getNigraniBaseStatsData(filters);
+const createEmptyNigraniStatusAcc = (identity = {}) => ({
+  ...identity,
+  totalProjects: 0,
+  completedProjects: 0,
+  wipProjects: 0,
+  notStartedProjects: 0,
+  newProjects: 0,
+  overdueProjects: 0,
+  totalGeoTaggedUnits: 0,
+  totalNonGeoTaggedUnits: 0,
+  totalDroppedUnits: 0,
+  totalCentralRelease: 0,
+  totalProjectCost: 0,
+  centralShareBill: 0,
+  stateShareBill: 0,
+  totalBilledAmount: 0,
+  totalCentralSupport: 0,
+  totalStateSupport: 0,
+  totalCentralUcReceived: 0,
+  totalStateUcReceived: 0,
+  unitStatusCounts: createEmptyNigraniUnitStatusCounts(),
+});
 
-  const allStates = await db.states.findAll({
-    attributes: ["Id", "name", "stateCode"],
-    raw: true,
-  });
+const accumulateNigraniStatusRow = (acc, p, financialScale = 1) => {
+  acc.totalProjects += parseInt(p.totalNigraniUnits || 0, 10);
+  acc.completedProjects += parseInt(p.completedNigraniUnits || 0, 10);
+  acc.wipProjects += parseInt(p.wipNigraniUnits || 0, 10);
+  acc.notStartedProjects += parseInt(p.notStartedNigraniUnits || 0, 10);
+  acc.newProjects += parseInt(p.newNigraniUnits || 0, 10);
+  acc.totalGeoTaggedUnits += parseInt(p.geotaggedUnits || 0, 10);
+  acc.totalNonGeoTaggedUnits += parseInt(p.nonGeotaggedUnits || 0, 10);
+  acc.totalDroppedUnits += parseInt(p.droppedUnits || 0, 10);
+  acc.totalCentralRelease += parseFloat(p.totalCentralRelease || 0) * financialScale;
+  acc.totalProjectCost += parseFloat(p.totalProjectCost || 0) * financialScale;
+  acc.centralShareBill += parseFloat(p.centralShareBill || 0) * financialScale;
+  acc.stateShareBill += parseFloat(p.stateShareBill || 0) * financialScale;
+  acc.totalBilledAmount += parseFloat(p.totalBilledAmount || 0) * financialScale;
+  acc.totalCentralSupport += parseFloat(p.centralSupport || 0) * financialScale;
+  acc.totalStateSupport += parseFloat(p.stateSupport || 0) * financialScale;
+  acc.totalCentralUcReceived += parseFloat(p.totalCentralUcReceived || 0) * financialScale;
+  acc.totalStateUcReceived += parseFloat(p.totalStateUcReceived || 0) * financialScale;
+  addNigraniUnitStatusCounts(acc.unitStatusCounts, readNigraniUnitStatusCountsFromProject(p));
+};
 
-  const stateById = buildEntityByIdMap(allStates);
+const mapNigraniStatusAccToRow = (acc, identityFields = {}) => {
+  const totalCentralUcPending = Number(
+    Math.max(0, acc.totalCentralSupport - acc.totalCentralUcReceived).toFixed(2)
+  );
+  const totalStateUcPending = Number(
+    Math.max(0, acc.totalStateSupport - acc.totalStateUcReceived).toFixed(2)
+  );
+  const central_share_utilization_percentage =
+    acc.totalCentralSupport > 0
+      ? (acc.totalCentralUcReceived / acc.totalCentralSupport) * 100
+      : 0;
+  const state_share_utilization_percentage =
+    acc.totalStateSupport > 0
+      ? (acc.totalStateUcReceived / acc.totalStateSupport) * 100
+      : 0;
 
-  const stateMap = new Map();
+  return {
+    ...identityFields,
+    totalProjects: acc.totalProjects,
+    completedProjects: acc.completedProjects,
+    wipProjects: acc.wipProjects,
+    notStartedProjects: acc.notStartedProjects,
+    newProjects: acc.newProjects,
+    overdueProjects: 0,
+    totalGeoTaggedUnits: acc.totalGeoTaggedUnits,
+    totalNonGeoTaggedUnits: acc.totalNonGeoTaggedUnits,
+    totalDroppedUnits: acc.totalDroppedUnits,
+    totalCentralRelease: Number(acc.totalCentralRelease.toFixed(2)),
+    totalProjectCost: Number(acc.totalProjectCost.toFixed(2)),
+    centralShareBill: Number(acc.centralShareBill.toFixed(2)),
+    stateShareBill: Number(acc.stateShareBill.toFixed(2)),
+    totalBilledAmount: Number(acc.totalBilledAmount.toFixed(2)),
+    totalProjectCostForUnits: Number(acc.totalProjectCost.toFixed(2)),
+    totalInfraProjectCostSumForUnits: Number(acc.totalProjectCost.toFixed(2)),
+    totalNonInfraProjectCostSumForUnits: 0,
+    totalCentralSupport: Number(acc.totalCentralSupport.toFixed(2)),
+    totalCentralSupportForUnits: Number(acc.totalCentralSupport.toFixed(2)),
+    totalStateSupport: Number(acc.totalStateSupport.toFixed(2)),
+    totalStateSupportForUnits: Number(acc.totalStateSupport.toFixed(2)),
+    total_central_uc_received: Number(acc.totalCentralUcReceived.toFixed(2)),
+    total_state_uc_received: Number(acc.totalStateUcReceived.toFixed(2)),
+    total_central_uc_pending: totalCentralUcPending,
+    total_state_uc_pending: totalStateUcPending,
+    central_share_utilization_percentage,
+    state_share_utilization_percentage,
+    statusCounts: buildNigraniStatusCountsPayload(acc.unitStatusCounts),
+  };
+};
 
-  for (const p of projects) {
-    const resolvedStateId = p.stateId || null;
-    if (!resolvedStateId) continue;
-
-    const resolvedEntity = resolveEntityById(resolvedStateId, stateById);
-    const resolvedStateName = resolvedEntity?.name || "Unknown";
-
-    const key = resolvedStateId;
-    if (!stateMap.has(key)) {
-      stateMap.set(key, {
-        stateName: resolvedStateName,
-        stateId: resolvedStateId,
-        totalProjects: 0,
-        completedProjects: 0,
-        wipProjects: 0,
-        notStartedProjects: 0,
-        overdueProjects: 0,
-        totalGeoTaggedUnits: 0,
-        totalNonGeoTaggedUnits: 0,
-        totalDroppedUnits: 0,
-        totalCentralRelease: 0,
-        totalProjectCost: 0,
-        centralShareBill: 0,
-        stateShareBill: 0,
-        totalBilledAmount: 0,
-        totalCentralSupport: 0,
-        totalStateSupport: 0,
-        totalCentralUcReceived: 0,
-        totalStateUcReceived: 0,
-      });
-    }
-
-    const totalNigUnits = parseInt(p.totalNigraniUnits || 0, 10);
-    const completedNigUnits = parseInt(p.completedNigraniUnits || 0, 10);
-    const wipNigUnits = parseInt(p.wipNigraniUnits || 0, 10);
-    const notStartedNigUnits = parseInt(p.notStartedNigraniUnits || 0, 10);
-    const geotagged = parseInt(p.geotaggedUnits || 0, 10);
-    const nonGeotagged = parseInt(p.nonGeotaggedUnits || 0, 10);
-    const dropped = parseInt(p.droppedUnits || 0, 10);
-
-    const acc = stateMap.get(key);
-    acc.totalProjects += totalNigUnits;
-    acc.completedProjects += completedNigUnits;
-    acc.wipProjects += wipNigUnits;
-    acc.notStartedProjects += notStartedNigUnits;
-    acc.totalGeoTaggedUnits += geotagged;
-    acc.totalNonGeoTaggedUnits += nonGeotagged;
-    acc.totalDroppedUnits += dropped;
-    acc.totalCentralRelease += parseFloat(p.totalCentralRelease || 0);
-    acc.totalProjectCost += parseFloat(p.totalProjectCost || 0);
-    acc.centralShareBill += parseFloat(p.centralShareBill || 0);
-    acc.stateShareBill += parseFloat(p.stateShareBill || 0);
-    acc.totalBilledAmount += parseFloat(p.totalBilledAmount || 0);
-    acc.totalCentralSupport += parseFloat(p.centralSupport || 0);
-    acc.totalStateSupport += parseFloat(p.stateSupport || 0);
-    acc.totalCentralUcReceived += parseFloat(p.totalCentralUcReceived || 0);
-    acc.totalStateUcReceived += parseFloat(p.totalStateUcReceived || 0);
-  }
-
-  const stateWise = Array.from(stateMap.values()).map((acc) => {
-    const totalCentralUcPending = Number(Math.max(0, acc.totalCentralSupport - acc.totalCentralUcReceived).toFixed(2));
-    const totalStateUcPending = Number(Math.max(0, acc.totalStateSupport - acc.totalStateUcReceived).toFixed(2));
-
-    const central_share_utilization_percentage = acc.totalCentralSupport > 0 ? (acc.totalCentralUcReceived / acc.totalCentralSupport) * 100 : 0;
-    const state_share_utilization_percentage = acc.totalStateSupport > 0 ? (acc.totalStateUcReceived / acc.totalStateSupport) * 100 : 0;
-
-    return {
-      stateName: acc.stateName,
-      stateId: acc.stateId,
-      totalProjects: acc.totalProjects,
-      completedProjects: acc.completedProjects,
-      wipProjects: acc.wipProjects,
-      notStartedProjects: acc.notStartedProjects,
-      overdueProjects: 0,
-      totalGeoTaggedUnits: acc.totalGeoTaggedUnits,
-      totalNonGeoTaggedUnits: acc.totalNonGeoTaggedUnits,
-      totalDroppedUnits: acc.totalDroppedUnits,
-      totalCentralRelease: Number(acc.totalCentralRelease.toFixed(2)),
-      totalProjectCost: Number(acc.totalProjectCost.toFixed(2)),
-      centralShareBill: Number(acc.centralShareBill.toFixed(2)),
-      stateShareBill: Number(acc.stateShareBill.toFixed(2)),
-      totalBilledAmount: Number(acc.totalBilledAmount.toFixed(2)),
-      totalProjectCostForUnits: Number(acc.totalProjectCost.toFixed(2)),
-      totalInfraProjectCostSumForUnits: Number(acc.totalProjectCost.toFixed(2)),
-      totalNonInfraProjectCostSumForUnits: 0,
-      totalCentralSupport: Number(acc.totalCentralSupport.toFixed(2)),
-      totalCentralSupportForUnits: Number(acc.totalCentralSupport.toFixed(2)),
-      totalStateSupport: Number(acc.totalStateSupport.toFixed(2)),
-      totalStateSupportForUnits: Number(acc.totalStateSupport.toFixed(2)),
-      total_central_uc_received: Number(acc.totalCentralUcReceived.toFixed(2)),
-      total_state_uc_received: Number(acc.totalStateUcReceived.toFixed(2)),
-      total_central_uc_pending: totalCentralUcPending,
-      total_state_uc_pending: totalStateUcPending,
-      central_share_utilization_percentage,
-      state_share_utilization_percentage,
-    };
-  });
-
-  stateWise.sort((a, b) => {
-    if (a.stateName === "Unknown") return 1;
-    if (b.stateName === "Unknown") return -1;
-    return a.stateName.localeCompare(b.stateName);
-  });
-
-  const overall = stateWise.reduce(
+const reduceNigraniStatusOverall = (rows = []) => {
+  const statusCountsAcc = createEmptyNigraniUnitStatusCounts();
+  const overall = rows.reduce(
     (acc, s) => {
       acc.totalProjects += s.totalProjects;
       acc.completedProjects += s.completedProjects;
       acc.wipProjects += s.wipProjects;
       acc.notStartedProjects += s.notStartedProjects;
+      acc.newProjects += s.newProjects || 0;
       acc.totalGeoTaggedUnits += s.totalGeoTaggedUnits;
       acc.totalNonGeoTaggedUnits += s.totalNonGeoTaggedUnits;
       acc.totalDroppedUnits += s.totalDroppedUnits;
@@ -1002,34 +1177,215 @@ const getNigraniLegacyStatewiseStatusCounts = async (filters = {}) => {
       acc.centralShareBill = Number((acc.centralShareBill + s.centralShareBill).toFixed(2));
       acc.stateShareBill = Number((acc.stateShareBill + s.stateShareBill).toFixed(2));
       acc.totalBilledAmount = Number((acc.totalBilledAmount + s.totalBilledAmount).toFixed(2));
-      acc.totalProjectCostForUnits = Number((acc.totalProjectCostForUnits + s.totalProjectCostForUnits).toFixed(2));
-      acc.totalInfraProjectCostSumForUnits = Number((acc.totalInfraProjectCostSumForUnits + s.totalInfraProjectCostSumForUnits).toFixed(2));
+      acc.totalProjectCostForUnits = Number(
+        (acc.totalProjectCostForUnits + s.totalProjectCostForUnits).toFixed(2)
+      );
+      acc.totalInfraProjectCostSumForUnits = Number(
+        (acc.totalInfraProjectCostSumForUnits + s.totalInfraProjectCostSumForUnits).toFixed(2)
+      );
       acc.totalCentralSupport = Number((acc.totalCentralSupport + s.totalCentralSupport).toFixed(2));
-      acc.totalCentralSupportForUnits = Number((acc.totalCentralSupportForUnits + s.totalCentralSupportForUnits).toFixed(2));
+      acc.totalCentralSupportForUnits = Number(
+        (acc.totalCentralSupportForUnits + s.totalCentralSupportForUnits).toFixed(2)
+      );
       acc.totalStateSupport = Number((acc.totalStateSupport + s.totalStateSupport).toFixed(2));
-      acc.totalStateSupportForUnits = Number((acc.totalStateSupportForUnits + s.totalStateSupportForUnits).toFixed(2));
-      acc.total_central_uc_received = Number((acc.total_central_uc_received + s.total_central_uc_received).toFixed(2));
-      acc.total_state_uc_received = Number((acc.total_state_uc_received + s.total_state_uc_received).toFixed(2));
+      acc.totalStateSupportForUnits = Number(
+        (acc.totalStateSupportForUnits + s.totalStateSupportForUnits).toFixed(2)
+      );
+      acc.total_central_uc_received = Number(
+        (acc.total_central_uc_received + s.total_central_uc_received).toFixed(2)
+      );
+      acc.total_state_uc_received = Number(
+        (acc.total_state_uc_received + s.total_state_uc_received).toFixed(2)
+      );
+      addNigraniUnitStatusCounts(
+        statusCountsAcc,
+        readNigraniUnitStatusCountsFromPayload(s.statusCounts)
+      );
       return acc;
     },
     {
-      totalProjects: 0, completedProjects: 0, wipProjects: 0, notStartedProjects: 0, overdueProjects: 0,
-      totalGeoTaggedUnits: 0, totalNonGeoTaggedUnits: 0, totalDroppedUnits: 0, totalCentralRelease: 0, totalProjectCost: 0,
-      centralShareBill: 0, stateShareBill: 0, totalBilledAmount: 0,
-      totalProjectCostForUnits: 0, totalInfraProjectCostSumForUnits: 0, totalNonInfraProjectCostSumForUnits: 0,
-      totalCentralSupport: 0, totalCentralSupportForUnits: 0, totalStateSupport: 0, totalStateSupportForUnits: 0,
-      total_central_uc_received: 0, total_state_uc_received: 0,
+      totalProjects: 0,
+      completedProjects: 0,
+      wipProjects: 0,
+      notStartedProjects: 0,
+      newProjects: 0,
+      overdueProjects: 0,
+      totalGeoTaggedUnits: 0,
+      totalNonGeoTaggedUnits: 0,
+      totalDroppedUnits: 0,
+      totalCentralRelease: 0,
+      totalProjectCost: 0,
+      centralShareBill: 0,
+      stateShareBill: 0,
+      totalBilledAmount: 0,
+      totalProjectCostForUnits: 0,
+      totalInfraProjectCostSumForUnits: 0,
+      totalNonInfraProjectCostSumForUnits: 0,
+      totalCentralSupport: 0,
+      totalCentralSupportForUnits: 0,
+      totalStateSupport: 0,
+      totalStateSupportForUnits: 0,
+      total_central_uc_received: 0,
+      total_state_uc_received: 0,
     }
   );
 
-  overall.total_central_uc_pending = Number(Math.max(0, overall.totalCentralSupport - overall.total_central_uc_received).toFixed(2));
-  overall.total_state_uc_pending = Number(Math.max(0, overall.totalStateSupport - overall.total_state_uc_received).toFixed(2));
-  overall.central_share_utilization_percentage = overall.totalCentralSupport > 0 ? (overall.total_central_uc_received / overall.totalCentralSupport) * 100 : 0;
-  overall.state_share_utilization_percentage = overall.totalStateSupport > 0 ? (overall.total_state_uc_received / overall.totalStateSupport) * 100 : 0;
+  overall.total_central_uc_pending = Number(
+    Math.max(0, overall.totalCentralSupport - overall.total_central_uc_received).toFixed(2)
+  );
+  overall.total_state_uc_pending = Number(
+    Math.max(0, overall.totalStateSupport - overall.total_state_uc_received).toFixed(2)
+  );
+  overall.central_share_utilization_percentage =
+    overall.totalCentralSupport > 0
+      ? (overall.total_central_uc_received / overall.totalCentralSupport) * 100
+      : 0;
+  overall.state_share_utilization_percentage =
+    overall.totalStateSupport > 0
+      ? (overall.total_state_uc_received / overall.totalStateSupport) * 100
+      : 0;
+  overall.statusCounts = buildNigraniStatusCountsPayload(statusCountsAcc);
+
+  return overall;
+};
+
+const aggregateNigraniStatewiseStatusCounts = (
+  projects,
+  allStates,
+  projectUnitTotals = null
+) => {
+  const stateById = buildEntityByIdMap(allStates);
+  const stateMap = new Map();
+  const unitTotals =
+    projectUnitTotals || buildNigraniProjectUnitTotals(projects);
+
+  for (const p of projects) {
+    const resolvedStateId = p.stateId || null;
+    if (!resolvedStateId) continue;
+
+    const resolvedEntity = resolveEntityById(resolvedStateId, stateById);
+    const resolvedStateName = resolvedEntity?.name || "Unknown";
+    const key = resolvedStateId;
+
+    if (!stateMap.has(key)) {
+      stateMap.set(
+        key,
+        createEmptyNigraniStatusAcc({
+          stateName: resolvedStateName,
+          stateId: resolvedStateId,
+        })
+      );
+    }
+
+    accumulateNigraniStatusRow(
+      stateMap.get(key),
+      p,
+      getNigraniFinancialScale(p, unitTotals)
+    );
+  }
+
+  const stateWise = sortNigraniStateWiseByStateName(
+    Array.from(stateMap.values()).map((acc) =>
+      mapNigraniStatusAccToRow(acc, {
+        stateName: acc.stateName,
+        stateId: acc.stateId,
+      })
+    )
+  );
 
   return {
-    overall,
+    stateOverall: reduceNigraniStatusOverall(stateWise),
     stateWise,
+  };
+};
+
+const aggregateNigraniCgoStatusCounts = (
+  projects = [],
+  projectUnitTotals = null
+) => {
+  const orgMap = new Map();
+  const unitTotals =
+    projectUnitTotals || buildNigraniProjectUnitTotals(projects);
+
+  for (const p of projects) {
+    const orgName = String(p.organization || "").trim() || "Unknown";
+    if (!orgMap.has(orgName)) {
+      orgMap.set(orgName, createEmptyNigraniStatusAcc({ organization: orgName }));
+    }
+
+    accumulateNigraniStatusRow(
+      orgMap.get(orgName),
+      p,
+      getNigraniFinancialScale(p, unitTotals)
+    );
+  }
+
+  const cgoWise = sortNigraniCgoWiseByOrganization(
+    Array.from(orgMap.values()).map((acc) =>
+      mapNigraniStatusAccToRow(acc, { organization: acc.organization })
+    )
+  );
+
+  return {
+    cgoOverall: reduceNigraniStatusOverall(cgoWise),
+    cgoWise,
+  };
+};
+
+const getNigraniLegacyStatewiseStatusCounts = async (filters = {}) => {
+  const projects = await getNigraniBaseStatsData(filters, {
+    groupByOrganization: true,
+  });
+  // Totals across all org rows so mixed State/CGO projects prorate financials once.
+  const projectUnitTotals = buildNigraniProjectUnitTotals(projects);
+
+  const allStates = await db.states.findAll({
+    attributes: ["Id", "name", "stateCode"],
+    raw: true,
+  });
+
+  // Explicit organization filter: keep prior single-list behaviour (no cgoWise split).
+  if (hasFilterValue(filters.organization)) {
+    const stateResult = aggregateNigraniStatewiseStatusCounts(
+      projects,
+      allStates,
+      projectUnitTotals
+    );
+    return {
+      overall: stateResult.stateOverall,
+      stateOverall: stateResult.stateOverall,
+      stateWise: stateResult.stateWise,
+      cgoOverall: reduceNigraniStatusOverall([]),
+      cgoWise: [],
+    };
+  }
+
+  const stateProjects = projects.filter((p) =>
+    isNigraniStateOrganization(p.organization)
+  );
+  const cgoProjects = projects.filter(
+    (p) => !isNigraniStateOrganization(p.organization)
+  );
+
+  const stateResult = aggregateNigraniStatewiseStatusCounts(
+    stateProjects,
+    allStates,
+    projectUnitTotals
+  );
+  const cgoResult = aggregateNigraniCgoStatusCounts(
+    cgoProjects,
+    projectUnitTotals
+  );
+
+  return {
+    overall: reduceNigraniStatusOverall([
+      stateResult.stateOverall,
+      cgoResult.cgoOverall,
+    ]),
+    stateOverall: stateResult.stateOverall,
+    cgoOverall: cgoResult.cgoOverall,
+    stateWise: stateResult.stateWise,
+    cgoWise: cgoResult.cgoWise,
   };
 };
 
@@ -1235,6 +1591,7 @@ const getNigraniLegacyDistrictwiseStatusCounts = async (filters = {}) => {
         completedProjects: 0,
         wipProjects: 0,
         notStartedProjects: 0,
+        newProjects: 0,
         overdueProjects: 0,
         totalGeoTaggedUnits: 0,
         totalNonGeoTaggedUnits: 0,
@@ -1253,6 +1610,7 @@ const getNigraniLegacyDistrictwiseStatusCounts = async (filters = {}) => {
     const completedNigUnits = parseInt(p.completedNigraniUnits || 0, 10);
     const wipNigUnits = parseInt(p.wipNigraniUnits || 0, 10);
     const notStartedNigUnits = parseInt(p.notStartedNigraniUnits || 0, 10);
+    const newNigUnits = parseInt(p.newNigraniUnits || 0, 10);
     const geotagged = parseInt(p.geotaggedUnits || 0, 10);
     const nonGeotagged = parseInt(p.nonGeotaggedUnits || 0, 10);
 
@@ -1261,6 +1619,7 @@ const getNigraniLegacyDistrictwiseStatusCounts = async (filters = {}) => {
     acc.completedProjects += completedNigUnits;
     acc.wipProjects += wipNigUnits;
     acc.notStartedProjects += notStartedNigUnits;
+    acc.newProjects += newNigUnits;
     acc.totalGeoTaggedUnits += geotagged;
     acc.totalNonGeoTaggedUnits += nonGeotagged;
     acc.totalProjectCost += parseFloat(p.totalProjectCost || 0);
@@ -1287,6 +1646,7 @@ const getNigraniLegacyDistrictwiseStatusCounts = async (filters = {}) => {
       completedProjects: acc.completedProjects,
       wipProjects: acc.wipProjects,
       notStartedProjects: acc.notStartedProjects,
+      newProjects: acc.newProjects,
       overdueProjects: 0,
       totalGeoTaggedUnits: acc.totalGeoTaggedUnits,
       totalNonGeoTaggedUnits: acc.totalNonGeoTaggedUnits,
@@ -1322,6 +1682,7 @@ const getNigraniLegacyDistrictwiseStatusCounts = async (filters = {}) => {
       acc.completedProjects += d.completedProjects;
       acc.wipProjects += d.wipProjects;
       acc.notStartedProjects += d.notStartedProjects;
+      acc.newProjects += d.newProjects || 0;
       acc.totalGeoTaggedUnits += d.totalGeoTaggedUnits;
       acc.totalNonGeoTaggedUnits += d.totalNonGeoTaggedUnits;
       acc.totalProjectCost = Number((acc.totalProjectCost + d.totalProjectCost).toFixed(2));
@@ -1339,7 +1700,7 @@ const getNigraniLegacyDistrictwiseStatusCounts = async (filters = {}) => {
       return acc;
     },
     {
-      totalProjects: 0, completedProjects: 0, wipProjects: 0, notStartedProjects: 0, overdueProjects: 0,
+      totalProjects: 0, completedProjects: 0, wipProjects: 0, notStartedProjects: 0, newProjects: 0, overdueProjects: 0,
       totalGeoTaggedUnits: 0, totalNonGeoTaggedUnits: 0, totalProjectCost: 0,
       centralShareBill: 0, stateShareBill: 0, totalBilledAmount: 0,
       totalProjectCostForUnits: 0, totalInfraProjectCostSumForUnits: 0, totalNonInfraProjectCostSumForUnits: 0,
@@ -1471,6 +1832,7 @@ const getNigraniLegacyYearwiseStatusCounts = async (filters = {}) => {
         completedProjects: 0,
         wipProjects: 0,
         notStartedProjects: 0,
+        newProjects: 0,
       });
     }
 
@@ -1478,6 +1840,7 @@ const getNigraniLegacyYearwiseStatusCounts = async (filters = {}) => {
     const completedNigUnits = parseInt(p.completedNigraniUnits || 0, 10);
     const wipNigUnits = parseInt(p.wipNigraniUnits || 0, 10);
     const notStartedNigUnits = parseInt(p.notStartedNigraniUnits || 0, 10);
+    const newNigUnits = parseInt(p.newNigraniUnits || 0, 10);
     const geotagged = parseInt(p.geotaggedUnits || 0, 10);
     const nonGeotagged = parseInt(p.nonGeotaggedUnits || 0, 10);
     const dropped = parseInt(p.droppedUnits || 0, 10);
@@ -1490,6 +1853,7 @@ const getNigraniLegacyYearwiseStatusCounts = async (filters = {}) => {
     acc.completedProjects += completedNigUnits;
     acc.wipProjects += wipNigUnits;
     acc.notStartedProjects += notStartedNigUnits;
+    acc.newProjects += newNigUnits;
   }
 
   const yearWise = Array.from(yearMap.values()).map((acc) => {
@@ -1500,6 +1864,7 @@ const getNigraniLegacyYearwiseStatusCounts = async (filters = {}) => {
       completedProjects: acc.completedProjects,
       wipProjects: acc.wipProjects,
       notStartedProjects: acc.notStartedProjects,
+      newProjects: acc.newProjects,
       overdueProjects: 0,
       totalGeoTaggedUnits: acc.totalGeoTaggedUnits,
       totalNonGeoTaggedUnits: acc.totalNonGeoTaggedUnits,
@@ -1519,13 +1884,14 @@ const getNigraniLegacyYearwiseStatusCounts = async (filters = {}) => {
       acc.completedProjects += y.completedProjects;
       acc.wipProjects += y.wipProjects;
       acc.notStartedProjects += y.notStartedProjects;
+      acc.newProjects += y.newProjects || 0;
       acc.totalGeoTaggedUnits += y.totalGeoTaggedUnits;
       acc.totalNonGeoTaggedUnits += y.totalNonGeoTaggedUnits;
       return acc;
     },
     {
       totalProjects: 0, totalDroppedUnits: 0, completedProjects: 0, wipProjects: 0,
-      notStartedProjects: 0, overdueProjects: 0,
+      notStartedProjects: 0, newProjects: 0, overdueProjects: 0,
       totalGeoTaggedUnits: 0, totalNonGeoTaggedUnits: 0,
     }
   );
@@ -1558,43 +1924,67 @@ const getPmjvkLegacyDistrictwiseGeotaggedBreakdown = async (filters = {}) => {
 };
 
 const getNigraniLegacyStatewiseGeotaggedBreakdown = async (filters = {}) => {
-  const [rawProjects, geoCounts] = await Promise.all([
-    getNigraniBaseStatsData(filters),
-    getNigraniGeoCounts(filters),
-  ]);
+  // Group by unit organization so State vs CGO units on the same project don't mix.
+  const projects = await getNigraniBaseStatsData(filters, {
+    groupByOrganization: true,
+  });
+  const allStates = await db.states.findAll({
+    attributes: ["Id", "name", "stateCode"],
+    raw: true,
+  });
 
-  // Same state-total scope as the rest of the PMJVK dashboard: a specific state's total
-  // excludes Central Government Organization (CGO) projects (centrally administered, not
-  // state-executed), but the India-wide (unfiltered) total still includes them — they're
-  // part of the national program, just not attributable to any one state's own total.
-  const excludeCgoProjects = hasFilterValue(filters.stateId) && !hasFilterValue(filters.organization);
-  const projects = excludeCgoProjects
-    ? rawProjects.filter((p) => !p.organization || ["state", "State", "STATE"].includes(String(p.organization).trim()))
-    : rawProjects;
+  // Explicit organization filter: keep prior single-list behaviour (no cgoWise split).
+  if (hasFilterValue(filters.organization)) {
+    const stateResult = await aggregateNigraniGeotaggedBreakdown(
+      projects,
+      allStates,
+      false
+    );
+    const emptyCgoOverall = buildGeotaggedBreakdownOverall(
+      0,
+      0,
+      0,
+      createEmptyNigraniUnitStatusCounts()
+    );
+    return {
+      overall: stateResult.overall,
+      stateOverall: stateResult.overall,
+      stateWise: stateResult.stateWise,
+      cgoOverall: emptyCgoOverall,
+      cgoWise: [],
+    };
+  }
 
-  const allStates = await db.states.findAll({ attributes: ["Id", "name", "stateCode"], raw: true });
-  const result = await aggregateNigraniGeotaggedBreakdown(projects, allStates, false, geoCounts.byStateId, geoCounts.overall);
-  result.overall = applyNigraniSourceMetaToOverall(result.overall, filters);
-  return result;
+  const stateProjects = projects.filter((p) =>
+    isNigraniStateOrganization(p.organization)
+  );
+  const cgoProjects = projects.filter(
+    (p) => !isNigraniStateOrganization(p.organization)
+  );
+
+  const stateResult = await aggregateNigraniGeotaggedBreakdown(
+    stateProjects,
+    allStates,
+    false
+  );
+  const cgoResult = aggregateNigraniCgoGeotaggedBreakdown(cgoProjects);
+
+  return {
+    overall: mergeGeotaggedBreakdownOveralls(
+      stateResult.overall,
+      cgoResult.overall
+    ),
+    stateOverall: stateResult.overall,
+    cgoOverall: cgoResult.overall,
+    stateWise: stateResult.stateWise,
+    cgoWise: cgoResult.cgoWise,
+  };
 };
 
 const getNigraniLegacyDistrictwiseGeotaggedBreakdown = async (filters = {}) => {
-  const [rawProjects, geoCounts] = await Promise.all([
-    getNigraniBaseStatsData(filters),
-    getNigraniGeoCounts(filters),
-  ]);
-
-  // Same reasoning as getPmjvkLegacyDistrictwiseGeotaggedBreakdown: a district is always
-  // scoped to one state, so exclude CGO projects unless a specific organization was requested.
-  const excludeCgoProjects = !hasFilterValue(filters.organization);
-  const projects = excludeCgoProjects
-    ? rawProjects.filter((p) => !p.organization || ["state", "State", "STATE"].includes(String(p.organization).trim()))
-    : rawProjects;
-
+  const projects = await getNigraniBaseStatsData(filters);
   const allDistricts = await db.districts.findAll({ attributes: ["Id", "name"], raw: true });
-  const result = await aggregateNigraniGeotaggedBreakdown(projects, allDistricts, true, geoCounts.byDistrictId, geoCounts.overall);
-  result.overall = applyNigraniSourceMetaToOverall(result.overall, filters);
-  return result;
+  return aggregateNigraniGeotaggedBreakdown(projects, allDistricts, true);
 };
 
 const getPmjvkLegacyYearwiseUcStatus = async (filters = {}) => {
@@ -1817,6 +2207,7 @@ const getNigraniLegacyYearwiseUcStatus = async (filters = {}) => {
         completed: 0,
         wip: 0,
         notStarted: 0,
+        new: 0,
         tbd: 0,
         totalProjectCost: 0,
         centralShareBill: 0,
@@ -1833,8 +2224,7 @@ const getNigraniLegacyYearwiseUcStatus = async (filters = {}) => {
     const completedNigUnits = parseInt(p.completedNigraniUnits || 0, 10);
     const wipNigUnits = parseInt(p.wipNigraniUnits || 0, 10);
     const notStartedNigUnits = parseInt(p.notStartedNigraniUnits || 0, 10);
-    const geotagged = parseInt(p.geotaggedUnits || 0, 10);
-    const nonGeotagged = parseInt(p.nonGeotaggedUnits || 0, 10);
+    const newNigUnits = parseInt(p.newNigraniUnits || 0, 10);
     const dropped = parseInt(p.droppedUnits || 0, 10);
 
     const acc = yearMap.get(yearVal);
@@ -1844,6 +2234,7 @@ const getNigraniLegacyYearwiseUcStatus = async (filters = {}) => {
     acc.completed += completedNigUnits;
     acc.wip += wipNigUnits;
     acc.notStarted += notStartedNigUnits;
+    acc.new += newNigUnits;
     acc.tbd += 0;
     acc.totalProjectCost += parseFloat(p.totalProjectCost || 0);
     acc.centralShareBill += parseFloat(p.centralShareBill || 0);
@@ -1883,6 +2274,7 @@ const getNigraniLegacyYearwiseUcStatus = async (filters = {}) => {
       completed: acc.completed,
       wip: acc.wip,
       notStarted: acc.notStarted,
+      new: acc.new,
       tbd: acc.tbd,
       totalProjectCost: Number(acc.totalProjectCost || 0),
       centralShareBill: Number(acc.centralShareBill || 0),
@@ -1915,6 +2307,7 @@ const getNigraniLegacyYearwiseUcStatus = async (filters = {}) => {
       acc.completed += row.completed;
       acc.wip += row.wip;
       acc.notStarted += row.notStarted;
+      acc.new += row.new || 0;
       acc.tbd += row.tbd;
       acc.totalProjectCost = Number((acc.totalProjectCost + row.totalProjectCost).toFixed(2));
       acc.centralShareBill = Number((acc.centralShareBill + row.centralShareBill).toFixed(2));
@@ -1928,7 +2321,7 @@ const getNigraniLegacyYearwiseUcStatus = async (filters = {}) => {
     },
     {
       sanctioned: 0, dropped: 0, net: 0, completed: 0, wip: 0,
-      notStarted: 0, tbd: 0, totalProjectCost: 0,
+      notStarted: 0, new: 0, tbd: 0, totalProjectCost: 0,
       centralShareBill: 0, stateShareBill: 0, totalBilledAmount: 0,
       totalCentralSupport: 0, totalStateSupport: 0,
       totalCentralUcReceived: 0, totalStateUcReceived: 0,
@@ -1967,6 +2360,17 @@ const resolveUnitMapStatus = (unit) => {
   return "Not Started";
 };
 
+/** Nigrani map/list status from dedicated legacy column (not shared noOfUnits*). */
+const resolveNigraniUnitMapStatus = (unit) => {
+  if (Number(unit.droppedUnit || 0) > 0) return "Dropped";
+  const status = String(unit.nigraniCurrentStatus || "").trim().toLowerCase();
+  if (status === "completed") return "Completed";
+  if (status === "wip") return "WIP";
+  if (status === "new") return "New";
+  if (status === "notstarted") return "Not Started";
+  return "Not Started";
+};
+
 const buildUnitStatusWhere = (statusFilter) => {
   if (!statusFilter || statusFilter === "All") return null;
   const completedExpr = `(COALESCE("projectUnitDetails"."noOfUnitsCompleted", 0) + COALESCE("projectUnitDetails"."noOfUnitsCompletedNotFunctional", 0) + COALESCE("projectUnitDetails"."noOfUnitsFunctional", 0))`;
@@ -1982,6 +2386,35 @@ const buildUnitStatusWhere = (statusFilter) => {
     return db.sequelize.literal(`${notDropped} AND ${completedExpr} = 0 AND ${wipExpr} = 0`);
   }
   // Overdue has no unit-level mapping in this dashboard
+  if (statusFilter === "Overdue") {
+    return db.sequelize.literal("1 = 0");
+  }
+  return null;
+};
+
+const buildNigraniUnitStatusWhere = (statusFilter) => {
+  if (!statusFilter || statusFilter === "All") return null;
+  const notDropped = `COALESCE("projectUnitDetails"."droppedUnit", 0) = 0`;
+  if (statusFilter === "Completed") {
+    return db.sequelize.literal(
+      `${notDropped} AND "projectUnitDetails"."nigraniCurrentStatus" = 'completed'`
+    );
+  }
+  if (statusFilter === "WIP") {
+    return db.sequelize.literal(
+      `${notDropped} AND "projectUnitDetails"."nigraniCurrentStatus" = 'wip'`
+    );
+  }
+  if (statusFilter === "Not Started") {
+    return db.sequelize.literal(
+      `${notDropped} AND "projectUnitDetails"."nigraniCurrentStatus" = 'notStarted'`
+    );
+  }
+  if (statusFilter === "New") {
+    return db.sequelize.literal(
+      `${notDropped} AND "projectUnitDetails"."nigraniCurrentStatus" = 'new'`
+    );
+  }
   if (statusFilter === "Overdue") {
     return db.sequelize.literal("1 = 0");
   }
@@ -2168,16 +2601,16 @@ const getNigraniLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
     if (filters.status && filters.status !== 'All') {
       const completedNigrani = parseFloat(p.completedNigraniUnits || 0);
       const wipNigrani = parseFloat(p.wipNigraniUnits || 0);
+      const notStartedNigrani = parseFloat(p.notStartedNigraniUnits || 0);
+      const newNigrani = parseFloat(p.newNigraniUnits || 0);
       if (filters.status === 'Completed') {
-        // Any completed unit in the project (unit-level filter applied below)
-        matchesFilter = physicalStatus === 'Complete' || completedNigrani > 0;
+        matchesFilter = completedNigrani > 0;
       } else if (filters.status === 'WIP') {
-        matchesFilter = physicalStatus === 'Not Complete' && wipNigrani > 0;
+        matchesFilter = wipNigrani > 0;
       } else if (filters.status === 'Not Started') {
-        matchesFilter =
-          physicalStatus === 'Not Complete' &&
-          completedNigrani === 0 &&
-          wipNigrani === 0;
+        matchesFilter = notStartedNigrani > 0;
+      } else if (filters.status === 'New') {
+        matchesFilter = newNigrani > 0;
       } else if (filters.status === 'Overdue') {
         matchesFilter = false;
       } else {
@@ -2200,6 +2633,7 @@ const getNigraniLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
 
   const unitWhereConditions = [
     { isDeleted: 0 },
+    nigraniSourcedUnitWhere(),
     { projectId: { [db.Sequelize.Op.in]: matchingProjectIds } },
     db.sequelize.literal(`COALESCE("projectUnitDetails"."droppedUnit", 0) = 0`),
   ];
@@ -2207,25 +2641,7 @@ const getNigraniLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
   if (filters.isGeotagged === "true") {
     unitWhereConditions.push(nigraniGeotaggedUnitWhere());
   } else if (filters.isGeotagged === "false") {
-    unitWhereConditions.push({
-      [db.Sequelize.Op.or]: [
-        { lat: { [db.Sequelize.Op.is]: null } },
-        { lng: { [db.Sequelize.Op.is]: null } },
-        db.sequelize.literal(`
-          NOT (
-            COALESCE("projectUnitDetails"."isNigrani", 0) = 1
-            OR COALESCE("projectUnitDetails"."isGeotagged", 0) = 1
-            OR EXISTS (
-              SELECT 1
-              FROM attachments a
-              WHERE a."entityId" = "projectUnitDetails"."Id"
-                AND a."entityType" = 'PROJECT_UNIT_IMAGE'
-                AND a."attachmentType" = 'image'
-            )
-          )
-        `),
-      ],
-    });
+    unitWhereConditions.push({ isNigrani: 1, isGeotagged: 0 });
   }
 
   if (filters.isFieldOfficerAssigned === "true") {
@@ -2244,7 +2660,7 @@ const getNigraniLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
     });
   }
 
-  const unitStatusWhere = buildUnitStatusWhere(filters.status);
+  const unitStatusWhere = buildNigraniUnitStatusWhere(filters.status);
   if (unitStatusWhere) unitWhereConditions.push(unitStatusWhere);
 
   const { count, rows } = await db.projectUnitDetails.findAndCountAll({
@@ -2272,7 +2688,7 @@ const getNigraniLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
 
   const mappedList = rows.map((row) => {
     const p = projectMap[row.projectId] || {};
-    const status = resolveUnitMapStatus(row);
+    const status = resolveNigraniUnitMapStatus(row);
     return {
       Id: row.Id,
       unitId: row.unitCode || row.unitId || null,
@@ -2286,17 +2702,7 @@ const getNigraniLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
       unitBlockName: row.block?.name ?? null,
       unitDistrictName: row.district?.name ?? null,
       unitStateName: row.state?.name ?? null,
-      isGeoTagged: Boolean(
-        row.lat != null &&
-        row.lng != null &&
-        (row.isNigrani === 1 ||
-          row.isGeotagged === 1 ||
-          (row.attachments || []).some(
-            (att) =>
-              att.entityType === "PROJECT_UNIT_IMAGE" &&
-              att.attachmentType === "image"
-          ))
-      ),
+      isGeoTagged: Number(row.isGeotagged) === 1,
       departmentName: row.departmentName || row.organization || row.nameOfTheExecutingDepartment || null,
       address: row.address || row.completeAddress || null,
       projectDurationMonths: row.projectDurationMonths != null ? Number(row.projectDurationMonths) : null,

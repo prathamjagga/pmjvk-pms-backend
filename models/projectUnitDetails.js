@@ -82,6 +82,11 @@ module.exports = (sequelize, DataTypes) => {
         allowNull: false,
         defaultValue: 0,
       },
+      /** Legacy Nigrani CSV/API Current Status: completed | wip | notStarted | new */
+      nigraniCurrentStatus: {
+        type: DataTypes.STRING(32),
+        allowNull: true,
+      },
       isEligibleForGeotagging: {
         type: DataTypes.INTEGER,
         allowNull: false,

@@ -1,7 +1,7 @@
 "use strict";
 
 const db = require("../../models");
-const { buildPmjvkOrmFilters, getApprovedRefStatusInclude, buildNigraniGeotaggedUnitSql, buildNigraniNonGeotaggedUnitSql, buildUnitDetailsInclude, buildPmjvkProjectExclusionHaving, buildNigraniProjectExclusionHaving } = require("./filterUtils");
+const { buildPmjvkOrmFilters, getApprovedRefStatusInclude, buildNigraniGeotaggedUnitSql, buildNigraniNonGeotaggedUnitSql, buildUnitDetailsInclude, buildNigraniUnitDetailsInclude, buildPmjvkProjectExclusionHaving } = require("./filterUtils");
 
 const toInt = (value) => Math.round(Number(value) || 0);
 
@@ -180,16 +180,25 @@ const getPmjvkBaseStatsData = async (filters = {}, options = {}) => {
   return pending;
 };
 
-const getNigraniBaseStatsData = async (filters = {}) => {
+const getNigraniBaseStatsData = async (filters = {}, options = {}) => {
   const projectWhere = await buildPmjvkOrmFilters(filters);
   const activeUnit = '("unitDetails"."isDeleted" IS NULL OR "unitDetails"."isDeleted" = \'0\')';
   const geotaggedUnit = buildNigraniGeotaggedUnitSql(activeUnit);
   const nonGeotaggedUnit = buildNigraniNonGeotaggedUnitSql(activeUnit);
-  const nigraniCompletedUnit = '(COALESCE("unitDetails"."noOfUnitsCompleted", 0) + COALESCE("unitDetails"."noOfUnitsCompletedNotFunctional", 0) + COALESCE("unitDetails"."noOfUnitsFunctional", 0)) > 0';
+  // Legacy CSV Current Status lives in nigraniCurrentStatus (not shared noOfUnits* flags).
+  // Values: completed | wip | notStarted | new  ("New" is kept separate from Not Started).
+  const nigraniCompletedUnit = `"unitDetails"."nigraniCurrentStatus" = 'completed'`;
+  const nigraniWipUnit = `"unitDetails"."nigraniCurrentStatus" = 'wip'`;
+  const nigraniNotStartedUnit = `"unitDetails"."nigraniCurrentStatus" = 'notStarted'`;
+  const nigraniNewUnit = `"unitDetails"."nigraniCurrentStatus" = 'new'`;
+  // When true, each project×organization pair is a row so State vs CGO units split correctly.
+  const groupByOrganization = options.groupByOrganization === true;
 
   return db.sequelize.transaction(async (transaction) => {
     await db.sequelize.query("SET LOCAL work_mem = '128MB'", { transaction });
 
+    // isNigrani=true dashboards: only units with isNigrani = 1. No project-type / cost
+    // eligibility HAVING, and no APPROVED-status gate — the flag is the sole universe.
     const projects = await db.projects.findAll({
       attributes: [
         "Id",
@@ -222,7 +231,9 @@ const getNigraniBaseStatsData = async (filters = {}) => {
         [db.Sequelize.col("sector.name"), "sectorName"],
         [db.Sequelize.col("approvalFinancialYear.startYear"), "approvalFyStartYear"],
         [db.Sequelize.col("approvalFinancialYear.value"), "approvalFyValue"],
-        [db.Sequelize.fn("MAX", db.Sequelize.col("unitDetails.organization")), "organization"],
+        groupByOrganization
+          ? [db.Sequelize.col("unitDetails.organization"), "organization"]
+          : [db.Sequelize.fn("MAX", db.Sequelize.col("unitDetails.organization")), "organization"],
         [db.Sequelize.fn("SUM", db.Sequelize.literal(
           `CASE WHEN ${geotaggedUnit} THEN 1 ELSE 0 END`
         )), "geotaggedUnits"],
@@ -235,14 +246,17 @@ const getNigraniBaseStatsData = async (filters = {}) => {
           'CASE WHEN ("unitDetails"."isDeleted" IS NULL OR "unitDetails"."isDeleted" = \'0\') THEN COALESCE("unitDetails"."droppedUnit", 0) ELSE 0 END'
         )), "droppedUnits"],
         [db.Sequelize.fn("SUM", db.Sequelize.literal(`CASE WHEN ${nigraniCompletedUnit} THEN 1 ELSE 0 END`)), "completedNigraniUnits"],
-        [db.Sequelize.fn("SUM", db.Sequelize.literal('CASE WHEN COALESCE("unitDetails"."noOfUnitsWorkInProgress", 0) > 0 THEN 1 ELSE 0 END')), "wipNigraniUnits"],
-        [db.Sequelize.fn("SUM", db.Sequelize.literal('CASE WHEN COALESCE("unitDetails"."noOfUnitsNotStarted", 0) > 0 THEN 1 ELSE 0 END')), "notStartedNigraniUnits"],
+        [db.Sequelize.fn("SUM", db.Sequelize.literal(`CASE WHEN ${nigraniWipUnit} THEN 1 ELSE 0 END`)), "wipNigraniUnits"],
+        [db.Sequelize.fn("SUM", db.Sequelize.literal(`CASE WHEN ${nigraniNotStartedUnit} THEN 1 ELSE 0 END`)), "notStartedNigraniUnits"],
+        [db.Sequelize.fn("SUM", db.Sequelize.literal(`CASE WHEN ${nigraniNewUnit} THEN 1 ELSE 0 END`)), "newNigraniUnits"],
         [db.Sequelize.fn("SUM", db.Sequelize.literal(`CASE WHEN ${geotaggedUnit} AND ${nigraniCompletedUnit} THEN 1 ELSE 0 END`)), "completedGeotaggedNigraniUnits"],
-        [db.Sequelize.fn("SUM", db.Sequelize.literal(`CASE WHEN ${geotaggedUnit} AND COALESCE("unitDetails"."noOfUnitsWorkInProgress", 0) > 0 THEN 1 ELSE 0 END`)), "wipGeotaggedNigraniUnits"],
-        [db.Sequelize.fn("SUM", db.Sequelize.literal(`CASE WHEN ${geotaggedUnit} AND COALESCE("unitDetails"."noOfUnitsNotStarted", 0) > 0 THEN 1 ELSE 0 END`)), "notStartedGeotaggedNigraniUnits"],
+        [db.Sequelize.fn("SUM", db.Sequelize.literal(`CASE WHEN ${geotaggedUnit} AND ${nigraniWipUnit} THEN 1 ELSE 0 END`)), "wipGeotaggedNigraniUnits"],
+        [db.Sequelize.fn("SUM", db.Sequelize.literal(`CASE WHEN ${geotaggedUnit} AND ${nigraniNotStartedUnit} THEN 1 ELSE 0 END`)), "notStartedGeotaggedNigraniUnits"],
+        [db.Sequelize.fn("SUM", db.Sequelize.literal(`CASE WHEN ${geotaggedUnit} AND ${nigraniNewUnit} THEN 1 ELSE 0 END`)), "newGeotaggedNigraniUnits"],
         [db.Sequelize.fn("SUM", db.Sequelize.literal(`CASE WHEN ${nonGeotaggedUnit} AND ${nigraniCompletedUnit} THEN 1 ELSE 0 END`)), "completedNonGeotaggedNigraniUnits"],
-        [db.Sequelize.fn("SUM", db.Sequelize.literal(`CASE WHEN ${nonGeotaggedUnit} AND COALESCE("unitDetails"."noOfUnitsWorkInProgress", 0) > 0 THEN 1 ELSE 0 END`)), "wipNonGeotaggedNigraniUnits"],
-        [db.Sequelize.fn("SUM", db.Sequelize.literal(`CASE WHEN ${nonGeotaggedUnit} AND COALESCE("unitDetails"."noOfUnitsNotStarted", 0) > 0 THEN 1 ELSE 0 END`)), "notStartedNonGeotaggedNigraniUnits"],
+        [db.Sequelize.fn("SUM", db.Sequelize.literal(`CASE WHEN ${nonGeotaggedUnit} AND ${nigraniWipUnit} THEN 1 ELSE 0 END`)), "wipNonGeotaggedNigraniUnits"],
+        [db.Sequelize.fn("SUM", db.Sequelize.literal(`CASE WHEN ${nonGeotaggedUnit} AND ${nigraniNotStartedUnit} THEN 1 ELSE 0 END`)), "notStartedNonGeotaggedNigraniUnits"],
+        [db.Sequelize.fn("SUM", db.Sequelize.literal(`CASE WHEN ${nonGeotaggedUnit} AND ${nigraniNewUnit} THEN 1 ELSE 0 END`)), "newNonGeotaggedNigraniUnits"],
         [db.Sequelize.fn("COUNT", db.Sequelize.col("unitDetails.Id")), "totalNigraniUnits"],
         [db.Sequelize.fn("SUM", db.Sequelize.literal('COALESCE("unitDetails"."noOfUnitsCompleted", 0) + COALESCE("unitDetails"."noOfUnitsCompletedNotFunctional", 0) + COALESCE("unitDetails"."noOfUnitsFunctional", 0)')), "unitsCompleted"],
         [db.Sequelize.fn("SUM", db.Sequelize.literal(`
@@ -258,7 +272,6 @@ const getNigraniBaseStatsData = async (filters = {}) => {
       `)), "fieldOfficerAssigned"]
       ],
       include: [
-        getApprovedRefStatusInclude(),
         {
           model: db.projectFinancialDetails,
           as: "financialDetails",
@@ -283,18 +296,17 @@ const getNigraniBaseStatsData = async (filters = {}) => {
           attributes: [],
           required: false
         },
-        buildUnitDetailsInclude(filters),
+        buildNigraniUnitDetailsInclude(filters),
       ],
       where: projectWhere,
       group: [
         "projects.Id",
-        "refStatus.Id",
         "financialDetails.Id",
         "pqProjectType.Id",
         "sector.Id",
-        "approvalFinancialYear.Id"
+        "approvalFinancialYear.Id",
+        ...(groupByOrganization ? ["unitDetails.organization"] : []),
       ],
-      having: buildNigraniProjectExclusionHaving(filters),
       subQuery: false,
       raw: true,
       transaction,
@@ -305,9 +317,7 @@ const getNigraniBaseStatsData = async (filters = {}) => {
 };
 
 /**
- * Counts Nigrani-sourced geo-tagged units WITHOUT the dashboard project-eligibility
- * filter, so the "Geo-Tagged" number reflects every synced Nigrani unit (matches the
- * source Nigrani app), while totals/non-geo stay scoped to eligible projects.
+ * Counts geo-tagged isNigrani = 1 units via legacy isGeotagged flag (CSV source of truth).
  * Returns { overall, byStateId, byDistrictId }.
  */
 const getNigraniGeoCounts = async (filters = {}) => {
@@ -316,18 +326,8 @@ const getNigraniGeoCounts = async (filters = {}) => {
   const conditions = [
     `(p."isDeleted" IS NULL OR p."isDeleted" = '0')`,
     `(ud."isDeleted" IS NULL OR ud."isDeleted" = '0')`,
-    `COALESCE(ud."droppedUnit", 0) = 0`,
-    `ud.lat IS NOT NULL AND ud.lng IS NOT NULL`,
-    `(
-      COALESCE(ud."isNigrani", 0) = 1
-      OR COALESCE(ud."isGeotagged", 0) = 1
-      OR EXISTS (
-        SELECT 1 FROM attachments a
-        WHERE a."entityId" = ud."Id"
-          AND a."entityType" = 'PROJECT_UNIT_IMAGE'
-          AND a."attachmentType" = 'image'
-      )
-    )`,
+    `COALESCE(ud."isNigrani", 0) = 1`,
+    `COALESCE(ud."isGeotagged", 0) = 1`,
   ];
 
   const replacements = {};

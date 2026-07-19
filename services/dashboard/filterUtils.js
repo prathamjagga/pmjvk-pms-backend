@@ -92,51 +92,20 @@ const addLegacyYearFilter = (filters, isMsdp) => {
   return filters; // "all" — no year filter
 };
 
-/** SQL fragment: unit was geo-tagged via Nigrani app/API, not Bhuvan CSV import. */
-const NIGRANI_SOURCED_UNIT_SQL = `(
-  COALESCE("unitDetails"."isNigrani", 0) = 1
-  OR COALESCE("unitDetails"."isGeotagged", 0) = 1
-  OR EXISTS (
-    SELECT 1
-    FROM attachments a
-    WHERE a."entityId" = "unitDetails"."Id"
-      AND a."entityType" = 'PROJECT_UNIT_IMAGE'
-      AND a."attachmentType" = 'image'
-  )
-)`;
+/** SQL fragment: unit is flagged as a Nigrani unit (isNigrani = 1). */
+const NIGRANI_SOURCED_UNIT_SQL = `COALESCE("unitDetails"."isNigrani", 0) = 1`;
 
+/** Legacy CSV is source of truth: geotagged <=> isGeotagged = 1 (not lat/lng). */
 const buildNigraniGeotaggedUnitSql = (activeUnitSql) =>
-  `${activeUnitSql} AND "unitDetails".lat IS NOT NULL AND "unitDetails".lng IS NOT NULL AND ("unitDetails"."droppedUnit" IS NULL OR "unitDetails"."droppedUnit" = 0) AND ${NIGRANI_SOURCED_UNIT_SQL}`;
+  `${activeUnitSql} AND COALESCE("unitDetails"."isGeotagged", 0) = 1`;
 
 const buildNigraniNonGeotaggedUnitSql = (activeUnitSql) =>
-  `${activeUnitSql} AND ("unitDetails"."droppedUnit" IS NULL OR "unitDetails"."droppedUnit" = 0) AND NOT (
-    "unitDetails".lat IS NOT NULL
-    AND "unitDetails".lng IS NOT NULL
-    AND ${NIGRANI_SOURCED_UNIT_SQL}
-  )`;
+  `${activeUnitSql} AND COALESCE("unitDetails"."isGeotagged", 0) = 0`;
 
-const nigraniSourcedUnitWhere = () => ({
-  [db.Sequelize.Op.or]: [
-    { isNigrani: 1 },
-    { isGeotagged: 1 },
-    db.sequelize.literal(`
-      EXISTS (
-        SELECT 1
-        FROM attachments a
-        WHERE a."entityId" = "projectUnitDetails"."Id"
-          AND a."entityType" = 'PROJECT_UNIT_IMAGE'
-          AND a."attachmentType" = 'image'
-      )
-    `),
-  ],
-});
+const nigraniSourcedUnitWhere = () => ({ isNigrani: 1 });
 
 const nigraniGeotaggedUnitWhere = () => ({
-  [db.Sequelize.Op.and]: [
-    { lat: { [db.Sequelize.Op.not]: null } },
-    { lng: { [db.Sequelize.Op.not]: null } },
-    nigraniSourcedUnitWhere(),
-  ],
+  [db.Sequelize.Op.and]: [{ isNigrani: 1 }, { isGeotagged: 1 }],
 });
 
 const buildUnitDetailsInclude = (filters = {}) => {
@@ -158,6 +127,26 @@ const buildUnitDetailsInclude = (filters = {}) => {
       whereConditions.length === 1
         ? whereConditions[0]
         : { [db.Sequelize.Op.and]: whereConditions },
+  };
+};
+
+/** Unit join for isNigrani=true dashboards: only isNigrani = 1 units, no other eligibility rules. */
+const buildNigraniUnitDetailsInclude = (filters = {}) => {
+  const whereConditions = [
+    db.sequelize.literal(
+      `("unitDetails"."isDeleted" IS NULL OR "unitDetails"."isDeleted" = '0')`
+    ),
+    { isNigrani: 1 },
+  ];
+  if (hasFilterValue(filters.organization)) {
+    whereConditions.push({ organization: String(filters.organization).trim() });
+  }
+  return {
+    model: db.projectUnitDetails,
+    as: "unitDetails",
+    attributes: [],
+    required: true,
+    where: { [db.Sequelize.Op.and]: whereConditions },
   };
 };
 
@@ -204,41 +193,6 @@ const buildPmjvkProjectExclusionHaving = (filters = {}) => {
   `);
 };
 
-const buildNigraniProjectExclusionHaving = (filters = {}) => {
-  if (hasFilterValue(filters.organization)) {
-    return db.Sequelize.literal(`
-      (
-        "projects"."projectName" IS NOT NULL
-        AND TRIM("projects"."projectName") <> ''
-      )
-    `);
-  }
-
-  return db.Sequelize.literal(`
-    (
-      "projects"."projectName" IS NOT NULL
-      AND TRIM("projects"."projectName") <> ''
-      AND
-      (
-        (
-          EXISTS (SELECT 1 FROM "financialYears" fy WHERE fy."Id" = "projects"."yearApproval" AND fy."startYear" > 2017)
-          AND "pqProjectType"."name" <> 'Non Civil works- Bicycle/ furniture/ Equipment/ Training'
-        )
-        OR
-        (
-          EXISTS (SELECT 1 FROM "financialYears" fy WHERE fy."Id" = "projects"."yearApproval" AND fy."startYear" <= 2017)
-          AND "pqProjectType"."name" NOT IN (
-            'IAY', 'AWC', 'HandPump', 'Drinking Water', 'Sanitation Projects',
-            'Non Civil works- Bicycle/ furniture/ Equipment/ Training',
-            'SMART Classroom/ Computer Lab/ Teaching Aid in school'
-          )
-          AND MIN("unitDetails"."unitCost") > 20
-        )
-      )
-    )
-  `);
-};
-
 module.exports = {
   hasFilterValue,
   parseIsMsdp,
@@ -247,8 +201,8 @@ module.exports = {
   addLegacyYearFilter,
   getApprovedRefStatusInclude,
   buildUnitDetailsInclude,
+  buildNigraniUnitDetailsInclude,
   buildPmjvkProjectExclusionHaving,
-  buildNigraniProjectExclusionHaving,
   NIGRANI_SOURCED_UNIT_SQL,
   buildNigraniGeotaggedUnitSql,
   buildNigraniNonGeotaggedUnitSql,

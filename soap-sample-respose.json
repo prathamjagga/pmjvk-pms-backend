@@ -1,0 +1,41 @@
+{
+    "PACID": 1,
+    "CurrentProjectsID": 1,
+    "ProjectYear": "2019-20",
+    "ProjectName": "400 students(double seated) hostel for boys.",
+    "ProjectCost": 3276,
+    "Latitude": "10.923810005188",
+    "Longitude": "76.2419357299805",
+    "CurrentStatus": "Work in Progress",
+    "UnitID": "AMUED20200001/1",
+    "ProjectID": "AMUED20200001",
+    "ProjectType": "New Hostel",
+    "ProjectSubType": "Boys hostel for School",
+    "Sector": "Education",
+    "StateName": "KERALA",
+    "DistrictName": "MALAPPURAM",
+    "BlockName": "MALAPPURAM",
+    "CGOType": "Aligarh Muslim University",
+    "lstCDS_PPL": [
+      {
+        "EmployeeName": "Mr. Junaid Qasim",
+        "MobileNo": "9958785488",
+        "Designation": "Field Officer",
+        "strLogDateTime": "09-Jun-2026 12:59",
+        "UnitsCompleted": 10,
+        "TotalUnits": 100,
+        "Remarks": "",
+        "PPLImagePublicPath": "http://103.39.134.234/PMJVKNIGRANI//VUDA_VTL_Images/1736.jpg",
+        "lstImageFiles": [
+          {
+            "Latitude": 10.92381,
+            "Longitude": 76.2419357,
+            "SnapTimeStampStr": "09-Jun-2026 13:00:00",
+            "VtlSnapimage": "http://103.39.134.234/PMJVKNIGRANI//VUDA_VTL_Images/1734.jpg"
+          }
+        ],
+        "lstAudioFiles": [],
+        "lstVideoFiles": []
+      }
+    ]
+  }

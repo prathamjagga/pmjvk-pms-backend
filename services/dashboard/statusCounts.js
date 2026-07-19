@@ -742,6 +742,7 @@ const getNigraniLegacyDashboardSectorWise = async (filters = {}) => {
         totalStateSupport: 0,
         totalStateSupportForUnits: 0,
         totalCentralUcReceivedSum: 0,
+        unitStatusCounts: createEmptyNigraniUnitStatusCounts(),
       });
     }
 
@@ -775,9 +776,11 @@ const getNigraniLegacyDashboardSectorWise = async (filters = {}) => {
     acc.totalStateSupport += parseFloat(p.stateSupport || 0);
     acc.totalStateSupportForUnits += parseFloat(p.stateSupport || 0);
     acc.totalCentralUcReceivedSum += parseFloat(p.totalCentralUcReceived || 0);
+    addNigraniUnitStatusCounts(acc.unitStatusCounts, readNigraniUnitStatusCountsFromProject(p));
   }
 
   const allProjectsCount = Array.from(aggregatedMap.values()).reduce((sum, r) => sum + r.totalProjects, 0);
+  const overallStatusCounts = createEmptyNigraniUnitStatusCounts();
 
   const sectorWiseProgress = Array.from(aggregatedMap.values()).map((acc) => {
     const totalProjectsPercentage = allProjectsCount > 0 ? (acc.totalProjects / allProjectsCount) * 100 : 0;
@@ -807,14 +810,66 @@ const getNigraniLegacyDashboardSectorWise = async (filters = {}) => {
       totalCentralSupportForUnits: acc.totalCentralSupportForUnits,
       totalStateSupport: acc.totalStateSupport,
       totalStateSupportForUnits: acc.totalStateSupportForUnits,
+      statusCounts: buildNigraniStatusCountsPayload(acc.unitStatusCounts),
+      _unitStatusCounts: acc.unitStatusCounts,
     };
   });
+
+  // overall includes every unit (even Unknown sector); the list still hides Unknown rows.
+  const overall = sectorWiseProgress.reduce(
+    (acc, s) => {
+      acc.totalProjects += s.totalProjects;
+      acc.totalGeoTaggedUnits += s.totalGeoTaggedUnits;
+      acc.totalNonGeoTaggedUnits += s.totalNonGeoTaggedUnits;
+      acc.totalUnitsCompleted += s.totalUnitsCompleted;
+      acc.totalEffectiveUnits += s.totalEffectiveUnits;
+      acc.totalProjectCost += s.totalProjectCost;
+      acc.centralShareBill += s.centralShareBill;
+      acc.stateShareBill += s.stateShareBill;
+      acc.totalBilledAmount += s.totalBilledAmount;
+      acc.totalProjectCostForUnits += s.totalProjectCostForUnits;
+      acc.totalInfraProjectCostSumForUnits += s.totalInfraProjectCostSumForUnits;
+      acc.totalNonInfraProjectCostSumForUnits += s.totalNonInfraProjectCostSumForUnits;
+      acc.totalCentralSupport += s.totalCentralSupport;
+      acc.totalCentralSupportForUnits += s.totalCentralSupportForUnits;
+      acc.totalStateSupport += s.totalStateSupport;
+      acc.totalStateSupportForUnits += s.totalStateSupportForUnits;
+      acc.centralSupportSum += s.centralSupportSum;
+      addNigraniUnitStatusCounts(overallStatusCounts, s._unitStatusCounts);
+      return acc;
+    },
+    {
+      totalProjects: 0,
+      totalGeoTaggedUnits: 0,
+      totalNonGeoTaggedUnits: 0,
+      totalUnitsCompleted: 0,
+      totalEffectiveUnits: 0,
+      totalProjectCost: 0,
+      centralShareBill: 0,
+      stateShareBill: 0,
+      totalBilledAmount: 0,
+      totalProjectCostForUnits: 0,
+      totalInfraProjectCostSumForUnits: 0,
+      totalNonInfraProjectCostSumForUnits: 0,
+      totalCentralSupport: 0,
+      totalCentralSupportForUnits: 0,
+      totalStateSupport: 0,
+      totalStateSupportForUnits: 0,
+      centralSupportSum: 0,
+    }
+  );
+  overall.statusCounts = buildNigraniStatusCountsPayload(overallStatusCounts);
 
   const filteredProgress = sectorWiseProgress.filter(s => s.sectorId !== null);
   filteredProgress.sort((a, b) => b.totalProjectCost - a.totalProjectCost);
 
+  for (const row of sectorWiseProgress) {
+    delete row._unitStatusCounts;
+  }
+
   return {
     totalProjects: allProjectsCount,
+    overall,
     sectorWiseProgress: filteredProgress,
   };
 };
@@ -1833,6 +1888,7 @@ const getNigraniLegacyYearwiseStatusCounts = async (filters = {}) => {
         wipProjects: 0,
         notStartedProjects: 0,
         newProjects: 0,
+        unitStatusCounts: createEmptyNigraniUnitStatusCounts(),
       });
     }
 
@@ -1854,6 +1910,7 @@ const getNigraniLegacyYearwiseStatusCounts = async (filters = {}) => {
     acc.wipProjects += wipNigUnits;
     acc.notStartedProjects += notStartedNigUnits;
     acc.newProjects += newNigUnits;
+    addNigraniUnitStatusCounts(acc.unitStatusCounts, readNigraniUnitStatusCountsFromProject(p));
   }
 
   const yearWise = Array.from(yearMap.values()).map((acc) => {
@@ -1868,6 +1925,7 @@ const getNigraniLegacyYearwiseStatusCounts = async (filters = {}) => {
       overdueProjects: 0,
       totalGeoTaggedUnits: acc.totalGeoTaggedUnits,
       totalNonGeoTaggedUnits: acc.totalNonGeoTaggedUnits,
+      statusCounts: buildNigraniStatusCountsPayload(acc.unitStatusCounts),
     };
   });
 
@@ -1877,6 +1935,7 @@ const getNigraniLegacyYearwiseStatusCounts = async (filters = {}) => {
     return b.year.localeCompare(a.year);
   });
 
+  const overallStatusCounts = createEmptyNigraniUnitStatusCounts();
   const overall = yearWise.reduce(
     (acc, y) => {
       acc.totalProjects += y.totalProjects;
@@ -1887,6 +1946,10 @@ const getNigraniLegacyYearwiseStatusCounts = async (filters = {}) => {
       acc.newProjects += y.newProjects || 0;
       acc.totalGeoTaggedUnits += y.totalGeoTaggedUnits;
       acc.totalNonGeoTaggedUnits += y.totalNonGeoTaggedUnits;
+      addNigraniUnitStatusCounts(
+        overallStatusCounts,
+        readNigraniUnitStatusCountsFromPayload(y.statusCounts)
+      );
       return acc;
     },
     {
@@ -1895,6 +1958,7 @@ const getNigraniLegacyYearwiseStatusCounts = async (filters = {}) => {
       totalGeoTaggedUnits: 0, totalNonGeoTaggedUnits: 0,
     }
   );
+  overall.statusCounts = buildNigraniStatusCountsPayload(overallStatusCounts);
 
   return {
     overall,
@@ -2217,6 +2281,7 @@ const getNigraniLegacyYearwiseUcStatus = async (filters = {}) => {
         totalStateSupport: 0,
         totalCentralUcReceived: 0,
         totalStateUcReceived: 0,
+        unitStatusCounts: createEmptyNigraniUnitStatusCounts(),
       });
     }
 
@@ -2244,6 +2309,7 @@ const getNigraniLegacyYearwiseUcStatus = async (filters = {}) => {
     acc.totalStateSupport += parseFloat(p.stateSupport || 0);
     acc.totalCentralUcReceived += parseFloat(p.totalCentralUcReceived || 0);
     acc.totalStateUcReceived += parseFloat(p.totalStateUcReceived || 0);
+    addNigraniUnitStatusCounts(acc.unitStatusCounts, readNigraniUnitStatusCountsFromProject(p));
   }
 
   const yearWise = Array.from(yearMap.values()).map((acc) => {
@@ -2290,6 +2356,7 @@ const getNigraniLegacyYearwiseUcStatus = async (filters = {}) => {
       state_share_utilization_percentage,
       overall_uc_percentage,
       pendingUcCr,
+      statusCounts: buildNigraniStatusCountsPayload(acc.unitStatusCounts),
     };
   });
 
@@ -2299,6 +2366,7 @@ const getNigraniLegacyYearwiseUcStatus = async (filters = {}) => {
     return a.year.localeCompare(b.year);
   });
 
+  const overallStatusCounts = createEmptyNigraniUnitStatusCounts();
   const overall = yearWise.reduce(
     (acc, row) => {
       acc.sanctioned += row.sanctioned;
@@ -2317,6 +2385,10 @@ const getNigraniLegacyYearwiseUcStatus = async (filters = {}) => {
       acc.totalStateSupport = Number((acc.totalStateSupport + row.totalStateSupport).toFixed(2));
       acc.totalCentralUcReceived = Number((acc.totalCentralUcReceived + row.totalCentralUcReceived).toFixed(2));
       acc.totalStateUcReceived = Number((acc.totalStateUcReceived + row.totalStateUcReceived).toFixed(2));
+      addNigraniUnitStatusCounts(
+        overallStatusCounts,
+        readNigraniUnitStatusCountsFromPayload(row.statusCounts)
+      );
       return acc;
     },
     {
@@ -2340,6 +2412,7 @@ const getNigraniLegacyYearwiseUcStatus = async (filters = {}) => {
   overall.overall_uc_percentage = overall.totalCentralSupport > 0
     ? Number(((overall.totalCentralUcReceived / overall.totalCentralSupport) * 100).toFixed(2))
     : 0;
+  overall.statusCounts = buildNigraniStatusCountsPayload(overallStatusCounts);
 
   return {
     overall,

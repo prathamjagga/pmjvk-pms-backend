@@ -2,7 +2,7 @@
 
 const { Sequelize } = require("sequelize");
 const db = require("../../models");
-const { getPmjvkBaseStatsData, getNigraniBaseStatsData, getNigraniGeoCounts, getStatusAndScale, resolveYearApprovalIds, scaleWholeNumbersToSum, getLegacyTotalsForState } = require("./baseStats");
+const { getPmjvkBaseStatsData, getNigraniBaseStatsData, getNigraniGeoCounts, getStatusAndScale, resolveYearApprovalIds, scaleWholeNumbersToSum, getLegacyTotalsForState, getLegacyDropsIndiaWideTotal } = require("./baseStats");
 const { getApprovedRefStatusInclude, hasFilterValue } = require("./filterUtils");
 const { getNigraniDashboardMeta } = require("../nigraniGeotagSyncService");
 
@@ -611,6 +611,31 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
       // total — it sits alongside Completed+WIP+NotStarted (which already sum to the total),
       // not folded into that total, so it stays the raw live-system value, unscaled.
       finalTbd = tbd;
+    }
+  } else if (isUnfilteredGrandTotalView(filters)) {
+    // The India-wide grand total is still expected to match the legacy snapshot's implied
+    // nationwide drop count (state + central legacy tables combined), even though state and
+    // district views deliberately use each project's own raw unit-level dropped count instead
+    // (the legacy-implied total can misattribute drops to specific active projects — see
+    // loadPmjvkBaseStatsData). Net just the aggregate gap out of the India-wide total here,
+    // without touching how any individual state/district computes its own numbers.
+    const legacyDropsIndiaWide = await getLegacyDropsIndiaWideTotal();
+    const adjustment = Math.max(0, legacyDropsIndiaWide - totalDroppedUnits);
+
+    if (adjustment > 0) {
+      finalTotalUnits = Math.max(0, totalUnits - adjustment);
+      // Include tbd in the scaling too — totalUnits was originally defined as
+      // completed + wip + notStarted + tbd (see the remainder formula above), so all four
+      // must be scaled together to keep summing to the reduced total.
+      const [scaledCompleted, scaledWip, scaledNotStarted, scaledTbd] = scaleWholeNumbersToSum(
+        [completed, wip, notStarted, tbd],
+        finalTotalUnits
+      );
+
+      finalCompleted = scaledCompleted;
+      finalWip = scaledWip;
+      finalNotStarted = scaledNotStarted;
+      finalTbd = scaledTbd;
     }
   }
 

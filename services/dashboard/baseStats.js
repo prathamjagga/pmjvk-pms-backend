@@ -5,52 +5,6 @@ const { buildPmjvkOrmFilters, getApprovedRefStatusInclude, buildNigraniGeotagged
 
 const toInt = (value) => Math.round(Number(value) || 0);
 
-// Distribute legacy drop as whole units across projects (no fractional droppedUnits).
-const distributeLegacyDrop = (groupProjects, legacyDrop) => {
-  const targetDrop = toInt(legacyDrop);
-  const totalNUnits = groupProjects.reduce((sum, p) => sum + toInt(p.nUnits), 0);
-
-  if (totalNUnits <= 0 || targetDrop <= 0) {
-    for (const p of groupProjects) {
-      p.droppedUnits = 0;
-      p.droppedUnitsNumber = 0;
-    }
-    return;
-  }
-
-  const shares = groupProjects.map((p) => {
-    const nUnits = toInt(p.nUnits);
-    const exact = targetDrop * (nUnits / totalNUnits);
-    const floor = Math.floor(exact);
-    return { p, nUnits, floor, remainder: exact - floor };
-  });
-
-  let remaining = targetDrop - shares.reduce((sum, row) => sum + row.floor, 0);
-  shares.sort((a, b) => b.remainder - a.remainder || b.nUnits - a.nUnits);
-
-  for (let i = 0; i < shares.length && remaining > 0; i++) {
-    shares[i].floor += 1;
-    remaining -= 1;
-  }
-
-  if (remaining > 0) {
-    shares.sort((a, b) => (b.nUnits - b.floor) - (a.nUnits - a.floor));
-    for (let i = 0; i < shares.length && remaining > 0; i++) {
-      const room = shares[i].nUnits - shares[i].floor;
-      if (room <= 0) continue;
-      const take = Math.min(room, remaining);
-      shares[i].floor += take;
-      remaining -= take;
-    }
-  }
-
-  for (const { p, nUnits, floor } of shares) {
-    const dropped = Math.min(nUnits, floor);
-    p.droppedUnits = dropped;
-    p.droppedUnitsNumber = dropped;
-  }
-};
-
 /** Dedupe identical in-flight base-stats loads (dashboard fires many endpoints at once). */
 const pmjvkBaseStatsInflight = new Map();
 const PMJVK_BASE_STATS_INFLIGHT_TTL_MS = 15000;
@@ -183,64 +137,16 @@ const loadPmjvkBaseStatsData = async (filters = {}, options = {}) => {
     });
   });
 
+  // Trust each project's own unit-level dropped count (SUM of projectUnitDetails.droppedUnit)
+  // as ground truth, rather than redistributing a state/year-level legacy drop total across
+  // projects — that redistribution could mark a project "dropped" purely by proportional
+  // allocation even when its actual units are geotagged, functional, and not dropped at all.
   for (const p of projects) {
-    p.unitDroppedUnits = toInt(p.droppedUnits);
-    if (!includeFieldOfficer) p.fieldOfficerAssigned = 0;
-  }
-
-  const [legacyStates, legacyCentrals] = await Promise.all([
-    db.physicalProgressTill01052025.findAll({ raw: true }),
-    db.physicalProgressCentralTill01052025.findAll({ raw: true }),
-  ]);
-
-  const legacyStateDrop = {};
-  for (const row of legacyStates) {
-    const key = `${row.state_code}_${row.year_approval}`;
-    legacyStateDrop[key] = parseFloat(row.droped_unit || 0) + parseFloat(row.new_drop || 0);
-  }
-
-  const legacyCentralDrop = {};
-  for (const row of legacyCentrals) {
-    const key = `${row.organization ? row.organization.trim() : ""}_${row.year_approval}`;
-    legacyCentralDrop[key] = parseFloat(row.droped_unit || 0) + parseFloat(row.new_drop || 0);
-  }
-
-  const centralGroups = {};
-  const stateGroups = {};
-  const noLegacyDropProjects = [];
-
-  for (const p of projects) {
-    const isCentral = p.organization && !["state", "State", "STATE"].includes(p.organization.trim());
-    if (isCentral) {
-      const keyOY = `${p.organization.trim()}_${p.yearApproval}`;
-      if (legacyCentralDrop[keyOY] !== undefined) {
-        if (!centralGroups[keyOY]) centralGroups[keyOY] = [];
-        centralGroups[keyOY].push(p);
-      } else {
-        noLegacyDropProjects.push(p);
-      }
-      continue;
-    }
-
-    const keySY = `${p.stateId}_${p.yearApproval}`;
-    if (legacyStateDrop[keySY] !== undefined) {
-      if (!stateGroups[keySY]) stateGroups[keySY] = [];
-      stateGroups[keySY].push(p);
-    } else {
-      noLegacyDropProjects.push(p);
-    }
-  }
-
-  for (const [key, group] of Object.entries(centralGroups)) {
-    distributeLegacyDrop(group, legacyCentralDrop[key]);
-  }
-  for (const [key, group] of Object.entries(stateGroups)) {
-    distributeLegacyDrop(group, legacyStateDrop[key]);
-  }
-  for (const p of noLegacyDropProjects) {
     const dropped = Math.min(toInt(p.nUnits), toInt(p.droppedUnits));
     p.droppedUnits = dropped;
     p.droppedUnitsNumber = dropped;
+    p.unitDroppedUnits = dropped;
+    if (!includeFieldOfficer) p.fieldOfficerAssigned = 0;
   }
 
   for (const p of projects) {
@@ -651,6 +557,29 @@ const getLegacyTotalsForState = async (stateId, yearApprovalIds = null) => {
   };
 };
 
+/**
+ * Nationwide legacy-implied drop total (state + central legacy snapshot tables combined),
+ * with no state/district grouping — used only to reconcile the India-wide (unfiltered)
+ * dashboard total against the reference figure. State/district views intentionally do NOT
+ * use this — they trust each project's own raw unit-level dropped count instead, since the
+ * legacy-implied total can be wrong at the individual-project level (see loadPmjvkBaseStatsData).
+ */
+const getLegacyDropsIndiaWideTotal = async () => {
+  const [stateRows, centralRows] = await Promise.all([
+    db.sequelize.query(
+      `SELECT SUM(CAST(COALESCE(droped_unit, '0') AS INTEGER) + CAST(COALESCE(new_drop, '0') AS INTEGER)) AS "totalDrops"
+       FROM "physical_progress_till_01052025"`,
+      { type: db.Sequelize.QueryTypes.SELECT }
+    ),
+    db.sequelize.query(
+      `SELECT SUM(CAST(COALESCE(droped_unit, '0') AS INTEGER) + CAST(COALESCE(new_drop, '0') AS INTEGER)) AS "totalDrops"
+       FROM "physical_progress_central_till_01052025"`,
+      { type: db.Sequelize.QueryTypes.SELECT }
+    ),
+  ]);
+  return Number(stateRows[0]?.totalDrops || 0) + Number(centralRows[0]?.totalDrops || 0);
+};
+
 const getStatusAndScale = (p, statusFilter) => {
   const nUnits = parseFloat(p.nUnits || 0);
   const unitsCompleted = parseFloat(p.unitsCompleted || 0);
@@ -682,6 +611,10 @@ const getStatusAndScale = (p, statusFilter) => {
 
   let matchesFilter = true;
   let statusUnits = effectiveUnits;
+  // Financial figures (cost, central/state share, UC, etc.) reflect the gross sanctioned/
+  // committed amount for a project regardless of later drop status — money already
+  // allocated doesn't retroactively vanish when a unit is dropped. Only unit-count totals
+  // (statusUnits/effectiveUnits above) are net of drops.
   let scale = 1.0;
 
   if (statusFilter && statusFilter !== 'All') {
@@ -719,5 +652,6 @@ module.exports = {
   resolveYearApprovalIds,
   scaleWholeNumbersToSum,
   getLegacyTotalsByState,
-  getLegacyTotalsForState
+  getLegacyTotalsForState,
+  getLegacyDropsIndiaWideTotal
 };

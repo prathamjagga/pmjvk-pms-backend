@@ -703,7 +703,10 @@ const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
     if (physicalStatus === 'Complete') {
       acc.completedProjects += effectiveUnits;
     } else {
-      acc.completedProjects += completedUnits;
+      // completedUnits can be stale/inconsistent for a fully (or partially) dropped
+      // project — never let a project's own completed count exceed its own active
+      // (non-dropped) unit count, or completedProjects can end up exceeding totalProjects.
+      acc.completedProjects += Math.min(completedUnits, Math.max(0, effectiveUnits));
     }
     acc.wipProjects += wipUnits;
     acc.notStartedProjects += notStartedUnits;
@@ -1042,7 +1045,16 @@ const getPmjvkLegacyDistrictwiseStatusCounts = async (filters = {}) => {
 
   const districtMap = new Map();
 
+  // A district is always scoped to one state, so like the statewise breakdown, its total
+  // should exclude Central Government Organization (CGO) projects (centrally administered,
+  // not state/district-executed) — unless a specific organization was explicitly requested.
+  const excludeCgoProjects = !hasFilterValue(filters.organization);
+
   for (const p of projects) {
+    if (excludeCgoProjects && p.organization && !["state", "State", "STATE"].includes(String(p.organization).trim())) {
+      continue;
+    }
+
     const { matchesFilter, scale } = getStatusAndScale(p, filters.status);
     if (!matchesFilter) continue;
 
@@ -1090,7 +1102,10 @@ const getPmjvkLegacyDistrictwiseStatusCounts = async (filters = {}) => {
     if (physicalStatus === 'Complete') {
       acc.completedProjects += effectiveUnits;
     } else {
-      acc.completedProjects += completedUnits;
+      // completedUnits can be stale/inconsistent for a fully (or partially) dropped
+      // project — never let a project's own completed count exceed its own active
+      // (non-dropped) unit count, or completedProjects can end up exceeding totalProjects.
+      acc.completedProjects += Math.min(completedUnits, Math.max(0, effectiveUnits));
     }
     acc.wipProjects += wipUnits;
     acc.notStartedProjects += notStartedUnits;
@@ -1381,15 +1396,15 @@ const getPmjvkLegacyYearwiseStatusCounts = async (filters = {}) => {
     const wipUnits = parseFloat(p.wipUnits || 0);
     const notStartedUnits = parseFloat(p.notStartedUnits || 0);
 
-    const isComplete = (nUnits === (completedUnits + droppedUnits));
-    const physicalStatus = isComplete ? 'Complete' : 'Not Complete';
-
     const acc = yearMap.get(yearVal);
     acc.totalProjects += nUnits * scale;
     acc.totalDroppedUnits += droppedUnits * scale;
     acc.totalGeoTaggedUnits += parseFloat(p.geotaggedUnits || 0) * scale;
     acc.totalNonGeoTaggedUnits += parseFloat(p.nonGeoTaggedUnits || 0) * scale;
-    acc.completedProjects += completedUnits * scale;
+    // completedUnits can be stale/inconsistent for a dropped project — never let it exceed
+    // this project's own gross unit count (this function tracks totalProjects as gross
+    // nUnits, not net of drops), or completedProjects can end up exceeding totalProjects.
+    acc.completedProjects += Math.min(completedUnits, Math.max(0, nUnits)) * scale;
     acc.wipProjects += wipUnits * scale;
     acc.notStartedProjects += notStartedUnits * scale;
   }
@@ -1528,7 +1543,16 @@ const getPmjvkLegacyStatewiseGeotaggedBreakdown = async (filters = {}) => {
 };
 
 const getPmjvkLegacyDistrictwiseGeotaggedBreakdown = async (filters = {}) => {
-  const projects = await getPmjvkBaseStatsData(filters, { isGeotaggedBreakdown: true });
+  const rawProjects = await getPmjvkBaseStatsData(filters, { isGeotaggedBreakdown: true });
+
+  // A district is always scoped to one state — exclude Central Government Organization
+  // (CGO) projects (centrally administered, not state/district-executed) unless a specific
+  // organization was explicitly requested. This endpoint always requires stateId upstream.
+  const excludeCgoProjects = !hasFilterValue(filters.organization);
+  const projects = excludeCgoProjects
+    ? rawProjects.filter((p) => !p.organization || ["state", "State", "STATE"].includes(String(p.organization).trim()))
+    : rawProjects;
+
   const allDistricts = await db.districts.findAll({ attributes: ["Id", "name"], raw: true });
   return aggregateGeotaggedBreakdown(projects, allDistricts, true);
 };
@@ -1555,10 +1579,18 @@ const getNigraniLegacyStatewiseGeotaggedBreakdown = async (filters = {}) => {
 };
 
 const getNigraniLegacyDistrictwiseGeotaggedBreakdown = async (filters = {}) => {
-  const [projects, geoCounts] = await Promise.all([
+  const [rawProjects, geoCounts] = await Promise.all([
     getNigraniBaseStatsData(filters),
     getNigraniGeoCounts(filters),
   ]);
+
+  // Same reasoning as getPmjvkLegacyDistrictwiseGeotaggedBreakdown: a district is always
+  // scoped to one state, so exclude CGO projects unless a specific organization was requested.
+  const excludeCgoProjects = !hasFilterValue(filters.organization);
+  const projects = excludeCgoProjects
+    ? rawProjects.filter((p) => !p.organization || ["state", "State", "STATE"].includes(String(p.organization).trim()))
+    : rawProjects;
+
   const allDistricts = await db.districts.findAll({ attributes: ["Id", "name"], raw: true });
   const result = await aggregateNigraniGeotaggedBreakdown(projects, allDistricts, true, geoCounts.byDistrictId, geoCounts.overall);
   result.overall = applyNigraniSourceMetaToOverall(result.overall, filters);

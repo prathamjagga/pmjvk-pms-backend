@@ -6159,20 +6159,8 @@ const getProjectById = async (projectId) => {
     if (plainResult) {
       if (plainResult.unitDetails?.length) {
         for (const unit of plainResult.unitDetails) {
-          const ratioRecord = unit.sharingRatioDetails || null;
+          unit.sharingRatio = await resolveUnitSharingRatio(unit);
           delete unit.sharingRatioDetails;
-          if (ratioRecord) {
-            const central = Number(ratioRecord.central_share);
-            const stateShare = Number(ratioRecord.state_share);
-            if (Number.isFinite(central) && Number.isFinite(stateShare) && central + stateShare) {
-              const total = central + stateShare;
-              unit.sharingRatio = `${Math.round((central / total) * 100)}:${Math.round((stateShare / total) * 100)}`;
-            } else {
-              unit.sharingRatio = null;
-            }
-          } else {
-            unit.sharingRatio = null;
-          }
           applyUnitDisplayFallbacks(unit, plainResult);
           enrichUnitWorkStatus(unit, plainResult);
         }
@@ -6263,6 +6251,15 @@ const resolveProjectSharingRatio = async (project) => {
   const sharingRatioRecord =
     project.sharingRatio || (await lookupStateSharingRatio(project));
   return formatProjectSharingRatio(sharingRatioRecord);
+};
+
+/* Same as project: joined ratio row, else state default from the unit's own state only. */
+const resolveUnitSharingRatio = async (unit) => {
+  if (!unit) return null;
+  if (unit.sharingRatioDetails) {
+    return formatProjectSharingRatio(unit.sharingRatioDetails);
+  }
+  return formatProjectSharingRatio(await lookupStateSharingRatio(unit));
 };
 
 const applyUnitDisplayFallbacks = (unit, project) => {
@@ -6365,10 +6362,6 @@ const applyUnitDisplayFallbacks = (unit, project) => {
 
   if (!firstNonEmptyText(unit.femaleCentricProjects)) {
     unit.femaleCentricProjects = project?.whetherGirlsCentric ?? null;
-  }
-
-  if (!firstNonEmptyText(unit.sharingRatio)) {
-    unit.sharingRatio = formatProjectSharingRatio(project?.sharingRatio);
   }
 
   if (!firstNonEmptyText(unit.typeString)) {
@@ -7432,6 +7425,12 @@ const buildProjectUnitAttachmentUsersPayload = async (projectId, options = {}) =
       { model: db.districts, as: "district", required: false },
       { model: db.states, as: "state", required: false },
       { model: db.areaTypes, as: "areaType", required: false },
+      {
+        model: db.sharingRatios,
+        as: "sharingRatioDetails",
+        attributes: ["central_share", "state_share"],
+        required: false,
+      },
     ],
   });
 
@@ -7684,9 +7683,8 @@ const buildProjectUnitAttachmentUsersPayload = async (projectId, options = {}) =
 
   const sharingRatio = await resolveProjectSharingRatio(plainProject);
   for (const unit of units) {
-    if (!firstNonEmptyText(unit.sharingRatio)) {
-      unit.sharingRatio = sharingRatio;
-    }
+    unit.sharingRatio = await resolveUnitSharingRatio(unit);
+    delete unit.sharingRatioDetails;
   }
 
   const {

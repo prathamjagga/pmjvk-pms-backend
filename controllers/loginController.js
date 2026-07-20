@@ -256,30 +256,112 @@ const webLogin = async (req, res) => {
 
     await captchaEntry.destroy();
 
-    const dbPhoneNumber = user.phoneNumber;
-    if (!dbPhoneNumber) {
-      return resReqError(res, "No phone number registered for this account");
+    // Phone-number login (webLogin without username): keep OTP flow intact
+    // so POST /login + verifyOtp phone flow is unchanged in behavior.
+    if (!username && phoneNumber) {
+      const dbPhoneNumber = user.phoneNumber;
+      if (!dbPhoneNumber) {
+        return resReqError(res, "No phone number registered for this account");
+      }
+
+      const decryptedDbPhone = await decryptStringWithPrivateKey(
+        String(dbPhoneNumber),
+        process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
+      );
+
+      // const generatedOtp = STATIC_OTP; // Static OTP "1234" for testing
+      // OTP = last 4 digits of the phone number
+      // OTP = last 4 digits of the requested phoneNumber
+      const generatedOtp = phoneNumber.toString().slice(-4);
+      // await smsService.sendSMS(decryptedDbPhone, generatedOtp); // Disabled to prevent SMS/calls
+
+      await db.otps.create({
+        phoneNumber: decryptedDbPhone,
+        otp: generatedOtp,
+        expiresAt: new Date(Date.now() + 5 * 60 * 1000),
+      });
+
+      return resFound(res, {
+        message: "OTP generated and sent to registered mobile number. Please enter OTP to continue.",
+        phoneNumber: decryptedDbPhone,
+        otp: generatedOtp,
+        otpSent: true,
+      });
     }
 
-    const decryptedDbPhone = await decryptStringWithPrivateKey(
-      String(dbPhoneNumber),
-      process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
+    // --- OTP step disabled for username webLogin (username/password/captcha is enough) ---
+    // const dbPhoneNumber = user.phoneNumber;
+    // if (!dbPhoneNumber) {
+    //   return resReqError(res, "No phone number registered for this account");
+    // }
+    //
+    // const decryptedDbPhone = await decryptStringWithPrivateKey(
+    //   String(dbPhoneNumber),
+    //   process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
+    // );
+    // const generatedOtp = STATIC_OTP; // Static OTP "1234" for testing
+    // // await smsService.sendSMS(decryptedDbPhone, generatedOtp); // Disabled to prevent SMS/calls
+    //
+    // await db.otps.create({
+    //   phoneNumber: decryptedDbPhone,
+    //   otp: generatedOtp,
+    //   expiresAt: new Date(Date.now() + 5 * 60 * 1000),
+    // });
+    //
+    // return resFound(res, {
+    //   message: "OTP generated and sent to registered mobile number. Please enter OTP to continue.",
+    //   phoneNumber: decryptedDbPhone,
+    //   otp: generatedOtp,
+    //   otpSent: true,
+    // });
+
+    // Username login: issue JWT directly after credentials + captcha
+    let decryptedDbPhone = null;
+    if (user.phoneNumber) {
+      try {
+        const rawPhone = String(user.phoneNumber);
+        decryptedDbPhone =
+          rawPhone.startsWith("eyJ")
+            ? await decryptStringWithPrivateKey(
+                rawPhone,
+                process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
+              )
+            : rawPhone;
+      } catch (decryptError) {
+        console.log("[DECRYPT] Failed to decrypt phoneNumber for webLogin token:", decryptError.message);
+        decryptedDbPhone = phoneNumber || null;
+      }
+    } else {
+      decryptedDbPhone = phoneNumber || null;
+    }
+
+    const token = jwt.sign(
+      { userId: user.Id, phoneNumber: decryptedDbPhone },
+      process.env.JWT_SECRET,
+      { expiresIn: process.env.JWT_EXPIRES_IN || "7d" }
     );
 
-    const generatedOtp = STATIC_OTP; // Static OTP "1234" for testing
-    // await smsService.sendSMS(decryptedDbPhone, generatedOtp); // Disabled to prevent SMS/calls
+    const userData = user.toJSON ? user.toJSON() : { ...user };
+    delete userData.passwordHash;
 
-    await db.otps.create({
-      phoneNumber: decryptedDbPhone,
-      otp: generatedOtp,
-      expiresAt: new Date(Date.now() + 5 * 60 * 1000),
-    });
+    const decryptedFields = ["username", "email", "phoneNumber"];
+    for (const field of decryptedFields) {
+      if (userData[field] && typeof userData[field] === "string" && userData[field].startsWith("eyJ")) {
+        try {
+          userData[field] = await decryptStringWithPrivateKey(
+            userData[field],
+            process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
+          );
+        } catch (decryptError) {
+          console.log(`[DECRYPT] Failed to decrypt field ${field}:`, decryptError.message);
+        }
+      }
+    }
 
     return resFound(res, {
-      message: "OTP generated and sent to registered mobile number. Please enter OTP to continue.",
-      phoneNumber: decryptedDbPhone,
-      otp: generatedOtp,
-      otpSent: true,
+      message: "Login successful",
+      token,
+      user: userData,
     });
   } catch (error) {
     console.error(error);

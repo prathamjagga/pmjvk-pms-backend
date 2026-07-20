@@ -1239,8 +1239,17 @@ const updateFunctionality = async (req, files, res) => {
   const transaction = await db.sequelize.transaction();
 
   try {
-    const { projectId, isFunctional } = req.body;
+    const { projectId } = req.body;
     const userId = req.user?.userId;
+
+    // Convert string to boolean
+    let { isFunctional } = req.body;
+
+    if (isFunctional === "true") {
+      isFunctional = true;
+    } else if (isFunctional === "false") {
+      isFunctional = false;
+    }
 
     if (!projectId) {
       await transaction.rollback();
@@ -1342,7 +1351,6 @@ const updateFunctionality = async (req, files, res) => {
     throw error;
   }
 };
-
 const projectsNotVisited = async (userId) => {
   const query = `
   SELECT DISTINCT pud."Id"

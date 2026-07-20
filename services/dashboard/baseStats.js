@@ -1,7 +1,7 @@
 "use strict";
 
 const db = require("../../models");
-const { buildPmjvkOrmFilters, getApprovedRefStatusInclude, buildNigraniGeotaggedUnitSql, buildNigraniNonGeotaggedUnitSql, buildUnitDetailsInclude, buildNigraniUnitDetailsInclude, buildPmjvkProjectExclusionHaving } = require("./filterUtils");
+const { buildPmjvkOrmFilters, applyNigraniMinApprovalYearFilter, getApprovedRefStatusInclude, buildNigraniGeotaggedUnitSql, buildNigraniNonGeotaggedUnitSql, buildUnitDetailsInclude, buildNigraniUnitDetailsInclude, buildPmjvkProjectExclusionHaving } = require("./filterUtils");
 
 const toInt = (value) => Math.round(Number(value) || 0);
 
@@ -181,7 +181,10 @@ const getPmjvkBaseStatsData = async (filters = {}, options = {}) => {
 };
 
 const getNigraniBaseStatsData = async (filters = {}, options = {}) => {
-  const projectWhere = await buildPmjvkOrmFilters(filters);
+  const projectWhere = await applyNigraniMinApprovalYearFilter(
+    await buildPmjvkOrmFilters(filters),
+    filters
+  );
   const activeUnit = '("unitDetails"."isDeleted" IS NULL OR "unitDetails"."isDeleted" = \'0\')';
   const geotaggedUnit = buildNigraniGeotaggedUnitSql(activeUnit);
   const nonGeotaggedUnit = buildNigraniNonGeotaggedUnitSql(activeUnit);
@@ -321,7 +324,7 @@ const getNigraniBaseStatsData = async (filters = {}, options = {}) => {
  * Returns { overall, byStateId, byDistrictId }.
  */
 const getNigraniGeoCounts = async (filters = {}) => {
-  const { stateId, districtId, year, yearFrom, yearUpTo, organization } = filters;
+  const { stateId, districtId, year, yearFrom, yearUpTo, organization, minApprovalYear } = filters;
 
   const conditions = [
     `(p."isDeleted" IS NULL OR p."isDeleted" = '0')`,
@@ -342,6 +345,24 @@ const getNigraniGeoCounts = async (filters = {}) => {
   if (organization !== undefined && organization !== null && String(organization).trim() !== "") {
     conditions.push(`ud."organization" = :organization`);
     replacements.organization = String(organization).trim();
+  }
+
+  if (minApprovalYear !== undefined && minApprovalYear !== null && String(minApprovalYear).trim() !== "") {
+    const minYear = parseInt(minApprovalYear, 10);
+    if (Number.isFinite(minYear)) {
+      const minYears = await db.financialYears.findAll({
+        where: { startYear: { [db.Sequelize.Op.gte]: minYear } },
+        attributes: ["Id"],
+        raw: true,
+      });
+      const minIds = minYears.map((f) => f.Id);
+      if (minIds.length === 0) {
+        conditions.push(`1 = 0`);
+      } else {
+        conditions.push(`p."yearApproval" IN (:minApprovalYearIds)`);
+        replacements.minApprovalYearIds = minIds;
+      }
+    }
   }
 
   if (year && year !== "All") {

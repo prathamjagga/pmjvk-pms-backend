@@ -3,7 +3,7 @@
 const { Sequelize } = require("sequelize");
 const db = require("../../models");
 const { getPmjvkBaseStatsData, getNigraniBaseStatsData, getStatusAndScale, resolveYearApprovalIds, scaleWholeNumbersToSum, getLegacyTotalsForState, getLegacyDropsIndiaWideTotal } = require("./baseStats");
-const { getApprovedRefStatusInclude, hasFilterValue } = require("./filterUtils");
+const { getApprovedRefStatusInclude, hasFilterValue, splitNigraniProjectsByOrganization, buildNigraniProjectUnitTotals, getNigraniFinancialScale } = require("./filterUtils");
 
 const isUnfilteredGrandTotalView = (filters = {}) =>
   !hasFilterValue(filters.stateId) &&
@@ -702,171 +702,191 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
 };
 
 const getNigraniLegacyDashboard = async (filters = {}) => {
-  const projects = await getNigraniBaseStatsData(filters);
+  // Filters first; then split filtered rows into state vs CGO overalls.
+  const projects = await getNigraniBaseStatsData(filters, {
+    groupByOrganization: true,
+  });
+  const projectUnitTotals = buildNigraniProjectUnitTotals(projects);
   const underEvalMap = await getUcUnderEvalByProjectId(projects.map((p) => p.Id));
+  const { stateProjects, cgoProjects } =
+    splitNigraniProjectsByOrganization(projects);
 
-  let totalProjects = 0;
-  let totalUnits = 0;
-  let completed = 0;
-  let wip = 0;
-  let notStarted = 0;
-  let newStatus = 0;
-  let completedGeotagged = 0;
-  let wipGeotagged = 0;
-  let notStartedGeotagged = 0;
-  let newGeotagged = 0;
-  let completedNonGeotagged = 0;
-  let wipNonGeotagged = 0;
-  let notStartedNonGeotagged = 0;
-  let newNonGeotagged = 0;
-  let totalGeoTaggedUnits = 0;
-  let totalNonGeoTaggedUnits = 0;
-  let totalDroppedUnits = 0;
-  let infraUnits = 0;
-  let nonInfraUnits = 0;
-  let totalProjectCostSum = 0;
-  let centralShareBillSum = 0;
-  let stateShareBillSum = 0;
-  let totalBilledAmountSum = 0;
-  let totalCentralSupport = 0;
-  let totalStateSupport = 0;
-  let totalCentralUcReceived = 0;
-  let totalStateUcReceived = 0;
-  let totalUcPending = 0;
-  let totalUcUnderEval = 0;
-  let totalCentralRelease = 0;
-  let totalStateRelease = 0;
+  const buildOverall = (rows) => {
+    let totalProjects = 0;
+    let totalUnits = 0;
+    let completed = 0;
+    let wip = 0;
+    let notStarted = 0;
+    let newStatus = 0;
+    let completedGeotagged = 0;
+    let wipGeotagged = 0;
+    let notStartedGeotagged = 0;
+    let newGeotagged = 0;
+    let completedNonGeotagged = 0;
+    let wipNonGeotagged = 0;
+    let notStartedNonGeotagged = 0;
+    let newNonGeotagged = 0;
+    let totalGeoTaggedUnits = 0;
+    let totalNonGeoTaggedUnits = 0;
+    let totalDroppedUnits = 0;
+    let infraUnits = 0;
+    let nonInfraUnits = 0;
+    let totalProjectCostSum = 0;
+    let centralShareBillSum = 0;
+    let stateShareBillSum = 0;
+    let totalBilledAmountSum = 0;
+    let totalCentralSupport = 0;
+    let totalStateSupport = 0;
+    let totalCentralUcReceived = 0;
+    let totalStateUcReceived = 0;
+    let totalUcPending = 0;
+    let totalUcUnderEval = 0;
+    let totalCentralRelease = 0;
+    let totalStateRelease = 0;
 
-  for (const p of projects) {
-    // Universe = count of isNigrani = 1 units only (no project nUnits / eligibility math).
-    const nigUnits = parseInt(p.totalNigraniUnits || 0, 10);
-    const dropped = parseFloat(p.droppedUnits || 0);
-    const geotagged = parseFloat(p.geotaggedUnits || 0);
-    const nonGeotagged = parseFloat(p.nonGeotaggedUnits || 0);
+    for (const p of rows) {
+      const scale = getNigraniFinancialScale(p, projectUnitTotals);
+      const nigUnits = parseInt(p.totalNigraniUnits || 0, 10);
+      const dropped = parseFloat(p.droppedUnits || 0);
+      const geotagged = parseFloat(p.geotaggedUnits || 0);
+      const nonGeotagged = parseFloat(p.nonGeotaggedUnits || 0);
 
-    totalProjects += nigUnits;
-    totalUnits += nigUnits;
-    totalGeoTaggedUnits += geotagged;
-    totalNonGeoTaggedUnits += nonGeotagged;
-    totalDroppedUnits += dropped;
+      totalProjects += nigUnits;
+      totalUnits += nigUnits;
+      totalGeoTaggedUnits += geotagged;
+      totalNonGeoTaggedUnits += nonGeotagged;
+      totalDroppedUnits += dropped;
 
-    completed += parseInt(p.completedNigraniUnits || 0, 10);
-    wip += parseInt(p.wipNigraniUnits || 0, 10);
-    notStarted += parseInt(p.notStartedNigraniUnits || 0, 10);
-    newStatus += parseInt(p.newNigraniUnits || 0, 10);
-    completedGeotagged += parseInt(p.completedGeotaggedNigraniUnits || 0, 10);
-    wipGeotagged += parseInt(p.wipGeotaggedNigraniUnits || 0, 10);
-    notStartedGeotagged += parseInt(p.notStartedGeotaggedNigraniUnits || 0, 10);
-    newGeotagged += parseInt(p.newGeotaggedNigraniUnits || 0, 10);
-    completedNonGeotagged += parseInt(p.completedNonGeotaggedNigraniUnits || 0, 10);
-    wipNonGeotagged += parseInt(p.wipNonGeotaggedNigraniUnits || 0, 10);
-    notStartedNonGeotagged += parseInt(p.notStartedNonGeotaggedNigraniUnits || 0, 10);
-    newNonGeotagged += parseInt(p.newNonGeotaggedNigraniUnits || 0, 10);
+      completed += parseInt(p.completedNigraniUnits || 0, 10);
+      wip += parseInt(p.wipNigraniUnits || 0, 10);
+      notStarted += parseInt(p.notStartedNigraniUnits || 0, 10);
+      newStatus += parseInt(p.newNigraniUnits || 0, 10);
+      completedGeotagged += parseInt(p.completedGeotaggedNigraniUnits || 0, 10);
+      wipGeotagged += parseInt(p.wipGeotaggedNigraniUnits || 0, 10);
+      notStartedGeotagged += parseInt(p.notStartedGeotaggedNigraniUnits || 0, 10);
+      newGeotagged += parseInt(p.newGeotaggedNigraniUnits || 0, 10);
+      completedNonGeotagged += parseInt(p.completedNonGeotaggedNigraniUnits || 0, 10);
+      wipNonGeotagged += parseInt(p.wipNonGeotaggedNigraniUnits || 0, 10);
+      notStartedNonGeotagged += parseInt(p.notStartedNonGeotaggedNigraniUnits || 0, 10);
+      newNonGeotagged += parseInt(p.newNonGeotaggedNigraniUnits || 0, 10);
 
-    const isBicycle = (p.pqProjectTypeName === 'Non Civil works- Bicycle/ furniture/ Equipment/ Training');
-    if (isBicycle) {
-      nonInfraUnits += nigUnits;
-    } else {
-      infraUnits += nigUnits;
+      const isBicycle = (p.pqProjectTypeName === 'Non Civil works- Bicycle/ furniture/ Equipment/ Training');
+      if (isBicycle) {
+        nonInfraUnits += nigUnits;
+      } else {
+        infraUnits += nigUnits;
+      }
+
+      totalProjectCostSum += parseFloat(p.totalProjectCost || 0) * scale;
+      centralShareBillSum += parseFloat(p.centralShareBill || 0) * scale;
+      stateShareBillSum += parseFloat(p.stateShareBill || 0) * scale;
+      totalBilledAmountSum += parseFloat(p.totalBilledAmount || 0) * scale;
+      totalCentralSupport += parseFloat(p.centralSupport || 0) * scale;
+      totalStateSupport += parseFloat(p.stateSupport || 0) * scale;
+      totalCentralUcReceived += parseFloat(p.totalCentralUcReceived || 0) * scale;
+      totalStateUcReceived += parseFloat(p.totalStateUcReceived || 0) * scale;
+      totalUcPending += parseFloat(p.totalUcPending || 0) * scale;
+      totalUcUnderEval += (underEvalMap[p.Id] || 0) * scale;
+      totalCentralRelease += parseFloat(p.totalCentralRelease || 0) * scale;
+      totalStateRelease += parseFloat(p.totalStateRelease || 0) * scale;
     }
 
-    totalProjectCostSum += parseFloat(p.totalProjectCost || 0);
-    centralShareBillSum += parseFloat(p.centralShareBill || 0);
-    stateShareBillSum += parseFloat(p.stateShareBill || 0);
-    totalBilledAmountSum += parseFloat(p.totalBilledAmount || 0);
-    totalCentralSupport += parseFloat(p.centralSupport || 0);
-    totalStateSupport += parseFloat(p.stateSupport || 0);
-    totalCentralUcReceived += parseFloat(p.totalCentralUcReceived || 0);
-    totalStateUcReceived += parseFloat(p.totalStateUcReceived || 0);
-    totalUcPending += parseFloat(p.totalUcPending || 0);
-    totalUcUnderEval += underEvalMap[p.Id] || 0;
-    totalCentralRelease += parseFloat(p.totalCentralRelease || 0);
-    totalStateRelease += parseFloat(p.totalStateRelease || 0);
-  }
+    const totalCentralUcPending = Math.max(0, totalCentralSupport - totalCentralUcReceived);
+    const totalStateUcPending = Math.max(0, totalStateSupport - totalStateUcReceived);
+    const totalCentralUcYetToSubmit = Math.max(0, totalCentralSupport);
 
-  const totalCentralUcPending = Math.max(0, totalCentralSupport - totalCentralUcReceived);
-  const totalStateUcPending = Math.max(0, totalStateSupport - totalStateUcReceived);
-  const totalCentralUcYetToSubmit = Math.max(0, totalCentralSupport);
+    const central_share_utilization_percentage = totalCentralSupport > 0 ? (totalCentralUcReceived / totalCentralSupport) * 100 : 0;
+    const state_share_utilization_percentage = totalStateSupport > 0 ? (totalStateUcReceived / totalStateSupport) * 100 : 0;
 
-  const central_share_utilization_percentage = totalCentralSupport > 0 ? (totalCentralUcReceived / totalCentralSupport) * 100 : 0;
-  const state_share_utilization_percentage = totalStateSupport > 0 ? (totalStateUcReceived / totalStateSupport) * 100 : 0;
+    return {
+      totalProjects,
+      totalUnits,
+      totalGeoTaggedUnits,
+      totalNonGeoTaggedUnits,
+      totalDroppedUnits,
+      infraUnits,
+      nonInfraUnits,
+      totalProjectCostSum,
+      totalProjectCost: totalProjectCostSum,
+      centralShareBill: centralShareBillSum,
+      stateShareBill: stateShareBillSum,
+      totalBilledAmount: totalBilledAmountSum,
+      totalProjectCostForUnits: totalProjectCostSum,
+      totalInfraProjectCostSumForUnits: totalProjectCostSum,
+      totalNonInfraProjectCostSumForUnits: 0,
+      totalCentralSupport,
+      totalCentralSupportForUnits: totalCentralSupport,
+      totalStateSupport,
+      totalStateSupportForUnits: totalStateSupport,
+      total_central_uc_received: totalCentralUcReceived,
+      total_state_uc_received: totalStateUcReceived,
+      total_central_uc_pending: totalCentralUcPending,
+      total_state_uc_pending: totalStateUcPending,
+      total_central_uc_submitted: 0,
+      total_state_uc_submitted: 0,
+      total_central_uc_yet_to_submit: totalCentralUcYetToSubmit,
+      total_state_uc_yet_to_submit: totalStateSupport,
+      total_uc_submitted: 0,
+      total_uc_yet_to_submit: totalCentralUcYetToSubmit,
+      yet_to_submit: totalCentralUcYetToSubmit,
+      uc_submitted: 0,
+      uc_pending: totalUcPending,
+      uc_under_eval: totalUcUnderEval,
+      totalCentralShareReleased: totalCentralRelease,
+      totalStateShareReleased: totalStateRelease,
+      central_share_utilization_percentage,
+      state_share_utilization_percentage,
+      statusCounts: {
+        totalProjects: totalUnits,
+        totalGeoTaggedUnits,
+        totalNonGeoTaggedUnits,
+        Completed: completed,
+        WIP: wip,
+        "Not Started": notStarted,
+        New: newStatus,
+        TBD: 0,
+        Overdue: 0,
+        geoTaggedStatusCounts: {
+          totalProjects: totalGeoTaggedUnits,
+          Completed: completedGeotagged,
+          WIP: wipGeotagged,
+          "Not Started": notStartedGeotagged,
+          New: newGeotagged,
+          TBD: 0,
+          Overdue: 0,
+        },
+        nonGeoTaggedStatusCounts: {
+          totalProjects: totalNonGeoTaggedUnits,
+          Completed: completedNonGeotagged,
+          WIP: wipNonGeotagged,
+          "Not Started": notStartedNonGeotagged,
+          New: newNonGeotagged,
+          TBD: 0,
+          Overdue: 0,
+        },
+      },
+      specialStatusCounts: {
+        totalProjects: totalUnits,
+        totalGeoTaggedUnits,
+        totalNonGeoTaggedUnits,
+        BDP: 0,
+        "100 Days": 0,
+        "PMO Monitored": 0,
+        "Greater than 150cr": 0,
+      }
+    };
+  };
 
+  const stateOverall = buildOverall(stateProjects);
+  const cgoOverall = buildOverall(cgoProjects);
+  const overall = buildOverall(projects);
+
+  // Flatten overall fields for backward compatibility with header/consumers.
   return {
-    totalProjects,
-    totalUnits,
-    totalGeoTaggedUnits,
-    totalNonGeoTaggedUnits,
-    totalDroppedUnits,
-    infraUnits,
-    nonInfraUnits,
-    totalProjectCostSum,
-    totalProjectCost: totalProjectCostSum,
-    centralShareBill: centralShareBillSum,
-    stateShareBill: stateShareBillSum,
-    totalBilledAmount: totalBilledAmountSum,
-    totalProjectCostForUnits: totalProjectCostSum,
-    totalInfraProjectCostSumForUnits: totalProjectCostSum,
-    totalNonInfraProjectCostSumForUnits: 0,
-    totalCentralSupport,
-    totalCentralSupportForUnits: totalCentralSupport,
-    totalStateSupport,
-    totalStateSupportForUnits: totalStateSupport,
-    total_central_uc_received: totalCentralUcReceived,
-    total_state_uc_received: totalStateUcReceived,
-    total_central_uc_pending: totalCentralUcPending,
-    total_state_uc_pending: totalStateUcPending,
-    total_central_uc_submitted: 0,
-    total_state_uc_submitted: 0,
-    total_central_uc_yet_to_submit: totalCentralUcYetToSubmit,
-    total_state_uc_yet_to_submit: totalStateSupport,
-    total_uc_submitted: 0,
-    total_uc_yet_to_submit: totalCentralUcYetToSubmit,
-    yet_to_submit: totalCentralUcYetToSubmit,
-    uc_submitted: 0,
-    uc_pending: totalUcPending,
-    uc_under_eval: totalUcUnderEval,
-    totalCentralShareReleased: totalCentralRelease,
-    totalStateShareReleased: totalStateRelease,
-    central_share_utilization_percentage,
-    state_share_utilization_percentage,
-    statusCounts: {
-      totalProjects: totalUnits,
-      totalGeoTaggedUnits,
-      totalNonGeoTaggedUnits,
-      Completed: completed,
-      WIP: wip,
-      "Not Started": notStarted,
-      New: newStatus,
-      TBD: 0,
-      Overdue: 0,
-      geoTaggedStatusCounts: {
-        totalProjects: totalGeoTaggedUnits,
-        Completed: completedGeotagged,
-        WIP: wipGeotagged,
-        "Not Started": notStartedGeotagged,
-        New: newGeotagged,
-        TBD: 0,
-        Overdue: 0,
-      },
-      nonGeoTaggedStatusCounts: {
-        totalProjects: totalNonGeoTaggedUnits,
-        Completed: completedNonGeotagged,
-        WIP: wipNonGeotagged,
-        "Not Started": notStartedNonGeotagged,
-        New: newNonGeotagged,
-        TBD: 0,
-        Overdue: 0,
-      },
-    },
-    specialStatusCounts: {
-      totalProjects: totalUnits,
-      totalGeoTaggedUnits,
-      totalNonGeoTaggedUnits,
-      BDP: 0,
-      "100 Days": 0,
-      "PMO Monitored": 0,
-      "Greater than 150cr": 0,
-    }
+    ...overall,
+    overall,
+    stateOverall,
+    cgoOverall,
   };
 };
 
@@ -884,13 +904,20 @@ const getPmjvkLegacyDashboardHeaderData = async (filters = {}) => {
 
 const getNigraniLegacyDashboardHeaderData = async (filters = {}) => {
   const data = await getNigraniLegacyDashboard(filters);
-  return {
+  const buildHeaderSlice = (slice) => ({
     numberOfAspirationalBlocks: 0,
-    numberOfCompletedProjects: Number(data.statusCounts?.Completed || 0),
-    totalProjects: Number(data.totalProjects || 0),
-    totalGeoTaggedUnits: Number(data.totalGeoTaggedUnits || 0),
-    totalNonGeoTaggedUnits: Number(data.totalNonGeoTaggedUnits || 0),
+    numberOfCompletedProjects: Number(slice?.statusCounts?.Completed || 0),
+    totalProjects: Number(slice?.totalProjects || 0),
+    totalGeoTaggedUnits: Number(slice?.totalGeoTaggedUnits || 0),
+    totalNonGeoTaggedUnits: Number(slice?.totalNonGeoTaggedUnits || 0),
     totalBeneficiaries: 0,
+  });
+
+  return {
+    ...buildHeaderSlice(data),
+    overall: buildHeaderSlice(data.overall || data),
+    stateOverall: buildHeaderSlice(data.stateOverall),
+    cgoOverall: buildHeaderSlice(data.cgoOverall),
   };
 };
 

@@ -78,6 +78,46 @@ const buildPmjvkOrmFilters = async (filters = {}) => {
   return projectWhere;
 };
 
+/**
+ * Nigrani-only: keep projects whose approval FY startYear >= minApprovalYear.
+ * Intersects with any existing yearApproval condition from buildPmjvkOrmFilters.
+ */
+const applyNigraniMinApprovalYearFilter = async (projectWhere = {}, filters = {}) => {
+  if (!hasFilterValue(filters.minApprovalYear)) return projectWhere;
+
+  const minYear = parseInt(filters.minApprovalYear, 10);
+  if (!Number.isFinite(minYear)) return projectWhere;
+
+  const fyears = await db.financialYears.findAll({
+    where: { startYear: { [db.Sequelize.Op.gte]: minYear } },
+    attributes: ["Id"],
+    raw: true,
+  });
+  const ids = fyears.map((f) => f.Id);
+
+  const andParts = [];
+  const existingAnd = projectWhere[db.Sequelize.Op.and];
+  if (existingAnd) {
+    andParts.push(...(Array.isArray(existingAnd) ? existingAnd : [existingAnd]));
+    delete projectWhere[db.Sequelize.Op.and];
+  }
+  if (projectWhere.yearApproval !== undefined) {
+    andParts.push({ yearApproval: projectWhere.yearApproval });
+    delete projectWhere.yearApproval;
+  }
+
+  if (ids.length === 0) {
+    andParts.push(db.sequelize.literal("1 = 0"));
+  } else {
+    andParts.push({
+      yearApproval: { [db.Sequelize.Op.in]: ids },
+    });
+  }
+
+  projectWhere[db.Sequelize.Op.and] = andParts;
+  return projectWhere;
+};
+
 const getApprovedRefStatusInclude = () => ({
   model: db.refStatuses,
   as: "refStatus",
@@ -193,11 +233,50 @@ const buildPmjvkProjectExclusionHaving = (filters = {}) => {
   `);
 };
 
+/** State-executed units: organization is null/blank or "state" (any case). */
+const isNigraniStateOrganization = (organization) => {
+  if (organization === undefined || organization === null) return true;
+  const v = String(organization).trim();
+  if (v === "") return true;
+  return v.toLowerCase() === "state";
+};
+
+/** After filters are applied, split rows into state-executed vs CGO buckets. */
+const splitNigraniProjectsByOrganization = (projects = []) => {
+  const stateProjects = [];
+  const cgoProjects = [];
+  for (const p of projects) {
+    if (isNigraniStateOrganization(p.organization)) stateProjects.push(p);
+    else cgoProjects.push(p);
+  }
+  return { stateProjects, cgoProjects };
+};
+
+/** Project-level money fields repeat on every org row when grouping by organization — prorate. */
+const buildNigraniProjectUnitTotals = (projects = []) => {
+  const totals = new Map();
+  for (const p of projects) {
+    const id = p.Id;
+    if (id == null) continue;
+    totals.set(id, (totals.get(id) || 0) + parseInt(p.totalNigraniUnits || 0, 10));
+  }
+  return totals;
+};
+
+const getNigraniFinancialScale = (p, projectUnitTotals) => {
+  const nigUnits = parseInt(p.totalNigraniUnits || 0, 10);
+  if (!projectUnitTotals) return 1;
+  const projectTotal = projectUnitTotals.get(p.Id) || 0;
+  if (nigUnits <= 0 || projectTotal <= 0) return 0;
+  return nigUnits / projectTotal;
+};
+
 module.exports = {
   hasFilterValue,
   parseIsMsdp,
   parseIsNigrani,
   buildPmjvkOrmFilters,
+  applyNigraniMinApprovalYearFilter,
   addLegacyYearFilter,
   getApprovedRefStatusInclude,
   buildUnitDetailsInclude,
@@ -208,4 +287,8 @@ module.exports = {
   buildNigraniNonGeotaggedUnitSql,
   nigraniSourcedUnitWhere,
   nigraniGeotaggedUnitWhere,
+  isNigraniStateOrganization,
+  splitNigraniProjectsByOrganization,
+  buildNigraniProjectUnitTotals,
+  getNigraniFinancialScale,
 };

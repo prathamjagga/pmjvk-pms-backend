@@ -48,7 +48,10 @@ module.exports = (sequelize, DataTypes) => {
         defaultValue: true,
       },
       remarks: DataTypes.TEXT,
-      isManu: {
+          isFunctional: {
+            type: DataTypes.BOOLEAN,
+          },
+          isManu: {
         type: DataTypes.INTEGER,
         allowNull: false,
         defaultValue: 0,

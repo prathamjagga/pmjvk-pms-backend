@@ -1,7 +1,7 @@
 "use strict";
 
 const db = require("../../models");
-const { buildPmjvkOrmFilters, applyNigraniMinApprovalYearFilter, getApprovedRefStatusInclude, buildNigraniGeotaggedUnitSql, buildNigraniNonGeotaggedUnitSql, buildUnitDetailsInclude, buildNigraniUnitDetailsInclude, buildPmjvkProjectExclusionHaving } = require("./filterUtils");
+const { buildPmjvkOrmFilters, applyNigraniApprovalYearRangeFilter, getApprovedRefStatusInclude, buildNigraniGeotaggedUnitSql, buildNigraniNonGeotaggedUnitSql, buildUnitDetailsInclude, buildNigraniUnitDetailsInclude, buildPmjvkProjectExclusionHaving } = require("./filterUtils");
 
 const toInt = (value) => Math.round(Number(value) || 0);
 
@@ -181,7 +181,7 @@ const getPmjvkBaseStatsData = async (filters = {}, options = {}) => {
 };
 
 const getNigraniBaseStatsData = async (filters = {}, options = {}) => {
-  const projectWhere = await applyNigraniMinApprovalYearFilter(
+  const projectWhere = await applyNigraniApprovalYearRangeFilter(
     await buildPmjvkOrmFilters(filters),
     filters
   );
@@ -324,7 +324,16 @@ const getNigraniBaseStatsData = async (filters = {}, options = {}) => {
  * Returns { overall, byStateId, byDistrictId }.
  */
 const getNigraniGeoCounts = async (filters = {}) => {
-  const { stateId, districtId, year, yearFrom, yearUpTo, organization, minApprovalYear } = filters;
+  const {
+    stateId,
+    districtId,
+    year,
+    yearFrom,
+    yearUpTo,
+    organization,
+    minApprovalYear,
+    maxApprovalYear,
+  } = filters;
 
   const conditions = [
     `(p."isDeleted" IS NULL OR p."isDeleted" = '0')`,
@@ -347,21 +356,34 @@ const getNigraniGeoCounts = async (filters = {}) => {
     replacements.organization = String(organization).trim();
   }
 
+  const startYearWhere = {};
+  let hasApprovalYearBound = false;
   if (minApprovalYear !== undefined && minApprovalYear !== null && String(minApprovalYear).trim() !== "") {
     const minYear = parseInt(minApprovalYear, 10);
     if (Number.isFinite(minYear)) {
-      const minYears = await db.financialYears.findAll({
-        where: { startYear: { [db.Sequelize.Op.gte]: minYear } },
-        attributes: ["Id"],
-        raw: true,
-      });
-      const minIds = minYears.map((f) => f.Id);
-      if (minIds.length === 0) {
-        conditions.push(`1 = 0`);
-      } else {
-        conditions.push(`p."yearApproval" IN (:minApprovalYearIds)`);
-        replacements.minApprovalYearIds = minIds;
-      }
+      startYearWhere[db.Sequelize.Op.gte] = minYear;
+      hasApprovalYearBound = true;
+    }
+  }
+  if (maxApprovalYear !== undefined && maxApprovalYear !== null && String(maxApprovalYear).trim() !== "") {
+    const maxYear = parseInt(maxApprovalYear, 10);
+    if (Number.isFinite(maxYear)) {
+      startYearWhere[db.Sequelize.Op.lte] = maxYear;
+      hasApprovalYearBound = true;
+    }
+  }
+  if (hasApprovalYearBound) {
+    const rangeYears = await db.financialYears.findAll({
+      where: { startYear: startYearWhere },
+      attributes: ["Id"],
+      raw: true,
+    });
+    const rangeIds = rangeYears.map((f) => f.Id);
+    if (rangeIds.length === 0) {
+      conditions.push(`1 = 0`);
+    } else {
+      conditions.push(`p."yearApproval" IN (:approvalYearRangeIds)`);
+      replacements.approvalYearRangeIds = rangeIds;
     }
   }
 

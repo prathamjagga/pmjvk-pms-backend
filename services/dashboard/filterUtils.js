@@ -79,17 +79,28 @@ const buildPmjvkOrmFilters = async (filters = {}) => {
 };
 
 /**
- * Nigrani-only: keep projects whose approval FY startYear >= minApprovalYear.
+ * Nigrani-only: keep projects whose approval FY startYear is within
+ * [minApprovalYear, maxApprovalYear] (inclusive) when either bound is set.
  * Intersects with any existing yearApproval condition from buildPmjvkOrmFilters.
  */
-const applyNigraniMinApprovalYearFilter = async (projectWhere = {}, filters = {}) => {
-  if (!hasFilterValue(filters.minApprovalYear)) return projectWhere;
+const applyNigraniApprovalYearRangeFilter = async (projectWhere = {}, filters = {}) => {
+  const minYear = hasFilterValue(filters.minApprovalYear)
+    ? parseInt(filters.minApprovalYear, 10)
+    : NaN;
+  const maxYear = hasFilterValue(filters.maxApprovalYear)
+    ? parseInt(filters.maxApprovalYear, 10)
+    : NaN;
+  const hasMin = Number.isFinite(minYear);
+  const hasMax = Number.isFinite(maxYear);
+  if (!hasMin && !hasMax) return projectWhere;
 
-  const minYear = parseInt(filters.minApprovalYear, 10);
-  if (!Number.isFinite(minYear)) return projectWhere;
+  // Do not use Object.keys() on Sequelize Op.* maps — Op.gte/lte are Symbols.
+  const startYearWhere = {};
+  if (hasMin) startYearWhere[db.Sequelize.Op.gte] = minYear;
+  if (hasMax) startYearWhere[db.Sequelize.Op.lte] = maxYear;
 
   const fyears = await db.financialYears.findAll({
-    where: { startYear: { [db.Sequelize.Op.gte]: minYear } },
+    where: { startYear: startYearWhere },
     attributes: ["Id"],
     raw: true,
   });
@@ -117,6 +128,9 @@ const applyNigraniMinApprovalYearFilter = async (projectWhere = {}, filters = {}
   projectWhere[db.Sequelize.Op.and] = andParts;
   return projectWhere;
 };
+
+/** Alias kept for older imports; also applies maxApprovalYear when present. */
+const applyNigraniMinApprovalYearFilter = applyNigraniApprovalYearRangeFilter;
 
 const getApprovedRefStatusInclude = () => ({
   model: db.refStatuses,
@@ -276,6 +290,7 @@ module.exports = {
   parseIsMsdp,
   parseIsNigrani,
   buildPmjvkOrmFilters,
+  applyNigraniApprovalYearRangeFilter,
   applyNigraniMinApprovalYearFilter,
   addLegacyYearFilter,
   getApprovedRefStatusInclude,

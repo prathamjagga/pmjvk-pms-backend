@@ -1292,18 +1292,18 @@ const updateFunctionality = async (req, files, res) => {
 
     const promises = [];
 
-    // Update project functionality
+    // Update project functionality (integer columns)
     promises.push(
       projectUnit.update(
         {
-          noOfUnitsFunctional: isFunctional,
-          noOfUnitsCompletedNotFunctional: !isFunctional,
+          noOfUnitsFunctional: isFunctional ? 1 : 0,
+          noOfUnitsCompletedNotFunctional: isFunctional ? 0 : 1,
         },
         { transaction }
       )
     );
 
-    // Update user projects
+    // Update userProjects (boolean column)
     promises.push(
       db.userProjects.update(
         {

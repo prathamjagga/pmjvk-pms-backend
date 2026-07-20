@@ -17,7 +17,9 @@ const getPmjvkQueryFilters = (query) => {
     size,
     isGeotagged,
     isFieldOfficerAssigned,
-    organization
+    organization,
+    minApprovalYear,
+    maxApprovalYear,
   } = query;
 
   // Use isMsdp if provided; otherwise, fallback to isTrue
@@ -38,7 +40,9 @@ const getPmjvkQueryFilters = (query) => {
     size,
     isGeotagged,
     isFieldOfficerAssigned,
-    organization
+    organization,
+    minApprovalYear,
+    maxApprovalYear,
   };
 };
 

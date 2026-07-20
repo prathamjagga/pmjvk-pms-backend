@@ -78,6 +78,60 @@ const buildPmjvkOrmFilters = async (filters = {}) => {
   return projectWhere;
 };
 
+/**
+ * Nigrani-only: keep projects whose approval FY startYear is within
+ * [minApprovalYear, maxApprovalYear] (inclusive) when either bound is set.
+ * Intersects with any existing yearApproval condition from buildPmjvkOrmFilters.
+ */
+const applyNigraniApprovalYearRangeFilter = async (projectWhere = {}, filters = {}) => {
+  const minYear = hasFilterValue(filters.minApprovalYear)
+    ? parseInt(filters.minApprovalYear, 10)
+    : NaN;
+  const maxYear = hasFilterValue(filters.maxApprovalYear)
+    ? parseInt(filters.maxApprovalYear, 10)
+    : NaN;
+  const hasMin = Number.isFinite(minYear);
+  const hasMax = Number.isFinite(maxYear);
+  if (!hasMin && !hasMax) return projectWhere;
+
+  // Do not use Object.keys() on Sequelize Op.* maps — Op.gte/lte are Symbols.
+  const startYearWhere = {};
+  if (hasMin) startYearWhere[db.Sequelize.Op.gte] = minYear;
+  if (hasMax) startYearWhere[db.Sequelize.Op.lte] = maxYear;
+
+  const fyears = await db.financialYears.findAll({
+    where: { startYear: startYearWhere },
+    attributes: ["Id"],
+    raw: true,
+  });
+  const ids = fyears.map((f) => f.Id);
+
+  const andParts = [];
+  const existingAnd = projectWhere[db.Sequelize.Op.and];
+  if (existingAnd) {
+    andParts.push(...(Array.isArray(existingAnd) ? existingAnd : [existingAnd]));
+    delete projectWhere[db.Sequelize.Op.and];
+  }
+  if (projectWhere.yearApproval !== undefined) {
+    andParts.push({ yearApproval: projectWhere.yearApproval });
+    delete projectWhere.yearApproval;
+  }
+
+  if (ids.length === 0) {
+    andParts.push(db.sequelize.literal("1 = 0"));
+  } else {
+    andParts.push({
+      yearApproval: { [db.Sequelize.Op.in]: ids },
+    });
+  }
+
+  projectWhere[db.Sequelize.Op.and] = andParts;
+  return projectWhere;
+};
+
+/** Alias kept for older imports; also applies maxApprovalYear when present. */
+const applyNigraniMinApprovalYearFilter = applyNigraniApprovalYearRangeFilter;
+
 const getApprovedRefStatusInclude = () => ({
   model: db.refStatuses,
   as: "refStatus",
@@ -193,11 +247,58 @@ const buildPmjvkProjectExclusionHaving = (filters = {}) => {
   `);
 };
 
+/** Read organization from a Nigrani base-stats row (project × organization aggregate). */
+const readNigraniProjectOrganization = (projectRow = {}) =>
+  projectRow.organization ?? projectRow["unitDetails.organization"] ?? null;
+
+/** State-executed units: organization is null/blank or "state" (any case). */
+const isNigraniStateOrganization = (organization) => {
+  if (organization === undefined || organization === null) return true;
+  const v = String(organization).trim();
+  if (v === "") return true;
+  return v.toLowerCase() === "state";
+};
+
+/** After filters are applied, split rows into state-executed vs CGO buckets. */
+const splitNigraniProjectsByOrganization = (projects = []) => {
+  const stateProjects = [];
+  const cgoProjects = [];
+  for (const p of projects) {
+    if (isNigraniStateOrganization(readNigraniProjectOrganization(p))) {
+      stateProjects.push(p);
+    } else {
+      cgoProjects.push(p);
+    }
+  }
+  return { stateProjects, cgoProjects };
+};
+
+/** Project-level money fields repeat on every org row when grouping by organization — prorate. */
+const buildNigraniProjectUnitTotals = (projects = []) => {
+  const totals = new Map();
+  for (const p of projects) {
+    const id = p.Id;
+    if (id == null) continue;
+    totals.set(id, (totals.get(id) || 0) + parseInt(p.totalNigraniUnits || 0, 10));
+  }
+  return totals;
+};
+
+const getNigraniFinancialScale = (p, projectUnitTotals) => {
+  const nigUnits = parseInt(p.totalNigraniUnits || 0, 10);
+  if (!projectUnitTotals) return 1;
+  const projectTotal = projectUnitTotals.get(p.Id) || 0;
+  if (nigUnits <= 0 || projectTotal <= 0) return 0;
+  return nigUnits / projectTotal;
+};
+
 module.exports = {
   hasFilterValue,
   parseIsMsdp,
   parseIsNigrani,
   buildPmjvkOrmFilters,
+  applyNigraniApprovalYearRangeFilter,
+  applyNigraniMinApprovalYearFilter,
   addLegacyYearFilter,
   getApprovedRefStatusInclude,
   buildUnitDetailsInclude,
@@ -208,4 +309,9 @@ module.exports = {
   buildNigraniNonGeotaggedUnitSql,
   nigraniSourcedUnitWhere,
   nigraniGeotaggedUnitWhere,
+  readNigraniProjectOrganization,
+  isNigraniStateOrganization,
+  splitNigraniProjectsByOrganization,
+  buildNigraniProjectUnitTotals,
+  getNigraniFinancialScale,
 };

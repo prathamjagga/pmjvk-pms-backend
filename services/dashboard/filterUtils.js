@@ -247,6 +247,10 @@ const buildPmjvkProjectExclusionHaving = (filters = {}) => {
   `);
 };
 
+/** Read organization from a Nigrani base-stats row (project × organization aggregate). */
+const readNigraniProjectOrganization = (projectRow = {}) =>
+  projectRow.organization ?? projectRow["unitDetails.organization"] ?? null;
+
 /** State-executed units: organization is null/blank or "state" (any case). */
 const isNigraniStateOrganization = (organization) => {
   if (organization === undefined || organization === null) return true;
@@ -260,8 +264,11 @@ const splitNigraniProjectsByOrganization = (projects = []) => {
   const stateProjects = [];
   const cgoProjects = [];
   for (const p of projects) {
-    if (isNigraniStateOrganization(p.organization)) stateProjects.push(p);
-    else cgoProjects.push(p);
+    if (isNigraniStateOrganization(readNigraniProjectOrganization(p))) {
+      stateProjects.push(p);
+    } else {
+      cgoProjects.push(p);
+    }
   }
   return { stateProjects, cgoProjects };
 };
@@ -302,6 +309,7 @@ module.exports = {
   buildNigraniNonGeotaggedUnitSql,
   nigraniSourcedUnitWhere,
   nigraniGeotaggedUnitWhere,
+  readNigraniProjectOrganization,
   isNigraniStateOrganization,
   splitNigraniProjectsByOrganization,
   buildNigraniProjectUnitTotals,

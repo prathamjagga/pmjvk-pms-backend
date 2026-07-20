@@ -1905,12 +1905,17 @@ const getNigraniLegacyStatewiseGeotaggedBreakdown = async (filters = {}) => {
 };
 
 const getNigraniLegacyDistrictwiseGeotaggedBreakdown = async (filters = {}) => {
-  // Filters first, then split into state vs CGO overalls/lists.
+  // Filters first (stateId, organization, year, …), then split like statewise API:
+  // districtWise = state-executed units only; cgoWise = non-state organizations.
   const projects = await getNigraniBaseStatsData(filters, {
     groupByOrganization: true,
   });
+  const districtWhere = hasFilterValue(filters.stateId)
+    ? { stateId: String(filters.stateId).trim() }
+    : {};
   const allDistricts = await db.districts.findAll({
     attributes: ["Id", "name"],
+    where: districtWhere,
     raw: true,
   });
   const { stateProjects, cgoProjects } =

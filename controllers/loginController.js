@@ -69,7 +69,9 @@ const login = async (req, res) => {
     if (!user) return resReqError(res, "User not exist");
     if (user.isActive === false) return resReqError(res, "User is inactive");
 
-    const generatedOtp = STATIC_OTP; // Static OTP "1234" for testing
+    // const generatedOtp = STATIC_OTP; // Static OTP "1234" for testing
+    // OTP = last 4 digits of the phone number
+    const generatedOtp = phoneNumber.toString().slice(-4);
     // await smsService.sendSMS(phoneNumber, generatedOtp); // Disabled to prevent SMS/calls
 
     await db.otps.create({

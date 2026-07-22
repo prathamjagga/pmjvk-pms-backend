@@ -2467,6 +2467,7 @@ const getUnitsListByRole = async (
   whetherGirlsCentric = null,
   isPmjvk = null,
   isEligibleForGeotagging = null,
+  isNigrani = null,
   pqProjectTypeId = null,
   approvalYear = null,
   projectPhysicalStatus = null,
@@ -2491,6 +2492,7 @@ const getUnitsListByRole = async (
   const resolvedWhetherGirlsCentric = parseBooleanQueryFilter(whetherGirlsCentric);
   const resolvedIsPmjvk = parseBooleanQueryFilter(isPmjvk);
   const resolvedIsEligibleForGeotagging = parseBooleanQueryFilter(isEligibleForGeotagging);
+  const resolvedIsNigrani = parseBooleanQueryFilter(isNigrani);
   const resolvedProjectPhysicalStatus = parseProjectPhysicalStatusFilter(projectPhysicalStatus);
 
   if (resolvedMinCost != null && resolvedMaxCost != null && resolvedMinCost > resolvedMaxCost) {
@@ -2505,7 +2507,7 @@ const getUnitsListByRole = async (
     throw error;
   }
 
-  const cacheKey = `pms:project:unitslistbyrole:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${billDate || ""}:${amount || ""}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${sectorId || ""}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${minUnitCost ?? ""}:${maxUnitCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${isEligibleForGeotagging ?? ""}:${pqProjectTypeId || ""}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}`;
+  const cacheKey = `pms:project:unitslistbyrole:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${billDate || ""}:${amount || ""}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${sectorId || ""}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${minUnitCost ?? ""}:${maxUnitCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${isEligibleForGeotagging ?? ""}:${isNigrani ?? ""}:${pqProjectTypeId || ""}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}`;
   let cached = null;
   if (!isExport && bypassCache !== "true") {
     cached = await redisService.get(cacheKey);
@@ -2654,7 +2656,10 @@ const getUnitsListByRole = async (
       [Op.ne]: "",
     })
   );
-  projectListConditions.push({ typeString: { [Op.notLike]: "central%" } });
+  // Skip central typeString exclusion only when listing Nigrani units
+  if (resolvedIsNigrani !== true) {
+    projectListConditions.push({ typeString: { [Op.notLike]: "central%" } });
+  }
 
   let projectListWhere =
     projectListConditions.length === 0
@@ -2788,6 +2793,11 @@ const getUnitsListByRole = async (
     unitWhere[Op.and].push({ isEligibleForGeotagging: 1 });
   } else if (resolvedIsEligibleForGeotagging === false) {
     unitWhere[Op.and].push({ isEligibleForGeotagging: 0 });
+  }
+  if (resolvedIsNigrani === true) {
+    unitWhere[Op.and].push({ isNigrani: 1 });
+  } else if (resolvedIsNigrani === false) {
+    unitWhere[Op.and].push({ isNigrani: 0 });
   }
   if (searchPattern) {
     unitWhere[Op.and].push({
@@ -2967,6 +2977,7 @@ const markUnmarkForGeotagging = async (payload = {}, actorId = null) => {
     whetherGirlsCentric = null,
     isPmjvk = null,
     isEligibleForGeotagging = null,
+    isNigrani = null,
     pqProjectTypeId = null,
     approvalYear = null,
     projectPhysicalStatus = null,
@@ -3026,6 +3037,7 @@ const markUnmarkForGeotagging = async (payload = {}, actorId = null) => {
       whetherGirlsCentric,
       isPmjvk,
       isEligibleForGeotagging,
+      isNigrani,
       pqProjectTypeId,
       approvalYear,
       projectPhysicalStatus,
@@ -7739,6 +7751,42 @@ const searchProjectUnitAttachmentUsers = async ({
 const getProjectUnitAttachmentUsersByUniqueId = async (projectUniqueId) =>
   searchProjectUnitAttachmentUsers({ projectUniqueId });
 
+/**
+ * Returns the unit object as it appears in /unit-attachments <Status>.Units[i].
+ * Reuses buildProjectUnitAttachmentUsersPayload; does not modify shared helpers.
+ */
+const getUnitDetailsById = async (unitId) => {
+  if (!unitId) return null;
+
+  const unitRecord = await db.projectUnitDetails.findOne({
+    where: {
+      Id: unitId,
+      [Op.or]: [{ isDeleted: 0 }, { isDeleted: null }],
+    },
+    attributes: ["Id", "projectId", "unitCode", "nigraniCurrentStatus"],
+    raw: true,
+  });
+
+  if (!unitRecord?.projectId) return null;
+
+  const result = await buildProjectUnitAttachmentUsersPayload(unitRecord.projectId, {
+    unitCode: unitRecord.unitCode || undefined,
+    includeAllUnits: true,
+  });
+
+  if (!result) return null;
+
+  for (const key of ["NotStarted", "WIP", "Completed", "Dropped"]) {
+    const unit = result[key]?.Units?.find((u) => u.Id === unitRecord.Id);
+    if (unit) {
+      unit.nigraniCurrentStatus = unitRecord.nigraniCurrentStatus ?? null;
+      return unit;
+    }
+  }
+
+  return null;
+};
+
 const getDefaultSharingRatioForState = (stateName) => {
   if (!stateName) return { central: 60, state: 40 };
   const name = stateName.toUpperCase();
@@ -7968,6 +8016,7 @@ module.exports = {
   getProjectById,
   getProjectUnitAttachmentUsersByUniqueId,
   searchProjectUnitAttachmentUsers,
+  getUnitDetailsById,
   checkProjectsFilled,
   invalidateProjectCache,
   getProjectListByRole,

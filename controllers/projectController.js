@@ -199,6 +199,7 @@ const getUnitsListByRole = async (req, res) => {
       whetherGirlsCentric,
       isPmjvk,
       isEligibleForGeotagging,
+      isNigrani,
       pqProjectTypeId,
       approvalYear,
       projectPhysicalStatus,
@@ -236,6 +237,7 @@ const getUnitsListByRole = async (req, res) => {
       whetherGirlsCentric,
       isPmjvk,
       isEligibleForGeotagging,
+      isNigrani,
       pqProjectTypeId,
       approvalYear,
       projectPhysicalStatus,
@@ -1098,6 +1100,24 @@ const getProjectUnitAttachments = async (req, res) => {
   }
 };
 
+const getUnitDetails = async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!id) {
+      return resReqError(res, "unit id is required");
+    }
+
+    const result = await projectService.getUnitDetailsById(id);
+    if (!result) {
+      return resNotFound(res, "Unit not found");
+    }
+
+    return resFound(res, result);
+  } catch (error) {
+    return resServerError(res, error);
+  }
+};
+
 module.exports = {
   getAllProjects,
   saveProjectSection,
@@ -1129,5 +1149,6 @@ module.exports = {
   getMarkUnmarkActivity,
   getGeotaggingEligibleUnitsSummary,
   getProjectUnitAttachments,
+  getUnitDetails,
   searchProjects,
 };

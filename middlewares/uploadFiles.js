@@ -64,7 +64,7 @@ function getMulterUpload() {
   // 🔥 THIS LINE WAS WRONG EARLIER
   return multer({
     storage,
-    limits: { fileSize: 5 * 1024 * 1024 } // 5MB limit
+    limits: { fileSize: 20 * 1024 * 1024, } // 20MB limit
   }).fields([
     { name: "image", maxCount: 10 },
     { name: "audio", maxCount: 1 },

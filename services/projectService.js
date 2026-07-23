@@ -951,19 +951,20 @@ const hasStateOrDistrictListingScope = (where = {}, stateId = null, districtId =
 
 /**
  * Central/CGO projects (typeString like central%):
- * - Nigrani India-wide list: include
- * - State/district scoped list (or non-nigrani): exclude
+ * - India-wide list: include
+ * - State/district scoped list (query filter or role scope): exclude
  */
 const shouldExcludeCentralProjectsForListing = ({
-  onlyIncludeGeoTagEligibleProjects = false,
   where = {},
   stateId = null,
   districtId = null,
-}) =>
-  !onlyIncludeGeoTagEligibleProjects ||
-  hasStateOrDistrictListingScope(where, stateId, districtId);
+}) => hasStateOrDistrictListingScope(where, stateId, districtId);
 
 const EXCLUDE_CENTRAL_TYPE_STRING_SQL = `"projects"."typeString" NOT LIKE 'central%'`;
+
+const isCentralTypeString = (typeString) =>
+  typeof typeString === "string" &&
+  typeString.trim().toLowerCase().startsWith("central");
 
 const getFirstGeoTaggedUnitsByProjectId = async (projectIds) => {
   if (!projectIds.length) {
@@ -1730,7 +1731,7 @@ const getProjectListByRole = async (
     throw error;
   }
 
-  const cacheKey = `pms:project:listbyrole:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${billDate || ""}:${amount || ""}:${fieldOfficerAssigned ?? ""}:${stateOfficerAssigned ?? ""}:${districtOfficerAssigned ?? ""}:${includeProjectAssignments}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${sectorId || ""}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${pqProjectTypeId || ""}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}`;
+  const cacheKey = `pms:project:listbyrole:v2:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${billDate || ""}:${amount || ""}:${fieldOfficerAssigned ?? ""}:${stateOfficerAssigned ?? ""}:${districtOfficerAssigned ?? ""}:${includeProjectAssignments}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${sectorId || ""}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${pqProjectTypeId || ""}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}`;
   let cached = null;
   if (!isExport && bypassCache !== "true") {
     cached = await redisService.get(cacheKey);
@@ -1876,21 +1877,13 @@ const getProjectListByRole = async (
       `("projects"."isDeleted" IS NULL or "projects"."isDeleted" = 0)`
     )
   );
-  andConditions.push(
-    db.sequelize.literal(`
-      "projects"."projectName" IS NOT NULL
-      AND TRIM("projects"."projectName") <> ''
-    `)
-  );
 
-  if (
-    shouldExcludeCentralProjectsForListing({
-      onlyIncludeGeoTagEligibleProjects: shouldOnlyIncludeGeoTagEligibleProjects,
-      where,
-      stateId,
-      districtId,
-    })
-  ) {
+  const excludeCentralProjects = shouldExcludeCentralProjectsForListing({
+    where,
+    stateId,
+    districtId,
+  });
+  if (excludeCentralProjects) {
     andConditions.push(db.sequelize.literal(EXCLUDE_CENTRAL_TYPE_STRING_SQL));
   }
 
@@ -2116,7 +2109,7 @@ const getProjectListByRole = async (
       distinct: true,
     }),
     projects.findAll({
-      attributes: ["Id", "nUnits"],
+      attributes: ["Id", "nUnits", "typeString"],
       where: listWhere,
       include: listIncludes,
       distinct: true,
@@ -2140,6 +2133,12 @@ const getProjectListByRole = async (
   let totalGeoTaggedUnits = 0;
 
   const matchingProjectIds = matchingProjectRows.map((row) => row.Id);
+  // India-wide only: count central/CGO projects in the current result set.
+  // State/district scope excludes them from the list, so count stays 0.
+  const centralProjectCount = excludeCentralProjects
+    ? 0
+    : matchingProjectRows.filter((row) => isCentralTypeString(row.typeString))
+        .length;
 
   let totalCostSum = 0;
   let totalCentralUcReceivedSum = 0;
@@ -2403,6 +2402,7 @@ if (shouldOnlyIncludeGeoTagEligibleProjects) {
     totalProjectCostSum: totalCostSum,
     totalCentralUcReceivedSum,
     totalStateUcReceivedSum,
+    centralProjectCount,
     averagePhysicalProgress: computeListByRolePhysicalProgressPercent(
       totalCompletedUnits,
       totalEffectiveUnits
@@ -2626,15 +2626,8 @@ const getUnitsListByRole = async (
   projectListConditions.push({
     [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }],
   });
-  projectListConditions.push({ projectName: { [Op.ne]: null } });
-  projectListConditions.push(
-    db.sequelize.where(db.sequelize.fn("TRIM", db.sequelize.col("projectName")), {
-      [Op.ne]: "",
-    })
-  );
 
-  // Nigrani India-wide (isNigrani / geo-eligible flag): allow central.
-  // State/district scope (query or role): always exclude central.
+  // India-wide: include central. State/district scope (query or role): exclude.
   const unitsListScopeWhere = {};
   if (stateId) unitsListScopeWhere.stateId = stateId;
   if (districtId) unitsListScopeWhere.districtId = districtId;
@@ -2643,8 +2636,6 @@ const getUnitsListByRole = async (
   }
   if (
     shouldExcludeCentralProjectsForListing({
-      onlyIncludeGeoTagEligibleProjects:
-        shouldOnlyIncludeGeoTagEligibleProjects || resolvedIsNigrani === true,
       where: unitsListScopeWhere,
       stateId,
       districtId,

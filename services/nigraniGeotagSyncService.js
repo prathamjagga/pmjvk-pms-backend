@@ -267,6 +267,7 @@ const parseCoordinate = (value) => {
   return Number.isFinite(num) && num !== 0 ? num : null;
 };
 
+
 /** Map Nigrani API CurrentStatus to dashboard status bucket. */
 const mapApiStatusToBucket = (status) => {
   const normalized = String(status ?? "").trim().toLowerCase();
@@ -320,6 +321,8 @@ const createEmptyStats = () => ({
   attachmentsWouldCreate: 0,
   attachmentsWouldUpdate: 0,
   attachmentsFailed: 0,
+  attachmentsDownloaded: 0,
+  attachmentsDownloadFailed: 0,
   usersCreated: 0,
   usersReused: 0,
   userProjectsCreated: 0,
@@ -329,6 +332,83 @@ const createEmptyStats = () => ({
   failed: 0,
   errors: [],
 });
+
+// -----------------------------
+// Download & local storage of Nigrani-sourced media
+// -----------------------------
+const NIGRANI_SYNC_DOWNLOAD_CONCURRENCY = Number(
+  process.env.NIGRANI_SYNC_DOWNLOAD_CONCURRENCY || 5
+);
+const NIGRANI_SYNC_DOWNLOAD_TIMEOUT_MS = Number(
+  process.env.NIGRANI_SYNC_DOWNLOAD_TIMEOUT_MS || 15000
+);
+const NIGRANI_SYNC_MAX_FILE_SIZE_BYTES = Number(
+  process.env.NIGRANI_SYNC_MAX_FILE_SIZE_BYTES || 50 * 1024 * 1024
+);
+const UPLOADS_ROOT = path.join(__dirname, "..", "uploads");
+
+const DEFAULT_EXTENSION_BY_TYPE = {
+  [IMAGE_ATTACHMENT_TYPE]: ".jpg",
+  [AUDIO_ATTACHMENT_TYPE]: ".mp3",
+  [VIDEO_ATTACHMENT_TYPE]: ".mp4",
+};
+
+/** Maps an attachment type to the same subfolder names used by the mobile upload flow. */
+const folderForAttachmentType = (attachmentType) => {
+  if (attachmentType === IMAGE_ATTACHMENT_TYPE) return "Image";
+  if (attachmentType === AUDIO_ATTACHMENT_TYPE) return "Audio";
+  if (attachmentType === VIDEO_ATTACHMENT_TYPE) return "Video";
+  return "Others";
+};
+
+const guessExtension = (url, attachmentType) => {
+  try {
+    const ext = path.extname(new URL(url).pathname);
+    if (ext && ext.length <= 6) return ext;
+  } catch (_) {
+    // not a valid absolute URL, fall through to the type default
+  }
+  return DEFAULT_EXTENSION_BY_TYPE[attachmentType] || "";
+};
+
+/**
+ * Downloads a Nigrani-sourced file and stores it under
+ * uploads/{projectUniqueId}/{Image|Audio|Video}/, matching the mobile upload
+ * convention in middlewares/uploadFiles.js. Returns the local relative path
+ * (as served by express.static in app.js) or null on any failure, in which
+ * case the caller keeps the remote URL as a fallback.
+ */
+const downloadAndStoreAttachment = async ({ url, projectUniqueId, attachmentType }) => {
+  if (!url || !projectUniqueId) return null;
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), NIGRANI_SYNC_DOWNLOAD_TIMEOUT_MS);
+
+  try {
+    const response = await fetch(url, { signal: controller.signal });
+    if (!response.ok) return null;
+
+    const contentLength = Number(response.headers.get("content-length") || 0);
+    if (contentLength > NIGRANI_SYNC_MAX_FILE_SIZE_BYTES) return null;
+
+    const buffer = Buffer.from(await response.arrayBuffer());
+    if (buffer.length > NIGRANI_SYNC_MAX_FILE_SIZE_BYTES) return null;
+
+    const folder = folderForAttachmentType(attachmentType);
+    const dir = path.join(UPLOADS_ROOT, projectUniqueId, folder);
+    fs.mkdirSync(dir, { recursive: true });
+
+    const ext = guessExtension(url, attachmentType);
+    const filename = `${Date.now()}-${Math.round(Math.random() * 1e9)}${ext}`;
+    fs.writeFileSync(path.join(dir, filename), buffer);
+
+    return `/uploads/${projectUniqueId}/${folder}/${filename}`;
+  } catch (_) {
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
+};
 
 const normalizePath = (value) =>
   String(value || "").trim().toLowerCase().replace(/\\/g, "/");
@@ -725,9 +805,11 @@ const buildLookupMaps = async () => {
     raw: true,
   });
   const projectByUniqueId = new Map();
+  const projectUniqueIdById = new Map();
   for (const project of projects) {
     const key = String(project.projectUniqueId ?? "").trim();
     if (key) projectByUniqueId.set(key, project.Id);
+    if (project.Id && key) projectUniqueIdById.set(String(project.Id), key);
   }
 
   const units = await db.projectUnitDetails.findAll({
@@ -747,7 +829,7 @@ const buildLookupMaps = async () => {
     unitsByProjectId.get(projectKey).push(unit);
   }
 
-  return { projectByUniqueId, unitByUnitId, unitsByProjectId };
+  return { projectByUniqueId, projectUniqueIdById, unitByUnitId, unitsByProjectId };
 };
 
 const buildExistingAttachmentsMap = async () => {
@@ -759,6 +841,7 @@ const buildExistingAttachmentsMap = async () => {
       "Id",
       "entityId",
       "path",
+      "sourceUrl",
       "createdAt",
       "progress",
       "createdBy",
@@ -767,10 +850,13 @@ const buildExistingAttachmentsMap = async () => {
     raw: true,
   });
 
+  // Dedup key is the Nigrani source URL when present (sourceUrl), since `path`
+  // holds the local downloaded path once a file has been fetched. Mobile-app
+  // uploads never set sourceUrl, so they fall back to keying on their own path.
   const byEntityPath = new Map();
   const byPath = new Map();
   for (const row of rows) {
-    const pathKey = normalizePath(row.path);
+    const pathKey = normalizePath(row.sourceUrl || row.path);
     byEntityPath.set(`${row.entityId}|${pathKey}`, row);
     if (!byPath.has(pathKey)) byPath.set(pathKey, []);
     byPath.get(pathKey).push(row);
@@ -849,8 +935,8 @@ const syncRecords = async (records, { dryRun = false } = {}) => {
   });
 
   // Group identical update payloads so many units collapse into a single
-  // UPDATE ... WHERE Id IN (...) statement (e.g. units that already have coords
-  // only need isNigrani/isGeotagged flags), and collect attachment rows for bulk insert.
+  // UPDATE ... WHERE Id IN (...) statement (e.g. units sharing the same
+  // lat/lng), and collect attachment rows for bulk insert.
   const updateGroups = new Map(); // payloadKey -> { updates, ids: [] }
   const attachmentRows = [];
   const attachmentMetaById = new Map(); // id -> updates
@@ -970,10 +1056,19 @@ const syncRecords = async (records, { dryRun = false } = {}) => {
       stats.userProjectsWouldCreate += 1;
     }
 
+    // Nigrani API is authoritative for lat/lng — always sync to its latest
+    // value rather than only filling gaps, since legacy imports can leave
+    // stale/imprecise coordinates behind that are otherwise never corrected.
+    // This sync must only ever touch lat/lng on projectUnitDetails — never
+    // unitId/isNigrani/any other column.
     const updates = {};
-    if (apiLat !== null && targetUnit.lat == null) updates.lat = apiLat;
-    if (apiLng !== null && targetUnit.lng == null) updates.lng = apiLng;
-    if (apiUnitId) updates.unitId = apiUnitId;
+    if (apiLat !== null && Number(targetUnit.lat) !== apiLat) updates.lat = apiLat;
+    if (apiLng !== null && Number(targetUnit.lng) !== apiLng) updates.lng = apiLng;
+
+    // Track apiUnitId -> targetUnit in-memory only (never persisted) so
+    // duplicate records for the same unit within this run keep resolving
+    // consistently.
+    if (apiUnitId) maps.unitByUnitId.set(apiUnitId, targetUnit);
 
     const newAttachments = [];
     let attachmentMetaUpdatesForUnit = 0;
@@ -1017,22 +1112,14 @@ const syncRecords = async (records, { dryRun = false } = {}) => {
       newAttachments.push(attachment);
     }
 
+    // updates only ever contains lat/lng now, so hasUnitUpdates and
+    // hasCoordFieldUpdates are equivalent — kept separate for readability.
     const hasCoordFieldUpdates = updates.lat != null || updates.lng != null;
+    const hasUnitUpdates = hasCoordFieldUpdates;
 
-    // Do NOT set isGeotagged here — legacy nigrani.csv (Geo Tagged Status) is the
-    // source of truth for that flag. Sync may still fill missing lat/lng / attachments.
-    if (hasCoordFieldUpdates || (apiLat !== null && apiLng !== null)) {
-      updates.isNigrani = 1;
-    } else if (newAttachments.length > 0) {
-      updates.isNigrani = 1;
-    }
-
-    const hasUnitUpdates = Object.keys(updates).length > 0;
-    if (!hasCoordFieldUpdates && apiLat === null && apiLng === null) {
+    if (apiLat === null && apiLng === null) {
       stats.skippedNoCoords += 1;
-    } else if (!hasCoordFieldUpdates && hasUnitUpdates) {
-      stats.alreadyHasCoords += 1;
-    } else if (!hasCoordFieldUpdates && !hasUnitUpdates) {
+    } else if (!hasCoordFieldUpdates) {
       stats.alreadyHasCoords += 1;
     }
 
@@ -1045,12 +1132,10 @@ const syncRecords = async (records, { dryRun = false } = {}) => {
     }
 
     if (hasUnitUpdates) {
-      if (hasCoordFieldUpdates || updates.isNigrani === 1) {
-        stats.wouldUpdate += 1;
-        if (!dryRun) stats.updated += 1;
-      }
+      stats.wouldUpdate += 1;
+      if (!dryRun) stats.updated += 1;
+
       Object.assign(targetUnit, updates);
-      if (apiUnitId) maps.unitByUnitId.set(apiUnitId, targetUnit);
 
       const payloadKey = JSON.stringify(updates);
       if (!updateGroups.has(payloadKey)) {
@@ -1059,6 +1144,10 @@ const syncRecords = async (records, { dryRun = false } = {}) => {
       updateGroups.get(payloadKey).ids.push(targetUnit.Id);
     }
 
+    const targetProjectUniqueId = maps.projectUniqueIdById.get(
+      String(targetUnit.projectId)
+    );
+
     for (const attachment of newAttachments) {
       const timestamp = attachment.createdAt || new Date();
       attachmentRows.push({
@@ -1066,6 +1155,7 @@ const syncRecords = async (records, { dryRun = false } = {}) => {
         entityType: attachment.entityType,
         attachmentType: attachment.attachmentType,
         path: attachment.path,
+        sourceUrl: attachment.path,
         name: attachment.name,
         remarks: attachment.remarks,
         status: attachment.status,
@@ -1074,6 +1164,7 @@ const syncRecords = async (records, { dryRun = false } = {}) => {
         updatedBy: attachment.updatedBy || null,
         createdAt: timestamp,
         updatedAt: timestamp,
+        _projectUniqueId: targetProjectUniqueId,
       });
     }
     stats.attachmentsWouldCreate += newAttachments.length;
@@ -1084,6 +1175,35 @@ const syncRecords = async (records, { dryRun = false } = {}) => {
 
   if (dryRun) {
     return stats;
+  }
+
+  // DISABLED: server doesn't have free disk space for downloaded media right
+  // now. Attachment rows still get created below, but `path` stays the remote
+  // Nigrani URL (same as before downloading was added) instead of a local
+  // file. Uncomment this block once storage is available to resume
+  // downloading into uploads/{projectUniqueId}/{Image|Audio|Video}/.
+  /*
+  const downloadableRows = attachmentRows.filter((row) => row._projectUniqueId);
+  await runWithConcurrency(
+    downloadableRows,
+    NIGRANI_SYNC_DOWNLOAD_CONCURRENCY,
+    async (row) => {
+      const localPath = await downloadAndStoreAttachment({
+        url: row.sourceUrl,
+        projectUniqueId: row._projectUniqueId,
+        attachmentType: row.attachmentType,
+      });
+      if (localPath) {
+        row.path = localPath;
+        stats.attachmentsDownloaded += 1;
+      } else {
+        stats.attachmentsDownloadFailed += 1;
+      }
+    }
+  );
+  */
+  for (const row of attachmentRows) {
+    delete row._projectUniqueId;
   }
 
   // Apply grouped unit updates with bounded concurrency.

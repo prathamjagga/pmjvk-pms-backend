@@ -10,6 +10,8 @@
     "hash:user-sensitive-fields": "node scripts/hashExistingUserSensitiveFields.js",
     "mark:aspirational-blocks": "node scripts/markAspirationalBlocks.js",
     "backfill:project-block-ids": "node scripts/backfillProjectBlockIds.js",
+    "backfill:zero-lat-lng:dry-run": "node scripts/backfillZeroLatLng.js",
+    "backfill:zero-lat-lng": "node scripts/backfillZeroLatLng.js --run",
     "assign:all-units-to-user": "node scripts/assignAllUnitsToUser.js",
     "load-lat-lng-photos-from-csv": "node scripts/loadLatLngFromCsv.js",
     "dev:token": "node scripts/devLoginToken.js",

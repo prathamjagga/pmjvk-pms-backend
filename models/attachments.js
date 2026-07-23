@@ -49,6 +49,10 @@ module.exports = (sequelize, DataTypes) => {
         type: DataTypes.TEXT,
         allowNull: false,
       },
+      sourceUrl: {
+        type: DataTypes.TEXT,
+        allowNull: true,
+      },
       createdBy: {
         type: DataTypes.STRING(15),
         allowNull: true,

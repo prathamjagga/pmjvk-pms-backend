@@ -13,5 +13,6 @@ router.latestUpdates = require("./latestUpdates");
 router.roles = require("./roles");
 router.contractors = require("./contractors");
 router.notifications = require("./notifications");
+router.gatishakti = require("./gatishakti");
 
 module.exports = router;

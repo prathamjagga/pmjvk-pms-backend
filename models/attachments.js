@@ -53,6 +53,8 @@ module.exports = (sequelize, DataTypes) => {
         type: DataTypes.TEXT,
         allowNull: true,
       },
+      lat: DataTypes.DECIMAL(9, 6),
+      lng: DataTypes.DECIMAL(9, 6),
       createdBy: {
         type: DataTypes.STRING(15),
         allowNull: true,

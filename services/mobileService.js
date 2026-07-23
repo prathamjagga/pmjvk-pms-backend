@@ -1079,6 +1079,7 @@ const getAllAssignedProjects = async (
 };
 
 const uploadMilestoneFiles = async (files, req) => {
+  console.log("files----",files)
    const { projectId, projectStatus, lat, lng, progress, remarks, isFunctional } = req.body;
   const userId = req.user?.userId;
 

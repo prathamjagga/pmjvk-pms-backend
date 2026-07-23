@@ -372,14 +372,14 @@ const webLogin = async (req, res) => {
 const generateCaptcha = async (req, res) => {
   try {
     const captcha = svgCaptcha.create({
-      size: 4,
-      noise: 2,
+      size: 5,
+      noise: 0,
       color: false,
       width: 160,
       height: 60,
       fontSize: 52,
       charPreset: CAPTCHA_CHARSET,
-      ignoreChars: "",
+      ignoreChars: "01liLIoO",
     });
 
     const captchaText = captcha.text;

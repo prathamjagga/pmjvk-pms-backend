@@ -596,7 +596,15 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
     const yearApprovalIds = await resolveYearApprovalIds(filters);
     legacyTotals = await getLegacyTotalsForState(filters.stateId, yearApprovalIds);
 
-    if (!hasFilterValue(filters.districtId) && !hasFilterValue(filters.organization) && !hasFilterValue(filters.status)) {
+    // Only reconcile when the state actually has a legacy baseline to reconcile against —
+    // a state absent from the pre-migration snapshot (netLegacyActiveUnits === 0) has nothing
+    // to align to, and scaling the live totals down to 0 would erase genuine live data.
+    if (
+      !hasFilterValue(filters.districtId) &&
+      !hasFilterValue(filters.organization) &&
+      !hasFilterValue(filters.status) &&
+      legacyTotals.netLegacyActiveUnits > 0
+    ) {
       const [scaledCompleted, scaledWip, scaledNotStarted] = scaleWholeNumbersToSum(
         [completed, wip, notStarted],
         legacyTotals.netLegacyActiveUnits

@@ -49,50 +49,53 @@ const PHOTO_ATTACHMENTS_INCLUDE = {
       [Op.in]: ["PHOTO1", "PHOTO2", "image", "PROJECT_UNIT_IMAGE"],
     },
   },
-  attributes: ["Id", "entityType", "name", "createdAt"],
+  attributes: ["Id", "entityType", "name", "lat", "lng", "createdAt"],
 };
 
-const pickPhotoNames = (attachments = []) => {
+const hasAttachmentCoords = (attachment) =>
+  attachment?.lat != null &&
+  attachment.lat !== "" &&
+  attachment?.lng != null &&
+  attachment.lng !== "";
+
+const buildPhotoLoc = (attachment) => {
+  if (!hasAttachmentCoords(attachment)) return null;
+  return JSON.stringify({
+    mocked: false,
+    coords: {
+      longitude: attachment.lng,
+      latitude: attachment.lat,
+    },
+  });
+};
+
+const pickPhotos = (attachments = []) => {
   const sorted = [...attachments].sort((a, b) => {
+    const aHasCoords = hasAttachmentCoords(a) ? 1 : 0;
+    const bHasCoords = hasAttachmentCoords(b) ? 1 : 0;
+    if (bHasCoords !== aHasCoords) return bHasCoords - aHasCoords;
+
     const aTime = a.createdAt ? new Date(a.createdAt).getTime() : 0;
     const bTime = b.createdAt ? new Date(b.createdAt).getTime() : 0;
     return bTime - aTime;
   });
 
-  let photo1Name = null;
-  let photo2Name = null;
-  for (const plain of sorted) {
-    if (plain.entityType === "PHOTO1" && photo1Name == null) {
-      photo1Name = plain.name ?? null;
-    } else if (plain.entityType === "PHOTO2" && photo2Name == null) {
-      photo2Name = plain.name ?? null;
-    }
-  }
+  const photo1 = sorted[0] || null;
+  const photo2 = sorted[1] || null;
 
-  // Fill remaining slots from image / PROJECT_UNIT_IMAGE (newest first)
-  if (photo1Name == null || photo2Name == null) {
-    for (const plain of sorted) {
-      if (
-        plain.entityType !== "image" &&
-        plain.entityType !== "PROJECT_UNIT_IMAGE"
-      ) {
-        continue;
-      }
-      if (photo1Name == null) {
-        photo1Name = plain.name ?? null;
-      } else if (photo2Name == null) {
-        photo2Name = plain.name ?? null;
-        break;
-      }
-    }
-  }
-
-  return { photo1Name, photo2Name };
+  return {
+    photo1Name: photo1?.name ?? null,
+    photo2Name: photo2?.name ?? null,
+    photo1Loc: buildPhotoLoc(photo1),
+    photo2Loc: buildPhotoLoc(photo2),
+  };
 };
 
 const mapUnitToGatishaktiPayload = (plainUnit) => {
   const project = plainUnit.project || {};
-  const { photo1Name, photo2Name } = pickPhotoNames(plainUnit.attachments || []);
+  const { photo1Name, photo2Name, photo1Loc, photo2Loc } = pickPhotos(
+    plainUnit.attachments || []
+  );
 
   return {
     app_name: APP_NAME,
@@ -100,6 +103,8 @@ const mapUnitToGatishaktiPayload = (plainUnit) => {
     project_id: plainUnit.unitCode,
     photo1_name: photo1Name,
     photo2_name: photo2Name,
+    photo1_loc: photo1Loc,
+    photo2_loc: photo2Loc,
     coords: {
       longitude: plainUnit.lng,
       latitude: plainUnit.lat,

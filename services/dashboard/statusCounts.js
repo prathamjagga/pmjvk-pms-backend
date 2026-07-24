@@ -5,6 +5,17 @@ const db = require("../../models");
 const { getPmjvkBaseStatsData, getNigraniBaseStatsData, getStatusAndScale, resolveYearApprovalIds, scaleWholeNumbersToSum, getLegacyTotalsByState } = require("./baseStats");
 const { hasFilterValue, nigraniGeotaggedUnitWhere, nigraniSourcedUnitWhere, isNigraniStateOrganization, splitNigraniProjectsByOrganization, buildNigraniProjectUnitTotals, getNigraniFinancialScale } = require("./filterUtils");
 
+// Non-infra sub-item classification, ported from the legacy portal's hardcoded
+// ref_sub_items_id list (pmjvk_uc_legacy.ref_sub_items_id). Migrated projects carry this
+// as projects.projectSubTypeId -> projectSubTypes.legacyId (see refSubItemsLegacyId in baseStats.js).
+// A project only counts as non-infra when it's BOTH in that sub-item list AND not flagged
+// 'infra' by the legacy portal's own type column (projects.infrastructureType) — see the
+// matching comment in mainDashboard.js for why the override applies.
+const NON_INFRA_LEGACY_SUB_ITEM_IDS = new Set([121, 118, 56, 61, 113, 117, 116, 40, 60, 55, 7, 129]);
+const isNonInfraProject = (p) =>
+  NON_INFRA_LEGACY_SUB_ITEM_IDS.has(parseInt(p.refSubItemsLegacyId, 10)) &&
+  String(p.infrastructureType || "").toLowerCase() !== "infra";
+
 /* ─────────────────────────────────────────────
    Local Helpers for project cost filtering
 ───────────────────────────────────────────── */
@@ -582,7 +593,7 @@ const getPmjvkLegacyDashboardSectorWise = async (filters = {}) => {
     const effectiveUnits = nUnits - droppedUnits;
     const completedUnits = parseFloat(p.unitsCompleted || 0);
 
-    const isBicycle = (p.pqProjectTypeName === 'Non Civil works- Bicycle/ furniture/ Equipment/ Training');
+    const isNonInfra = isNonInfraProject(p);
     const totalCost = parseFloat(p.totalProjectCost || 0);
 
     const acc = aggregatedMap.get(key);
@@ -597,7 +608,7 @@ const getPmjvkLegacyDashboardSectorWise = async (filters = {}) => {
     acc.stateShareBill += parseFloat(p.stateShareBill || 0) * scale;
     acc.totalBilledAmount += parseFloat(p.totalBilledAmount || 0) * scale;
     acc.totalProjectCostForUnits += totalCost * scale;
-    if (isBicycle) {
+    if (isNonInfra) {
       acc.totalNonInfraProjectCostSumForUnits += totalCost * scale;
     } else {
       acc.totalInfraProjectCostSumForUnits += totalCost * scale;
@@ -731,7 +742,7 @@ const getNigraniLegacyDashboardSectorWise = async (filters = {}) => {
     const geotagged = parseInt(p.geotaggedUnits || 0, 10);
     const nonGeotagged = parseInt(p.nonGeotaggedUnits || 0, 10);
 
-    const isBicycle = (p.pqProjectTypeName === 'Non Civil works- Bicycle/ furniture/ Equipment/ Training');
+    const isNonInfra = isNonInfraProject(p);
     const totalCost = parseFloat(p.totalProjectCost || 0) * financialScale;
 
     const acc = aggregatedMap.get(key);
@@ -746,7 +757,7 @@ const getNigraniLegacyDashboardSectorWise = async (filters = {}) => {
     acc.stateShareBill += parseFloat(p.stateShareBill || 0) * financialScale;
     acc.totalBilledAmount += parseFloat(p.totalBilledAmount || 0) * financialScale;
     acc.totalProjectCostForUnits += totalCost;
-    if (isBicycle) {
+    if (isNonInfra) {
       acc.totalNonInfraProjectCostSumForUnits += totalCost;
     } else {
       acc.totalInfraProjectCostSumForUnits += totalCost;

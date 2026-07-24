@@ -5,6 +5,18 @@ const db = require("../../models");
 const { getPmjvkBaseStatsData, getNigraniBaseStatsData, getStatusAndScale, resolveYearApprovalIds, scaleWholeNumbersToSum, getLegacyTotalsForState, getLegacyDropsIndiaWideTotal } = require("./baseStats");
 const { getApprovedRefStatusInclude, hasFilterValue, splitNigraniProjectsByOrganization, buildNigraniProjectUnitTotals, getNigraniFinancialScale } = require("./filterUtils");
 
+// Non-infra sub-item classification, ported from the legacy portal's hardcoded
+// ref_sub_items_id list (pmjvk_uc_legacy.ref_sub_items_id). Migrated projects carry this
+// as projects.projectSubTypeId -> projectSubTypes.legacyId (see refSubItemsLegacyId below).
+// A project only counts as non-infra when it's BOTH in that sub-item list AND not flagged
+// 'infra' by the legacy portal's own type column (projects.infrastructureType) — a small
+// number of list-matching rows were still hand-marked 'infra' in the source data, and the
+// legacy dashboard honored that override rather than the list alone.
+const NON_INFRA_LEGACY_SUB_ITEM_IDS = new Set([121, 118, 56, 61, 113, 117, 116, 40, 60, 55, 7, 129]);
+const isNonInfraProject = (p) =>
+  NON_INFRA_LEGACY_SUB_ITEM_IDS.has(parseInt(p.refSubItemsLegacyId, 10)) &&
+  String(p.infrastructureType || "").toLowerCase() !== "infra";
+
 const isUnfilteredGrandTotalView = (filters = {}) =>
   !hasFilterValue(filters.stateId) &&
   !hasFilterValue(filters.districtId) &&
@@ -487,6 +499,8 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
   let totalProjectCostSum = 0;
   let totalInfraProjectCostSum = 0;
   let totalNonInfraProjectCostSum = 0;
+  let totalInfraCentralShareSum = 0;
+  let totalNonInfraCentralShareSum = 0;
   let centralShareBillSum = 0;
   let stateShareBillSum = 0;
   let totalBilledAmountSum = 0;
@@ -535,8 +549,8 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
     totalNonGeoTaggedUnits += statusUnits > 0 ? parseFloat(p.nonGeotaggedUnits || 0) : 0;
     totalDroppedUnits += droppedUnits;
 
-    const isBicycle = (p.pqProjectTypeName === 'Non Civil works- Bicycle/ furniture/ Equipment/ Training');
-    if (isBicycle) {
+    const isNonInfra = isNonInfraProject(p);
+    if (isNonInfra) {
       nonInfraUnits += statusUnits;
     } else {
       infraUnits += statusUnits;
@@ -556,10 +570,12 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
     centralShareBillSum += parseFloat(p.centralShareBill || 0) * scale;
     stateShareBillSum += parseFloat(p.stateShareBill || 0) * scale;
     totalBilledAmountSum += parseFloat(p.totalBilledAmount || 0) * scale;
-    if (isBicycle) {
+    if (isNonInfra) {
       totalNonInfraProjectCostSum += totalCost * scale;
+      totalNonInfraCentralShareSum += centralShare * scale;
     } else {
       totalInfraProjectCostSum += totalCost * scale;
+      totalInfraCentralShareSum += centralShare * scale;
     }
 
     totalCentralSupport += centralShare * scale;
@@ -671,6 +687,8 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
     totalProjectCostForUnits: totalProjectCostSum,
     totalInfraProjectCostSumForUnits: totalInfraProjectCostSum,
     totalNonInfraProjectCostSumForUnits: totalNonInfraProjectCostSum,
+    totalInfraCentralShareSum,
+    totalNonInfraCentralShareSum,
     totalCentralSupport,
     totalCentralSupportForUnits: totalCentralSupport,
     totalStateSupport,
@@ -778,8 +796,8 @@ const getNigraniLegacyDashboard = async (filters = {}) => {
       notStartedNonGeotagged += parseInt(p.notStartedNonGeotaggedNigraniUnits || 0, 10);
       newNonGeotagged += parseInt(p.newNonGeotaggedNigraniUnits || 0, 10);
 
-      const isBicycle = (p.pqProjectTypeName === 'Non Civil works- Bicycle/ furniture/ Equipment/ Training');
-      if (isBicycle) {
+      const isNonInfra = isNonInfraProject(p);
+      if (isNonInfra) {
         nonInfraUnits += nigUnits;
       } else {
         infraUnits += nigUnits;

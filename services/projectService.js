@@ -753,6 +753,7 @@ const buildOfficerAssignmentExistsSql = (roleName) => `
     WHERE pud."projectId" = "projects"."Id"
       AND r."name" = '${roleName}'
       AND up."isActive" = true
+      AND COALESCE(pud."isNigrani", 0) = 1
   )
 `;
 
@@ -766,6 +767,7 @@ const buildOfficerAssignmentNotExistsSql = (roleName) => `
     WHERE pud."projectId" = "projects"."Id"
       AND r."name" = '${roleName}'
       AND up."isActive" = true
+      AND COALESCE(pud."isNigrani", 0) = 1
   )
 `;
 
@@ -786,73 +788,14 @@ const ELIGIBLE_GEO_TAGGED_UNIT_WHERE = {
   ],
 };
 
-const GEO_TAG_INELIGIBLE_PMJVK_PQ_PROJECT_TYPE =
-  "Non Civil works- Bicycle/ furniture/ Equipment/ Training";
-const GEO_TAG_INELIGIBLE_MSDP_PQ_PROJECT_TYPES = [
-  GEO_TAG_INELIGIBLE_PMJVK_PQ_PROJECT_TYPE,
-  "HandPump",
-  "IAY",
-  "AWC",
-  "Drinking Water",
-  "Sanitation Projects",
-  "SMART Classroom/ Computer Lab/ Teaching Aid in school",
-];
-
-const buildGeoTagEligibleProjectWhere = () => ({
-  [Op.or]: [
-    {
-      [Op.and]: [
-        { isPmjvk: 1 },
-        {
-          "$pqProjectType.name$": {
-            [Op.ne]: GEO_TAG_INELIGIBLE_PMJVK_PQ_PROJECT_TYPE,
-          },
-        },
-      ],
-    },
-    {
-      [Op.and]: [
-        { isPmjvk: 0 },
-        { unit_cost: { [Op.gte]: 20 } },
-        {
-          "$pqProjectType.name$": {
-            [Op.notIn]: GEO_TAG_INELIGIBLE_MSDP_PQ_PROJECT_TYPES,
-          },
-        },
-      ],
-    },
-  ],
-});
-
+/** Projects with at least one active Nigrani unit (isNigrani = 1). */
 const GEO_TAG_ELIGIBLE_UNIT_EXISTS_SQL = `
  EXISTS (
   SELECT 1
   FROM "projectUnitDetails" pud
-  LEFT JOIN "pqProjectTypes" ppt
-    ON ppt."Id" = "projects"."pqProjectTypeId"
   WHERE pud."projectId" = "projects"."Id"
-    AND (pud."droppedUnit" IS NULL OR pud."droppedUnit" = 0)
+    AND COALESCE(pud."isNigrani", 0) = 1
     AND (pud."isDeleted" IS NULL OR pud."isDeleted" = 0)
-    AND (
-      (
-        "projects"."isPmjvk" = 1
-        AND ppt."name" <> 'Non Civil works- Bicycle/ furniture/ Equipment/ Training'
-      )
-      OR
-      (
-        "projects"."isPmjvk" = 0
-        AND COALESCE(pud."unitCost",0) >= 20
-        AND ppt."name" NOT IN (
-          'Non Civil works- Bicycle/ furniture/ Equipment/ Training',
-          'HandPump',
-          'IAY',
-          'AWC',
-          'Drinking Water',
-          'Sanitation Projects',
-          'SMART Classroom/ Computer Lab/ Teaching Aid in school'
-        )
-      )
-    )
 )
 `;
 
@@ -934,6 +877,7 @@ const getOfficerAssignmentProjectCounts = async (
       INNER JOIN "roles" r ON r."Id" = u."roleId"
       INNER JOIN "projectUnitDetails" pud ON up."projectId" = pud."Id"
       WHERE up."isActive" = true
+        AND COALESCE(pud."isNigrani", 0) = 1
         AND pud."projectId" IN (:projectIds)
         AND r."name" IN (:nigraniOfficerRoles)
     `,
@@ -997,6 +941,30 @@ const applyRoleBasedListingScope = async (where, actorId) => {
     where.districtId = { [db.Sequelize.Op.in]: [actor.districtId] };
   }
 };
+
+/** True when listing is narrowed to a state or district (query filter or actor role scope). */
+const hasStateOrDistrictListingScope = (where = {}, stateId = null, districtId = null) =>
+  Boolean(stateId) ||
+  Boolean(districtId) ||
+  where.stateId != null ||
+  where.districtId != null;
+
+/**
+ * Central/CGO projects (typeString like central%):
+ * - India-wide list: include
+ * - State/district scoped list (query filter or role scope): exclude
+ */
+const shouldExcludeCentralProjectsForListing = ({
+  where = {},
+  stateId = null,
+  districtId = null,
+}) => hasStateOrDistrictListingScope(where, stateId, districtId);
+
+const EXCLUDE_CENTRAL_TYPE_STRING_SQL = `"projects"."typeString" NOT LIKE 'central%'`;
+
+const isCentralTypeString = (typeString) =>
+  typeof typeString === "string" &&
+  typeString.trim().toLowerCase().startsWith("central");
 
 const getFirstGeoTaggedUnitsByProjectId = async (projectIds) => {
   if (!projectIds.length) {
@@ -1763,7 +1731,7 @@ const getProjectListByRole = async (
     throw error;
   }
 
-  const cacheKey = `pms:project:listbyrole:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${billDate || ""}:${amount || ""}:${fieldOfficerAssigned ?? ""}:${stateOfficerAssigned ?? ""}:${districtOfficerAssigned ?? ""}:${includeProjectAssignments}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${sectorId || ""}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${pqProjectTypeId || ""}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}`;
+  const cacheKey = `pms:project:listbyrole:v2:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${billDate || ""}:${amount || ""}:${fieldOfficerAssigned ?? ""}:${stateOfficerAssigned ?? ""}:${districtOfficerAssigned ?? ""}:${includeProjectAssignments}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${sectorId || ""}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${pqProjectTypeId || ""}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}`;
   let cached = null;
   if (!isExport && bypassCache !== "true") {
     cached = await redisService.get(cacheKey);
@@ -1909,19 +1877,21 @@ const getProjectListByRole = async (
       `("projects"."isDeleted" IS NULL or "projects"."isDeleted" = 0)`
     )
   );
-  andConditions.push(
-  db.sequelize.literal(`
-    "projects"."projectName" IS NOT NULL
-    AND TRIM("projects"."projectName") <> ''
-    AND "projects"."typeString" NOT LIKE 'central%'
-  `)
-);
+
+  const excludeCentralProjects = shouldExcludeCentralProjectsForListing({
+    where,
+    stateId,
+    districtId,
+  });
+  if (excludeCentralProjects) {
+    andConditions.push(db.sequelize.literal(EXCLUDE_CENTRAL_TYPE_STRING_SQL));
+  }
 
   if (shouldOnlyIncludeGeoTagEligibleProjects) {
-  andConditions.push(
-    db.sequelize.literal(GEO_TAG_ELIGIBLE_UNIT_EXISTS_SQL)
-  );
-}
+    andConditions.push(
+      db.sequelize.literal(GEO_TAG_ELIGIBLE_UNIT_EXISTS_SQL)
+    );
+  }
 
   const baseAndConditions = [...andConditions];
   const listAndConditions = [...baseAndConditions];
@@ -2003,26 +1973,11 @@ const getProjectListByRole = async (
       attributes: []
     },
     {
-  model: db.pqProjectTypes,
-  as: "pqProjectType",
-  attributes: ["name"],
-  required: false,
-  where: shouldOnlyIncludeGeoTagEligibleProjects
-    ? {
-        name: {
-          [Op.notIn]: [
-            "Non Civil works- Bicycle/ furniture/ Equipment/ Training",
-            "HandPump",
-            "IAY",
-            "AWC",
-            "Drinking Water",
-            "Sanitation Projects",
-            "SMART Classroom/ Computer Lab/ Teaching Aid in school",
-          ],
-        },
-      }
-    : undefined,
-},
+      model: db.pqProjectTypes,
+      as: "pqProjectType",
+      attributes: ["name"],
+      required: false,
+    },
     {
       model: db.financialYears,
       as: "approvalFinancialYear",
@@ -2154,7 +2109,7 @@ const getProjectListByRole = async (
       distinct: true,
     }),
     projects.findAll({
-      attributes: ["Id", "nUnits"],
+      attributes: ["Id", "nUnits", "typeString"],
       where: listWhere,
       include: listIncludes,
       distinct: true,
@@ -2178,6 +2133,12 @@ const getProjectListByRole = async (
   let totalGeoTaggedUnits = 0;
 
   const matchingProjectIds = matchingProjectRows.map((row) => row.Id);
+  // India-wide only: count central/CGO projects in the current result set.
+  // State/district scope excludes them from the list, so count stays 0.
+  const centralProjectCount = excludeCentralProjects
+    ? 0
+    : matchingProjectRows.filter((row) => isCentralTypeString(row.typeString))
+        .length;
 
   let totalCostSum = 0;
   let totalCentralUcReceivedSum = 0;
@@ -2211,44 +2172,64 @@ const getProjectListByRole = async (
           "totalCompletedUnits",
         ],
         [db.sequelize.fn("SUM", db.sequelize.col("droppedUnit")), "totalDroppedUnits"],
+        [db.sequelize.fn("COUNT", db.sequelize.col("Id")), "totalNigraniUnits"],
       ],
       where: {
         projectId: { [Op.in]: matchingProjectIds },
         ...ACTIVE_UNIT_DETAIL_WHERE,
+        ...(shouldOnlyIncludeGeoTagEligibleProjects ? { isNigrani: 1 } : {}),
       },
       raw: true,
     });
     totalCompletedUnits = Number(unitAgg?.totalCompletedUnits || 0);
     totalDroppedUnits = Number(unitAgg?.totalDroppedUnits || 0);
-    totalUnitCount = matchingProjectRows.reduce(
-      (sum, row) => sum + Number(row.nUnits || 0),
-      0
-    );
+    if (shouldOnlyIncludeGeoTagEligibleProjects) {
+      // Match dashboard isNigrani=true totalProjects: COUNT of active Nigrani units
+      // (not projects.nUnits − droppedUnit).
+      totalUnitCount = Number(unitAgg?.totalNigraniUnits || 0);
+    } else {
+      totalUnitCount = matchingProjectRows.reduce(
+        (sum, row) => sum + Number(row.nUnits || 0),
+        0
+      );
+    }
   }
 
-  const totalEffectiveUnits = Math.max(0, totalUnitCount - totalDroppedUnits);
+  const totalEffectiveUnits = shouldOnlyIncludeGeoTagEligibleProjects
+    ? totalUnitCount
+    : Math.max(0, totalUnitCount - totalDroppedUnits);
 
   if (matchingProjectIds.length > 0) {
     const eligibleUnitWhere = {
       projectId: {
         [Op.in]: matchingProjectIds,
       },
+      ...(shouldOnlyIncludeGeoTagEligibleProjects ? { isNigrani: 1 } : {}),
       [Op.or]: [
         {
           [Op.and]: [
             { isDeleted: { [Op.or]: [0, null] } },
-            { droppedUnit: { [Op.or]: [0, null] } },
+            ...(shouldOnlyIncludeGeoTagEligibleProjects
+              ? []
+              : [{ droppedUnit: { [Op.or]: [0, null] } }]),
           ],
         },
       ],
     };
 
     totalGeoTaggedUnits = await db.projectUnitDetails.count({
-      where: {
-        ...eligibleUnitWhere,
-        lat: { [Op.ne]: null },
-        lng: { [Op.ne]: null },
-      },
+      where: shouldOnlyIncludeGeoTagEligibleProjects
+        ? {
+            projectId: { [Op.in]: matchingProjectIds },
+            isNigrani: 1,
+            isGeotagged: 1,
+            ...ACTIVE_UNIT_DETAIL_WHERE,
+          }
+        : {
+            ...eligibleUnitWhere,
+            lat: { [Op.ne]: null },
+            lng: { [Op.ne]: null },
+          },
     });
   }
 
@@ -2400,14 +2381,8 @@ if (shouldOnlyIncludeGeoTagEligibleProjects) {
       },
     ],
     where: {
-      [Op.or]: [
-        {
-          [Op.and]: [
-            { isDeleted: { [Op.or]: [0, null] } },
-            { droppedUnit: { [Op.or]: [0, null] } },
-          ],
-        },
-      ],
+      isNigrani: 1,
+      [Op.or]: [{ isDeleted: 0 }, { isDeleted: null }],
     },
   });
 }
@@ -2427,6 +2402,7 @@ if (shouldOnlyIncludeGeoTagEligibleProjects) {
     totalProjectCostSum: totalCostSum,
     totalCentralUcReceivedSum,
     totalStateUcReceivedSum,
+    centralProjectCount,
     averagePhysicalProgress: computeListByRolePhysicalProgressPercent(
       totalCompletedUnits,
       totalEffectiveUnits
@@ -2650,14 +2626,21 @@ const getUnitsListByRole = async (
   projectListConditions.push({
     [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }],
   });
-  projectListConditions.push({ projectName: { [Op.ne]: null } });
-  projectListConditions.push(
-    db.sequelize.where(db.sequelize.fn("TRIM", db.sequelize.col("projectName")), {
-      [Op.ne]: "",
+
+  // India-wide: include central. State/district scope (query or role): exclude.
+  const unitsListScopeWhere = {};
+  if (stateId) unitsListScopeWhere.stateId = stateId;
+  if (districtId) unitsListScopeWhere.districtId = districtId;
+  if (shouldApplyRoleBasedListing) {
+    await applyRoleBasedListingScope(unitsListScopeWhere, actorId);
+  }
+  if (
+    shouldExcludeCentralProjectsForListing({
+      where: unitsListScopeWhere,
+      stateId,
+      districtId,
     })
-  );
-  // Skip central typeString exclusion only when listing Nigrani units
-  if (resolvedIsNigrani !== true) {
+  ) {
     projectListConditions.push({ typeString: { [Op.notLike]: "central%" } });
   }
 
@@ -2669,13 +2652,13 @@ const getUnitsListByRole = async (
         : { [Op.and]: projectListConditions };
 
   if (shouldOnlyIncludeGeoTagEligibleProjects) {
-    const geoEligibleProjectWhere = buildGeoTagEligibleProjectWhere();
+    const nigraniProjectExists = db.sequelize.literal(GEO_TAG_ELIGIBLE_UNIT_EXISTS_SQL);
     if (projectListWhere[Op.and]) {
-      projectListWhere[Op.and].push(geoEligibleProjectWhere);
+      projectListWhere[Op.and].push(nigraniProjectExists);
     } else if (Object.keys(projectListWhere).length > 0) {
-      projectListWhere = { [Op.and]: [projectListWhere, geoEligibleProjectWhere] };
+      projectListWhere = { [Op.and]: [projectListWhere, nigraniProjectExists] };
     } else {
-      projectListWhere = geoEligibleProjectWhere;
+      projectListWhere = { [Op.and]: [nigraniProjectExists] };
     }
   }
 
@@ -2783,6 +2766,9 @@ const getUnitsListByRole = async (
       { [Op.or]: [{ droppedUnit: null }, { droppedUnit: 0 }] },
     ],
   };
+  if (shouldOnlyIncludeGeoTagEligibleProjects) {
+    unitWhere[Op.and].push({ isNigrani: 1 });
+  }
   if (resolvedMinUnitCost != null) {
     unitWhere[Op.and].push({ unitCost: { [Op.gte]: resolvedMinUnitCost } });
   }
@@ -5270,6 +5256,7 @@ const syncFieldOfficerUnitAssignments = async ({
   const eligibleUnits = await db.projectUnitDetails.findAll({
     where: {
       projectId: { [Op.in]: projectIds },
+      isNigrani: 1,
       // refStatusId: 1,
       [Op.and]: [
         { [Op.or]: [{ droppedUnit: null }, { droppedUnit: { [Op.lte]: 0 } }] },
@@ -5312,132 +5299,30 @@ const ASSIGNABLE_OFFICER_ROLE_NAMES = [
 
 const CREATE_USER_API_TRIGGER = "create-user-api";
 
-const EXCLUDED_ASSIGNABLE_PQ_PROJECT_TYPE_NAMES_FOR_MSDP = [
-                  "Non Civil works- Bicycle/ furniture/ Equipment/ Training",
-                  "HandPump",
-                  "IAY",
-                  "AWC",
-                  "Drinking Water",
-                  "Sanitation Projects",
-                  "SMART Classroom/ Computer Lab/ Teaching Aid in school"
-];
-
-const EXCLUDED_ASSIGNABLE_PQ_PROJECT_TYPE_NAMES_FOR_PMJVK = [
-  "Non Civil works- Bicycle/ furniture/ Equipment/ Training"
-];
-
-
-let excludedAssignablePqProjectTypeIdsForMsdpPromise = null;
-let excludedAssignablePqProjectTypeIdsForPmjvkPromise = null;
-
-const getExcludedAssignablePqProjectTypeIdsForMsdp = async () => {
-  if (!excludedAssignablePqProjectTypeIdsForMsdpPromise) {
-    excludedAssignablePqProjectTypeIdsForMsdpPromise = db.pqProjectTypes
-      .findAll({
-        where: { name: { [Op.in]: EXCLUDED_ASSIGNABLE_PQ_PROJECT_TYPE_NAMES_FOR_MSDP } },
-        attributes: ["Id"],
-        raw: true,
-      })
-      .then((rows) => rows.map((row) => row.Id));
-  }
-
-  return excludedAssignablePqProjectTypeIdsForMsdpPromise;
-};
-const getExcludedAssignablePqProjectTypeIdsForPmjvk = async () => {
-  if (!excludedAssignablePqProjectTypeIdsForPmjvkPromise) {
-    excludedAssignablePqProjectTypeIdsForPmjvkPromise = db.pqProjectTypes
-      .findAll({
-        where: { name: { [Op.in]: EXCLUDED_ASSIGNABLE_PQ_PROJECT_TYPE_NAMES_FOR_PMJVK } },
-        attributes: ["Id"],
-        raw: true,
-      })
-      .then((rows) => rows.map((row) => row.Id));
-  }
-
-  return excludedAssignablePqProjectTypeIdsForPmjvkPromise;
-};
-
+/** Projects that have at least one active Nigrani unit (isNigrani = 1). */
+const NIGRANI_UNIT_EXISTS_FOR_ASSIGNMENT_SQL = `
+  EXISTS (
+    SELECT 1
+    FROM "projectUnitDetails" pud
+    WHERE pud."projectId" = "projects"."Id"
+      AND COALESCE(pud."isNigrani", 0) = 1
+      AND (pud."isDeleted" IS NULL OR pud."isDeleted" = 0)
+      AND (pud."droppedUnit" IS NULL OR pud."droppedUnit" = 0)
+  )
+`;
 
 const getEligibleProjectIdsByScope = async ({ stateId, districtId }, transaction) => {
-  const excludedPqProjectTypeIdsForMsdp = await getExcludedAssignablePqProjectTypeIdsForMsdp();
-  const excludedPqProjectTypeIdsForPmjvk = await getExcludedAssignablePqProjectTypeIdsForPmjvk();
-  // const andConditions = [
-  //   { [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }] },
-  //   {
-  //     [Op.or]: [
-  //       {
-  //         [Op.and]: [
-  //           {
-  //             isPmjvk: 1,
-  //             pqProjectTypeId: { [Op.notIn]: excludedPqProjectTypeIdsForPmjvk }
-  //           }
-  //         ]
-  //       },
-  //       {
-  //         [Op.and]: [
-  //           { isPmjvk: 0 },
-  //           {
-  //             pqProjectTypeId: { [Op.notIn]: excludedPqProjectTypeIdsForMsdp },
-  //           },
-  //           db.sequelize.literal(`
-  //             EXISTS (
-  //               SELECT 1 FROM "projectUnitDetails" pud
-  //               WHERE pud."projectId" = "projects"."Id"
-  //                 AND pud."unitCost" >= 20
-  //                 AND (pud."isDeleted" IS NULL OR pud."isDeleted" = 0)
-  //                 AND (pud."droppedUnit" IS NULL OR pud."droppedUnit" = 0)
-  //             )
-  //           `),
-  //         ],
-  //       },
-  //     ]
-  //   }
-  // ];
+  const andConditions = [
+    { [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }] },
 
-const andConditions = [
-  { [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }] },
+    db.sequelize.literal(`
+      "projects"."projectName" IS NOT NULL
+      AND TRIM("projects"."projectName") <> ''
+      AND "projects"."typeString" NOT ILIKE 'central%'
+    `),
 
-  db.sequelize.literal(`
-    "projects"."projectName" IS NOT NULL
-    AND TRIM("projects"."projectName") <> ''
-    AND "projects"."typeString" NOT ILIKE 'central%'
-  `),
-
-  {
-    [Op.or]: [
-      {
-        [Op.and]: [
-          {
-            isPmjvk: 1,
-            pqProjectTypeId: {
-              [Op.notIn]: excludedPqProjectTypeIdsForPmjvk
-            }
-          }
-        ]
-      },
-      {
-        [Op.and]: [
-          { isPmjvk: 0 },
-          {
-            pqProjectTypeId: {
-              [Op.notIn]: excludedPqProjectTypeIdsForMsdp
-            }
-          },
-          db.sequelize.literal(`
-            EXISTS (
-              SELECT 1
-              FROM "projectUnitDetails" pud
-              WHERE pud."projectId" = "projects"."Id"
-                AND pud."unitCost" >= 20
-                AND (pud."isDeleted" IS NULL OR pud."isDeleted" = 0)
-                AND (pud."droppedUnit" IS NULL OR pud."droppedUnit" = 0)
-            )
-          `)
-        ]
-      }
-    ]
-  }
-];
+    db.sequelize.literal(NIGRANI_UNIT_EXISTS_FOR_ASSIGNMENT_SQL),
+  ];
 
   const where = {
     //refStatusId: 1,
@@ -5467,7 +5352,10 @@ const getProjectUnitsForProjects = async (projectIds, transaction) => {
   }
 
   const allUnits = await db.projectUnitDetails.findAll({
-    where: { projectId: { [Op.in]: projectIds } },
+    where: {
+      projectId: { [Op.in]: projectIds },
+      isNigrani: 1,
+    },
     attributes: ["Id"],
     transaction,
   });
@@ -5475,6 +5363,7 @@ const getProjectUnitsForProjects = async (projectIds, transaction) => {
   const eligibleUnits = await db.projectUnitDetails.findAll({
     where: {
       projectId: { [Op.in]: projectIds },
+      isNigrani: 1,
       // refStatusId: 1,
       [Op.and]: [
         { [Op.or]: [{ droppedUnit: null }, { droppedUnit: { [Op.lte]: 0 } }] },

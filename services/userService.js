@@ -108,41 +108,14 @@ const EMPTY_GEO_PROJECT_STATS = {
   totalStateOfficerUnassignedProjects: 0,
 };
 
+/** Projects with at least one active Nigrani unit (isNigrani = 1). */
 const GEO_TAG_ELIGIBLE_UNIT_EXISTS_SQL = `
   EXISTS (
     SELECT 1
     FROM "projectUnitDetails" pud
-    LEFT JOIN "pqProjectTypes" ppt
-      ON ppt."Id" = "projects"."pqProjectTypeId"
     WHERE pud."projectId" = "projects"."Id"
-      AND (pud."droppedUnit" IS NULL OR pud."droppedUnit" = 0)
+      AND COALESCE(pud."isNigrani", 0) = 1
       AND (pud."isDeleted" IS NULL OR pud."isDeleted" = 0)
-      AND (
-        (
-          "projects"."isPmjvk" = 1
-          AND "projects"."projectName" IS NOT NULL
-          AND TRIM("projects"."projectName") <> ''
-          AND "projects"."typeString" NOT LIKE 'central%'
-          AND ppt."name" <> 'Non Civil works- Bicycle/ furniture/ Equipment/ Training'
-        )
-        OR
-        (
-          "projects"."isPmjvk" = 0
-          AND "projects"."projectName" IS NOT NULL
-          AND TRIM("projects"."projectName") <> ''
-          AND "projects"."typeString" NOT LIKE 'central%'
-          AND COALESCE(pud."unitCost", 0) >= 20
-          AND ppt."name" NOT IN (
-            'Non Civil works- Bicycle/ furniture/ Equipment/ Training',
-            'HandPump',
-            'IAY',
-            'AWC',
-            'Drinking Water',
-            'Sanitation Projects',
-            'SMART Classroom/ Computer Lab/ Teaching Aid in school'
-          )
-        )
-      )
   )
 `;
 
@@ -157,6 +130,7 @@ const buildOfficerAssignedProjectCountAttribute = (roleName, alias) => [
         INNER JOIN "projectUnitDetails" pud ON up."projectId" = pud."Id"
         WHERE pud."projectId" = "projects"."Id"
           AND up."isActive" = true
+          AND COALESCE(pud."isNigrani", 0) = 1
           AND r."name" = '${roleName.replace(/'/g, "''")}'
       ) THEN "projects"."Id"
     END)

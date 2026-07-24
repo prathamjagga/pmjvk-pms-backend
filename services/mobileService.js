@@ -7,6 +7,7 @@ const {
 } = require("../utils/crypto");
 const userService = require("./userService");
 const path = require("path");
+const exifr = require("exifr");
 const { invalidateProjectCaches } = require("../utils/cacheInvalidation");
 
 const getDashboardData = async (req, userId) => {
@@ -1079,8 +1080,8 @@ const getAllAssignedProjects = async (
 };
 
 const uploadMilestoneFiles = async (files, req) => {
-  console.log("files----",files)
-   const { projectId, projectStatus, lat, lng, progress, remarks, isFunctional } = req.body;
+  console.log("files----", files);
+  const { projectId, projectStatus, lat, lng, progress, remarks } = req.body;
   const userId = req.user?.userId;
 
   if (!userId) throw new Error("User is required");
@@ -1089,48 +1090,51 @@ const uploadMilestoneFiles = async (files, req) => {
 
   const attachments = [];
 
-  // Helper to convert absolute path to relative path
- const getRelativePath = (filePath) => {
-  const normalizedPath = filePath.replace(/\\/g, "/");
+  const getRelativePath = (filePath) => {
+    const normalizedPath = filePath.replace(/\\/g, "/");
+    const uploadsIndex = normalizedPath.indexOf("/uploads");
+    if (uploadsIndex === -1) return normalizedPath;
+    let relativePath = normalizedPath.substring(uploadsIndex);
+    if (!relativePath.startsWith("/uploads/pms")) {
+      relativePath = relativePath.replace("/uploads", "/uploads/pms");
+    }
+    return relativePath;
+  };
 
-  const uploadsIndex = normalizedPath.indexOf("/uploads");
-
-  if (uploadsIndex === -1) {
-    return normalizedPath;
-  }
-
-  let relativePath = normalizedPath.substring(uploadsIndex);
-
-  // Ensure path starts with /uploads/pms
-  if (!relativePath.startsWith("/uploads/pms")) {
-    relativePath = relativePath.replace(
-      "/uploads",
-      "/uploads/pms"
-    );
-  }
-
-  return relativePath;
-};
+  const extractGps = async (filePath) => {
+    try {
+      const gps = await exifr.gps(filePath);
+      if (gps) {
+        return { lat: gps.latitude, lng: gps.longitude };
+      }
+    } catch (err) {
+      console.error(`EXIF GPS extraction failed for ${filePath}:`, err.message);
+    }
+    return { lat: null, lng: null };
+  };
 
   // -----------------------------
   // Prepare Image Attachments
   // -----------------------------
   if (files.image) {
-    files.image.forEach((file) => {
+    for (const file of files.image) {
+      const { lat: exifLat, lng: exifLng } = await extractGps(file.path);
       attachments.push({
         entityId: projectId,
         entityType: "PROJECT_UNIT_IMAGE",
         attachmentType: "image",
         path: getRelativePath(file.path),
-        createdBy:userId,
-        updatedBy:userId,
-        remarks:remarks,
-        status:projectStatus,
-        progress:progress,
+        lat: exifLat,
+        lng: exifLng,
+        createdBy: userId,
+        updatedBy: userId,
+        remarks: remarks,
+        status: projectStatus,
+        progress: progress,
         createdAt: new Date(),
         updatedAt: new Date(),
       });
-    });
+    }
   }
 
   // -----------------------------
@@ -1142,11 +1146,11 @@ const uploadMilestoneFiles = async (files, req) => {
       entityType: "PROJECT_UNIT_AUDIO",
       attachmentType: "audio",
       path: getRelativePath(files.audio[0].path),
-      createdBy:userId,
-        updatedBy:userId,
-        remarks:remarks,
-        status:projectStatus,
-        progress:progress,
+      createdBy: userId,
+      updatedBy: userId,
+      remarks: remarks,
+      status: projectStatus,
+      progress: progress,
       createdAt: new Date(),
       updatedAt: new Date(),
     });
@@ -1161,11 +1165,11 @@ const uploadMilestoneFiles = async (files, req) => {
       entityType: "PROJECT_UNIT_VIDEO",
       attachmentType: "video",
       path: getRelativePath(files.video[0].path),
-      createdBy:userId,
-        updatedBy:userId,
-        remarks:remarks,
-        status:projectStatus,
-        progress:progress,
+      createdBy: userId,
+      updatedBy: userId,
+      remarks: remarks,
+      status: projectStatus,
+      progress: progress,
       createdAt: new Date(),
       updatedAt: new Date(),
     });
@@ -1184,36 +1188,31 @@ const uploadMilestoneFiles = async (files, req) => {
   }
 
   // -----------------------------
-  // Update Project Details
+  // Update Project Details — skip lat/lng if already set
   // -----------------------------
-  const projectUpdateData = {};
+  const existing = await db.projectUnitDetails.findOne({
+    where: { Id: projectId },
+    attributes: ["lat", "lng"],
+  });
 
-  if (lat) projectUpdateData.lat = lat;
-  if (lng) projectUpdateData.lng = lng;
-  // if (projectStatus) projectUpdateData.milestoneStatus = milestoneStatus;
-  // if (progress) projectUpdateData.progress = progress;
+  const projectUpdateData = { isNigrani: 1, isGeotagged: 1 };
+  if (!(existing?.lat && existing?.lng)) {
+    if (lat) projectUpdateData.lat = lat;
+    if (lng) projectUpdateData.lng = lng;
+  }
 
-  if (Object.keys(projectUpdateData).length > 0) {
-  await db.projectUnitDetails.update(
-    {
-      ...projectUpdateData,
-      isNigrani: 1,
-      isGeotagged: 1,
-    },
-    {
-      where: { Id: projectId },
-    }
-  );
-}
-const allowedStatuses = ["In Progress", "Completed", "Not Started"]; 
+  await db.projectUnitDetails.update(projectUpdateData, {
+    where: { Id: projectId },
+  });
 
-if (projectStatus && allowedStatuses.includes(projectStatus)) {
-  await db.userProjects.update(
-    { status: projectStatus },
-    { where: { projectId: projectId } }
-  );
-}
+  const allowedStatuses = ["In Progress", "Completed", "Not Started"];
 
+  if (projectStatus && allowedStatuses.includes(projectStatus)) {
+    await db.userProjects.update(
+      { status: projectStatus },
+      { where: { projectId: projectId } }
+    );
+  }
 
   await invalidateProjectCaches();
 

@@ -534,26 +534,33 @@ const resolveYearApprovalIds = async (filters = {}) => {
   return fyears.map((f) => f.Id);
 };
 
-/** Raw totals from the pre-migration snapshot table, grouped by state_code. */
+/**
+ * Raw totals from the pre-migration snapshot table, grouped by state and keyed by each
+ * state's live "states.Id" (not the legacy table's own short "state_code", which is a
+ * different identifier space — e.g. Tamil Nadu is stateCode "33" but states.Id
+ * "3f3f2e699e8345e"). "states.stateCode" is a fixed-length column, so it's trimmed before
+ * matching against the legacy table's state_code.
+ */
 const getLegacyTotalsByState = async (yearApprovalIds = null) => {
   if (Array.isArray(yearApprovalIds) && yearApprovalIds.length === 0) return {};
 
   const conditions = [];
   const replacements = {};
   if (yearApprovalIds) {
-    conditions.push(`"year_approval" IN (:yearApprovalIds)`);
+    conditions.push(`lp."year_approval" IN (:yearApprovalIds)`);
     replacements.yearApprovalIds = yearApprovalIds;
   }
   const whereSql = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
 
   const rows = await db.sequelize.query(
     `SELECT
-       "state_code" AS "stateCode",
-       SUM(CAST(COALESCE(units_number, '0') AS INTEGER)) AS "totalLegacyUnits",
-       SUM(CAST(COALESCE(droped_unit, '0') AS INTEGER) + CAST(COALESCE(new_drop, '0') AS INTEGER)) AS "totalLegacyDrops"
-     FROM "physical_progress_till_01052025"
+       s."Id" AS "stateId",
+       SUM(CAST(COALESCE(lp.units_number, '0') AS INTEGER)) AS "totalLegacyUnits",
+       SUM(CAST(COALESCE(lp.droped_unit, '0') AS INTEGER) + CAST(COALESCE(lp.new_drop, '0') AS INTEGER)) AS "totalLegacyDrops"
+     FROM "physical_progress_till_01052025" lp
+     JOIN states s ON TRIM(s."stateCode") = TRIM(lp."state_code")
      ${whereSql}
-     GROUP BY "state_code"`,
+     GROUP BY s."Id"`,
     { replacements, type: db.Sequelize.QueryTypes.SELECT }
   );
 
@@ -561,7 +568,7 @@ const getLegacyTotalsByState = async (yearApprovalIds = null) => {
   for (const row of rows) {
     const totalLegacyUnits = Number(row.totalLegacyUnits || 0);
     const totalLegacyDrops = Number(row.totalLegacyDrops || 0);
-    byState[row.stateCode] = {
+    byState[row.stateId] = {
       totalLegacyUnits,
       totalLegacyDrops,
       netLegacyActiveUnits: totalLegacyUnits - totalLegacyDrops,
@@ -575,18 +582,19 @@ const getLegacyTotalsForState = async (stateId, yearApprovalIds = null) => {
   const empty = { totalLegacyUnits: 0, totalLegacyDrops: 0, netLegacyActiveUnits: 0 };
   if (Array.isArray(yearApprovalIds) && yearApprovalIds.length === 0) return empty;
 
-  const conditions = [`"state_code" = :stateId`];
+  const conditions = [`s."Id" = :stateId`];
   const replacements = { stateId };
   if (yearApprovalIds) {
-    conditions.push(`"year_approval" IN (:yearApprovalIds)`);
+    conditions.push(`lp."year_approval" IN (:yearApprovalIds)`);
     replacements.yearApprovalIds = yearApprovalIds;
   }
 
   const rows = await db.sequelize.query(
     `SELECT
-       SUM(CAST(COALESCE(units_number, '0') AS INTEGER)) AS "totalLegacyUnits",
-       SUM(CAST(COALESCE(droped_unit, '0') AS INTEGER) + CAST(COALESCE(new_drop, '0') AS INTEGER)) AS "totalLegacyDrops"
-     FROM "physical_progress_till_01052025"
+       SUM(CAST(COALESCE(lp.units_number, '0') AS INTEGER)) AS "totalLegacyUnits",
+       SUM(CAST(COALESCE(lp.droped_unit, '0') AS INTEGER) + CAST(COALESCE(lp.new_drop, '0') AS INTEGER)) AS "totalLegacyDrops"
+     FROM "physical_progress_till_01052025" lp
+     JOIN states s ON TRIM(s."stateCode") = TRIM(lp."state_code")
      WHERE ${conditions.join(" AND ")}`,
     { replacements, type: db.Sequelize.QueryTypes.SELECT }
   );

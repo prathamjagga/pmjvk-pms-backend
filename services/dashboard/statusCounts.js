@@ -2667,6 +2667,123 @@ const UNIT_FIELD_OFFICER_NOT_ASSIGNED_EXISTS_SQL = `
   )
 `;
 
+const NIGRANI_STATE_ORG_SQL = `(
+  "projectUnitDetails"."organization" IS NULL
+  OR TRIM("projectUnitDetails"."organization") = ''
+  OR LOWER(TRIM("projectUnitDetails"."organization")) = 'state'
+)`;
+
+const NIGRANI_CGO_ORG_SQL = `(
+  "projectUnitDetails"."organization" IS NOT NULL
+  AND TRIM("projectUnitDetails"."organization") <> ''
+  AND LOWER(TRIM("projectUnitDetails"."organization")) <> 'state'
+)`;
+
+const emptyUnitsPagination = (page, size) => ({
+  total: 0,
+  page,
+  size,
+  totalPages: 0,
+});
+
+const mapNigraniUnitGeoRow = (row, projectRow = {}) => {
+  const status = resolveNigraniUnitMapStatus(row);
+  return {
+    Id: row.Id,
+    unitId: row.unitCode || row.unitId || null,
+    titleOrProjectName: row.titleOrProjectName,
+    lat: row.lat != null ? Number(row.lat) : null,
+    lng: row.lng != null ? Number(row.lng) : null,
+    pincode: row.pincode != null ? Number(row.pincode) : null,
+    block: row.block ? { name: row.block.name } : null,
+    district: row.district ? { name: row.district.name } : null,
+    state: row.state ? { name: row.state.name } : null,
+    unitBlockName: row.block?.name ?? null,
+    unitDistrictName: row.district?.name ?? null,
+    unitStateName: row.state?.name ?? null,
+    isGeoTagged: Number(row.isGeotagged) === 1,
+    departmentName:
+      row.departmentName ||
+      row.organization ||
+      row.nameOfTheExecutingDepartment ||
+      null,
+    address: row.address || row.completeAddress || null,
+    projectDurationMonths:
+      row.projectDurationMonths != null
+        ? Number(row.projectDurationMonths)
+        : null,
+    noOfUnitsCompleted: Number(row.noOfUnitsCompleted || 0),
+    noOfUnitsCompletedNotFunctional: Number(
+      row.noOfUnitsCompletedNotFunctional || 0
+    ),
+    noOfUnitsFunctional: Number(row.noOfUnitsFunctional || 0),
+    noOfUnitsWorkInProgress: Number(row.noOfUnitsWorkInProgress || 0),
+    noOfUnitsNotStarted: Number(row.noOfUnitsNotStarted || 0),
+    droppedUnit: Number(row.droppedUnit || 0),
+    organization: row.organization || null,
+    status,
+    attachments: (row.attachments || []).map(mapAttachmentInstance),
+    project: {
+      projectId: projectRow.legacyId || projectRow.Id,
+      projectName: projectRow.projectName || row.titleOrProjectName || null,
+      organization: projectRow.organization || row.organization || null,
+      projectBlockName: projectRow.blockTownName || row.block?.name || null,
+      projectDistrictName: projectRow.districtName || row.district?.name || null,
+      projectStateName: projectRow.stateName || row.state?.name || null,
+      totalProjectCost: Number(projectRow.totalProjectCost || 0),
+      centralShareBill: Number(projectRow.centralShareBill || 0),
+      stateShareBill: Number(projectRow.stateShareBill || 0),
+      totalBilledAmount: Number(projectRow.totalBilledAmount || 0),
+      status,
+    },
+  };
+};
+
+const fetchNigraniUnitsPage = async ({
+  unitWhereConditions,
+  projectMap,
+  page,
+  size,
+  offset,
+}) => {
+  const { count, rows } = await db.projectUnitDetails.findAndCountAll({
+    where: {
+      [db.Sequelize.Op.and]: unitWhereConditions,
+    },
+    include: [
+      { model: db.blocks, as: "block", required: false },
+      { model: db.districts, as: "district", required: false },
+      { model: db.states, as: "state", required: false },
+      {
+        model: db.attachments,
+        as: "attachments",
+        required: false,
+        where: {
+          entityType: {
+            [db.Sequelize.Op.in]: ["PROJECT_UNIT", "PROJECT_UNIT_IMAGE"],
+          },
+        },
+      },
+    ],
+    order: [["createdAt", "DESC"]],
+    limit: size,
+    offset,
+    distinct: true,
+  });
+
+  return {
+    unitsList: rows.map((row) =>
+      mapNigraniUnitGeoRow(row, projectMap[row.projectId] || {})
+    ),
+    pagination: {
+      total: count,
+      page,
+      size,
+      totalPages: count > 0 ? Math.ceil(count / size) : 0,
+    },
+  };
+};
+
 const getNigraniLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
   const page = Math.max(1, parseInt(filters.page, 10) || 1);
   const size = Math.min(100000, Math.max(1, parseInt(filters.size, 10) || 1000));
@@ -2679,27 +2796,21 @@ const getNigraniLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
   const matchingProjectIds = [];
   const projectMap = {};
   for (const p of projects) {
-    const nUnits = parseFloat(p.nUnits || 0);
-    const unitsCompleted = parseFloat(p.unitsCompleted || 0);
-    const droppedUnits = parseFloat(p.droppedUnits || 0);
-    const isComplete = (nUnits === (unitsCompleted + droppedUnits));
-    const physicalStatus = isComplete ? 'Complete' : 'Not Complete';
-
     let matchesFilter = true;
-    if (filters.status && filters.status !== 'All') {
+    if (filters.status && filters.status !== "All") {
       const completedNigrani = parseFloat(p.completedNigraniUnits || 0);
       const wipNigrani = parseFloat(p.wipNigraniUnits || 0);
       const notStartedNigrani = parseFloat(p.notStartedNigraniUnits || 0);
       const newNigrani = parseFloat(p.newNigraniUnits || 0);
-      if (filters.status === 'Completed') {
+      if (filters.status === "Completed") {
         matchesFilter = completedNigrani > 0;
-      } else if (filters.status === 'WIP') {
+      } else if (filters.status === "WIP") {
         matchesFilter = wipNigrani > 0;
-      } else if (filters.status === 'Not Started') {
+      } else if (filters.status === "Not Started") {
         matchesFilter = notStartedNigrani > 0;
-      } else if (filters.status === 'New') {
+      } else if (filters.status === "New") {
         matchesFilter = newNigrani > 0;
-      } else if (filters.status === 'Overdue') {
+      } else if (filters.status === "Overdue") {
         matchesFilter = false;
       } else {
         matchesFilter = false;
@@ -2715,117 +2826,74 @@ const getNigraniLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
   if (matchingProjectIds.length === 0) {
     return {
       unitsList: [],
-      pagination: { total: 0, page, size, totalPages: 0 }
+      pagination: emptyUnitsPagination(page, size),
+      cgoUnitsList: [],
+      cgoUnitsPagination: emptyUnitsPagination(page, size),
     };
   }
 
-  const unitWhereConditions = [
+  const baseUnitWhereConditions = [
     { isDeleted: 0 },
     nigraniSourcedUnitWhere(),
     { projectId: { [db.Sequelize.Op.in]: matchingProjectIds } },
-    db.sequelize.literal(`COALESCE("projectUnitDetails"."droppedUnit", 0) = 0`),
   ];
 
   if (filters.isGeotagged === "true") {
-    unitWhereConditions.push(nigraniGeotaggedUnitWhere());
+    baseUnitWhereConditions.push(nigraniGeotaggedUnitWhere());
   } else if (filters.isGeotagged === "false") {
-    unitWhereConditions.push({ isNigrani: 1, isGeotagged: 0 });
+    baseUnitWhereConditions.push({ isNigrani: 1, isGeotagged: 0 });
   }
 
   if (filters.isFieldOfficerAssigned === "true") {
-    unitWhereConditions.push(
+    baseUnitWhereConditions.push(
       db.sequelize.literal(UNIT_FIELD_OFFICER_ASSIGNED_EXISTS_SQL)
     );
-  } else   if (filters.isFieldOfficerAssigned === "false") {
-    unitWhereConditions.push(
+  } else if (filters.isFieldOfficerAssigned === "false") {
+    baseUnitWhereConditions.push(
       db.sequelize.literal(UNIT_FIELD_OFFICER_NOT_ASSIGNED_EXISTS_SQL)
     );
   }
 
   if (hasFilterValue(filters.organization)) {
-    unitWhereConditions.push({
+    baseUnitWhereConditions.push({
       organization: String(filters.organization).trim(),
     });
   }
 
   const unitStatusWhere = buildNigraniUnitStatusWhere(filters.status);
-  if (unitStatusWhere) unitWhereConditions.push(unitStatusWhere);
+  if (unitStatusWhere) baseUnitWhereConditions.push(unitStatusWhere);
 
-  const { count, rows } = await db.projectUnitDetails.findAndCountAll({
-    where: {
-      [db.Sequelize.Op.and]: unitWhereConditions,
-    },
-    include: [
-      { model: db.blocks, as: "block", required: false },
-      { model: db.districts, as: "district", required: false },
-      { model: db.states, as: "state", required: false },
-      {
-        model: db.attachments,
-        as: "attachments",
-        required: false,
-        where: {
-          entityType: { [db.Sequelize.Op.in]: ['PROJECT_UNIT', 'PROJECT_UNIT_IMAGE'] }
-        }
-      }
-    ],
-    order: [['createdAt', 'DESC']],
-    limit: size,
-    offset,
-    distinct: true
-  });
+  const stateWhere = [
+    ...baseUnitWhereConditions,
+    db.sequelize.literal(NIGRANI_STATE_ORG_SQL),
+  ];
+  const cgoWhere = [
+    ...baseUnitWhereConditions,
+    db.sequelize.literal(NIGRANI_CGO_ORG_SQL),
+  ];
 
-  const mappedList = rows.map((row) => {
-    const p = projectMap[row.projectId] || {};
-    const status = resolveNigraniUnitMapStatus(row);
-    return {
-      Id: row.Id,
-      unitId: row.unitCode || row.unitId || null,
-      titleOrProjectName: row.titleOrProjectName,
-      lat: row.lat != null ? Number(row.lat) : null,
-      lng: row.lng != null ? Number(row.lng) : null,
-      pincode: row.pincode != null ? Number(row.pincode) : null,
-      block: row.block ? { name: row.block.name } : null,
-      district: row.district ? { name: row.district.name } : null,
-      state: row.state ? { name: row.state.name } : null,
-      unitBlockName: row.block?.name ?? null,
-      unitDistrictName: row.district?.name ?? null,
-      unitStateName: row.state?.name ?? null,
-      isGeoTagged: Number(row.isGeotagged) === 1,
-      departmentName: row.departmentName || row.organization || row.nameOfTheExecutingDepartment || null,
-      address: row.address || row.completeAddress || null,
-      projectDurationMonths: row.projectDurationMonths != null ? Number(row.projectDurationMonths) : null,
-      noOfUnitsCompleted: Number(row.noOfUnitsCompleted || 0),
-      noOfUnitsCompletedNotFunctional: Number(row.noOfUnitsCompletedNotFunctional || 0),
-      noOfUnitsFunctional: Number(row.noOfUnitsFunctional || 0),
-      noOfUnitsWorkInProgress: Number(row.noOfUnitsWorkInProgress || 0),
-      noOfUnitsNotStarted: Number(row.noOfUnitsNotStarted || 0),
-      droppedUnit: Number(row.droppedUnit || 0),
-      status,
-      attachments: (row.attachments || []).map(mapAttachmentInstance),
-      project: {
-        projectId: p.legacyId || p.Id,
-        projectName: p.projectName || row.titleOrProjectName || null,
-        organization: p.organization || row.organization || null,
-        projectBlockName: p.blockTownName || row.block?.name || null,
-        projectDistrictName: p.districtName || row.district?.name || null,
-        projectStateName: p.stateName || row.state?.name || null,
-        totalProjectCost: Number(p.totalProjectCost || 0),
-        centralShareBill: Number(p.centralShareBill || 0),
-        stateShareBill: Number(p.stateShareBill || 0),
-        totalBilledAmount: Number(p.totalBilledAmount || 0),
-        status,
-      },
-    };
-  });
-
-  return {
-    unitsList: mappedList,
-    pagination: {
-      total: count,
+  const [stateResult, cgoResult] = await Promise.all([
+    fetchNigraniUnitsPage({
+      unitWhereConditions: stateWhere,
+      projectMap,
       page,
       size,
-      totalPages: count > 0 ? Math.ceil(count / size) : 0,
-    },
+      offset,
+    }),
+    fetchNigraniUnitsPage({
+      unitWhereConditions: cgoWhere,
+      projectMap,
+      page,
+      size,
+      offset,
+    }),
+  ]);
+
+  return {
+    unitsList: stateResult.unitsList,
+    pagination: stateResult.pagination,
+    cgoUnitsList: cgoResult.unitsList,
+    cgoUnitsPagination: cgoResult.pagination,
   };
 };
 

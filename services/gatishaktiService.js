@@ -2,6 +2,7 @@
 
 const db = require("../models");
 const { Op } = db.Sequelize;
+const userService = require("./userService");
 
 const APP_NAME = "PMJVK-PMS";
 const APP_VERSION = "1.0.0";
@@ -9,8 +10,20 @@ const DEFAULT_PAGE = 1;
 const DEFAULT_SIZE = 10;
 const MAX_SIZE = 100;
 
+const PHOTO_ENTITY_TYPES = ["image"];
+
 const UNIT_LIST_WHERE = {
   isDeleted: 0,
+  [Op.and]: [
+    db.sequelize.literal(`EXISTS (
+      SELECT 1
+      FROM "attachments" AS a
+      WHERE a."entityId" = "projectUnitDetails"."Id"
+        AND a."entityType" = 'image'
+        AND a."lat" IS NOT NULL
+        AND a."lng" IS NOT NULL
+    )`),
+  ],
 };
 
 const PROJECT_INCLUDE = {
@@ -37,6 +50,12 @@ const PROJECT_INCLUDE = {
       attributes: ["name"],
       required: false,
     },
+    {
+      model: db.projectFinancialDetails,
+      as: "financialDetails",
+      attributes: ["totalProjectCost"],
+      required: false,
+    },
   ],
 };
 
@@ -45,11 +64,35 @@ const PHOTO_ATTACHMENTS_INCLUDE = {
   as: "attachments",
   required: false,
   where: {
-    entityType: {
-      [Op.in]: ["PHOTO1", "PHOTO2", "image", "PROJECT_UNIT_IMAGE"],
-    },
+    entityType: { [Op.in]: PHOTO_ENTITY_TYPES },
   },
-  attributes: ["Id", "entityType", "name", "lat", "lng", "createdAt"],
+  attributes: ["Id", "entityType", "name", "lat", "lng", "createdAt", "createdBy"],
+  include: [
+    {
+      model: db.users,
+      as: "uploadedBy",
+      required: false,
+      attributes: [
+        "Id",
+        "name",
+        "firstName",
+        "lastName",
+        "designation",
+        "phoneNumber",
+        "email",
+      ],
+      include: [
+        { model: db.states, as: "state", attributes: ["name"], required: false },
+        {
+          model: db.districts,
+          as: "district",
+          attributes: ["name"],
+          required: false,
+        },
+        { model: db.blocks, as: "block", attributes: ["name"], required: false },
+      ],
+    },
+  ],
 };
 
 const hasAttachmentCoords = (attachment) =>
@@ -58,10 +101,27 @@ const hasAttachmentCoords = (attachment) =>
   attachment?.lng != null &&
   attachment.lng !== "";
 
+const toTimestampMs = (value) => {
+  if (!value) return null;
+  const ms = new Date(value).getTime();
+  return Number.isFinite(ms) ? ms : null;
+};
+
+const formatCreationTime = (value) => {
+  const ms = toTimestampMs(value);
+  if (ms == null) return null;
+  const d = new Date(ms);
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(
+    d.getHours()
+  )}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+};
+
 const buildPhotoLoc = (attachment) => {
   if (!hasAttachmentCoords(attachment)) return null;
   return JSON.stringify({
     mocked: false,
+    timestamp: toTimestampMs(attachment.createdAt),
     coords: {
       longitude: attachment.lng,
       latitude: attachment.lat,
@@ -75,6 +135,10 @@ const pickPhotos = (attachments = []) => {
     const bHasCoords = hasAttachmentCoords(b) ? 1 : 0;
     if (bHasCoords !== aHasCoords) return bHasCoords - aHasCoords;
 
+    const aHasCreatedBy = a?.createdBy != null && a.createdBy !== "" ? 1 : 0;
+    const bHasCreatedBy = b?.createdBy != null && b.createdBy !== "" ? 1 : 0;
+    if (bHasCreatedBy !== aHasCreatedBy) return bHasCreatedBy - aHasCreatedBy;
+
     const aTime = a.createdAt ? new Date(a.createdAt).getTime() : 0;
     const bTime = b.createdAt ? new Date(b.createdAt).getTime() : 0;
     return bTime - aTime;
@@ -82,32 +146,89 @@ const pickPhotos = (attachments = []) => {
 
   const photo1 = sorted[0] || null;
   const photo2 = sorted[1] || null;
+  const photo1HasCoords = hasAttachmentCoords(photo1);
 
   return {
+    photo1,
+    photo2,
     photo1Name: photo1?.name ?? null,
     photo2Name: photo2?.name ?? null,
     photo1Loc: buildPhotoLoc(photo1),
     photo2Loc: buildPhotoLoc(photo2),
+    coordsLongitude: photo1HasCoords ? photo1.lng : null,
+    coordsLatitude: photo1HasCoords ? photo1.lat : null,
   };
 };
 
-const mapUnitToGatishaktiPayload = (plainUnit) => {
+const resolveDisplayName = (user) => {
+  if (!user) return null;
+  if (user.name) return user.name;
+  const parts = [user.firstName, user.lastName].filter(Boolean);
+  return parts.length ? parts.join(" ") : null;
+};
+
+const buildPhoto1UserDetails = async (photo1) => {
+  const user = photo1?.uploadedBy || null;
+  const creationTime = formatCreationTime(photo1?.createdAt);
+  const timestamp = toTimestampMs(photo1?.createdAt);
+
+  if (!user) {
+    return {
+      name: null,
+      designation: null,
+      mobileno: null,
+      email: null,
+      state: null,
+      district: null,
+      block: null,
+      userdetailscaptured: true,
+      creation_time: creationTime,
+      timestamp,
+    };
+  }
+
+  return {
+    name: await userService.decryptFieldIfEncrypted(resolveDisplayName(user)),
+    designation: await userService.decryptFieldIfEncrypted(user.designation),
+    mobileno: await userService.decryptFieldIfEncrypted(user.phoneNumber),
+    email: await userService.decryptFieldIfEncrypted(user.email),
+    state: await userService.decryptFieldIfEncrypted(user.state?.name ?? null),
+    district: await userService.decryptFieldIfEncrypted(
+      user.district?.name ?? null
+    ),
+    block: await userService.decryptFieldIfEncrypted(user.block?.name ?? null),
+    userdetailscaptured: true,
+    creation_time: creationTime,
+    timestamp,
+  };
+};
+
+const mapUnitToGatishaktiPayload = async (plainUnit) => {
   const project = plainUnit.project || {};
-  const { photo1Name, photo2Name, photo1Loc, photo2Loc } = pickPhotos(
-    plainUnit.attachments || []
-  );
+  const {
+    photo1,
+    photo1Name,
+    photo2Name,
+    photo1Loc,
+    photo2Loc,
+    coordsLongitude,
+    coordsLatitude,
+  } = pickPhotos(plainUnit.attachments || []);
+
+  const userDetails = await buildPhoto1UserDetails(photo1);
 
   return {
     app_name: APP_NAME,
     app_version: APP_VERSION,
+    ...userDetails,
     project_id: plainUnit.unitCode,
     photo1_name: photo1Name,
     photo2_name: photo2Name,
     photo1_loc: photo1Loc,
     photo2_loc: photo2Loc,
     coords: {
-      longitude: plainUnit.lng,
-      latitude: plainUnit.lat,
+      longitude: coordsLongitude,
+      latitude: coordsLatitude,
     },
     "Project Name": plainUnit.titleOrProjectName ?? null,
     State: project.state?.name ?? null,
@@ -115,6 +236,16 @@ const mapUnitToGatishaktiPayload = (plainUnit) => {
     "Block/Town/Village": project.block?.name ?? null,
     Sector: project.sector?.name ?? null,
     "Project Type": project.projectType?.name ?? null,
+    mocked: false,
+    "Unit Cost":
+      plainUnit.unitCost != null && plainUnit.unitCost !== ""
+        ? String(plainUnit.unitCost)
+        : null,
+    "Total Cost":
+      project.financialDetails?.totalProjectCost != null &&
+      project.financialDetails.totalProjectCost !== ""
+        ? String(project.financialDetails.totalProjectCost)
+        : null,
   };
 };
 
@@ -127,7 +258,15 @@ const getUnitDataByUnitCode = async (unitCode) => {
       unitCode: trimmedCode,
       isDeleted: 0,
     },
-    attributes: ["Id", "unitCode", "titleOrProjectName", "lat", "lng", "projectId"],
+    attributes: [
+      "Id",
+      "unitCode",
+      "titleOrProjectName",
+      "unitCost",
+      "lat",
+      "lng",
+      "projectId",
+    ],
     include: [PROJECT_INCLUDE, PHOTO_ATTACHMENTS_INCLUDE],
   });
 
@@ -149,6 +288,7 @@ const getUnitList = async ({ page, size } = {}) => {
       "Id",
       "unitCode",
       "titleOrProjectName",
+      "unitCost",
       "lat",
       "lng",
       "projectId",
@@ -165,8 +305,8 @@ const getUnitList = async ({ page, size } = {}) => {
     col: "Id",
   });
 
-  const data = rows.map((row) =>
-    mapUnitToGatishaktiPayload(row.get({ plain: true }))
+  const data = await Promise.all(
+    rows.map((row) => mapUnitToGatishaktiPayload(row.get({ plain: true })))
   );
 
   return {

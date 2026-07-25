@@ -2606,53 +2606,55 @@ const getPmjvkLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
   if (matchingProjectIds.length === 0) {
     return {
       unitsList: [],
-      pagination: { total: 0, page, size, totalPages: 0 }
+      pagination: emptyUnitsPagination(page, size),
+      cgoUnitsList: [],
+      cgoUnitsPagination: emptyUnitsPagination(page, size),
     };
   }
 
-  const unitWhereAnd = [
+  const baseUnitWhereAnd = [
     { isDeleted: 0 },
     { projectId: { [db.Sequelize.Op.in]: matchingProjectIds } },
     // Dropped units must not appear as map pins (they look like "Not Started")
     db.sequelize.literal(`COALESCE("projectUnitDetails"."droppedUnit", 0) = 0`),
   ];
   if (hasFilterValue(filters.organization)) {
-    unitWhereAnd.push({ organization: String(filters.organization).trim() });
+    baseUnitWhereAnd.push({ organization: String(filters.organization).trim() });
   }
   const unitStatusWhere = buildUnitStatusWhere(filters.status);
-  if (unitStatusWhere) unitWhereAnd.push(unitStatusWhere);
+  if (unitStatusWhere) baseUnitWhereAnd.push(unitStatusWhere);
 
-  const { count, rows } = await db.projectUnitDetails.findAndCountAll({
-    where: { [db.Sequelize.Op.and]: unitWhereAnd },
-    include: [
-      { model: db.blocks, as: "block", required: false },
-      { model: db.districts, as: "district", required: false },
-      { model: db.states, as: "state", required: false },
-      {
-        model: db.attachments,
-        as: "attachments",
-        required: false,
-        where: {
-          entityType: { [db.Sequelize.Op.in]: ['PROJECT_UNIT', 'PROJECT_UNIT_IMAGE'] }
-        }
-      }
-    ],
-    order: [['createdAt', 'DESC']],
-    limit: size,
-    offset,
-    distinct: true
-  });
+  const stateWhere = [
+    ...baseUnitWhereAnd,
+    db.sequelize.literal(NIGRANI_STATE_ORG_SQL),
+  ];
+  const cgoWhere = [
+    ...baseUnitWhereAnd,
+    db.sequelize.literal(NIGRANI_CGO_ORG_SQL),
+  ];
 
-  const mappedList = rows.map((row) => mapPmjvkUnitGeoRow(row, projectMap[row.projectId] || {}));
-
-  return {
-    unitsList: mappedList,
-    pagination: {
-      total: count,
+  const [stateResult, cgoResult] = await Promise.all([
+    fetchPmjvkUnitsPage({
+      unitWhereConditions: stateWhere,
+      projectMap,
       page,
       size,
-      totalPages: count > 0 ? Math.ceil(count / size) : 0,
-    },
+      offset,
+    }),
+    fetchPmjvkUnitsPage({
+      unitWhereConditions: cgoWhere,
+      projectMap,
+      page,
+      size,
+      offset,
+    }),
+  ]);
+
+  return {
+    unitsList: stateResult.unitsList,
+    pagination: stateResult.pagination,
+    cgoUnitsList: cgoResult.unitsList,
+    cgoUnitsPagination: cgoResult.pagination,
   };
 };
 
@@ -2748,6 +2750,51 @@ const mapNigraniUnitGeoRow = (row, projectRow = {}) => {
       stateShareBill: Number(projectRow.stateShareBill || 0),
       totalBilledAmount: Number(projectRow.totalBilledAmount || 0),
       status,
+    },
+  };
+};
+
+const fetchPmjvkUnitsPage = async ({
+  unitWhereConditions,
+  projectMap,
+  page,
+  size,
+  offset,
+}) => {
+  const { count, rows } = await db.projectUnitDetails.findAndCountAll({
+    where: {
+      [db.Sequelize.Op.and]: unitWhereConditions,
+    },
+    include: [
+      { model: db.blocks, as: "block", required: false },
+      { model: db.districts, as: "district", required: false },
+      { model: db.states, as: "state", required: false },
+      {
+        model: db.attachments,
+        as: "attachments",
+        required: false,
+        where: {
+          entityType: {
+            [db.Sequelize.Op.in]: ["PROJECT_UNIT", "PROJECT_UNIT_IMAGE"],
+          },
+        },
+      },
+    ],
+    order: [["createdAt", "DESC"]],
+    limit: size,
+    offset,
+    distinct: true,
+  });
+
+  return {
+    unitsList: rows.map((row) =>
+      mapPmjvkUnitGeoRow(row, projectMap[row.projectId] || {})
+    ),
+    pagination: {
+      total: count,
+      page,
+      size,
+      totalPages: count > 0 ? Math.ceil(count / size) : 0,
     },
   };
 };

@@ -1089,102 +1089,130 @@ const getPmjvkDashboardMotherSanction = async (filters = {}) => {
   };
 };
 
-const mapPfmsAggregateRow = (row, groupFields = {}) => {
-  const result = { ...groupFields };
-  for (const [key, value] of Object.entries(row)) {
-    if (Object.prototype.hasOwnProperty.call(groupFields, key)) continue;
-    result[key] = value == null ? 0 : Number(value);
-  }
-  return result;
-};
-
+/** Exact rupee amount from approved PFMS + PMJVK bills (central share). */
 const getPfmsDataAggregates = async (filters = {}) => {
-  const conditions = [
-    `pf.status = 3`,
-    `pf.old_approved_status IS DISTINCT FROM 3`,
-  ];
   const replacements = {};
+  const pfmsStateFilter = hasFilterValue(filters.stateId)
+    ? `AND pf."stateId" = :stateId`
+    : "";
+  const pmjvkStateFilter = hasFilterValue(filters.stateId)
+    ? `AND pb."state_code" = :stateId`
+    : "";
+  const statesFilter = hasFilterValue(filters.stateId)
+    ? `WHERE s."Id" = :stateId`
+    : "";
 
   if (hasFilterValue(filters.stateId)) {
-    conditions.push(`pf."stateId" = :stateId`);
     replacements.stateId = String(filters.stateId).trim();
   }
 
-  const whereSql = conditions.join(" AND ");
-  const aggregateSql = `
-    COALESCE(SUM(pf.gross_amount), 0) AS gross_amount_sum,
-    COALESCE(SUM(pf.net_amount), 0) AS net_amount_sum,
-    COALESCE(SUM(pf.center_share_bill), 0) AS center_share_bill_sum,
-    COALESCE(SUM(pf.state_share_bill), 0) AS state_share_bill_sum,
-    COALESCE(SUM(COALESCE(pf.center_share_bill, 0) + COALESCE(pf.state_share_bill, 0)), 0) AS total_billed_amount_sum
+  const combinedAmountSql = `
+    SELECT
+      pf."stateId" AS state_id,
+      pf.bill_date_pfms AS bill_date,
+      COALESCE(pf.center_share_bill, 0) AS amount_rupees
+    FROM "pfmsData" pf
+    WHERE pf.status = '3'
+      ${pfmsStateFilter}
+    UNION ALL
+    SELECT
+      pb."state_code" AS state_id,
+      pb.bill_date AS bill_date,
+      COALESCE(pb.bill_central_share, 0) AS amount_rupees
+    FROM "pmjvk_bills" pb
+    WHERE pb.status = '3'
+      AND (pb.is_deleted = 0 OR pb.is_deleted IS NULL)
+      ${pmjvkStateFilter}
   `;
 
-  const [overallRows, dateWiseRows, monthWiseRows, yearWiseRows, stateWiseRows] = await Promise.all([
-    db.sequelize.query(
-      `SELECT ${aggregateSql}
-       FROM "pfmsData" pf
-       WHERE ${whereSql}`,
-      { replacements, type: db.Sequelize.QueryTypes.SELECT }
-    ),
-    db.sequelize.query(
-      `SELECT pf.bill_date_pfms AS date, ${aggregateSql}
-       FROM "pfmsData" pf
-       WHERE ${whereSql}
-       GROUP BY pf.bill_date_pfms
-       ORDER BY pf.bill_date_pfms ASC NULLS LAST`,
-      { replacements, type: db.Sequelize.QueryTypes.SELECT }
-    ),
-    db.sequelize.query(
-      `SELECT TO_CHAR(pf.bill_date_pfms, 'YYYY-MM') AS month, ${aggregateSql}
-       FROM "pfmsData" pf
-       WHERE ${whereSql}
-       GROUP BY TO_CHAR(pf.bill_date_pfms, 'YYYY-MM')
-       ORDER BY TO_CHAR(pf.bill_date_pfms, 'YYYY-MM') ASC NULLS LAST`,
-      { replacements, type: db.Sequelize.QueryTypes.SELECT }
-    ),
-    db.sequelize.query(
-      `SELECT EXTRACT(YEAR FROM pf.bill_date_pfms)::int AS year, ${aggregateSql}
-       FROM "pfmsData" pf
-       WHERE ${whereSql}
-       GROUP BY EXTRACT(YEAR FROM pf.bill_date_pfms)
-       ORDER BY EXTRACT(YEAR FROM pf.bill_date_pfms) ASC NULLS LAST`,
-      { replacements, type: db.Sequelize.QueryTypes.SELECT }
-    ),
-    db.sequelize.query(
-      `SELECT pf."stateId" AS "stateId", MAX(pf."stateName") AS "stateName", ${aggregateSql}
-       FROM "pfmsData" pf
-       WHERE ${whereSql}
-       GROUP BY pf."stateId"
-       ORDER BY MAX(pf."stateName") ASC NULLS LAST`,
-      { replacements, type: db.Sequelize.QueryTypes.SELECT }
-    ),
-  ]);
+  const amountExpr = `COALESCE(SUM(c.amount_rupees), 0)`;
+
+  const [overallRows, dateWiseRows, monthWiseRows, yearWiseRows, stateWiseRows] =
+    await Promise.all([
+      db.sequelize.query(
+        `SELECT ${amountExpr} AS amount
+         FROM (${combinedAmountSql}) c`,
+        { replacements, type: db.Sequelize.QueryTypes.SELECT }
+      ),
+      db.sequelize.query(
+        `SELECT c.bill_date AS date, ${amountExpr} AS amount
+         FROM (${combinedAmountSql}) c
+         GROUP BY c.bill_date
+         ORDER BY c.bill_date ASC NULLS LAST`,
+        { replacements, type: db.Sequelize.QueryTypes.SELECT }
+      ),
+      db.sequelize.query(
+        `SELECT TO_CHAR(c.bill_date, 'YYYY-MM') AS month, ${amountExpr} AS amount
+         FROM (${combinedAmountSql}) c
+         GROUP BY TO_CHAR(c.bill_date, 'YYYY-MM')
+         ORDER BY TO_CHAR(c.bill_date, 'YYYY-MM') ASC NULLS LAST`,
+        { replacements, type: db.Sequelize.QueryTypes.SELECT }
+      ),
+      db.sequelize.query(
+        `SELECT EXTRACT(YEAR FROM c.bill_date)::int AS year, ${amountExpr} AS amount
+         FROM (${combinedAmountSql}) c
+         GROUP BY EXTRACT(YEAR FROM c.bill_date)
+         ORDER BY EXTRACT(YEAR FROM c.bill_date) ASC NULLS LAST`,
+        { replacements, type: db.Sequelize.QueryTypes.SELECT }
+      ),
+      db.sequelize.query(
+        `SELECT
+           s."Id" AS "stateId",
+           s."name" AS "stateName",
+           COALESCE(pfms.amount, 0) + COALESCE(pmjvk.amount, 0) AS amount
+         FROM "states" s
+         LEFT JOIN (
+           SELECT
+             pf."stateId" AS state_id,
+             SUM(pf.center_share_bill) AS amount
+           FROM "pfmsData" pf
+           WHERE pf.status = '3'
+             ${pfmsStateFilter}
+           GROUP BY pf."stateId"
+         ) pfms ON pfms.state_id = s."Id"
+         LEFT JOIN (
+           SELECT
+             pb."state_code" AS state_id,
+             SUM(pb.bill_central_share) AS amount
+           FROM "pmjvk_bills" pb
+           WHERE pb.status = '3'
+             AND (pb.is_deleted = 0 OR pb.is_deleted IS NULL)
+             ${pmjvkStateFilter}
+           GROUP BY pb."state_code"
+         ) pmjvk ON pmjvk.state_id = s."Id"
+         ${statesFilter}
+         ORDER BY s."name" ASC`,
+        { replacements, type: db.Sequelize.QueryTypes.SELECT }
+      ),
+    ]);
 
   return {
-    overall: mapPfmsAggregateRow(overallRows[0] || {}),
-    dateWise: dateWiseRows.map((row) =>
-      mapPfmsAggregateRow(row, { date: row.date || null })
-    ),
+    overall: {
+      amount: Number(overallRows[0]?.amount || 0),
+    },
+    dateWise: dateWiseRows.map((row) => ({
+      date: row.date || null,
+      amount: Number(row.amount || 0),
+    })),
     monthWise: monthWiseRows.map((row) => {
       const month = row.month || null;
       const [yearStr, monthStr] = month ? String(month).split("-") : [null, null];
-      return mapPfmsAggregateRow(row, {
+      return {
         month,
         year: yearStr != null ? Number(yearStr) : null,
         monthNumber: monthStr != null ? Number(monthStr) : null,
-      });
+        amount: Number(row.amount || 0),
+      };
     }),
-    yearWise: yearWiseRows.map((row) =>
-      mapPfmsAggregateRow(row, {
-        year: row.year == null ? null : Number(row.year),
-      })
-    ),
-    stateWise: stateWiseRows.map((row) =>
-      mapPfmsAggregateRow(row, {
-        stateId: row.stateId || null,
-        stateName: row.stateName || null,
-      })
-    ),
+    yearWise: yearWiseRows.map((row) => ({
+      year: row.year == null ? null : Number(row.year),
+      amount: Number(row.amount || 0),
+    })),
+    stateWise: stateWiseRows.map((row) => ({
+      stateId: row.stateId || null,
+      stateName: row.stateName || null,
+      amount: Number(row.amount || 0),
+    })),
   };
 };
 

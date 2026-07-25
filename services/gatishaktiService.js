@@ -50,6 +50,12 @@ const PROJECT_INCLUDE = {
       attributes: ["name"],
       required: false,
     },
+    {
+      model: db.projectFinancialDetails,
+      as: "financialDetails",
+      attributes: ["totalProjectCost"],
+      required: false,
+    },
   ],
 };
 
@@ -230,6 +236,16 @@ const mapUnitToGatishaktiPayload = async (plainUnit) => {
     "Block/Town/Village": project.block?.name ?? null,
     Sector: project.sector?.name ?? null,
     "Project Type": project.projectType?.name ?? null,
+    mocked: false,
+    "Unit Cost":
+      plainUnit.unitCost != null && plainUnit.unitCost !== ""
+        ? String(plainUnit.unitCost)
+        : null,
+    "Total Cost":
+      project.financialDetails?.totalProjectCost != null &&
+      project.financialDetails.totalProjectCost !== ""
+        ? String(project.financialDetails.totalProjectCost)
+        : null,
   };
 };
 
@@ -242,7 +258,15 @@ const getUnitDataByUnitCode = async (unitCode) => {
       unitCode: trimmedCode,
       isDeleted: 0,
     },
-    attributes: ["Id", "unitCode", "titleOrProjectName", "lat", "lng", "projectId"],
+    attributes: [
+      "Id",
+      "unitCode",
+      "titleOrProjectName",
+      "unitCost",
+      "lat",
+      "lng",
+      "projectId",
+    ],
     include: [PROJECT_INCLUDE, PHOTO_ATTACHMENTS_INCLUDE],
   });
 
@@ -264,6 +288,7 @@ const getUnitList = async ({ page, size } = {}) => {
       "Id",
       "unitCode",
       "titleOrProjectName",
+      "unitCost",
       "lat",
       "lng",
       "projectId",

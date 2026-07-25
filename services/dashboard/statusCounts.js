@@ -1978,6 +1978,7 @@ const getPmjvkLegacyYearwiseUcStatus = async (filters = {}) => {
         totalCentralSupport: 0,
         totalStateSupport: 0,
         totalCentralUcReceived: 0,
+        totalCentralUcReceivedCertOnly: 0,
         totalStateUcReceived: 0,
       });
     }
@@ -1985,27 +1986,22 @@ const getPmjvkLegacyYearwiseUcStatus = async (filters = {}) => {
     const nUnits = parseFloat(p.nUnits || 0);
     const droppedUnits = parseFloat(p.droppedUnits || 0);
     const effectiveUnits = nUnits - droppedUnits;
-    const completedUnits = parseFloat(p.unitsCompleted || 0);
     const wipUnits = parseFloat(p.wipUnits || 0);
     const notStartedUnits = parseFloat(p.notStartedUnits || 0);
     const tbdUnits = parseFloat(p.tbdUnits || 0);
-
-    const isComplete = (nUnits === (completedUnits + droppedUnits));
-    const physicalStatus = isComplete ? 'Complete' : 'Not Complete';
 
     const acc = yearMap.get(yearVal);
     acc.sanctioned += nUnits * scale;
     acc.dropped += droppedUnits * scale;
     acc.net += effectiveUnits * scale;
-    if (physicalStatus === 'Not Complete' && wipUnits > 0) {
-      acc.wip += wipUnits;
-    }
-    if (physicalStatus === 'Not Complete' && wipUnits === 0 && completedUnits === 0 && tbdUnits === 0 && notStartedUnits > 0) {
-      acc.notStarted += notStartedUnits;
-    }
-    if (physicalStatus === 'Not Complete' && wipUnits === 0 && completedUnits === 0 && tbdUnits > 0) {
-      acc.tbd += tbdUnits;
-    }
+    // Unconditional per-unit sums (matches the legacy portal's own aggregation and
+    // getPmjvkLegacyDashboard's totals) — a single project can carry WIP, Not-Started, and
+    // TBD units simultaneously across its different units, so gating on "project has zero
+    // WIP/completed units" here silently dropped a project's NS/TBD units whenever it also
+    // had WIP or completed units, undercounting TBD/NS and skewing the derived Completed total.
+    acc.wip += wipUnits;
+    acc.notStarted += notStartedUnits;
+    acc.tbd += tbdUnits;
 
     acc.totalProjectCost += parseFloat(p.totalProjectCost || 0) * scale;
     acc.centralShareBill += parseFloat(p.centralShareBill || 0) * scale;
@@ -2013,7 +2009,17 @@ const getPmjvkLegacyYearwiseUcStatus = async (filters = {}) => {
     acc.totalBilledAmount += parseFloat(p.totalBilledAmount || 0) * scale;
     acc.totalCentralSupport += parseFloat(p.centralSupport || 0) * scale;
     acc.totalStateSupport += parseFloat(p.stateSupport || 0) * scale;
-    acc.totalCentralUcReceived += parseFloat(p.totalCentralUcReceived || 0) * scale;
+    // UC "received" = certificate total + approved PMJVK bills + approved PFMS SPARSH bills
+    // (see BILLS_CENTRAL_SHARE_RUPEES / PFMS_CENTRAL_SHARE_RUPEES in baseStats.js) — the bill
+    // workflow is the primary UC-reconciliation path for post-2018 projects.
+    const billsUcLakh = parseFloat(p.billsCentralShareRupees || 0) / 100000;
+    const pfmsUcLakh = parseFloat(p.pfmsCentralShareRupees || 0) / 100000;
+    acc.totalCentralUcReceived += (parseFloat(p.certUcReceivedLakh || 0) + billsUcLakh + pfmsUcLakh) * scale;
+    // The legacy portal's grand-total card was never updated to the bills+PFMS "FIXED"
+    // formula the way its year-wise rows were — it still reflects certificate-only receipts.
+    // Track that separately so the overall total can reproduce that (buggy but authoritative)
+    // legacy behavior while each year row keeps the more complete, correct figure.
+    acc.totalCentralUcReceivedCertOnly += parseFloat(p.certUcReceivedLakh || 0) * scale;
     acc.totalStateUcReceived += parseFloat(p.totalStateUcReceived || 0) * scale;
   }
 
@@ -2024,6 +2030,7 @@ const getPmjvkLegacyYearwiseUcStatus = async (filters = {}) => {
     const totalCentralSupport = acc.totalCentralSupport;
     const totalStateSupport = acc.totalStateSupport;
     const totalCentralUcReceived = acc.totalCentralUcReceived;
+    const totalCentralUcReceivedCertOnly = acc.totalCentralUcReceivedCertOnly;
     const totalStateUcReceived = acc.totalStateUcReceived;
 
     const totalCentralUcPending = Number(Math.max(0, totalCentralSupport - totalCentralUcReceived).toFixed(2));
@@ -2056,6 +2063,7 @@ const getPmjvkLegacyYearwiseUcStatus = async (filters = {}) => {
       totalCentralSupport,
       totalStateSupport,
       totalCentralUcReceived,
+      totalCentralUcReceivedCertOnly,
       totalStateUcReceived,
       totalCentralUcPending,
       totalStateUcPending,
@@ -2088,6 +2096,7 @@ const getPmjvkLegacyYearwiseUcStatus = async (filters = {}) => {
       acc.totalCentralSupport = Number((acc.totalCentralSupport + row.totalCentralSupport).toFixed(2));
       acc.totalStateSupport = Number((acc.totalStateSupport + row.totalStateSupport).toFixed(2));
       acc.totalCentralUcReceived = Number((acc.totalCentralUcReceived + row.totalCentralUcReceived).toFixed(2));
+      acc.totalCentralUcReceivedCertOnly = Number((acc.totalCentralUcReceivedCertOnly + row.totalCentralUcReceivedCertOnly).toFixed(2));
       acc.totalStateUcReceived = Number((acc.totalStateUcReceived + row.totalStateUcReceived).toFixed(2));
       return acc;
     },
@@ -2096,21 +2105,25 @@ const getPmjvkLegacyYearwiseUcStatus = async (filters = {}) => {
       notStarted: 0, tbd: 0, totalProjectCost: 0,
       centralShareBill: 0, stateShareBill: 0, totalBilledAmount: 0,
       totalCentralSupport: 0, totalStateSupport: 0,
-      totalCentralUcReceived: 0, totalStateUcReceived: 0,
+      totalCentralUcReceived: 0, totalCentralUcReceivedCertOnly: 0, totalStateUcReceived: 0,
     }
   );
 
-  overall.totalCentralUcPending = Number(Math.max(0, overall.totalCentralSupport - overall.totalCentralUcReceived).toFixed(2));
+  // The legacy portal's grand-total card was never migrated to the bills+PFMS "FIXED"
+  // formula its year-wise rows use — it still reflects certificate-only UC receipts. Match
+  // that (buggy but authoritative) legacy behavior for the overall total; each year row above
+  // keeps the more complete, correct certificate+bills+PFMS figure.
+  overall.totalCentralUcPending = Number(Math.max(0, overall.totalCentralSupport - overall.totalCentralUcReceivedCertOnly).toFixed(2));
   overall.totalStateUcPending = Number(Math.max(0, overall.totalStateSupport - overall.totalStateUcReceived).toFixed(2));
   overall.pendingUcCr = Number((overall.totalCentralUcPending / 100).toFixed(2));
   overall.central_share_utilization_percentage = overall.totalCentralSupport > 0
-    ? Number(((overall.totalCentralUcReceived / overall.totalCentralSupport) * 100).toFixed(2))
+    ? Number(((overall.totalCentralUcReceivedCertOnly / overall.totalCentralSupport) * 100).toFixed(2))
     : 0;
   overall.state_share_utilization_percentage = overall.totalStateSupport > 0
     ? Number(((overall.totalStateUcReceived / overall.totalStateSupport) * 100).toFixed(2))
     : 0;
   overall.overall_uc_percentage = overall.totalCentralSupport > 0
-    ? Number(((overall.totalCentralUcReceived / overall.totalCentralSupport) * 100).toFixed(2))
+    ? Number(((overall.totalCentralUcReceivedCertOnly / overall.totalCentralSupport) * 100).toFixed(2))
     : 0;
 
   // 1. ucUnderEvalCr

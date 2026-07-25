@@ -559,7 +559,13 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
     const totalCost = parseFloat(p.totalProjectCost || 0);
     const centralShare = parseFloat(p.centralSupport || 0);
     const stateShare = parseFloat(p.stateSupport || 0);
-    const ucReceivedCentral = parseFloat(p.totalCentralUcReceived || 0);
+    // Legacy portal UC "received" = certificate total + approved PMJVK bills + approved PFMS
+    // SPARSH bills (see BILLS_CENTRAL_SHARE_RUPEES / PFMS_CENTRAL_SHARE_RUPEES in baseStats.js).
+    // Certificate-only receipts alone badly undercount post-2018 projects, which reconcile UC
+    // primarily through the bill workflow rather than msdp_uc_certificate.
+    const billsUcLakh = parseFloat(p.billsCentralShareRupees || 0) / 100000;
+    const pfmsUcLakh = parseFloat(p.pfmsCentralShareRupees || 0) / 100000;
+    const ucReceivedCentral = parseFloat(p.certUcReceivedLakh || 0) + billsUcLakh + pfmsUcLakh;
     const ucReceivedState = parseFloat(p.totalStateUcReceived || 0);
     const centralRel = parseFloat(p.totalCentralRelease || 0);
     const stateRel = parseFloat(p.totalStateRelease || 0);

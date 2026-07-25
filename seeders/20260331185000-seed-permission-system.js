@@ -14,24 +14,17 @@ module.exports = {
     // 1. SEED MODULES
     const modulesData = [
       { name: "Dashboard", slug: "dashboard", icon: "dashboard", order: 1 },
-      { name: "All Project", slug: "all-projects", icon: "projects", order: 2 },
-      { name: "Old PMJVK", slug: "old-pmjvk", icon: "old-pmjvk", order: 4 },
-      { name: "Old Nigrani", slug: "old-nigrani", icon: "nigrani", order: 6 },
-      { name: "State Analytics", slug: "state-analytics", icon: "analytics", order: 7 },
-      { name: "Project Onboarding", slug: "project-onboarding", icon: "onboarding", order: 8 },
-      { name: "Proposals", slug: "proposals", icon: "proposals", order: 9 },
-      { name: "Sanctioned Projects", slug: "sanctioned-projects", icon: "sanctioned", order: 10 },
-      { name: "Monitoring & Evaluation", slug: "monitoring-evaluation", icon: "monitoring", order: 11 },
-      { name: "Drop Module", slug: "drop-module", icon: "drop", order: 13 },
-      { name: "Assign Project", slug: "assign-project", icon: "assign", order: 14 },
-      { name: "Reports", slug: "reports", icon: "reports", order: 15 },
-      { name: "UC Reconciliation", slug: "uc_reconciliation", icon: "file", order: 16 },
-      { name: "L1 Tender Approval", slug: "l1-tender-approval", icon: "tender", order: 17 },
-      { name: "L1 Approval / Rejection", slug: "l1-approval-rejection", icon: "approval", order: 18 },
-      { name: "Vouchers", slug: "vouchers", icon: "vouchers", order: 23 },
-      { name: "User Management", slug: "user-management", icon: "users", order: 19 },
-      { name: "Roles & Admin", slug: "roles-admin", icon: "roles", order: 21 },
-      { name: "Settings", slug: "settings", icon: "settings", order: 22 },
+      { name: "PMJVK Dashboard", slug: "pmjvk-dashboard", icon: "pmjvk-dashboard", order: 2 },
+      { name: "State Analytics", slug: "state-analytics", icon: "analytics", order: 3 },
+      { name: "Project Onboarding", slug: "project-onboarding", icon: "onboarding", order: 4 },
+      { name: "Proposals", slug: "proposals", icon: "proposals", order: 5 },
+      { name: "Sanctioned Projects", slug: "sanctioned-projects", icon: "sanctioned", order: 6 },
+      { name: "Monitoring & Evaluation", slug: "monitoring-evaluation", icon: "monitoring", order: 7 },
+      { name: "Vouchers", slug: "vouchers", icon: "vouchers", order: 8 },
+      { name: "Reports", slug: "reports", icon: "reports", order: 9 },
+      { name: "User Management", slug: "user-management", icon: "users", order: 10 },
+      { name: "Roles & Admin", slug: "roles-admin", icon: "roles", order: 11 },
+      { name: "Settings", slug: "settings", icon: "settings", order: 12 },
     ];
 
     const modules = modulesData.map(m => ({
@@ -51,33 +44,12 @@ module.exports = {
     // Dashboard
     permissions.push({ Id: randomId(), moduleId: getModuleId("dashboard"), name: "View Dashboard", slug: "view_dashboard", isActive: true, createdAt: now, updatedAt: now });
 
-    // Old PMJVK
-    permissions.push({ Id: randomId(), moduleId: getModuleId("old-pmjvk"), name: "View Old PMJVK", slug: "view_old_pmjvk", isActive: true, createdAt: now, updatedAt: now });
+    // PMJVK Dashboard
+    permissions.push({ Id: randomId(), moduleId: getModuleId("pmjvk-dashboard"), name: "View PMJVK Dashboard", slug: "view_pmjvk_dashboard", isActive: true, createdAt: now, updatedAt: now });
 
     // State Analytics
     permissions.push({ Id: randomId(), moduleId: getModuleId("state-analytics"), name: "View Analytics", slug: "view_analytics", isActive: true, createdAt: now, updatedAt: now });
     permissions.push({ Id: randomId(), moduleId: getModuleId("state-analytics"), name: "Export Reports", slug: "export_reports_analytics", isActive: true, createdAt: now, updatedAt: now });
-
-    // All Project
-    permissions.push({ Id: randomId(), moduleId: getModuleId("all-projects"), name: "View Projects", slug: "view_all_projects", isActive: true, createdAt: now, updatedAt: now });
-
-    // Old Nigrani
-    permissions.push({ Id: randomId(), moduleId: getModuleId("old-nigrani"), name: "View Old Nigrani", slug: "view_old_nigrani", isActive: true, createdAt: now, updatedAt: now });
-
-    // Drop Module
-    permissions.push({ Id: randomId(), moduleId: getModuleId("drop-module"), name: "View Drop Module", slug: "view_drop_module", isActive: true, createdAt: now, updatedAt: now });
-
-    // Assign Project
-    permissions.push({ Id: randomId(), moduleId: getModuleId("assign-project"), name: "View Assign Project", slug: "view_assign_project", isActive: true, createdAt: now, updatedAt: now });
-
-    // UC Reconciliation
-    permissions.push({ Id: randomId(), moduleId: getModuleId("uc_reconciliation"), name: "View UC Reconciliation", slug: "view_uc_reconciliation", isActive: true, createdAt: now, updatedAt: now });
-
-    // L1 Tender Approval
-    permissions.push({ Id: randomId(), moduleId: getModuleId("l1-tender-approval"), name: "View L1 Tender Approval", slug: "view_l1_tender_approval", isActive: true, createdAt: now, updatedAt: now });
-
-    // L1 Approval / Rejection
-    permissions.push({ Id: randomId(), moduleId: getModuleId("l1-approval-rejection"), name: "View L1 Approval / Rejection", slug: "view_l1_approval_rejection", isActive: true, createdAt: now, updatedAt: now });
 
     // Project Onboarding
     permissions.push({ Id: randomId(), moduleId: getModuleId("project-onboarding"), name: "View Projects", slug: "view_projects_onboarding", isActive: true, createdAt: now, updatedAt: now });

@@ -1182,7 +1182,7 @@ const syncRecords = async (records, { dryRun = false } = {}) => {
   // Nigrani URL (same as before downloading was added) instead of a local
   // file. Uncomment this block once storage is available to resume
   // downloading into uploads/{projectUniqueId}/{Image|Audio|Video}/.
-  /*
+
   const downloadableRows = attachmentRows.filter((row) => row._projectUniqueId);
   await runWithConcurrency(
     downloadableRows,
@@ -1201,7 +1201,7 @@ const syncRecords = async (records, { dryRun = false } = {}) => {
       }
     }
   );
-  */
+
   for (const row of attachmentRows) {
     delete row._projectUniqueId;
   }

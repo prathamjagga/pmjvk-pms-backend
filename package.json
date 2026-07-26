@@ -8,6 +8,7 @@
     "migration": "npx sequelize-cli db:migrate",
     "seed:uc-reconciliation-permissions": "npx sequelize-cli db:seed --seed 20260630120000-add-uc-reconciliation-permissions.js",
     "seed:navigation-modules": "npx sequelize-cli db:seed --seed 20260725190000-seed-navigation-modules-and-permissions.js",
+    "seed:sparsh-view-financial-transaction": "npx sequelize-cli db:seed --seed 20260726160000-add-sparsh-view-financial-transaction-permission.js",
     "hash:user-sensitive-fields": "node scripts/hashExistingUserSensitiveFields.js",
     "mark:aspirational-blocks": "node scripts/markAspirationalBlocks.js",
     "backfill:project-block-ids": "node scripts/backfillProjectBlockIds.js",

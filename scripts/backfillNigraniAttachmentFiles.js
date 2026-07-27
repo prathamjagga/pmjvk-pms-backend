@@ -15,13 +15,15 @@ const {
 const CONCURRENCY = Number(process.env.NIGRANI_BACKFILL_CONCURRENCY || 5);
 
 /**
- * Nigrani-sourced attachments (sourceUrl set) whose `path` still equals the
- * remote URL were never actually downloaded — either created while
- * downloading was disabled (storage constraints), or from before the
- * download feature existed. This downloads each one into
- * uploads/{projectUniqueId}/{Image|Audio|Video}/ and updates `path` to the
- * local file, leaving every other column (sourceUrl, createdAt, etc.)
- * untouched. New/unrelated attachments are never touched by this script.
+ * Nigrani-sourced attachments whose `path` is still a remote URL (starts
+ * with http:// or https://) were never actually downloaded — either created
+ * while downloading was disabled (storage constraints), or from before the
+ * download feature / sourceUrl column existed at all (legacy rows, where
+ * `sourceUrl` was never populated). Matching on `path` itself (rather than
+ * requiring sourceUrl to be set) catches both cases. This downloads each one
+ * into uploads/{projectUniqueId}/{Image|Audio|Video}/ and updates `path` to
+ * the local file (backfilling `sourceUrl` too if it was never set), leaving
+ * every other column untouched. New/unrelated attachments are never touched.
  *
  * Usage:
  *   node scripts/backfillNigraniAttachmentFiles.js            (dry run, no writes)
@@ -30,19 +32,22 @@ const CONCURRENCY = Number(process.env.NIGRANI_BACKFILL_CONCURRENCY || 5);
 const run = async (isDryRun) => {
   console.log(`Mode: ${isDryRun ? "DRY-RUN (no downloads/writes)" : "LIVE (downloads + DB writes)"}\n`);
 
-  const pending = await db.attachments.findAll({
+  const notYetDownloaded = await db.attachments.findAll({
     where: {
       entityType: { [Op.in]: [IMAGE_ENTITY_TYPE, VIDEO_ENTITY_TYPE, AUDIO_ENTITY_TYPE] },
-      sourceUrl: { [Op.ne]: null },
+      [Op.or]: [
+        { path: { [Op.like]: "http://%" } },
+        { path: { [Op.like]: "https://%" } },
+      ],
     },
     attributes: ["Id", "entityId", "attachmentType", "path", "sourceUrl"],
     raw: true,
   });
 
-  const notYetDownloaded = pending.filter((row) => row.path === row.sourceUrl);
+  const missingSourceUrl = notYetDownloaded.filter((row) => !row.sourceUrl).length;
 
-  console.log(`Attachments with sourceUrl set   : ${pending.length}`);
-  console.log(`Not yet downloaded (path === sourceUrl): ${notYetDownloaded.length}`);
+  console.log(`Not yet downloaded (path is still a remote URL): ${notYetDownloaded.length}`);
+  console.log(`  of which sourceUrl was never set (legacy rows): ${missingSourceUrl}`);
 
   if (isDryRun) {
     console.log("\nDry run only — no downloads or writes. Re-run with --run to apply.");
@@ -84,14 +89,18 @@ const run = async (isDryRun) => {
       return;
     }
 
+    const remoteUrl = row.sourceUrl || row.path;
     const localPath = await downloadAndStoreAttachment({
-      url: row.sourceUrl,
+      url: remoteUrl,
       projectUniqueId,
       attachmentType: row.attachmentType,
     });
 
     if (localPath) {
-      await db.attachments.update({ path: localPath }, { where: { Id: row.Id } });
+      await db.attachments.update(
+        { path: localPath, sourceUrl: remoteUrl },
+        { where: { Id: row.Id } }
+      );
       downloaded += 1;
     } else {
       failed += 1;

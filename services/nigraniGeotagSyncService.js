@@ -424,6 +424,12 @@ const sameTimestamp = (a, b) => {
 
 const sameProgress = (a, b) => String(a ?? "") === String(b ?? "");
 
+const sameCoordinate = (a, b) => {
+  if (a == null && b == null) return true;
+  if (a == null || b == null) return false;
+  return Number(a) === Number(b);
+};
+
 /** Normalize Indian mobile numbers to last 10 digits. */
 const normalizePhone = (value) => {
   const digits = String(value || "").replace(/\D/g, "");
@@ -685,6 +691,8 @@ const extractApiAttachments = (apiRecord) => {
     progress,
     createdAt,
     officer,
+    lat,
+    lng,
   }) => {
     const normalized = String(filePath || "").trim();
     if (!normalized) return;
@@ -702,6 +710,8 @@ const extractApiAttachments = (apiRecord) => {
       progress,
       createdAt: createdAt || null,
       officer: officer || null,
+      lat: lat ?? null,
+      lng: lng ?? null,
     });
   };
 
@@ -733,6 +743,8 @@ const extractApiAttachments = (apiRecord) => {
               file.SnapTimeStampStr || file.snapTimeStampStr || file.SnapTimeStamp
             ) || logCreatedAt,
           officer,
+          lat: parseCoordinate(file.Latitude),
+          lng: parseCoordinate(file.Longitude),
         });
       }
     } else {
@@ -746,6 +758,8 @@ const extractApiAttachments = (apiRecord) => {
         progress,
         createdAt: logCreatedAt,
         officer,
+        lat: parseCoordinate(log.Latitude),
+        lng: parseCoordinate(log.Longitude),
       });
     }
 
@@ -766,6 +780,8 @@ const extractApiAttachments = (apiRecord) => {
         progress,
         createdAt: logCreatedAt,
         officer,
+        lat: parseCoordinate(file.Latitude),
+        lng: parseCoordinate(file.Longitude),
       });
     }
 
@@ -786,6 +802,8 @@ const extractApiAttachments = (apiRecord) => {
         progress,
         createdAt: logCreatedAt,
         officer,
+        lat: parseCoordinate(file.Latitude),
+        lng: parseCoordinate(file.Longitude),
       });
     }
   }
@@ -846,6 +864,8 @@ const buildExistingAttachmentsMap = async () => {
       "progress",
       "createdBy",
       "updatedBy",
+      "lat",
+      "lng",
     ],
     raw: true,
   });
@@ -981,6 +1001,12 @@ const syncRecords = async (records, { dryRun = false } = {}) => {
     if (attachment.updatedBy && existing.updatedBy !== attachment.updatedBy) {
       patch.updatedBy = attachment.updatedBy;
     }
+    if (attachment.lat != null && !sameCoordinate(existing.lat, attachment.lat)) {
+      patch.lat = attachment.lat;
+    }
+    if (attachment.lng != null && !sameCoordinate(existing.lng, attachment.lng)) {
+      patch.lng = attachment.lng;
+    }
     return patch;
   };
 
@@ -1105,6 +1131,8 @@ const syncRecords = async (records, { dryRun = false } = {}) => {
         progress: attachment.progress ?? null,
         createdBy: attachment.createdBy || null,
         updatedBy: attachment.updatedBy || null,
+        lat: attachment.lat ?? null,
+        lng: attachment.lng ?? null,
       };
       byEntityPath.set(entityPathKey, placeholder);
       if (!byPath.has(pathKey)) byPath.set(pathKey, []);
@@ -1160,6 +1188,8 @@ const syncRecords = async (records, { dryRun = false } = {}) => {
         remarks: attachment.remarks,
         status: attachment.status,
         progress: attachment.progress,
+        lat: attachment.lat,
+        lng: attachment.lng,
         createdBy: attachment.createdBy || null,
         updatedBy: attachment.updatedBy || null,
         createdAt: timestamp,
@@ -1177,12 +1207,12 @@ const syncRecords = async (records, { dryRun = false } = {}) => {
     return stats;
   }
 
-  // DISABLED: server doesn't have free disk space for downloaded media right
-  // now. Attachment rows still get created below, but `path` stays the remote
-  // Nigrani URL (same as before downloading was added) instead of a local
-  // file. Uncomment this block once storage is available to resume
-  // downloading into uploads/{projectUniqueId}/{Image|Audio|Video}/.
-
+  // Download each newly-discovered Nigrani photo/audio/video and store it under
+  // uploads/{projectUniqueId}/{Image|Audio|Video}/, same as mobile app uploads.
+  // Runs with bounded concurrency since these are real network calls to an
+  // external server. On failure, the row keeps its remote URL as `path` (set
+  // above) so the reference is never lost — only sourceUrl is authoritative
+  // for dedup on the next sync run.
   const downloadableRows = attachmentRows.filter((row) => row._projectUniqueId);
   await runWithConcurrency(
     downloadableRows,
@@ -1452,6 +1482,8 @@ module.exports = {
   fetchAllRecords,
   extractApiAttachments,
   extractApiImages,
+  downloadAndStoreAttachment,
+  runWithConcurrency,
   syncRecords,
   syncNigraniGeotagData,
   startNigraniGeotagSync,

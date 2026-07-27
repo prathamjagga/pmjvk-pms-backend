@@ -7,7 +7,11 @@ const {
 } = require("../utils/crypto");
 const userService = require("./userService");
 const path = require("path");
+const axios = require("axios");
+const FormData = require("form-data");
 const exifr = require("exifr");
+
+const FILE_SERVER_URL = process.env.FILE_SERVER_URL;
 const { invalidateProjectCaches } = require("../utils/cacheInvalidation");
 
 const getDashboardData = async (req, userId) => {
@@ -1088,130 +1092,118 @@ const uploadMilestoneFiles = async (files, req) => {
   if (!projectId) throw new Error("projectId is required");
   if (!files || Object.keys(files).length === 0) throw new Error("No files uploaded");
 
-  const attachments = [];
+  // Single lookup — used for file-server folder naming AND lat/lng skip check
+  const projectUnitDetail = await db.projectUnitDetails.findOne({
+    where: { Id: projectId },
+    include: { model: db.projects, as: "project" },
+  });
+  if (!projectUnitDetail) throw new Error("Project not found");
+  const projectUniqueId = projectUnitDetail.project.projectUniqueId; // e.g. DLSK20120011
 
-  const getRelativePath = (filePath) => {
-    const normalizedPath = filePath.replace(/\\/g, "/");
-    const uploadsIndex = normalizedPath.indexOf("/uploads");
-    if (uploadsIndex === -1) return normalizedPath;
-    let relativePath = normalizedPath.substring(uploadsIndex);
-    if (!relativePath.startsWith("/uploads/pms")) {
-      relativePath = relativePath.replace("/uploads", "/uploads/pms");
-    }
-    return relativePath;
-  };
-
-  const extractGps = async (filePath) => {
+  const extractGps = async (buffer) => {
     try {
-      const gps = await exifr.gps(filePath);
-      if (gps) {
-        return { lat: gps.latitude, lng: gps.longitude };
-      }
+      const gps = await exifr.gps(buffer);
+      if (gps) return { lat: gps.latitude, lng: gps.longitude };
     } catch (err) {
-      console.error(`EXIF GPS extraction failed for ${filePath}:`, err.message);
+      console.error("EXIF GPS extraction failed:", err.message);
     }
     return { lat: null, lng: null };
   };
 
   // -----------------------------
-  // Prepare Image Attachments
+  // Extract EXIF GPS per image (from buffer, before forwarding)
   // -----------------------------
+  const imageGpsMap = new Map(); // originalname -> { lat, lng }
   if (files.image) {
     for (const file of files.image) {
-      const { lat: exifLat, lng: exifLng } = await extractGps(file.path);
-      attachments.push({
-        entityId: projectId,
-        entityType: "PROJECT_UNIT_IMAGE",
-        attachmentType: "image",
-        path: getRelativePath(file.path),
-        lat: exifLat,
-        lng: exifLng,
-        createdBy: userId,
-        updatedBy: userId,
-        remarks: remarks,
-        status: projectStatus,
-        progress: progress,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      });
+      imageGpsMap.set(file.originalname, await extractGps(file.buffer));
     }
   }
 
   // -----------------------------
-  // Prepare Audio Attachment
+  // Forward all files to file-server microservice
   // -----------------------------
-  if (files.audio?.[0]) {
-    attachments.push({
-      entityId: projectId,
-      entityType: "PROJECT_UNIT_AUDIO",
-      attachmentType: "audio",
-      path: getRelativePath(files.audio[0].path),
-      createdBy: userId,
-      updatedBy: userId,
-      remarks: remarks,
-      status: projectStatus,
-      progress: progress,
-      createdAt: new Date(),
-      updatedAt: new Date(),
+  const formData = new FormData();
+  formData.append("location", "pms");
+  formData.append("keys", JSON.stringify([projectUniqueId])); // must be BEFORE file fields
+
+  const allFiles = [
+    ...(files.image || []),
+    ...(files.audio || []),
+    ...(files.video || []),
+  ];
+
+  allFiles.forEach((file) => {
+    formData.append(file.fieldname, file.buffer, {
+      filename: file.originalname,
+      contentType: file.mimetype,
     });
+  });
+
+  let uploadedFiles = [];
+  try {
+    console.log("FILE_SERVER_URL:", FILE_SERVER_URL);
+    console.log("Upload URL:", `${FILE_SERVER_URL}/uploadFiles`);
+    const response = await axios.post(`${FILE_SERVER_URL}/uploadFiles`, formData, {
+      headers: formData.getHeaders(),
+      maxBodyLength: Infinity,
+      maxContentLength: Infinity,
+    });
+    uploadedFiles = response.data.files; // [{ fieldname, originalname, path }]
+  } catch (err) {
+    console.error("File server upload failed:", err.message);
+    throw new Error("Failed to upload files to file server");
   }
 
   // -----------------------------
-  // Prepare Video Attachment
+  // Build attachments using returned paths + EXIF gps
   // -----------------------------
-  if (files.video?.[0]) {
-    attachments.push({
+  const attachments = uploadedFiles.map((f) => {
+    const base = {
       entityId: projectId,
-      entityType: "PROJECT_UNIT_VIDEO",
-      attachmentType: "video",
-      path: getRelativePath(files.video[0].path),
+      path: f.path, // e.g. /uploads/pms/DLSK20120011/Image/169...jpg
       createdBy: userId,
       updatedBy: userId,
-      remarks: remarks,
+      remarks,
       status: projectStatus,
-      progress: progress,
+      progress,
       createdAt: new Date(),
       updatedAt: new Date(),
-    });
-  }
+    };
 
-  // -----------------------------
-  // Save Attachments
-  // -----------------------------
+    if (f.fieldname === "image") {
+      const gps = imageGpsMap.get(f.originalname) || { lat: null, lng: null };
+      return { ...base, entityType: "PROJECT_UNIT_IMAGE", attachmentType: "image", lat: gps.lat, lng: gps.lng };
+    }
+    if (f.fieldname === "audio") {
+      return { ...base, entityType: "PROJECT_UNIT_AUDIO", attachmentType: "audio" };
+    }
+    if (f.fieldname === "video") {
+      return { ...base, entityType: "PROJECT_UNIT_VIDEO", attachmentType: "video" };
+    }
+    return base;
+  });
+
   let savedAttachments = [];
   console.log(JSON.stringify(attachments, null, 2));
 
   if (attachments.length > 0) {
-    savedAttachments = await db.attachments.bulkCreate(attachments, {
-      returning: true,
-    });
+    savedAttachments = await db.attachments.bulkCreate(attachments, { returning: true });
   }
 
   // -----------------------------
   // Update Project Details — skip lat/lng if already set
   // -----------------------------
-  const existing = await db.projectUnitDetails.findOne({
-    where: { Id: projectId },
-    attributes: ["lat", "lng"],
-  });
-
   const projectUpdateData = { isNigrani: 1, isGeotagged: 1 };
-  if (!(existing?.lat && existing?.lng)) {
+  if (!(projectUnitDetail.lat && projectUnitDetail.lng)) {
     if (lat) projectUpdateData.lat = lat;
     if (lng) projectUpdateData.lng = lng;
   }
-
-  await db.projectUnitDetails.update(projectUpdateData, {
-    where: { Id: projectId },
-  });
+  await db.projectUnitDetails.update(projectUpdateData, { where: { Id: projectId } });
 
   const allowedStatuses = ["In Progress", "Completed", "Not Started"];
-
   if (projectStatus && allowedStatuses.includes(projectStatus)) {
-    await db.userProjects.update(
-      { status: projectStatus },
-      { where: { projectId: projectId } }
-    );
+    await db.userProjects.update({ status: projectStatus }, { where: { projectId: projectId } });
   }
 
   await invalidateProjectCaches();
@@ -1242,7 +1234,6 @@ const updateFunctionality = async (req, files, res) => {
     const { projectId } = req.body;
     const userId = req.user?.userId;
 
-    // Convert string to boolean
     let { isFunctional } = req.body;
 
     if (isFunctional === "true") {
@@ -1265,6 +1256,11 @@ const updateFunctionality = async (req, files, res) => {
 
     const projectUnit = await db.projectUnitDetails.findOne({
       where: { Id: projectId },
+      include: {
+        model: db.projects,
+        as: "project",
+        attributes: ["projectUniqueId"],
+      },
       transaction,
     });
 
@@ -1273,70 +1269,90 @@ const updateFunctionality = async (req, files, res) => {
       return resErrorOccured(res, { message: "Project not found" });
     }
 
-    const getRelativePath = (filePath) => {
-      const normalizedPath = filePath.replace(/\\/g, "/");
-      const uploadsIndex = normalizedPath.indexOf("/uploads");
+    const projectUniqueId = projectUnit.project.projectUniqueId;
 
-      if (uploadsIndex === -1) {
-        return normalizedPath;
-      }
+    let uploadedVideoPath = null;
 
-      let relativePath = normalizedPath.substring(uploadsIndex);
-
-      if (!relativePath.startsWith("/uploads/pms")) {
-        relativePath = relativePath.replace("/uploads", "/uploads/pms");
-      }
-
-      return relativePath;
-    };
-
-    const promises = [];
-
-    // Update project functionality (integer columns)
-    promises.push(
-      projectUnit.update(
-        {
-          noOfUnitsFunctional: isFunctional ? 1 : 0,
-          noOfUnitsCompletedNotFunctional: isFunctional ? 0 : 1,
-        },
-        { transaction }
-      )
-    );
-
-    // Update userProjects (boolean column)
-    promises.push(
-      db.userProjects.update(
-        {
-          isFunctional,
-        },
-        {
-          where: { projectId },
-          transaction,
-        }
-      )
-    );
-
-    // Save video attachment if uploaded
+    // -----------------------------
+    // Upload video to File Server
+    // -----------------------------
     if (files?.video?.length) {
-      promises.push(
-        db.attachments.create(
+      try {
+        const formData = new FormData();
+
+        formData.append("location", "pms");
+        formData.append("keys", JSON.stringify([projectUniqueId]));
+
+        const video = files.video[0];
+
+        formData.append("video", video.buffer, {
+          filename: video.originalname,
+          contentType: video.mimetype,
+        });
+
+        const response = await axios.post(
+          `${FILE_SERVER_URL}/uploadFiles`,
+          formData,
           {
-            entityId: projectId,
-            entityType: "PROJECT_UNIT_VIDEO",
-            attachmentType: "video",
-            path: getRelativePath(files.video[0].path),
-            remarks: "",
-            progress: "100",
-            status: "Completed",
-            createdBy: userId,
-            updatedBy: userId,
-          },
-          { transaction }
-        )
-      );
+            headers: formData.getHeaders(),
+            maxBodyLength: Infinity,
+            maxContentLength: Infinity,
+          }
+        );
+
+        uploadedVideoPath = response.data.files[0].path;
+      } catch (err) {
+        await transaction.rollback();
+        console.error("Video upload failed:", err.response?.data || err.message);
+        return resErrorOccured(res, {
+          message: "Failed to upload video.",
+        });
+      }
     }
 
-    await Promise.all(promises);
+    // -----------------------------
+    // Update Project Details
+    // -----------------------------
+    await projectUnit.update(
+      {
+        noOfUnitsFunctional: isFunctional ? 1 : 0,
+        noOfUnitsCompletedNotFunctional: isFunctional ? 0 : 1,
+      },
+      { transaction }
+    );
+
+    // -----------------------------
+    // Update User Project
+    // -----------------------------
+    await db.userProjects.update(
+      {
+        isFunctional,
+      },
+      {
+        where: { projectId },
+        transaction,
+      }
+    );
+
+    // -----------------------------
+    // Save Attachment
+    // -----------------------------
+    if (uploadedVideoPath) {
+      await db.attachments.create(
+        {
+          entityId: projectId,
+          entityType: "PROJECT_UNIT_VIDEO",
+          attachmentType: "video",
+          path: uploadedVideoPath,
+          remarks: "",
+          progress: "100",
+          status: "Completed",
+          createdBy: userId,
+          updatedBy: userId,
+        },
+        { transaction }
+      );
+    }
 
     await transaction.commit();
 

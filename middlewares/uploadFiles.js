@@ -6,65 +6,9 @@ const { includes } = require("zod");
 //const db2 = require("../db/index2"); 
 
 function getMulterUpload() {
-  const storage = multer.diskStorage({
-    destination: async function (req, file, cb) {
-      try {
-        const { projectId } = req.body;
-        console.log("projectId------", projectId);
-
-        if (!projectId) {
-          return cb(new Error("projectId is required"));
-        }
-
-        const projectUnitDetail = await db.projectUnitDetails.findOne({
-          where:{
-            Id:projectId
-          },
-          include:{
-            model:db.projects,
-            as:"project"
-          }
-        })
-        if (!projectUnitDetail) {
-          return cb(new Error("Project not found"));
-        }
-
-        let folder = "Others";
-        if (file.fieldname === "image") folder = "Image";
-        else if (file.fieldname === "audio") folder = "Audio";
-        else if (file.fieldname === "video") folder = "Video";
-
-        const dir = path.join(
-          __dirname,
-          "..",
-          "uploads",
-          projectUnitDetail.project.projectUniqueId,
-          folder
-        );
-
-        fs.mkdirSync(dir, { recursive: true });
-
-        cb(null, dir);
-      } catch (err) {
-        cb(err);
-      }
-    },
-
-    filename: function (req, file, cb) {
-      const uniqueName =
-        Date.now() +
-        "-" +
-        Math.round(Math.random() * 1e9) +
-        path.extname(file.originalname);
-
-      cb(null, uniqueName);
-    },
-  });
-
-  // 🔥 THIS LINE WAS WRONG EARLIER
   return multer({
-    storage,
-    limits: { fileSize: 20 * 1024 * 1024, } // 20MB limit
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 20 * 1024 * 1024 }, // 20MB limit
   }).fields([
     { name: "image", maxCount: 10 },
     { name: "audio", maxCount: 1 },

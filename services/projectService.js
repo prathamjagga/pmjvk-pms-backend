@@ -13,6 +13,27 @@ const invalidateProjectCache = invalidateProjectCaches;
 const userService = require("./userService");
 const { Op } = db.Sequelize;
 
+/* UC "received" is not just financialDetails.totalCentralUcReceived (a cached column that only
+   takes the FIRST msdp_uc_certificate row per project) — it also includes approved PMJVK bills
+   and PFMS/SPARSH bills, the bill-based UC-reconciliation path that is primary for post-2018
+   projects. Mirrors baseStats.js's CERT_UC_RECEIVED_LAKH / BILLS_CENTRAL_SHARE_RUPEES /
+   PFMS_CENTRAL_SHARE_RUPEES so this list matches the dashboard's UC% figures. */
+const UC_SEARCH_CERT_UC_RECEIVED_LAKH = db.Sequelize.literal(`(
+  SELECT COALESCE(SUM(cert.total_uc_received), 0)
+  FROM msdp_uc_certificate cert
+  WHERE cert.pmjvk_uc_legacy_id = "projects"."legacyId" AND cert.is_deleted = 0
+)`);
+const UC_SEARCH_BILLS_CENTRAL_SHARE_RUPEES = db.Sequelize.literal(`(
+  SELECT COALESCE(SUM(pb.bill_central_share), 0)
+  FROM pmjvk_bills pb
+  WHERE pb.project_id = "projects"."Id" AND pb.status = '3'
+)`);
+const UC_SEARCH_PFMS_CENTRAL_SHARE_RUPEES = db.Sequelize.literal(`(
+  SELECT COALESCE(SUM(pf.center_share_bill), 0)
+  FROM "pfmsData" pf
+  WHERE pf."projectId" = "projects"."Id" AND pf.status IN (3,10) AND pf.old_approved_status IS DISTINCT FROM 3
+)`);
+
 const decryptOfficerUserForResponse = async (officer) => {
   if (!officer) return null;
 
@@ -399,17 +420,6 @@ const searchProjects = async (options = {}) => {
       ? {
           where: {
             centralSupport: { [Op.gt]: 0 },
-            [Op.and]: [
-              db.Sequelize.where(
-                db.Sequelize.fn(
-                  "COALESCE",
-                  db.Sequelize.col("totalCentralUcReceived"),
-                  0
-                ),
-                Op.ne,
-                db.Sequelize.col("centralSupport")
-              ),
-            ],
           },
         }
       : {}),
@@ -423,7 +433,12 @@ const searchProjects = async (options = {}) => {
   };
 
   const queryOptions = {
-    attributes: ["Id", "projectUniqueId", "projectName", "projectEndDate", "expectedCompletionDate", "stateId", "districtId"],
+    attributes: [
+      "Id", "projectUniqueId", "projectName", "projectEndDate", "expectedCompletionDate", "stateId", "districtId",
+      [UC_SEARCH_CERT_UC_RECEIVED_LAKH, "certUcReceivedLakh"],
+      [UC_SEARCH_BILLS_CENTRAL_SHARE_RUPEES, "billsCentralShareRupees"],
+      [UC_SEARCH_PFMS_CENTRAL_SHARE_RUPEES, "pfmsCentralShareRupees"],
+    ],
     include: [
       financialInclude,
       refStatusInclude,
@@ -449,15 +464,25 @@ const searchProjects = async (options = {}) => {
     return 3;
   };
 
-  const getUtilizationPercentage = (financialDetails) => {
-    const centralShare = Number(financialDetails?.centralSupport || 0);
-    const ucReceived = Number(financialDetails?.totalCentralUcReceived || 0);
-    if (centralShare <= 0) return 0;
-    const rawPct = (ucReceived / centralShare) * 100;
-    return Math.round(rawPct * 100) / 100;
+  const LAKHS_TO_RUPEES = 100000;
+
+  // UC received = certificate total + approved PMJVK bills + approved PFMS/SPARSH bills —
+  // the bill-based workflow is the primary UC-reconciliation path for post-2018 projects, so
+  // financialDetails.totalCentralUcReceived (cert-only, first-certificate-only) alone
+  // undercounts them.
+  const getUcReceivedLakh = (project) => {
+    const certLakh = Number(project.get("certUcReceivedLakh") || 0);
+    const billsLakh = Number(project.get("billsCentralShareRupees") || 0) / LAKHS_TO_RUPEES;
+    const pfmsLakh = Number(project.get("pfmsCentralShareRupees") || 0) / LAKHS_TO_RUPEES;
+    return certLakh + billsLakh + pfmsLakh;
   };
 
-  const LAKHS_TO_RUPEES = 100000;
+  const getUtilizationPercentage = (project) => {
+    const centralShare = Number(project.financialDetails?.centralSupport || 0);
+    if (centralShare <= 0) return 0;
+    const rawPct = (getUcReceivedLakh(project) / centralShare) * 100;
+    return Math.round(rawPct * 100) / 100;
+  };
 
   const buildFinancialSummary = (project) => {
     const fin = project.financialDetails;
@@ -472,7 +497,7 @@ const searchProjects = async (options = {}) => {
     }
 
     const centralSupport = Number(fin.centralSupport || 0);
-    const ucReceived = Number(fin.totalCentralUcReceived || 0);
+    const ucReceived = getUcReceivedLakh(project);
     const remainingUc = Math.max(0, centralSupport - ucReceived);
 
     return {
@@ -486,7 +511,7 @@ const searchProjects = async (options = {}) => {
   let filteredRows = rows;
   if (applyUcFilter) {
     filteredRows = rows.filter((project) => {
-      const pct = getUtilizationPercentage(project.financialDetails);
+      const pct = getUtilizationPercentage(project);
       return (pct >= parsedMinUc && pct < parsedMaxUc) || pct > 100;
     });
   }
@@ -508,7 +533,7 @@ const searchProjects = async (options = {}) => {
         districtName: project.district?.name || null,
         ...(search ? { match_rank: getMatchRank(project) } : {}),
         ...(project.financialDetails
-          ? { utilizationPercentage: getUtilizationPercentage(project.financialDetails) }
+          ? { utilizationPercentage: getUtilizationPercentage(project) }
           : {}),
         totalSanctioned: financialSummary.totalSanctioned,
         totalUtilized: financialSummary.totalUtilized,

@@ -13,6 +13,14 @@ module.exports = (sequelize, DataTypes) => {
         foreignKey: "financialYear",
         as: "financialYearDetails",
       });
+      motherSanction.belongsTo(models.users, {
+        foreignKey: "createdBy",
+        as: "creator",
+      });
+      motherSanction.belongsTo(models.users, {
+        foreignKey: "updatedBy",
+        as: "updater",
+      });
     }
   }
 
@@ -46,6 +54,18 @@ module.exports = (sequelize, DataTypes) => {
       },
       amountRemaining: {
         type: DataTypes.DOUBLE,
+        allowNull: true,
+      },
+      remarks: {
+        type: DataTypes.TEXT,
+        allowNull: true,
+      },
+      createdBy: {
+        type: DataTypes.STRING(15),
+        allowNull: true,
+      },
+      updatedBy: {
+        type: DataTypes.STRING(15),
         allowNull: true,
       },
     },

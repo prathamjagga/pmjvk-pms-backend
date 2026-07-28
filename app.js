@@ -43,6 +43,7 @@ app.use("/api/v1/pms/roles", routes.roles);
 app.use("/api/v1/pms/contractor", routes.contractors);
 app.use("/api/v1/pms/notification", routes.notifications);
 app.use("/api/v1/pms/gatishakti", routes.gatishakti);
+app.use("/api/v1/pms", routes.financeAdmin);
 
 const roleMappingPage = path.join(__dirname, "public/admin/role-to-role-mapping.html");
 app.get("/api/v1/pms/role-to-role-mapping", (req, res) => {

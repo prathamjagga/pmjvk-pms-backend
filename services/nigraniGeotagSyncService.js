@@ -1207,30 +1207,33 @@ const syncRecords = async (records, { dryRun = false } = {}) => {
     return stats;
   }
 
-  // Download each newly-discovered Nigrani photo/audio/video and store it under
-  // uploads/{projectUniqueId}/{Image|Audio|Video}/, same as mobile app uploads.
-  // Runs with bounded concurrency since these are real network calls to an
-  // external server. On failure, the row keeps its remote URL as `path` (set
-  // above) so the reference is never lost — only sourceUrl is authoritative
-  // for dedup on the next sync run.
-  const downloadableRows = attachmentRows.filter((row) => row._projectUniqueId);
-  await runWithConcurrency(
-    downloadableRows,
-    NIGRANI_SYNC_DOWNLOAD_CONCURRENCY,
-    async (row) => {
-      const localPath = await downloadAndStoreAttachment({
-        url: row.sourceUrl,
-        projectUniqueId: row._projectUniqueId,
-        attachmentType: row.attachmentType,
-      });
-      if (localPath) {
-        row.path = localPath;
-        stats.attachmentsDownloaded += 1;
-      } else {
-        stats.attachmentsDownloadFailed += 1;
-      }
-    }
-  );
+  // Downloading Nigrani-sourced attachments to local storage is temporarily
+  // disabled due to server storage constraints. Rows keep their remote
+  // sourceUrl as `path` instead of a locally downloaded copy.
+  // // Download each newly-discovered Nigrani photo/audio/video and store it under
+  // // uploads/{projectUniqueId}/{Image|Audio|Video}/, same as mobile app uploads.
+  // // Runs with bounded concurrency since these are real network calls to an
+  // // external server. On failure, the row keeps its remote URL as `path` (set
+  // // above) so the reference is never lost — only sourceUrl is authoritative
+  // // for dedup on the next sync run.
+  // const downloadableRows = attachmentRows.filter((row) => row._projectUniqueId);
+  // await runWithConcurrency(
+  //   downloadableRows,
+  //   NIGRANI_SYNC_DOWNLOAD_CONCURRENCY,
+  //   async (row) => {
+  //     const localPath = await downloadAndStoreAttachment({
+  //       url: row.sourceUrl,
+  //       projectUniqueId: row._projectUniqueId,
+  //       attachmentType: row.attachmentType,
+  //     });
+  //     if (localPath) {
+  //       row.path = localPath;
+  //       stats.attachmentsDownloaded += 1;
+  //     } else {
+  //       stats.attachmentsDownloadFailed += 1;
+  //     }
+  //   }
+  // );
 
   for (const row of attachmentRows) {
     delete row._projectUniqueId;

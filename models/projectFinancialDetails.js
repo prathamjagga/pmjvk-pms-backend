@@ -47,6 +47,10 @@ module.exports = (sequelize, DataTypes) => {
       projCostBeyond: DataTypes.DECIMAL(20, 4),
       centralSupport: DataTypes.DOUBLE,
       stateSupport: DataTypes.DOUBLE,
+      topupShare: {
+        type: DataTypes.DOUBLE,
+        defaultValue: 0,
+      },
       isExtAidedProj: DataTypes.BOOLEAN,
       debtSupport: DataTypes.DECIMAL(20, 4),
       internalAccurals: DataTypes.DECIMAL(20, 4),

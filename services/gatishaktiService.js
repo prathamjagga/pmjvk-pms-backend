@@ -10,7 +10,7 @@ const DEFAULT_PAGE = 1;
 const DEFAULT_SIZE = 10;
 const MAX_SIZE = 100;
 
-const PHOTO_ENTITY_TYPES = ["image"];
+const PHOTO_ATTACHMENT_TYPES = ["image", "PHOTO1", "PHOTO2"];
 
 const UNIT_LIST_WHERE = {
   isDeleted: 0,
@@ -19,7 +19,7 @@ const UNIT_LIST_WHERE = {
       SELECT 1
       FROM "attachments" AS a
       WHERE a."entityId" = "projectUnitDetails"."Id"
-        AND a."entityType" = 'image'
+        AND a."attachmentType" IN ('image', 'PHOTO1', 'PHOTO2')
         AND a."lat" IS NOT NULL
         AND a."lng" IS NOT NULL
     )`),
@@ -64,9 +64,11 @@ const PHOTO_ATTACHMENTS_INCLUDE = {
   as: "attachments",
   required: false,
   where: {
-    entityType: { [Op.in]: PHOTO_ENTITY_TYPES },
+    attachmentType: { [Op.in]: PHOTO_ATTACHMENT_TYPES },
+    lat: { [Op.ne]: null },
+    lng: { [Op.ne]: null },
   },
-  attributes: ["Id", "entityType", "name", "lat", "lng", "createdAt", "createdBy"],
+  attributes: ["Id", "attachmentType", "name", "lat", "lng", "createdAt", "createdBy"],
   include: [
     {
       model: db.users,

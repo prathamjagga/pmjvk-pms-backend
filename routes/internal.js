@@ -287,6 +287,73 @@ router.patch("/projects/:projectId/uc-reconciliation", verifyServiceKey, async (
   }
 });
 
+// Route: PATCH /api/internal/projects/:projectId/tender-reconciliation
+// Updates project financial share/cost fields after tender reconciliation
+router.patch("/projects/:projectId/tender-reconciliation", verifyServiceKey, async (req, res) => {
+  const transaction = await db.sequelize.transaction();
+  try {
+    const { projectId } = req.params;
+    const {
+      centralShare,
+      stateShare,
+      topupShare,
+      projectCost,
+      updatedBy,
+    } = req.body || {};
+
+    const financialDetails = await db.projectFinancialDetails.findOne({
+      where: { projectId },
+      transaction,
+    });
+
+    if (!financialDetails) {
+      await transaction.rollback();
+      return res.status(404).json({
+        status: "error",
+        statusMessage: "Project financial details not found",
+      });
+    }
+
+    await financialDetails.update(
+      {
+        centralSupport: centralShare,
+        stateSupport: stateShare,
+        topupShare,
+        totalProjectCost: projectCost,
+        updatedBy: updatedBy || null,
+      },
+      { transaction }
+    );
+
+    await transaction.commit();
+
+    const { invalidateProjectCaches } = require("../utils/cacheInvalidation");
+    await invalidateProjectCaches(projectId);
+
+    return res.status(200).json({
+      status: "success",
+      data: {
+        projectId,
+        centralSupport: financialDetails.centralSupport,
+        stateSupport: financialDetails.stateSupport,
+        topupShare: financialDetails.topupShare,
+        totalProjectCost: financialDetails.totalProjectCost,
+        updatedBy: financialDetails.updatedBy,
+      },
+    });
+  } catch (error) {
+    await transaction.rollback();
+    console.error(
+      "Internal API /projects/:projectId/tender-reconciliation Error:",
+      error.message
+    );
+    return res.status(500).json({
+      status: "error",
+      statusMessage: "Internal server error during tender reconciliation update",
+    });
+  }
+});
+
 // Route: PATCH /api/internal/projects/:projectId/billed-amount
 // Called by FMS when a SPARSH bill is approved by the ministry to update total_billed_amount
 router.patch("/projects/:projectId/billed-amount", verifyServiceKey, async (req, res) => {

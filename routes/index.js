@@ -14,5 +14,6 @@ router.roles = require("./roles");
 router.contractors = require("./contractors");
 router.notifications = require("./notifications");
 router.gatishakti = require("./gatishakti");
+router.financeAdmin = require("./financeAdmin");
 
 module.exports = router;

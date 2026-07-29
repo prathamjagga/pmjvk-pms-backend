@@ -17,6 +17,10 @@ module.exports = (sequelize, DataTypes) => {
         foreignKey: "updatedBy",
         as: "updater",
       });
+      cgoCentralRelease.belongsTo(models.financialYears, {
+        foreignKey: "financialYear",
+        as: "financialYearDetails",
+      });
     }
   }
 
@@ -34,6 +38,7 @@ module.exports = (sequelize, DataTypes) => {
       cgoType: DataTypes.STRING(500),
       sanctionNo: DataTypes.STRING(255),
       remarks: DataTypes.TEXT,
+      financialYear: DataTypes.STRING(15),
       createdBy: DataTypes.STRING(15),
       updatedBy: DataTypes.STRING(15),
     },

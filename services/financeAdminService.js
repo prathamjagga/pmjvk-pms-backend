@@ -365,6 +365,7 @@ const createCfiReturn = async ({ payload, file, actorId }) =>
       stateId: payload.stateId || null,
       sanctionNo: payload.sanctionNo || null,
       remarks: payload.remarks || null,
+      financialYear: payload.financialYear || null,
     },
     file,
     actorId,
@@ -377,6 +378,9 @@ const updateCfiReturn = async ({ id, payload, file, actorId }) => {
   if (payload.stateId !== undefined) updates.stateId = payload.stateId || null;
   if (payload.sanctionNo !== undefined) updates.sanctionNo = payload.sanctionNo || null;
   if (payload.remarks !== undefined) updates.remarks = payload.remarks || null;
+  if (payload.financialYear !== undefined) {
+    updates.financialYear = payload.financialYear || null;
+  }
 
   return patchWithDocument({
     model: db.cfiReturns,
@@ -394,6 +398,14 @@ const listCfiReturns = async (opts) =>
     model: db.cfiReturns,
     entityType: ENTITY_TYPES.cfiReturns,
     ...opts,
+    extraIncludes: [
+      {
+        model: db.financialYears,
+        as: "financialYearDetails",
+        attributes: ["Id", "value"],
+        required: false,
+      },
+    ],
   });
 
 // ─── CGO Central Release ───────────────────────────────────────────
@@ -409,6 +421,7 @@ const createCgoCentralRelease = async ({ payload, file, actorId }) =>
       cgoType: payload.cgoType || null,
       sanctionNo: payload.sanctionNo || null,
       remarks: payload.remarks || null,
+      financialYear: payload.financialYear || null,
     },
     file,
     actorId,
@@ -422,6 +435,9 @@ const updateCgoCentralRelease = async ({ id, payload, file, actorId }) => {
   if (payload.cgoType !== undefined) updates.cgoType = payload.cgoType || null;
   if (payload.sanctionNo !== undefined) updates.sanctionNo = payload.sanctionNo || null;
   if (payload.remarks !== undefined) updates.remarks = payload.remarks || null;
+  if (payload.financialYear !== undefined) {
+    updates.financialYear = payload.financialYear || null;
+  }
 
   return patchWithDocument({
     model: db.cgoCentralRelease,
@@ -439,6 +455,14 @@ const listCgoCentralReleases = async (opts) =>
     model: db.cgoCentralRelease,
     entityType: ENTITY_TYPES.cgoCentralRelease,
     ...opts,
+    extraIncludes: [
+      {
+        model: db.financialYears,
+        as: "financialYearDetails",
+        attributes: ["Id", "value"],
+        required: false,
+      },
+    ],
   });
 
 // ─── Interest Remit ────────────────────────────────────────────────
@@ -453,6 +477,7 @@ const createInterestRemit = async ({ payload, file, actorId }) =>
       stateId: payload.stateId || null,
       sanctionNo: payload.sanctionNo || null,
       remarks: payload.remarks || null,
+      financialYear: payload.financialYear || null,
     },
     file,
     actorId,
@@ -467,6 +492,9 @@ const updateInterestRemit = async ({ id, payload, file, actorId }) => {
   if (payload.stateId !== undefined) updates.stateId = payload.stateId || null;
   if (payload.sanctionNo !== undefined) updates.sanctionNo = payload.sanctionNo || null;
   if (payload.remarks !== undefined) updates.remarks = payload.remarks || null;
+  if (payload.financialYear !== undefined) {
+    updates.financialYear = payload.financialYear || null;
+  }
 
   return patchWithDocument({
     model: db.interestRemit,
@@ -484,6 +512,14 @@ const listInterestRemits = async (opts) =>
     model: db.interestRemit,
     entityType: ENTITY_TYPES.interestRemit,
     ...opts,
+    extraIncludes: [
+      {
+        model: db.financialYears,
+        as: "financialYearDetails",
+        attributes: ["Id", "value"],
+        required: false,
+      },
+    ],
   });
 
 module.exports = {

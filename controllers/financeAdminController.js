@@ -122,11 +122,14 @@ const listMotherSanctions = (req, res) =>
 
 const createCfiReturn = async (req, res) => {
   try {
-    const { amount, returnDate, stateId, sanctionNo, remarks } = req.body || {};
-    if (!stateId) return resReqError(res, "stateId is required");
+    const { amount, returnDate, stateId, sanctionNo, remarks, financialYear } =
+      req.body || {};
+    if (!stateId || !financialYear) {
+      return resReqError(res, "stateId and financialYear are required");
+    }
 
     const result = await financeAdminService.createCfiReturn({
-      payload: { amount, returnDate, stateId, sanctionNo, remarks },
+      payload: { amount, returnDate, stateId, sanctionNo, remarks, financialYear },
       file: req.file || null,
       actorId: req.user?.userId || null,
     });
@@ -139,7 +142,14 @@ const createCfiReturn = async (req, res) => {
 
 const updateCfiReturn = (req, res) =>
   handlePatch(req, res, {
-    fields: ["amount", "returnDate", "stateId", "sanctionNo", "remarks"],
+    fields: [
+      "amount",
+      "returnDate",
+      "stateId",
+      "sanctionNo",
+      "remarks",
+      "financialYear",
+    ],
     serviceFn: financeAdminService.updateCfiReturn,
     label: "CFI return",
   });
@@ -151,12 +161,29 @@ const listCfiReturns = (req, res) =>
 
 const createCgoCentralRelease = async (req, res) => {
   try {
-    const { amount, releaseDate, stateId, cgoType, sanctionNo, remarks } =
-      req.body || {};
-    if (!stateId) return resReqError(res, "stateId is required");
+    const {
+      amount,
+      releaseDate,
+      stateId,
+      cgoType,
+      sanctionNo,
+      remarks,
+      financialYear,
+    } = req.body || {};
+    if (!stateId || !financialYear) {
+      return resReqError(res, "stateId and financialYear are required");
+    }
 
     const result = await financeAdminService.createCgoCentralRelease({
-      payload: { amount, releaseDate, stateId, cgoType, sanctionNo, remarks },
+      payload: {
+        amount,
+        releaseDate,
+        stateId,
+        cgoType,
+        sanctionNo,
+        remarks,
+        financialYear,
+      },
       file: req.file || null,
       actorId: req.user?.userId || null,
     });
@@ -169,7 +196,15 @@ const createCgoCentralRelease = async (req, res) => {
 
 const updateCgoCentralRelease = (req, res) =>
   handlePatch(req, res, {
-    fields: ["amount", "releaseDate", "stateId", "cgoType", "sanctionNo", "remarks"],
+    fields: [
+      "amount",
+      "releaseDate",
+      "stateId",
+      "cgoType",
+      "sanctionNo",
+      "remarks",
+      "financialYear",
+    ],
     serviceFn: financeAdminService.updateCgoCentralRelease,
     label: "CGO central release",
   });
@@ -186,12 +221,27 @@ const listCgoCentralReleases = (req, res) =>
 
 const createInterestRemit = async (req, res) => {
   try {
-    const { amount, remittanceDate, stateId, sanctionNo, remarks } =
-      req.body || {};
-    if (!stateId) return resReqError(res, "stateId is required");
+    const {
+      amount,
+      remittanceDate,
+      stateId,
+      sanctionNo,
+      remarks,
+      financialYear,
+    } = req.body || {};
+    if (!stateId || !financialYear) {
+      return resReqError(res, "stateId and financialYear are required");
+    }
 
     const result = await financeAdminService.createInterestRemit({
-      payload: { amount, remittanceDate, stateId, sanctionNo, remarks },
+      payload: {
+        amount,
+        remittanceDate,
+        stateId,
+        sanctionNo,
+        remarks,
+        financialYear,
+      },
       file: req.file || null,
       actorId: req.user?.userId || null,
     });
@@ -204,7 +254,14 @@ const createInterestRemit = async (req, res) => {
 
 const updateInterestRemit = (req, res) =>
   handlePatch(req, res, {
-    fields: ["amount", "remittanceDate", "stateId", "sanctionNo", "remarks"],
+    fields: [
+      "amount",
+      "remittanceDate",
+      "stateId",
+      "sanctionNo",
+      "remarks",
+      "financialYear",
+    ],
     serviceFn: financeAdminService.updateInterestRemit,
     label: "Interest remit",
   });

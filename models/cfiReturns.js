@@ -38,6 +38,8 @@ module.exports = (sequelize, DataTypes) => {
       sanctionNo: DataTypes.STRING(255),
       remarks: DataTypes.TEXT,
       financialYear: DataTypes.STRING(15),
+      msdp_fund_allocation_id: DataTypes.INTEGER,
+      sanction_document: DataTypes.TEXT,
       createdBy: DataTypes.STRING(15),
       updatedBy: DataTypes.STRING(15),
     },

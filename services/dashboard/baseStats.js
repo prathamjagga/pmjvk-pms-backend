@@ -2,6 +2,8 @@
 
 const db = require("../../models");
 const { buildPmjvkOrmFilters, applyNigraniApprovalYearRangeFilter, getApprovedRefStatusInclude, buildNigraniGeotaggedUnitSql, buildNigraniNonGeotaggedUnitSql, buildUnitDetailsInclude, buildNigraniUnitDetailsInclude, buildPmjvkProjectExclusionHaving } = require("./filterUtils");
+const redisService = require("../../utils/redisService");
+const PMJVK_BASE_STATS_CACHE_TTL_SECONDS = 120;
 
 const toInt = (value) => Math.round(Number(value) || 0);
 
@@ -204,10 +206,18 @@ const loadPmjvkBaseStatsData = async (filters = {}, options = {}) => {
 
 const getPmjvkBaseStatsData = async (filters = {}, options = {}) => {
   const cacheKey = stableStringify({ f: filters, o: options });
+  const redisKey = `pmjvkBaseStats:${cacheKey}`;
+
+  const cached = await redisService.get(redisKey);
+  if (cached) return cached;
+
   const existing = pmjvkBaseStatsInflight.get(cacheKey);
   if (existing) return existing;
 
-  const pending = loadPmjvkBaseStatsData(filters, options).finally(() => {
+  const pending = loadPmjvkBaseStatsData(filters, options).then((result) => {
+    redisService.set(redisKey, result, PMJVK_BASE_STATS_CACHE_TTL_SECONDS).catch(() => {});
+    return result;
+  }).finally(() => {
     setTimeout(() => {
       if (pmjvkBaseStatsInflight.get(cacheKey) === pending) {
         pmjvkBaseStatsInflight.delete(cacheKey);

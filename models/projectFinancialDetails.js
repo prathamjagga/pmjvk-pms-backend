@@ -70,6 +70,11 @@ module.exports = (sequelize, DataTypes) => {
       total_central_expenditure: DataTypes.FLOAT,
       total_billed_amount_rupees: DataTypes.FLOAT,
       total_billed_amount: DataTypes.FLOAT,
+      // SPARSH bill amounts currently reserved/held against this project —
+      // netAmount is held when a bill is linked to the project, released on
+      // reject, or converted into total_billed_amount on PAO's final approval.
+      held_amount_rupees: DataTypes.FLOAT,
+      held_amount: DataTypes.FLOAT,
       central_share_bill: DataTypes.NUMERIC,
       state_share_bill: DataTypes.NUMERIC,
       centralShareApproved: DataTypes.DECIMAL(20, 4),

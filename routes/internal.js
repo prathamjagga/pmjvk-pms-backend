@@ -18,6 +18,54 @@ const verifyServiceKey = (req, res, next) => {
   next();
 };
 
+const LAKHS_TO_RUPEES = 100000;
+
+/**
+ * Adds the live SPARSH contribution to a project's totalCentralUcReceived.
+ *
+ * msdp_uc_certificate (legacy UC certs) and the old pfmsData table have both
+ * already been migrated — msdp_uc_certificate's totals are baked directly
+ * into projectFinancialDetails.totalCentralUcReceived (verified: they match
+ * exactly), and pfmsData's bills now live in fms-ms's
+ * pmjvkfms."fmsSparshBill". So the only dynamic piece left to add on top of
+ * the static column is approved SPARSH bills recorded there since migration.
+ */
+async function enrichProjectsWithDynamicUc(projects, transaction) {
+  if (!Array.isArray(projects) || projects.length === 0) return;
+
+  // fmsSparshBill.projectId stores the human-readable projectUniqueId (e.g.
+  // "MLHL20220056"), not the internal Id — match on that.
+  const projectUniqueIdsList = projects.map((p) => p.projectUniqueId).filter(Boolean);
+  if (projectUniqueIdsList.length === 0) return;
+
+  const sparshRows = await db.fmsSparshBill.findAll({
+    where: {
+      projectId: projectUniqueIdsList,
+      billStatus: "Approved",
+    },
+    attributes: [
+      "projectId",
+      [db.sequelize.fn("SUM", db.sequelize.col("centerShareBill")), "sum"],
+    ],
+    group: ["projectId"],
+    raw: true,
+    transaction,
+  });
+
+  const sparshMap = new Map();
+  for (const row of sparshRows) {
+    sparshMap.set(row.projectId, Number(row.sum) || 0);
+  }
+
+  for (const project of projects) {
+    if (project.financialDetails) {
+      const baseUcLakhs = Number(project.financialDetails.totalCentralUcReceived) || 0;
+      const sparshLakhs = (sparshMap.get(project.projectUniqueId) || 0) / LAKHS_TO_RUPEES;
+      project.financialDetails.totalCentralUcReceived = baseUcLakhs + sparshLakhs;
+    }
+  }
+}
+
 // Route: POST /api/internal/projects/batch
 // Fetches batch of projects with district, state, block, unit, and financial details
 router.post("/projects/batch", verifyServiceKey, async (req, res) => {
@@ -86,9 +134,12 @@ router.post("/projects/batch", verifyServiceKey, async (req, res) => {
       ]
     });
 
+    const projectsJson = projects.map((p) => p.get({ plain: true }));
+    await enrichProjectsWithDynamicUc(projectsJson);
+
     return res.status(200).json({
       status: "success",
-      data: projects,
+      data: projectsJson,
     });
   } catch (error) {
     console.error("Internal API /projects/batch Error:", error.message);
@@ -119,9 +170,12 @@ router.get("/projects/all-financials", verifyServiceKey, async (req, res) => {
       ]
     });
 
+    const projectsJson = projects.map((p) => p.get({ plain: true }));
+    await enrichProjectsWithDynamicUc(projectsJson);
+
     return res.status(200).json({
       status: "success",
-      data: projects,
+      data: projectsJson,
     });
   } catch (error) {
     console.error("Internal API /projects/all-financials Error:", error.message);
@@ -159,9 +213,12 @@ router.get("/projects/:projectId", verifyServiceKey, async (req, res) => {
       });
     }
 
+    const projectJson = project.get({ plain: true });
+    await enrichProjectsWithDynamicUc([projectJson]);
+
     return res.status(200).json({
       status: "success",
-      data: project,
+      data: projectJson,
     });
   } catch (error) {
     console.error("Internal API singular project fetch error:", error.message);
@@ -227,7 +284,33 @@ router.patch("/projects/:projectId/uc-reconciliation", verifyServiceKey, async (
       });
     }
 
-    const previousCentralUc = Number(fin.totalCentralUcReceived) || 0;
+    // Previous central UC in Lakhs = the already-migrated static value
+    // (msdp_uc_certificate's totals are baked directly into
+    // totalCentralUcReceived) plus approved SPARSH bills recorded since
+    // migration in fms-ms's pmjvkfms."fmsSparshBill" (which is what the old
+    // pfmsData table's data now lives in). pmjvk_bills is a separate legacy
+    // source still being queried directly pending confirmation of its own
+    // migration status.
+    const baseUcLakhs = Number(fin.totalCentralUcReceived) || 0;
+
+    const billRes = await db.sequelize.query(
+      `SELECT COALESCE(SUM(pb.bill_central_share), 0) as sum
+       FROM pmjvk_bills pb
+       WHERE pb.project_id = :projectId AND pb.status = '3'`,
+      { replacements: { projectId: project.Id }, type: db.sequelize.QueryTypes.SELECT, transaction }
+    );
+    const billLakhs = (Number(billRes[0]?.sum) || 0) / 100000;
+
+    const sparshRes = await db.fmsSparshBill.findAll({
+      // fmsSparshBill.projectId stores projectUniqueId, not the internal Id.
+      where: { projectId: project.projectUniqueId, billStatus: "Approved" },
+      attributes: [[db.sequelize.fn("SUM", db.sequelize.col("centerShareBill")), "sum"]],
+      raw: true,
+      transaction,
+    });
+    const sparshLakhs = (Number(sparshRes[0]?.sum) || 0) / 100000;
+
+    const previousCentralUc = baseUcLakhs + billLakhs + sparshLakhs;
     const previousStateUc = Number(fin.totalStateUcReceived) || 0;
     const centralSupport = Number(fin.centralSupport) || 0;
     const stateSupport = Number(fin.stateSupport) || 0;
@@ -362,10 +445,16 @@ router.patch("/projects/:projectId/billed-amount", verifyServiceKey, async (req,
     const { projectId } = req.params;
     const {
       billedAmountRupees = 0,
+      // Optional: when a bill's netAmount was being held pending approval,
+      // PAO's final approval both adds it to billed AND releases the hold —
+      // done atomically in this same transaction so the two never drift out
+      // of sync relative to each other.
+      unholdAmountRupees = 0,
       updatedBy,
     } = req.body || {};
 
     const amountRupees = Number(billedAmountRupees) || 0;
+    const releaseRupees = Number(unholdAmountRupees) || 0;
 
     if (amountRupees <= 0) {
       await transaction.rollback();
@@ -413,10 +502,18 @@ router.patch("/projects/:projectId/billed-amount", verifyServiceKey, async (req,
     const newRupees = previousRupees + amountRupees;
     const newLakhs = previousLakhs + addLakhs;
 
+    const previousHeldRupees = Number(fin.held_amount_rupees) || 0;
+    const previousHeldLakhs = Number(fin.held_amount) || 0;
+    const releaseLakhs = releaseRupees / 100000;
+    const newHeldRupees = releaseRupees > 0 ? Math.max(0, previousHeldRupees - releaseRupees) : previousHeldRupees;
+    const newHeldLakhs = releaseRupees > 0 ? Math.max(0, previousHeldLakhs - releaseLakhs) : previousHeldLakhs;
+
     await fin.update(
       {
         total_billed_amount_rupees: newRupees,
         total_billed_amount: newLakhs,
+        held_amount_rupees: newHeldRupees,
+        held_amount: newHeldLakhs,
         updatedBy: updatedBy || null,
       },
       { transaction }
@@ -438,6 +535,10 @@ router.patch("/projects/:projectId/billed-amount", verifyServiceKey, async (req,
         newLakhs,
         addedRupees: amountRupees,
         addedLakhs: addLakhs,
+        previousHeldRupees,
+        newHeldRupees,
+        previousHeldLakhs,
+        newHeldLakhs,
       },
     });
   } catch (error) {
@@ -446,6 +547,110 @@ router.patch("/projects/:projectId/billed-amount", verifyServiceKey, async (req,
     return res.status(500).json({
       status: "error",
       statusMessage: "Internal server error during billed amount update",
+    });
+  }
+});
+
+// Route: PATCH /api/internal/projects/:projectId/held-amount
+// Called by FMS to reserve ("hold") a SPARSH bill's netAmount against a
+// project when it's linked/allocated, and to release ("unhold") it if the
+// bill is rejected at any stage. (PAO's final approval releases the hold via
+// the billed-amount route above instead, atomically with the billed increment.)
+router.patch("/projects/:projectId/held-amount", verifyServiceKey, async (req, res) => {
+  const transaction = await db.sequelize.transaction();
+  try {
+    const { projectId } = req.params;
+    const { action, amountRupees = 0, updatedBy } = req.body || {};
+
+    const amount = Number(amountRupees) || 0;
+    if (amount <= 0) {
+      await transaction.rollback();
+      return res.status(400).json({
+        status: "error",
+        statusMessage: "amountRupees must be greater than 0",
+      });
+    }
+    if (action !== "hold" && action !== "unhold") {
+      await transaction.rollback();
+      return res.status(400).json({
+        status: "error",
+        statusMessage: "action must be 'hold' or 'unhold'",
+      });
+    }
+
+    const project = await db.projects.findOne({
+      where: {
+        [db.Sequelize.Op.or]: [{ Id: projectId }, { projectUniqueId: projectId }],
+      },
+      include: [
+        {
+          model: db.projectFinancialDetails,
+          as: "financialDetails",
+        },
+      ],
+      transaction,
+    });
+
+    if (!project) {
+      await transaction.rollback();
+      return res.status(404).json({
+        status: "error",
+        statusMessage: "Project not found",
+      });
+    }
+
+    const fin = project.financialDetails;
+    if (!fin) {
+      await transaction.rollback();
+      return res.status(404).json({
+        status: "error",
+        statusMessage: "Project financial details not found",
+      });
+    }
+
+    const previousRupees = Number(fin.held_amount_rupees) || 0;
+    const previousLakhs = Number(fin.held_amount) || 0;
+    const deltaLakhs = amount / 100000;
+
+    const newRupees = action === "hold"
+      ? previousRupees + amount
+      : Math.max(0, previousRupees - amount);
+    const newLakhs = action === "hold"
+      ? previousLakhs + deltaLakhs
+      : Math.max(0, previousLakhs - deltaLakhs);
+
+    await fin.update(
+      {
+        held_amount_rupees: newRupees,
+        held_amount: newLakhs,
+        updatedBy: updatedBy || null,
+      },
+      { transaction }
+    );
+
+    await transaction.commit();
+
+    const { invalidateProjectCaches } = require("../utils/cacheInvalidation");
+    await invalidateProjectCaches(project.Id);
+
+    return res.status(200).json({
+      status: "success",
+      data: {
+        projectId: project.Id,
+        projectUniqueId: project.projectUniqueId || null,
+        action,
+        previousRupees,
+        newRupees,
+        previousLakhs,
+        newLakhs,
+      },
+    });
+  } catch (error) {
+    await transaction.rollback();
+    console.error("Internal API /projects/:projectId/held-amount Error:", error.message);
+    return res.status(500).json({
+      status: "error",
+      statusMessage: "Internal server error during held amount update",
     });
   }
 });
@@ -676,6 +881,68 @@ router.get("/states", verifyServiceKey, async (req, res) => {
     return res.status(500).json({
       status: "error",
       message: "Internal server error during states fetch",
+    });
+  }
+});
+
+// Route: GET /api/internal/states/majority-sharing-ratio
+// A project's sharing ratio is picked per-project from a per-state catalog of
+// valid ratios (e.g. Sikkim has 90:10, 100:0, 80:20, 85:15 all valid) — there's
+// no single "the state's ratio". Used by FMS to show a best-guess sharing
+// ratio for SPARSH bills that aren't linked to a project yet: the ratio most
+// commonly used among that state's already-mapped projects.
+router.get("/states/majority-sharing-ratio", verifyServiceKey, async (req, res) => {
+  try {
+    // Sequelize's query builder has no clean way to express "top 1 row per
+    // group" (that needs a window function), so fetch per-(state, ratio)
+    // counts via the ORM's group/aggregate support, then pick the max per
+    // state in application code instead of dropping to raw SQL.
+    const counts = await db.projects.findAll({
+      where: {
+        stateId: { [db.Sequelize.Op.ne]: null },
+        sharingRatioId: { [db.Sequelize.Op.ne]: null },
+      },
+      attributes: [
+        "stateId",
+        [db.sequelize.col("sharingRatio.central_share"), "central_share"],
+        [db.sequelize.col("sharingRatio.state_share"), "state_share"],
+        [db.sequelize.fn("COUNT", db.sequelize.col("projects.Id")), "cnt"],
+      ],
+      include: [
+        {
+          model: db.sharingRatios,
+          as: "sharingRatio",
+          attributes: [],
+          required: true,
+        },
+      ],
+      group: ["projects.stateId", "sharingRatio.central_share", "sharingRatio.state_share"],
+      raw: true,
+    });
+
+    const majorityByState = new Map();
+    for (const row of counts) {
+      const cnt = Number(row.cnt) || 0;
+      const current = majorityByState.get(row.stateId);
+      if (!current || cnt > current.projectCount) {
+        majorityByState.set(row.stateId, {
+          stateId: row.stateId,
+          central_share: row.central_share,
+          state_share: row.state_share,
+          projectCount: cnt,
+        });
+      }
+    }
+
+    return res.status(200).json({
+      status: "success",
+      data: Array.from(majorityByState.values()),
+    });
+  } catch (error) {
+    console.error("Internal API /states/majority-sharing-ratio Error:", error.message);
+    return res.status(500).json({
+      status: "error",
+      message: "Internal server error during majority sharing ratio fetch",
     });
   }
 });

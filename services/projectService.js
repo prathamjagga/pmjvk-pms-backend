@@ -512,7 +512,7 @@ const searchProjects = async (options = {}) => {
   if (applyUcFilter) {
     filteredRows = rows.filter((project) => {
       const pct = getUtilizationPercentage(project);
-      return (pct >= parsedMinUc && pct < parsedMaxUc) || pct > 100;
+      return pct >= parsedMinUc && pct <= parsedMaxUc;
     });
   }
 

@@ -20,10 +20,16 @@ const makeForbiddenError = (message) => {
 
 /**
  * Target role Ids from permissionMappings for view_roles.
+ * Admin bypasses DB mappings and gets every role dynamically.
+ * Returns null for Admin (= all roles); [] for no access.
  */
-const getViewRolesTargetRoleIds = async (actorRoleId) => {
+const getViewRolesTargetRoleIds = async (actorRoleId, actorRoleName) => {
     if (!actorRoleId) {
         return [];
+    }
+
+    if (actorRoleName === ADMIN_ROLE_NAME) {
+        return null;
     }
 
     const module = await appModules.findOne({
@@ -59,7 +65,7 @@ const getViewRolesTargetRoleIds = async (actorRoleId) => {
 
 /**
  * Hierarchy guard for editing a role's permissions.
- * Only Admin may edit their own role; others follow view_roles mappings.
+ * Admin may edit any role (including self); others follow view_roles mappings.
  */
 const assertCanEditRolePermissions = async (actorId, targetRoleId) => {
     if (!actorId || !targetRoleId) {
@@ -76,15 +82,16 @@ const assertCanEditRolePermissions = async (actorId, targetRoleId) => {
         throw makeForbiddenError("You do not have permission to perform this action.");
     }
 
+    if (actorRole.name === ADMIN_ROLE_NAME) {
+        return;
+    }
+
     if (actor.roleId === targetRoleId) {
-        if (actorRole.name === ADMIN_ROLE_NAME) {
-            return;
-        }
         throw makeForbiddenError("You are not allowed to edit permissions of your own role.");
     }
 
-    const assignableRoleIds = await getViewRolesTargetRoleIds(actor.roleId);
-    if (!assignableRoleIds.includes(targetRoleId)) {
+    const assignableRoleIds = await getViewRolesTargetRoleIds(actor.roleId, actorRole.name);
+    if (!assignableRoleIds || !assignableRoleIds.includes(targetRoleId)) {
         throw makeForbiddenError(
             "You do not have permission to edit permissions for this role."
         );
@@ -351,7 +358,7 @@ const createPermission = async (data) => {
 
 /**
  * Get roles the actor can edit permissions for (view_roles hierarchy).
- * Optional officer filter for officer-assignment flows.
+ * Admin gets every role dynamically. Optional officer filter.
  */
 const getAllRoles = async (actorId, { officer } = {}) => {
     if (!actorId) {
@@ -363,15 +370,24 @@ const getAllRoles = async (actorId, { officer } = {}) => {
         return [];
     }
 
-    const assignableRoleIds = await getViewRolesTargetRoleIds(actor.roleId);
-    if (!assignableRoleIds.length) {
+    const actorRole = await roles.findByPk(actor.roleId, { attributes: ["name"] });
+    if (!actorRole) {
         return [];
     }
 
-    const roleList = await roles.findAll({
-        where: { Id: { [Op.in]: assignableRoleIds } },
-        order: [["label", "ASC"]],
-    });
+    const assignableRoleIds = await getViewRolesTargetRoleIds(actor.roleId, actorRole.name);
+
+    const where = assignableRoleIds === null
+        ? {}
+        : assignableRoleIds.length
+            ? { Id: { [Op.in]: assignableRoleIds } }
+            : null;
+
+    if (where === null) {
+        return [];
+    }
+
+    const roleList = await roles.findAll({ where, order: [["label", "ASC"]] });
 
     const officerFilter = userService.parseOfficerFilter(officer);
     if (officerFilter === undefined) {

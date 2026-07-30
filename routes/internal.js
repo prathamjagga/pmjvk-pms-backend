@@ -408,6 +408,48 @@ router.patch("/projects/:projectId/tender-reconciliation", verifyServiceKey, asy
       { transaction }
     );
 
+    const project = await db.projects.findByPk(projectId, {
+      attributes: ["Id", "nUnits"],
+      transaction,
+    });
+
+    const nUnits = Number(project?.nUnits) || 0;
+
+    const droppedUnitsSum = await db.projectUnitDetails.sum("droppedUnit", {
+      where: {
+        projectId,
+        [db.Sequelize.Op.or]: [{ isDeleted: 0 }, { isDeleted: null }],
+      },
+      transaction,
+    });
+    const droppedUnits = Number(droppedUnitsSum) || 0;
+    const effectiveUnits = nUnits - droppedUnits;
+
+    let unitsUpdated = 0;
+    if (effectiveUnits > 0) {
+      const divisor = effectiveUnits;
+      const toPerUnit = (value) => {
+        if (value == null || value === "") return null;
+        const num = Number(value);
+        if (Number.isNaN(num)) return null;
+        return num / divisor;
+      };
+
+      [unitsUpdated] = await db.projectUnitDetails.update(
+        {
+          centralShare: toPerUnit(centralShare),
+          stateShare: toPerUnit(stateShare),
+          topupShare: toPerUnit(topupShare),
+          unitCost: toPerUnit(projectCost),
+          updatedBy: updatedBy || null,
+        },
+        {
+          where: { projectId },
+          transaction,
+        }
+      );
+    }
+
     await transaction.commit();
 
     const { invalidateProjectCaches } = require("../utils/cacheInvalidation");
@@ -422,6 +464,10 @@ router.patch("/projects/:projectId/tender-reconciliation", verifyServiceKey, asy
         topupShare: financialDetails.topupShare,
         totalProjectCost: financialDetails.totalProjectCost,
         updatedBy: financialDetails.updatedBy,
+        unitsUpdated,
+        nUnits,
+        droppedUnits,
+        effectiveUnits,
       },
     });
   } catch (error) {

@@ -162,6 +162,10 @@ module.exports = (sequelize, DataTypes) => {
       ucPending3: DataTypes.DECIMAL,
       centralShare: DataTypes.DECIMAL,
       stateShare: DataTypes.DECIMAL,
+      topupShare: {
+        type: DataTypes.DOUBLE,
+        defaultValue: 0,
+      },
       centralRel1: DataTypes.DECIMAL,
       stateRel1: DataTypes.DECIMAL,
       expCentralShare1: DataTypes.DECIMAL,

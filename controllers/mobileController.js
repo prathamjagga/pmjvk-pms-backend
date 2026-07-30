@@ -65,7 +65,6 @@ const getProjectsByStatus = async (req, res) => {
   try {
     const userId = req?.user?.userId;
     if (!userId) return resReqError(res, "User not authenticated");
-    console.log("userId-----------",userId)
     const protocol = req.protocol;
     const host = req.get("host");
 

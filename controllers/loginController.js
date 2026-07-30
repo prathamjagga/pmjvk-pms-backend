@@ -32,7 +32,7 @@ const findUserByDecryptedField = async (fieldName, targetValue) => {
       { model: db.blocks, as: "block" }
     ]
   });
-console.log("All Users:----",allUsers)
+
   for (const u of allUsers) {
     const encryptedVal = u[fieldName];
     if (!encryptedVal) continue;

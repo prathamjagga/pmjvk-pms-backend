@@ -21,9 +21,8 @@ const updateProfile = async (req, res) => {
 
     const user = await db.users.findByPk(userId);
     if (!user) return resReqError(res, "User not found");
-console.log("user----",user)
+
     let profilePic = user.profilePath;
-console.log("file----",req.file)
     if (req.file) {
       profilePic = req.file.path;
     }

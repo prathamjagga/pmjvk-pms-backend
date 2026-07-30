@@ -3,6 +3,7 @@
 const db = require("../models");
 const bcrypt = require("bcryptjs");
 const { Op } = db.Sequelize;
+const redisService = require("../utils/redisService");
 const {
   encryptStringWithPublicKey,
   decryptStringWithPrivateKey,
@@ -723,6 +724,8 @@ class UserService {
 
       await transaction.commit();
 
+      await redisService.delPattern("pms:users:*");
+
       if (assignResult?.projectIds?.length) {
         const { invalidateProjectCaches } = require("../utils/cacheInvalidation");
         await Promise.all(
@@ -846,6 +849,8 @@ class UserService {
 
       await transaction.commit();
 
+      await redisService.delPattern("pms:users:*");
+
       const dec = await decryptUserFieldsForResponse(user);
       return dec;
     } catch (error) {
@@ -863,10 +868,16 @@ class UserService {
     user.isActive = isActive;
     await user.save();
 
+    await redisService.delPattern("pms:users:*");
+
     return { isActive: user.isActive };
   }
 
   async getCountsByRole(actorId = null, { isActive, officer } = {}) {
+    const cacheKey = `pms:users:counts:${actorId || "anon"}:a${isActive || ""}:o${officer || ""}`;
+    const cached = await redisService.get(cacheKey);
+    if (cached) return cached;
+
     const { Sequelize } = db;
     const scopeFilter = await buildViewableUsersScopeFilter(actorId, {
       permissionSlugs: USER_MANAGEMENT_COUNT_PERMISSIONS,
@@ -907,19 +918,26 @@ class UserService {
       group: ["users.roleId", "role.Id", "role.name"],
     });
 
-    return Promise.all(
+    const result = await Promise.all(
       rows.map(async (row) => ({
         roleId: row.roleId,
         roleName: await decryptFieldIfEncrypted(row.role ? row.role.name : null),
         count: Number(row.get("count")),
       }))
     );
+
+    await redisService.set(cacheKey, result, 300);
+    return result;
   }
 
   async getAllUsers({ page = 1, size = 10, search, roleId, stateId, districtId, isActive, officer, actorId }) {
     const limit = parseInt(size, 10) || 10;
     const currentPage = parseInt(page, 10) || 1;
     const offset = (currentPage - 1) * limit;
+
+    const cacheKey = `pms:users:list:${actorId || "anon"}:p${currentPage}:sz${limit}:s${(search || "").trim()}:r${roleId || ""}:st${stateId || ""}:d${districtId || ""}:a${isActive || ""}:o${officer || ""}`;
+    const cached = await redisService.get(cacheKey);
+    if (cached) return cached;
 
     const scopeFilter = await buildViewableUsersScopeFilter(actorId, { roleId });
 
@@ -1132,13 +1150,16 @@ class UserService {
       })
     );
 
-    return {
+    const result = {
       data,
       total,
       totalActiveUsers,
       page: currentPage,
       size: limit,
     };
+
+    await redisService.set(cacheKey, result, 60);
+    return result;
   }
 
   async getUserById(id) {

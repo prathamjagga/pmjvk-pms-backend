@@ -1303,7 +1303,7 @@ const getAllProjects = async (includeParam, page = 1, limit = 50) => {
       totalPages: Math.ceil(count / limitNum),
     },
   };
-  await redisService.set(cacheKey, result, 600);
+  await redisService.set(cacheKey, result, 3600);
   return result;
 };
 
@@ -1718,7 +1718,7 @@ const getProjectList = async (
     fieldOfficerAssignedCount,
     fieldOfficerUnassignedCount,
   };
-  await redisService.set(cacheKey, result, 600);
+  await redisService.set(cacheKey, result, 3600);
   return result;
 };
 
@@ -2069,7 +2069,7 @@ const getProjectListByRole = async (
         totalPages: rows.length > 0 ? 1 : 0,
       };
       if (bypassCache !== "true") {
-        await redisService.set(cacheKey, result, 600);
+        await redisService.set(cacheKey, result, 3600);
       }
       return result;
     }
@@ -2084,7 +2084,7 @@ const getProjectListByRole = async (
       totalPages: Math.ceil(count / limitNum),
     };
     if (bypassCache !== "true") {
-      await redisService.set(cacheKey, result, 600);
+      await redisService.set(cacheKey, result, 3600);
     }
     return result;
   }
@@ -2462,7 +2462,7 @@ if (shouldOnlyIncludeGeoTagEligibleProjects) {
     }),
     ...officerAssignmentCounts,
   };
-  await redisService.set(cacheKey, result, 600);
+  await redisService.set(cacheKey, result, 3600);
   return result;
 };
 
@@ -2911,7 +2911,7 @@ const getUnitsListByRole = async (
         totalPages: rows.length > 0 ? 1 : 0,
       };
       if (bypassCache !== "true") {
-        await redisService.set(cacheKey, result, 600);
+        await redisService.set(cacheKey, result, 3600);
       }
       return result;
     }
@@ -2926,7 +2926,7 @@ const getUnitsListByRole = async (
       totalPages: Math.ceil(count / limitNum),
     };
     if (bypassCache !== "true") {
-      await redisService.set(cacheKey, result, 600);
+      await redisService.set(cacheKey, result, 3600);
     }
     return result;
   }
@@ -2984,7 +2984,7 @@ const getUnitsListByRole = async (
     total: count,
     totalPages: Math.ceil(count / limitNum),
   };
-  await redisService.set(cacheKey, result, 600);
+  await redisService.set(cacheKey, result, 3600);
   return result;
 };
 
@@ -4110,7 +4110,7 @@ const getIncompleteProjectsByStateId = async (stateId) => {
     blockName: project.getDataValue("blockName"),
     projectUniqueId: project.projectUniqueId,
   }));
-  await redisService.set(cacheKey, result, 600);
+  await redisService.set(cacheKey, result, 3600);
   return result;
 };
 

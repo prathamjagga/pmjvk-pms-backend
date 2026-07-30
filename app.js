@@ -83,6 +83,16 @@ app.listen(PORT, HOST, () => {
   }
   // Pre-warm dashboard cache so first user request is fast
   warmDashboardCache().catch(err => console.warn("Cache warm-up failed:", err.message));
+
+  // Refresh dashboard cache every 25 minutes (before 30-min TTL expires)
+  const WARM_INTERVAL_MS = 25 * 60 * 1000;
+  let warmRunning = false;
+  setInterval(async () => {
+    if (warmRunning) return;
+    warmRunning = true;
+    await warmDashboardCache().catch(err => console.warn("Periodic cache warm-up failed:", err.message));
+    warmRunning = false;
+  }, WARM_INTERVAL_MS);
 });
 
 // Matches the filter object shape that getPmjvkQueryFilters() produces from req.query
@@ -113,9 +123,18 @@ async function warmDashboardCache() {
     svc.getPmjvkYearwiseUcStatus,
   ].filter(Boolean);
 
-  console.log("Cache warm-up starting...");
+  const tasks = isMsdpValues.flatMap(isMsdp => fns.map(fn => ({ fn, isMsdp })));
+
+  console.log(`Cache warm-up starting... (${tasks.length} tasks, sequential)`);
   const start = Date.now();
-  const allTasks = isMsdpValues.flatMap(isMsdp => fns.map(fn => fn(makeWarmFilters(isMsdp))));
-  await Promise.allSettled(allTasks);
+
+  for (const { fn, isMsdp } of tasks) {
+    try {
+      await fn(makeWarmFilters(isMsdp));
+    } catch (err) {
+      console.warn(`Cache warm-up task failed (isMsdp=${isMsdp}):`, err.message);
+    }
+  }
+
   console.log(`Cache warm-up done in ${((Date.now() - start) / 1000).toFixed(1)}s`);
 }

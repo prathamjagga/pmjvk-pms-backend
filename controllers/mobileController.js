@@ -151,7 +151,6 @@ const getProjectsNotVisitedFor3Months = async (req, res) => {
 const uploadMilestoneFiles = async (req, res) => {
   try {
     const files = req.files;
-    console.log("files------------", files)
 
     // Service handles the logic, controller handles response
     const savedAttachments = await mobileService.uploadMilestoneFiles(files, req);
@@ -188,7 +187,6 @@ const updateLatLng = async (req, res) => {
 const updateFunctionality = async (req, res) => {
   try {
     const files = req.files;
-    console.log("files------------", files)
     const result = await mobileService.updateFunctionality(req,files, res);
 
     if (result?.success) {

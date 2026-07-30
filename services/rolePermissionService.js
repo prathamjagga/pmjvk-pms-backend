@@ -170,8 +170,6 @@ const getRolePermissions = async (roleId) => {
  * Update permissions for a specific role (Bulk update).
  */
 const updateRolePermissions = async (roleId, data, actorId) => {
-    console.log(`[updateRolePermissions] Starting update for roleId: ${roleId}`);
-    // console.log(`[updateRolePermissions] Received data:`, JSON.stringify(data, null, 2));
 
     // Validate input
     if (!roleId || roleId.toString().trim() === "") {
@@ -182,8 +180,6 @@ const updateRolePermissions = async (roleId, data, actorId) => {
     if (!role) {
         throw new Error(`Role not found for roleId: ${roleId}`);
     }
-    console.log(`[updateRolePermissions] Found role: ${role.name}`);
-
     await assertCanEditRolePermissions(actorId, roleId);
 
     const targetPermissions = [];
@@ -192,8 +188,6 @@ const updateRolePermissions = async (roleId, data, actorId) => {
 
     // Step 1: Pre-resolve all modules and their permissions from input
     for (const item of data) {
-        console.log(`[updateRolePermissions] Resolving module: ${item.moduleId}`);
-        
         let mod = await appModules.findByPk(item.moduleId);
         if (!mod) {
             mod = await appModules.findOne({
@@ -221,8 +215,6 @@ const updateRolePermissions = async (roleId, data, actorId) => {
         if (item.screenAccess) {
             if (item.permissionIds && item.permissionIds.length > 0) {
                 for (const permId of item.permissionIds) {
-                    console.log(`[updateRolePermissions] Resolving permission ${permId} for module ${mod.name}`);
-                    
                     let perm = await appPermissions.findOne({ 
                         where: { 
                             moduleId: actualModuleId,
@@ -303,16 +295,12 @@ const updateRolePermissions = async (roleId, data, actorId) => {
 
     // Step 4: Apply changes
     if (toRemoveIds.length > 0) {
-        console.log(`[updateRolePermissions] Removing ${toRemoveIds.length} obsolete permission records...`);
         await rolePermissions.destroy({ where: { Id: toRemoveIds } });
     }
 
     if (toAdd.length > 0) {
-        console.log(`[updateRolePermissions] Inserting ${toAdd.length} new permission records...`);
         await rolePermissions.bulkCreate(toAdd);
     }
-
-    console.log(`[updateRolePermissions] Sync complete. Added: ${toAdd.length}, Removed: ${toRemoveIds.length}`);
 
     return { 
         message: "Role permissions updated successfully", 

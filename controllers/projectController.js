@@ -365,7 +365,6 @@ const getProjectListV2 = async (req, res) => {
       displayStatus,
     } = req.query;
     const userId = resolveActorId(req);
-    console.log(req.query)
     const projects = await projectService.getProjectListV2(
       userId,
       search,

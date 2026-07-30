@@ -1084,7 +1084,6 @@ const getAllAssignedProjects = async (
 };
 
 const uploadMilestoneFiles = async (files, req) => {
-  console.log("files----", files);
   const { projectId, projectStatus, lat, lng, progress, remarks } = req.body;
   const userId = req.user?.userId;
 
@@ -1142,8 +1141,6 @@ const uploadMilestoneFiles = async (files, req) => {
 
   let uploadedFiles = [];
   try {
-    console.log("FILE_SERVER_URL:", FILE_SERVER_URL);
-    console.log("Upload URL:", `${FILE_SERVER_URL}/uploadFiles`);
     const response = await axios.post(`${FILE_SERVER_URL}/uploadFiles`, formData, {
       headers: formData.getHeaders(),
       maxBodyLength: Infinity,
@@ -1185,7 +1182,6 @@ const uploadMilestoneFiles = async (files, req) => {
   });
 
   let savedAttachments = [];
-  console.log(JSON.stringify(attachments, null, 2));
 
   if (attachments.length > 0) {
     savedAttachments = await db.attachments.bulkCreate(attachments, { returning: true });

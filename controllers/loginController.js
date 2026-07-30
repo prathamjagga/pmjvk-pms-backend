@@ -383,7 +383,6 @@ const generateCaptcha = async (req, res) => {
     });
 
     const captchaText = captcha.text;
-    console.log(`[CAPTCHA_DEBUG] captchaText=${captchaText}`);
     const captchaEntry = await db.captchas.create({
       captchaText: await hashSensitiveValue(captchaText),
       captchaExpiryTime: new Date(getCurrentISTTime().getTime() + 60 * 1000),

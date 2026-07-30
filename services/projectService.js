@@ -1559,7 +1559,6 @@ const getProjectList = async (
       limit: limitNum,
       offset,
       distinct: true,
-      logging: console.log
     }),
     projects.findAll({
       attributes: ["Id", "nUnits"],

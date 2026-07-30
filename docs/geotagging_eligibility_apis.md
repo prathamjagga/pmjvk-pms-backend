@@ -63,7 +63,7 @@ curl -G "http://localhost:3000/api/v1/pms/project/list-by-role" \
 | `stateUcPending` | `true`/`false` | Filter by pending state UC |
 | `whetherGirlsCentric` | `true`/`false` | `true` = girls-centric only |
 | `isPmjvk` | `true`/`false` | PMJVK project filter |
-| `pqProjectTypeId` | string | PQ project type ID |
+| `pqProjectTypeId` | string / string[] | One or more PQ project type IDs (`IN` filter). Comma-separated (`22,33`) or repeated (`pqProjectTypeId=22&pqProjectTypeId=33`) |
 | `approvalYear` | string | Maps to `yearApproval` |
 | `sortKey` | string | `updatedAt`, `projectName`, `totalProjectCost` (default: `projectName`) |
 | `sortOrder` | string | `ASC` or `DESC` (default: `ASC`) |
@@ -119,13 +119,15 @@ curl -G "http://localhost:3000/api/v1/pms/project/units-list-by-role" \
 | `billDate` / `amount` | string/number | Same logic as projects API |
 | `bypassCache` | `true`/`false` | Skip Redis cache |
 | `onlyIncludeGeoTagEligibleProjects` | `true`/`false` | Only units from geo-tag-eligible projects |
-| `sectorId` / `projectId` | string | Project-level filters |
+| `sectorId` | string / string[] | One or more sector IDs (`IN` filter). Comma-separated or repeated query params |
+| `projectId` | string | Single project filter |
 | `minCost` / `maxCost` | number | Project total cost range |
 | `minUnitCost` / `maxUnitCost` | number | Unit cost range (> 1000 treated as lakhs) |
 | `centralUcPending` / `stateUcPending` | `true`/`false` | UC pending filters |
 | `whetherGirlsCentric` / `isPmjvk` | `true`/`false` | Project attribute filters |
 | `isEligibleForGeotagging` | `true`/`false` | Filter by geotagging eligibility flag |
-| `pqProjectTypeId` / `approvalYear` | string | Project type / approval year |
+| `pqProjectTypeId` | string / string[] | One or more PQ project type IDs (`IN` filter). Comma-separated or repeated query params |
+| `approvalYear` | string | Maps to `yearApproval` |
 | `sortKey` | string | `updatedAt`, `titleOrProjectName`, `unitCost`, `unitCode` (default: `titleOrProjectName`) |
 | `sortOrder` | string | `ASC` or `DESC` |
 | `onlySelectIds` | `true`/`false` | Return only unit IDs |
@@ -187,7 +189,7 @@ curl -X POST "http://localhost:3000/api/v1/pms/project/mark-unmark-for-geotaggin
 
 | Body param | Required | Notes |
 |---|---|---|
-| `mark` | **Yes** | `true` = mark eligible, `false` = unmark |
+| `mark` | **Yes** | `true` = set `isNigrani = 1`, `false` = set `isNigrani = 0` |
 | `unitIds` | Yes* | Array or comma-separated string of unit IDs |
 | `selectAll` | No | `true` = apply to all units matching filters below |
 | `excludedUnitIds` | No | Unit IDs to skip when `selectAll=true` |
@@ -211,3 +213,21 @@ curl -X POST "http://localhost:3000/api/v1/pms/project/mark-unmark-for-geotaggin
 ```
 curl -X GET "http://localhost:3000/api/v1/pms/master/getAllPqProjectTypes"
 ```
+---
+
+## 5. Geotagging eligible units summary
+
+`GET /geotagging-eligible-units-summary`
+
+Uses the **same query filters / role scope as `units-list-by-role`**.
+
+Same filter params as **units-list-by-role** (state/district/role/search/cost/UC/`isNigrani`/etc.).
+
+| Response field | Logic |
+|---|---|
+| `totalGeotaggingEligibleUnits` | Scoped units with `isNigrani = 1` (active, not dropped) |
+| `geotaggedUnits` | Scoped eligible + `isGeotagged = 1` |
+| `nonGeotaggedUnits` | Scoped eligible + `COALESCE(isGeotagged,0) = 0` |
+| `totalGeotaggingEligibleUnitsStates` | Distinct `stateId`s with >=1 eligible unit in scope |
+| `totalUnits` | India-wide (no filters/role geo-scope): dashboard KPI. Scoped: unit-row count under same filters as `units-list-by-role` |
+| `totalUnitsNotEligibleForGeotagging` | `totalUnits - totalGeotaggingEligibleUnits` |

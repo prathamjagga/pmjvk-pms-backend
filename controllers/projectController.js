@@ -288,9 +288,65 @@ const getMarkUnmarkActivity = async (req, res) => {
 
 const getGeotaggingEligibleUnitsSummary = async (req, res) => {
   try {
-    const result = await projectService.getGeotaggingEligibleUnitsSummary();
+    const {
+      search = "",
+      onlyIncludeEligibleAmtProjects = "false",
+      stateName,
+      stateId,
+      districtId,
+      billDate,
+      amount,
+      onlyIncludeGeoTagEligibleProjects,
+      sectorId,
+      projectId,
+      minCost,
+      maxCost,
+      minUnitCost,
+      maxUnitCost,
+      centralUcPending,
+      stateUcPending,
+      whetherGirlsCentric,
+      isPmjvk,
+      isEligibleForGeotagging,
+      isNigrani,
+      pqProjectTypeId,
+      approvalYear,
+      projectPhysicalStatus,
+    } = req.query;
+    const actorId = resolveActorId(req);
+    const result = await projectService.getGeotaggingEligibleUnitsSummary(
+      {
+        search,
+        onlyIncludeEligibleAmtProjects,
+        stateName,
+        stateId,
+        districtId,
+        billDate,
+        amount,
+        onlyIncludeGeoTagEligibleProjects,
+        sectorId,
+        projectId,
+        minCost,
+        maxCost,
+        minUnitCost,
+        maxUnitCost,
+        centralUcPending,
+        stateUcPending,
+        whetherGirlsCentric,
+        isPmjvk,
+        isEligibleForGeotagging,
+        isNigrani,
+        pqProjectTypeId,
+        approvalYear,
+        projectPhysicalStatus,
+      },
+      actorId
+    );
     return resFound(res, result);
   } catch (error) {
+    if (error.statusCode === 400) {
+      return resReqError(res, error.message);
+    }
     return resServerError(res, error);
   }
 };

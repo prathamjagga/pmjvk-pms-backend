@@ -395,10 +395,33 @@ const searchProjects = async (options = {}) => {
 
   if (search) {
     const escaped = search.replace(/[%_]/g, (m) => `\\${m}`);
+
+    // Users also search by a unit's own code (e.g. "SK225ED202544072") rather
+    // than its parent project's code — resolve those to project IDs separately
+    // so a matching unit surfaces its project without duplicating project rows
+    // per matching unit (which a direct join would do).
+    const matchedUnits = await db.projectUnitDetails.findAll({
+      attributes: ["projectId"],
+      where: {
+        [Op.and]: [
+          { [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }] },
+          {
+            [Op.or]: [
+              { unitCode: { [Op.iLike]: `%${escaped}%` } },
+              { unitId: { [Op.iLike]: `%${escaped}%` } },
+            ],
+          },
+        ],
+      },
+      raw: true,
+    });
+    const unitProjectIds = [...new Set(matchedUnits.map((r) => r.projectId))];
+
     andConditions.push({
       [Op.or]: [
         { projectUniqueId: { [Op.iLike]: `%${escaped}%` } },
         { projectName: { [Op.iLike]: `%${escaped}%` } },
+        ...(unitProjectIds.length ? [{ Id: { [Op.in]: unitProjectIds } }] : []),
       ],
     });
   }
@@ -429,7 +452,7 @@ const searchProjects = async (options = {}) => {
     as: "refStatus",
     required: true,
     attributes: [],
-    where: { name: "APPROVED" },
+    where: { name: { [Op.in]: ["APPROVED", "APPROVED BY SLC"] } },
   };
 
   const queryOptions = {
@@ -7725,19 +7748,20 @@ const getDefaultSharingRatioForState = (stateName) => {
 
 const getQprUnits = async (query, actorId) => {
   const { search = "", unitIds, page, limit } = query;
-  
+  const isBrowseMode = !unitIds;
+
   let baseWhere = {
     [db.Sequelize.Op.and]: [
       { [db.Sequelize.Op.or]: [{ isDeleted: null }, { isDeleted: 0 }] }
     ]
   };
-  
+
   if (actorId) {
     const actor = await db.users.findByPk(actorId, {
       attributes: ["stateId", "districtId"],
       include: [{ model: db.roles, as: "role", attributes: ["name"] }],
     });
-    
+
     if (actor?.role?.name) {
       if (ROLE_BASED_LISTING_STATE_ROLES.includes(actor.role.name) && actor.stateId) {
         baseWhere.stateId = actor.stateId;
@@ -7750,6 +7774,17 @@ const getQprUnits = async (query, actorId) => {
   if (unitIds) {
     baseWhere[db.Sequelize.Op.and].push({
       Id: { [db.Sequelize.Op.in]: unitIds.split(",") }
+    });
+  }
+
+  if (isBrowseMode) {
+    // Legacy-migrated projects that never received a real project code are stored
+    // with a "LEGACY_NULL_<id>" placeholder projectUniqueId (unitCode/unitId are
+    // also blank). These aren't real, actionable units — exclude them from the
+    // drop-candidate list. Drop validation / status-merge lookups (unitIds mode)
+    // are untouched since a unit already tracked in qprUnitDrops must still resolve.
+    baseWhere[db.Sequelize.Op.and].push({
+      "$project.projectUniqueId$": { [db.Sequelize.Op.notILike]: "LEGACY_NULL%" }
     });
   }
 
@@ -7800,7 +7835,8 @@ const getQprUnits = async (query, actorId) => {
       db.sequelize.where(db.sequelize.fn("LOWER", db.sequelize.col("projectUnitDetails.unitId")), { [db.Sequelize.Op.like]: `%${searchLower}%` }),
       db.sequelize.where(db.sequelize.fn("LOWER", db.sequelize.col("projectUnitDetails.unitCode")), { [db.Sequelize.Op.like]: `%${searchLower}%` }),
       db.sequelize.where(db.sequelize.fn("LOWER", db.sequelize.col("projectUnitDetails.titleOrProjectName")), { [db.Sequelize.Op.like]: `%${searchLower}%` }),
-      db.sequelize.where(db.sequelize.fn("LOWER", db.sequelize.col("project.projectUniqueId")), { [db.Sequelize.Op.like]: `%${searchLower}%` })
+      db.sequelize.where(db.sequelize.fn("LOWER", db.sequelize.col("project.projectUniqueId")), { [db.Sequelize.Op.like]: `%${searchLower}%` }),
+      db.sequelize.where(db.sequelize.fn("LOWER", db.sequelize.col("projectUnitDetails.Id")), { [db.Sequelize.Op.like]: `%${searchLower}%` })
     ];
   }
 
@@ -7808,15 +7844,20 @@ const getQprUnits = async (query, actorId) => {
   const parsedLimit = parseInt(limit) || 100;
   const offset = (parsedPage - 1) * parsedLimit;
 
+  // Browse mode (no explicit unitIds) is the "pending drop candidates" listing —
+  // eligibility (0% UC, not geotagged, Not Started) depends on values derived
+  // after the join/mapping below, so it can't be pushed into SQL WHERE. Fetch
+  // all matches, filter, then paginate in JS. When unitIds is passed (drop
+  // validation / merging drop status for already-actioned units), skip both
+  // the eligibility filter and JS pagination — callers need those units as-is.
   const units = await db.projectUnitDetails.findAll({
     where: baseWhere,
     include: includeBlock,
-    limit: parsedLimit,
-    offset: offset,
+    ...(isBrowseMode ? {} : { limit: parsedLimit, offset }),
     order: [["createdAt", "DESC"]]
   });
 
-  return units.map(u => {
+  const mapped = units.map(u => {
     let unitCostValue = 0;
     if (u.unitCost) {
       unitCostValue = parseFloat(u.unitCost);
@@ -7900,6 +7941,15 @@ const getQprUnits = async (query, actorId) => {
       isGeotagged: u.isGeotagged > 0
     };
   });
+
+  if (isBrowseMode) {
+    const eligible = mapped.filter(
+      (u) => u.workCompletedPct === 0 && !u.isGeotagged && u.workStatus === "NotStarted"
+    );
+    return eligible.slice(offset, offset + parsedLimit);
+  }
+
+  return mapped;
 };
 
 module.exports = {

@@ -259,6 +259,7 @@ const makeForbiddenError = (message) => {
 };
 
 const USER_MANAGEMENT_MODULE_SLUG = "user-management";
+const ADMIN_ROLE_NAME = "Admin";
 
 const SCOPE_ALL = "all";
 const SCOPE_SAME_STATE = "same_state";
@@ -289,6 +290,19 @@ const isGeoAllowedByScope = (scopeType, actor, { stateId, districtId } = {}) => 
   return false;
 };
 
+const getActorRoleName = async (roleId) => {
+  if (!roleId) return null;
+  const role = await db.roles.findByPk(roleId, { attributes: ["name"] });
+  return role?.name ?? null;
+};
+
+/**
+ * Admin bypasses permissionMappings and can manage every role
+ * (including roles added later) for create/edit/view/activate.
+ */
+const isAdminActor = async (actorRoleId) =>
+  (await getActorRoleName(actorRoleId)) === ADMIN_ROLE_NAME;
+
 const assertUserManagementPermissionMapping = async (
   actorId,
   targetRoleId,
@@ -305,6 +319,11 @@ const assertUserManagementPermissionMapping = async (
 
   if (!actor?.roleId) {
     throw makeForbiddenError("You do not have permission to perform this action.");
+  }
+
+  // Admin: full user-management on any role; no mapping rows required
+  if (await isAdminActor(actor.roleId)) {
+    return;
   }
 
   const module = await db.appModules.findOne({
@@ -378,6 +397,11 @@ const buildViewableUsersScopeFilter = async (
 
   if (!actor?.roleId) {
     return null;
+  }
+
+  // Admin can view users of every role (including future roles)
+  if (await isAdminActor(actor.roleId)) {
+    return filterRoleId ? { roleId: filterRoleId } : {};
   }
 
   const module = await db.appModules.findOne({

@@ -90,9 +90,12 @@ const del = async (key) => {
 const delPattern = async (pattern) => {
   if (!isRedisConnected || !redisClient) return false;
   try {
-    const keys = await redisClient.keys(pattern);
-    if (keys && keys.length > 0) {
-      await redisClient.del(keys);
+    const keysToDelete = [];
+    for await (const key of redisClient.scanIterator({ MATCH: pattern, COUNT: 100 })) {
+      keysToDelete.push(key);
+    }
+    if (keysToDelete.length > 0) {
+      await redisClient.del(keysToDelete);
     }
     return true;
   } catch (err) {

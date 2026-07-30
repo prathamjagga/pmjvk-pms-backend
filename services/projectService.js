@@ -3864,7 +3864,6 @@ const getProjectListV2 = async (
   sortOrder = "DESC",
   displayStatus = null
 ) => {
-  console.log("stateId", stateId)
   const { currentUser, allowedCreatorRoleIds, additionalScopeChecks } = await resolveListV2ActorContext(actorId);
 
   const pageNum = Math.max(1, parseInt(page, 10) || 1);

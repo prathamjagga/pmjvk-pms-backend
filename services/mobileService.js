@@ -753,7 +753,7 @@ const getProjectsByStatus = async (userId, query, protocol, host) => {
             as: "attachments",
             where: {
               entityType: {
-                [Op.in]: ["PROJECT_UNIT_IMAGE", "PROJECT_UNIT"],
+                [Op.in]: ["PROJECT_UNIT_IMAGE"],
               },
             },
             required: false,

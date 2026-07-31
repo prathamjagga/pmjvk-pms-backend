@@ -15,7 +15,10 @@ const baseUserSchema = z
     roleId: z.string().min(1),
     stateId: z.string().min(1),
     districtId: z.string().min(1),
-    blockId: z.string().min(1),
+    blockId: z
+      .string()
+      .transform((val) => (val.trim() === "" ? null : val))
+      .nullable(),
     username: z.string().min(1),
   })
   .passthrough();

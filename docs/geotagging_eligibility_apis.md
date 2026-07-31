@@ -62,7 +62,7 @@ curl -G "http://localhost:3000/api/v1/pms/project/list-by-role" \
 | `centralUcPending` | `true`/`false` | Filter by pending central UC |
 | `stateUcPending` | `true`/`false` | Filter by pending state UC |
 | `whetherGirlsCentric` | `true`/`false` | `true` = girls-centric only |
-| `isPmjvk` | `true`/`false` | PMJVK project filter |
+| `isPmjvk` | `true`/`false` or `1`/`0` | PMJVK project filter |
 | `pqProjectTypeId` | string / string[] | One or more PQ project type IDs (`IN` filter). Comma-separated (`22,33`) or repeated (`pqProjectTypeId=22&pqProjectTypeId=33`) |
 | `approvalYear` | string | Maps to `yearApproval` |
 | `sortKey` | string | `updatedAt`, `projectName`, `totalProjectCost` (default: `projectName`) |
@@ -124,7 +124,7 @@ curl -G "http://localhost:3000/api/v1/pms/project/units-list-by-role" \
 | `minCost` / `maxCost` | number | Project total cost range |
 | `minUnitCost` / `maxUnitCost` | number | Unit cost range (> 1000 treated as lakhs) |
 | `centralUcPending` / `stateUcPending` | `true`/`false` | UC pending filters |
-| `whetherGirlsCentric` / `isPmjvk` | `true`/`false` | Project attribute filters |
+| `whetherGirlsCentric` / `isPmjvk` | `true`/`false` or `1`/`0` | Project attribute filters |
 | `isEligibleForGeotagging` | `true`/`false` | Filter by geotagging eligibility flag |
 | `pqProjectTypeId` | string / string[] | One or more PQ project type IDs (`IN` filter). Comma-separated or repeated query params |
 | `approvalYear` | string | Maps to `yearApproval` |

@@ -117,10 +117,18 @@ const PROJECT_PHYSICAL_STATUS_FILTERS = [
 ];
 
 const parseBooleanQueryFilter = (value) => {
-  if (value === undefined || value === null || String(value).trim() === "") return null;
+  if (value === undefined || value === null) return null;
+  if (typeof value === "boolean") return value;
+  if (typeof value === "number") {
+    if (value === 1) return true;
+    if (value === 0) return false;
+    return null;
+  }
   const val = String(value).toLowerCase().trim();
-  if (val === "true") return true;
-  if (val === "false") return false;
+  if (val === "") return null;
+  // Accept true/false and 1/0 — FE often sends isPmjvk=1 to match the DB column.
+  if (val === "true" || val === "1") return true;
+  if (val === "false" || val === "0") return false;
   return null;
 };
 

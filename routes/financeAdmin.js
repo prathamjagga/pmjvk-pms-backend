@@ -103,4 +103,72 @@ routes.get(
   financeAdminController.listInterestRemits
 );
 
+// Interest Deposit To CFI
+routes.post(
+  "/finance-admin/interestDepositToCfi",
+  authMiddleware,
+  documentUpload,
+  financeAdminController.createInterestDepositToCfi
+);
+routes.patch(
+  "/finance-admin/interestDepositToCfi/:id",
+  authMiddleware,
+  documentUpload,
+  financeAdminController.updateInterestDepositToCfi
+);
+routes.get(
+  "/finance-admin/interestDepositToCfi/list",
+  authMiddleware,
+  financeAdminController.listInterestDepositToCfi
+);
+routes.get(
+  "/interestDepositToCfi/list",
+  authMiddleware,
+  financeAdminController.listInterestDepositToCfi
+);
+routes.get(
+  "/finance-admin/interestDepositToCfi/list-all",
+  authMiddleware,
+  financeAdminController.listAllInterestDepositToCfi
+);
+routes.get(
+  "/interestDepositToCfi/list-all",
+  authMiddleware,
+  financeAdminController.listAllInterestDepositToCfi
+);
+
+// State Release
+routes.post(
+  "/finance-admin/stateRelease",
+  authMiddleware,
+  documentUpload,
+  financeAdminController.createStateRelease
+);
+routes.patch(
+  "/finance-admin/stateRelease/:id",
+  authMiddleware,
+  documentUpload,
+  financeAdminController.updateStateRelease
+);
+routes.get(
+  "/finance-admin/stateRelease/list",
+  authMiddleware,
+  financeAdminController.listStateReleases
+);
+routes.get(
+  "/stateRelease/list",
+  authMiddleware,
+  financeAdminController.listStateReleases
+);
+routes.get(
+  "/finance-admin/stateRelease/list-all",
+  authMiddleware,
+  financeAdminController.listAllStateReleases
+);
+routes.get(
+  "/stateRelease/list-all",
+  authMiddleware,
+  financeAdminController.listAllStateReleases
+);
+
 module.exports = routes;

@@ -10,6 +10,8 @@ const ENTITY_TYPES = {
   cfiReturns: "CFI_RETURNS",
   cgoCentralRelease: "CGO_CENTRAL_RELEASE",
   interestRemit: "INTEREST_REMIT",
+  interestDepositToCfi: "INTEREST_DEPOSIT_TO_CFI",
+  stateRelease: "STATE_RELEASE",
 };
 
 const USER_ATTRIBUTES = ["Id", "name", "firstName", "lastName", "phoneNumber", "email"];
@@ -188,6 +190,12 @@ const createWithDocument = async ({
   }
 };
 
+const forbiddenError = (message) => {
+  const err = new Error(message);
+  err.statusCode = 403;
+  return err;
+};
+
 const patchWithDocument = async ({
   model,
   entityType,
@@ -196,9 +204,16 @@ const patchWithDocument = async ({
   file,
   actorId,
   label,
+  actorStateId = null,
 }) => {
   const record = await model.findByPk(id);
   if (!record) throw notFoundError(label);
+
+  if (actorStateId) {
+    if (!record.stateId || String(record.stateId) !== String(actorStateId)) {
+      throw forbiddenError("You can only update records of your own state");
+    }
+  }
 
   const transaction = await db.sequelize.transaction();
   try {
@@ -522,6 +537,128 @@ const listInterestRemits = async (opts) =>
     ],
   });
 
+// ─── Interest Deposit To CFI ───────────────────────────────────────
+
+const createInterestDepositToCfi = async ({ payload, file, actorId }) =>
+  createWithDocument({
+    model: db.interestDepositToCfi,
+    entityType: ENTITY_TYPES.interestDepositToCfi,
+    data: {
+      amount: parseOptionalNumber(payload.amount),
+      date: payload.date || null,
+      financialYear: payload.financialYear || null,
+      challanNo: payload.challanNo || null,
+      remarks: payload.remarks || null,
+      stateId: payload.stateId || null,
+    },
+    file,
+    actorId,
+  });
+
+const updateInterestDepositToCfi = async ({
+  id,
+  payload,
+  file,
+  actorId,
+  actorStateId,
+}) => {
+  const updates = {};
+  if (payload.amount !== undefined) updates.amount = parseOptionalNumber(payload.amount);
+  if (payload.date !== undefined) updates.date = payload.date || null;
+  if (payload.financialYear !== undefined) {
+    updates.financialYear = payload.financialYear || null;
+  }
+  if (payload.challanNo !== undefined) updates.challanNo = payload.challanNo || null;
+  if (payload.remarks !== undefined) updates.remarks = payload.remarks || null;
+
+  return patchWithDocument({
+    model: db.interestDepositToCfi,
+    entityType: ENTITY_TYPES.interestDepositToCfi,
+    id,
+    updates,
+    file,
+    actorId,
+    actorStateId,
+    label: "Interest deposit to CFI",
+  });
+};
+
+const listInterestDepositToCfi = async (opts) =>
+  listWithRelations({
+    model: db.interestDepositToCfi,
+    entityType: ENTITY_TYPES.interestDepositToCfi,
+    ...opts,
+    extraIncludes: [
+      {
+        model: db.financialYears,
+        as: "financialYearDetails",
+        attributes: ["Id", "value"],
+        required: false,
+      },
+    ],
+  });
+
+// ─── State Release ─────────────────────────────────────────────────
+
+const createStateRelease = async ({ payload, file, actorId }) =>
+  createWithDocument({
+    model: db.stateRelease,
+    entityType: ENTITY_TYPES.stateRelease,
+    data: {
+      financialYear: payload.financialYear || null,
+      amount: parseOptionalNumber(payload.amount),
+      releaseNo: payload.releaseNo || null,
+      sanctionNo: payload.sanctionNo || null,
+      remarks: payload.remarks || null,
+      stateId: payload.stateId || null,
+    },
+    file,
+    actorId,
+  });
+
+const updateStateRelease = async ({
+  id,
+  payload,
+  file,
+  actorId,
+  actorStateId,
+}) => {
+  const updates = {};
+  if (payload.financialYear !== undefined) {
+    updates.financialYear = payload.financialYear || null;
+  }
+  if (payload.amount !== undefined) updates.amount = parseOptionalNumber(payload.amount);
+  if (payload.releaseNo !== undefined) updates.releaseNo = payload.releaseNo || null;
+  if (payload.sanctionNo !== undefined) updates.sanctionNo = payload.sanctionNo || null;
+  if (payload.remarks !== undefined) updates.remarks = payload.remarks || null;
+
+  return patchWithDocument({
+    model: db.stateRelease,
+    entityType: ENTITY_TYPES.stateRelease,
+    id,
+    updates,
+    file,
+    actorId,
+    actorStateId,
+    label: "State release",
+  });
+};
+
+const listStateReleases = async (opts) =>
+  listWithRelations({
+    model: db.stateRelease,
+    entityType: ENTITY_TYPES.stateRelease,
+    ...opts,
+    extraIncludes: [
+      {
+        model: db.financialYears,
+        as: "financialYearDetails",
+        attributes: ["Id", "value"],
+        required: false,
+      },
+    ],
+  });
+
 module.exports = {
   ENTITY_TYPES,
   createMotherSanction,
@@ -536,4 +673,10 @@ module.exports = {
   createInterestRemit,
   updateInterestRemit,
   listInterestRemits,
+  createInterestDepositToCfi,
+  updateInterestDepositToCfi,
+  listInterestDepositToCfi,
+  createStateRelease,
+  updateStateRelease,
+  listStateReleases,
 };

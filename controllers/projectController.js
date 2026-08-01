@@ -1025,7 +1025,18 @@ const getProject = async (req, res) => {
 };
 const searchProjects = async (req, res) => {
   try {
-    const { search, stateId, minUcPercentage, maxUcPercentage } = req.query;
+    const {
+      search,
+      stateId,
+      districtId,
+      sectorId,
+      projectType,
+      yearApproval,
+      minUcPercentage,
+      maxUcPercentage,
+      page = 1,
+      size = 100,
+    } = req.query;
 
     const trimmedSearch = search?.trim() || null;
     const hasUcFilter =
@@ -1038,17 +1049,24 @@ const searchProjects = async (req, res) => {
       );
     }
 
-    const results = await projectService.searchProjects({
+    const result = await projectService.searchProjects({
       search: trimmedSearch,
       stateId,
+      districtId,
+      sectorId,
+      projectType,
+      yearApproval,
       minUcPercentage,
       maxUcPercentage,
+      page,
+      size,
       actorId: req.user?.userId || null,
     });
 
     return resDocCreated(res, {
-      total: results.length,
-      results: results.map((project) => ({ project })),
+      total: result.pagination.total,
+      results: result.results.map((project) => ({ project })),
+      pagination: result.pagination,
     });
   } catch (error) {
     console.error(error);

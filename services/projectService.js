@@ -33,6 +33,130 @@ const UC_SEARCH_PFMS_CENTRAL_SHARE_RUPEES = db.Sequelize.literal(`(
   FROM "pfmsData" pf
   WHERE pf."projectId" = "projects"."Id" AND pf.status IN (3,10) AND pf.old_approved_status IS DISTINCT FROM 3
 )`);
+const UC_SEARCH_CERT_UC_RECEIVED_STATE_LAKH = db.Sequelize.literal(`(
+  SELECT COALESCE(SUM(cert.total_uc_received_state), 0)
+  FROM msdp_uc_certificate cert
+  WHERE cert.pmjvk_uc_legacy_id = "projects"."legacyId" AND cert.is_deleted = 0
+)`);
+const UC_SEARCH_BILLS_STATE_SHARE_RUPEES = db.Sequelize.literal(`(
+  SELECT COALESCE(SUM(pb.bill_state_share), 0)
+  FROM pmjvk_bills pb
+  WHERE pb.project_id = "projects"."Id" AND pb.status = '3'
+)`);
+const UC_SEARCH_PFMS_STATE_SHARE_RUPEES = db.Sequelize.literal(`(
+  SELECT COALESCE(SUM(pf.state_share_bill), 0)
+  FROM "pfmsData" pf
+  WHERE pf."projectId" = "projects"."Id" AND pf.status IN (3,10) AND pf.old_approved_status IS DISTINCT FROM 3
+)`);
+
+const LAKHS_TO_RUPEES = 100000;
+
+const computeUcReceivedLakhFromAttrs = (project) => {
+  const certLakh = Number(project.get?.("certUcReceivedLakh") ?? project.certUcReceivedLakh ?? 0);
+  const billsLakh =
+    Number(project.get?.("billsCentralShareRupees") ?? project.billsCentralShareRupees ?? 0) /
+    LAKHS_TO_RUPEES;
+  const pfmsLakh =
+    Number(project.get?.("pfmsCentralShareRupees") ?? project.pfmsCentralShareRupees ?? 0) /
+    LAKHS_TO_RUPEES;
+  return certLakh + billsLakh + pfmsLakh;
+};
+
+const computeStateUcReceivedLakhFromAttrs = (project) => {
+  const certLakh = Number(
+    project.get?.("certUcReceivedStateLakh") ?? project.certUcReceivedStateLakh ?? 0
+  );
+  const billsLakh =
+    Number(project.get?.("billsStateShareRupees") ?? project.billsStateShareRupees ?? 0) /
+    LAKHS_TO_RUPEES;
+  const pfmsLakh =
+    Number(project.get?.("pfmsStateShareRupees") ?? project.pfmsStateShareRupees ?? 0) /
+    LAKHS_TO_RUPEES;
+  return certLakh + billsLakh + pfmsLakh;
+};
+
+const buildUcShareSummaryFromProject = (project) => {
+  const fin = project.financialDetails;
+  if (!fin) {
+    return {
+      totalShareAgainstCenter: 0,
+      totalUtilizedAgainstCenter: 0,
+      totalUcRemainingAgainstCenter: 0,
+      totalShareAgainstState: 0,
+      totalUtilizedAgainstState: 0,
+      totalUcRemainingAgainstState: 0,
+    };
+  }
+
+  const centralSupport = Number(fin.centralSupport || 0);
+  const stateSupport = Number(fin.stateSupport || 0);
+  const ucReceived = computeUcReceivedLakhFromAttrs(project);
+  const stateUcReceived = computeStateUcReceivedLakhFromAttrs(project);
+
+  return {
+    totalShareAgainstCenter: centralSupport,
+    totalUtilizedAgainstCenter: ucReceived,
+    totalUcRemainingAgainstCenter: Math.max(0, centralSupport - ucReceived),
+    totalShareAgainstState: stateSupport,
+    totalUtilizedAgainstState: stateUcReceived,
+    totalUcRemainingAgainstState: Math.max(0, stateSupport - stateUcReceived),
+  };
+};
+
+const getUcShareSummariesByProjectId = async (projectIds = []) => {
+  const ids = [...new Set((projectIds || []).filter(Boolean))];
+  const summaryById = new Map();
+  if (!ids.length) return summaryById;
+
+  const rows = await db.projects.findAll({
+    attributes: [
+      "Id",
+      "nUnits",
+      [UC_SEARCH_CERT_UC_RECEIVED_LAKH, "certUcReceivedLakh"],
+      [UC_SEARCH_BILLS_CENTRAL_SHARE_RUPEES, "billsCentralShareRupees"],
+      [UC_SEARCH_PFMS_CENTRAL_SHARE_RUPEES, "pfmsCentralShareRupees"],
+      [UC_SEARCH_CERT_UC_RECEIVED_STATE_LAKH, "certUcReceivedStateLakh"],
+      [UC_SEARCH_BILLS_STATE_SHARE_RUPEES, "billsStateShareRupees"],
+      [UC_SEARCH_PFMS_STATE_SHARE_RUPEES, "pfmsStateShareRupees"],
+    ],
+    include: [
+      {
+        model: db.projectFinancialDetails,
+        as: "financialDetails",
+        attributes: ["centralSupport", "stateSupport"],
+        required: false,
+      },
+    ],
+    where: { Id: { [Op.in]: ids } },
+  });
+
+  const unitRows = await db.projectUnitDetails.findAll({
+    attributes: ["projectId", "droppedUnit"],
+    where: {
+      projectId: { [Op.in]: ids },
+      [Op.or]: [{ isDeleted: 0 }, { isDeleted: null }],
+    },
+  });
+
+  const droppedByProjectId = new Map();
+  for (const unit of unitRows) {
+    droppedByProjectId.set(
+      unit.projectId,
+      (droppedByProjectId.get(unit.projectId) || 0) + (Number(unit.droppedUnit) || 0)
+    );
+  }
+
+  for (const project of rows) {
+    const nUnits = Number(project.nUnits) || 0;
+    const droppedUnits = droppedByProjectId.get(project.Id) || 0;
+    summaryById.set(project.Id, {
+      ...buildUcShareSummaryFromProject(project),
+      effectiveUnits: Math.max(0, nUnits - droppedUnits),
+    });
+  }
+
+  return summaryById;
+};
 
 const decryptOfficerUserForResponse = async (officer) => {
   if (!officer) return null;
@@ -373,6 +497,12 @@ const searchProjects = async (options = {}) => {
     minUcPercentage = null,
     maxUcPercentage = null,
     actorId = null,
+    sectorId = null,
+    districtId = null,
+    projectType = null,
+    yearApproval = null,
+    page = 1,
+    size = 100,
   } = options;
 
   const stateId = await resolveUcSearchStateId({
@@ -429,6 +559,18 @@ const searchProjects = async (options = {}) => {
   if (stateId) {
     andConditions.push({ stateId });
   }
+  if (districtId) {
+    andConditions.push({ districtId });
+  }
+  if (sectorId) {
+    andConditions.push({ sectorId });
+  }
+  if (projectType) {
+    andConditions.push({ projectTypeId: projectType });
+  }
+  if (yearApproval) {
+    andConditions.push({ yearApproval });
+  }
 
   if (andConditions.length === 0 && !applyUcFilter) {
     return [];
@@ -438,7 +580,7 @@ const searchProjects = async (options = {}) => {
     model: db.projectFinancialDetails,
     as: "financialDetails",
     required: applyUcFilter,
-    attributes: ["centralSupport", "totalCentralUcReceived"],
+    attributes: ["centralSupport", "stateSupport", "totalCentralUcReceived"],
     ...(applyUcFilter
       ? {
           where: {
@@ -447,7 +589,7 @@ const searchProjects = async (options = {}) => {
         }
       : {}),
   };
-    const refStatusInclude = {
+  const refStatusInclude = {
     model: db.refStatuses,
     as: "refStatus",
     required: true,
@@ -457,10 +599,20 @@ const searchProjects = async (options = {}) => {
 
   const queryOptions = {
     attributes: [
-      "Id", "projectUniqueId", "projectName", "projectEndDate", "expectedCompletionDate", "stateId", "districtId",
+      "Id",
+      "projectUniqueId",
+      "projectName",
+      "projectEndDate",
+      "expectedCompletionDate",
+      "stateId",
+      "districtId",
+      "nUnits",
       [UC_SEARCH_CERT_UC_RECEIVED_LAKH, "certUcReceivedLakh"],
       [UC_SEARCH_BILLS_CENTRAL_SHARE_RUPEES, "billsCentralShareRupees"],
       [UC_SEARCH_PFMS_CENTRAL_SHARE_RUPEES, "pfmsCentralShareRupees"],
+      [UC_SEARCH_CERT_UC_RECEIVED_STATE_LAKH, "certUcReceivedStateLakh"],
+      [UC_SEARCH_BILLS_STATE_SHARE_RUPEES, "billsStateShareRupees"],
+      [UC_SEARCH_PFMS_STATE_SHARE_RUPEES, "pfmsStateShareRupees"],
     ],
     include: [
       financialInclude,
@@ -469,8 +621,26 @@ const searchProjects = async (options = {}) => {
         model: db.districts,
         as: "district",
         attributes: ["name"],
-        include: [{ model: db.states, as: "state", attributes: ["name"] }]
-      }
+        include: [{ model: db.states, as: "state", attributes: ["name"] }],
+      },
+      {
+        model: db.sectors,
+        as: "sector",
+        attributes: ["Id", "name"],
+        required: false,
+      },
+      {
+        model: db.projectTypes,
+        as: "projectType",
+        attributes: ["Id", "name"],
+        required: false,
+      },
+      {
+        model: db.financialYears,
+        as: "approvalFinancialYear",
+        attributes: ["Id", "value"],
+        required: false,
+      },
     ],
     ...(andConditions.length > 0 ? { where: { [Op.and]: andConditions } } : {}),
   };
@@ -500,6 +670,13 @@ const searchProjects = async (options = {}) => {
     return certLakh + billsLakh + pfmsLakh;
   };
 
+  const getStateUcReceivedLakh = (project) => {
+    const certLakh = Number(project.get("certUcReceivedStateLakh") || 0);
+    const billsLakh = Number(project.get("billsStateShareRupees") || 0) / LAKHS_TO_RUPEES;
+    const pfmsLakh = Number(project.get("pfmsStateShareRupees") || 0) / LAKHS_TO_RUPEES;
+    return certLakh + billsLakh + pfmsLakh;
+  };
+
   const getUtilizationPercentage = (project) => {
     const centralShare = Number(project.financialDetails?.centralSupport || 0);
     if (centralShare <= 0) return 0;
@@ -515,18 +692,27 @@ const searchProjects = async (options = {}) => {
         totalSanctioned: 0,
         totalUtilized: 0,
         totalUcAmount: 0,
+        totalSanctionedAgainstState: 0,
+        totalUtilizedAgainstState: 0,
+        totalUcAmountAgainstState: 0,
         completedAt,
       };
     }
 
     const centralSupport = Number(fin.centralSupport || 0);
+    const stateSupport = Number(fin.stateSupport || 0);
     const ucReceived = getUcReceivedLakh(project);
+    const stateUcReceived = getStateUcReceivedLakh(project);
     const remainingUc = Math.max(0, centralSupport - ucReceived);
+    const remainingStateUc = Math.max(0, stateSupport - stateUcReceived);
 
     return {
       totalSanctioned: centralSupport * LAKHS_TO_RUPEES,
       totalUtilized: ucReceived * LAKHS_TO_RUPEES,
       totalUcAmount: remainingUc * LAKHS_TO_RUPEES,
+      totalSanctionedAgainstState: stateSupport * LAKHS_TO_RUPEES,
+      totalUtilizedAgainstState: stateUcReceived * LAKHS_TO_RUPEES,
+      totalUcAmountAgainstState: remainingStateUc * LAKHS_TO_RUPEES,
       completedAt,
     };
   };
@@ -539,31 +725,90 @@ const searchProjects = async (options = {}) => {
     });
   }
 
-  return filteredRows
-    .sort((a, b) => {
-      const rankDiff = getMatchRank(a) - getMatchRank(b);
-      if (rankDiff !== 0) return rankDiff;
-      return (a.projectUniqueId || "").localeCompare(b.projectUniqueId || "");
-    })
-    .slice(0, 50)
-    .map((project) => {
-      const financialSummary = buildFinancialSummary(project);
-      return {
-        Id: project.Id,
-        projectUniqueId: project.projectUniqueId,
-        projectName: project.projectName,
-        stateName: project.district?.state?.name || null,
-        districtName: project.district?.name || null,
-        ...(search ? { match_rank: getMatchRank(project) } : {}),
-        ...(project.financialDetails
-          ? { utilizationPercentage: getUtilizationPercentage(project) }
-          : {}),
-        totalSanctioned: financialSummary.totalSanctioned,
-        totalUtilized: financialSummary.totalUtilized,
-        totalUcAmount: financialSummary.totalUcAmount,
-        completedAt: financialSummary.completedAt,
-      };
+  const sortedRows = filteredRows.sort((a, b) => {
+    const rankDiff = getMatchRank(a) - getMatchRank(b);
+    if (rankDiff !== 0) return rankDiff;
+    return (a.projectUniqueId || "").localeCompare(b.projectUniqueId || "");
+  });
+
+  const pageNum = Math.max(1, parseInt(page, 10) || 1);
+  const sizeNum = Math.min(100, Math.max(1, parseInt(size, 10) || 100));
+  const offset = (pageNum - 1) * sizeNum;
+  const total = sortedRows.length;
+  const limitedRows = sortedRows.slice(offset, offset + sizeNum);
+
+  const projectIds = limitedRows.map((project) => project.Id);
+  const unitStatsByProjectId = new Map();
+  if (projectIds.length > 0) {
+    const unitRows = await db.projectUnitDetails.findAll({
+      attributes: ["projectId", "droppedUnit", "unitCost"],
+      where: {
+        projectId: { [Op.in]: projectIds },
+        [Op.or]: [{ isDeleted: 0 }, { isDeleted: null }],
+      },
     });
+
+    for (const unit of unitRows) {
+      const current = unitStatsByProjectId.get(unit.projectId) || {
+        droppedUnits: 0,
+        maxUnitCost: null,
+      };
+      current.droppedUnits += Number(unit.droppedUnit) || 0;
+      const unitCost = unit.unitCost != null ? Number(unit.unitCost) : null;
+      if (unitCost != null && !Number.isNaN(unitCost)) {
+        current.maxUnitCost =
+          current.maxUnitCost == null
+            ? unitCost
+            : Math.max(current.maxUnitCost, unitCost);
+      }
+      unitStatsByProjectId.set(unit.projectId, current);
+    }
+  }
+
+  const results = limitedRows.map((project) => {
+    const financialSummary = buildFinancialSummary(project);
+    const unitStats = unitStatsByProjectId.get(project.Id) || {
+      droppedUnits: 0,
+      maxUnitCost: null,
+    };
+    const nUnits = Number(project.nUnits) || 0;
+    const effectiveUnits = Math.max(0, nUnits - unitStats.droppedUnits);
+
+    return {
+      Id: project.Id,
+      projectUniqueId: project.projectUniqueId,
+      projectUniqueCode: project.projectUniqueId,
+      projectName: project.projectName,
+      sectorName: project.sector?.name || null,
+      projectTypeName: project.projectType?.name || null,
+      approvalYear: project.approvalFinancialYear?.value || null,
+      effectiveUnits,
+      unitCost: unitStats.maxUnitCost,
+      stateName: project.district?.state?.name || null,
+      districtName: project.district?.name || null,
+      ...(search ? { match_rank: getMatchRank(project) } : {}),
+      ...(project.financialDetails
+        ? { utilizationPercentage: getUtilizationPercentage(project) }
+        : {}),
+      totalSanctioned: financialSummary.totalSanctioned,
+      totalUtilized: financialSummary.totalUtilized,
+      totalUcAmount: financialSummary.totalUcAmount,
+      totalSanctionedAgainstState: financialSummary.totalSanctionedAgainstState,
+      totalUtilizedAgainstState: financialSummary.totalUtilizedAgainstState,
+      totalUcAmountAgainstState: financialSummary.totalUcAmountAgainstState,
+      completedAt: financialSummary.completedAt,
+    };
+  });
+
+  return {
+    results,
+    pagination: {
+      total,
+      page: pageNum,
+      size: sizeNum,
+      totalPages: Math.ceil(total / sizeNum) || 0,
+    },
+  };
 };
 
 const applyListV2VisibilityFilters = async ({
@@ -7989,5 +8234,6 @@ module.exports = {
   getMarkUnmarkActivity,
   getGeotaggingEligibleUnitsSummary,
   searchProjects,
+  getUcShareSummariesByProjectId,
   getQprUnits
 };

@@ -2047,7 +2047,7 @@ const getProjectListByRole = async (
     {
       model: db.projectFinancialDetails,
       as: "financialDetails",
-      attributes: ["centralSupport", "stateSupport", "totalCentralUcReceived", "totalStateUcReceived", "total_billed_amount", "totalProjectCost"],
+      attributes: ["centralSupport", "stateSupport", "totalCentralUcReceived", "totalStateUcReceived", "total_billed_amount", "totalProjectCost", "held_amount"],
       required: requiresFinancialDetailsJoin,
     },
     {
@@ -2339,7 +2339,12 @@ const getProjectListByRole = async (
     const totalDroppedUnitsForProject = unitStats.totalDroppedUnits;
     const totalCompletedUnitsForProject = unitStats.totalCompletedUnits;
 
-    const maxEligibleAmt = Number(project.getDataValue("maxEligibleAmt")) || 0;
+    // Bills already linked/allocated to this project reserve their netAmount
+    // via held_amount until rejected or converted to total_billed_amount on
+    // PAO approval — subtract it so a project can't be over-allocated across
+    // multiple in-flight bills.
+    const heldAmt = Number(project.financialDetails?.held_amount) || 0;
+    const maxEligibleAmt = Math.max(0, (Number(project.getDataValue("maxEligibleAmt")) || 0) - heldAmt);
     const totalProjectCost = Number(project.financialDetails?.totalProjectCost) || 0;
     const totalEffectiveUnitsForProject = Math.max(0, totalUnits - totalDroppedUnitsForProject);
 

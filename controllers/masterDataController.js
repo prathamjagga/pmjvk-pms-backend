@@ -94,6 +94,28 @@ const getAllStates = async (req, res) => {
   }
 };
 
+const getStatePmjvkDetails = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const result = await masterDataService.getStatePmjvkDetails(id);
+    if (!result) return res.status(404).json({ message: "State not found" });
+    return resFound(res, result);
+  } catch (error) {
+    return resServerError(res, error);
+  }
+};
+
+const updateStatePmjvkDetails = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const result = await masterDataService.updateStatePmjvkDetails(id, req.body);
+    if (!result) return res.status(404).json({ message: "State not found" });
+    return resFound(res, result);
+  } catch (error) {
+    return resServerError(res, error);
+  }
+};
+
 const getAllDistricts = async (req, res) => {
   try {
     const result = await masterDataService.getAllDistricts();
@@ -185,6 +207,8 @@ module.exports = {
   getAllTenderStatuses,
   getAllAreaTypes,
   getAllStates,
+  getStatePmjvkDetails,
+  updateStatePmjvkDetails,
   getAllDistricts,
   getAllBlocks,
   getAllFinancialYears,

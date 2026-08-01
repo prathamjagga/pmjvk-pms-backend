@@ -10,6 +10,8 @@ routes.get("/getAllTenderTypes", masterController.getAllTenderTypes);
 routes.get("/getAllTenderStatuses", masterController.getAllTenderStatuses);
 routes.get("/getAllAreaTypes", masterController.getAllAreaTypes);
 routes.get("/getAllStates", masterController.getAllStates);
+routes.get("/states/:id/pmjvk-details", masterController.getStatePmjvkDetails);
+routes.patch("/states/:id/pmjvk-details", masterController.updateStatePmjvkDetails);
 routes.get("/getAllDistricts", masterController.getAllDistricts);
 routes.get("/getAllBlocks", masterController.getAllBlocks);
 routes.get("/getAllFinancialYears", masterController.getAllFinancialYears);

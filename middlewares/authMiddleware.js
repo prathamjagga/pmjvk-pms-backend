@@ -13,7 +13,9 @@ const authMiddleware = (req, res, next) => {
     req.user = decoded; 
     next();
   } catch (error) {
-    console.error(error);
+    if (error.name !== "TokenExpiredError" && error.name !== "JsonWebTokenError") {
+      console.error("authMiddleware unexpected error:", error);
+    }
     return unauthenticatedResponse(res, "Invalid or expired token");
   }
 };

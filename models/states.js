@@ -30,6 +30,12 @@ module.exports = (sequelize, DataTypes) => {
             isDeleted: DataTypes.BOOLEAN,
             lat: DataTypes.DECIMAL(9, 6),
             lng: DataTypes.DECIMAL(9, 6),
+            stateCategory: DataTypes.STRING(30),
+            pmjvkSharingRatio: DataTypes.STRING(10),
+            pmjvkSlsCode: DataTypes.STRING(150),
+            pmjvkBankName: DataTypes.STRING(200),
+            pmjvkBankAccount: DataTypes.STRING(50),
+            pmjvkIfscCode: DataTypes.STRING(20),
         },
         {
             sequelize,

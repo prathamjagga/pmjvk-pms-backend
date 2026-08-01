@@ -66,6 +66,55 @@ const getAllStates = async () => {
   });
 };
 
+const updateStatePmjvkDetails = async (stateId, body) => {
+  const state = await db.states.findOne({ where: { Id: stateId } });
+  if (!state) return null;
+
+  const allowed = ["stateCategory", "pmjvkSharingRatio", "pmjvkSlsCode", "pmjvkBankName", "pmjvkBankAccount", "pmjvkIfscCode"];
+  const updates = {};
+  for (const key of allowed) {
+    if (body[key] !== undefined) updates[key] = body[key];
+  }
+  await state.update(updates);
+  return getStatePmjvkDetails(stateId);
+};
+
+const getStatePmjvkDetails = async (stateId) => {
+  const state = await db.states.findOne({
+    where: { Id: stateId },
+    attributes: [
+      "Id", "name", "stateCode", "stateCategory",
+      "pmjvkSharingRatio", "pmjvkSlsCode",
+      "pmjvkBankName", "pmjvkBankAccount", "pmjvkIfscCode",
+    ],
+  });
+  if (!state) return null;
+
+  // Derive sharing ratio from stateCategory if not explicitly set
+  const categoryRatioMap = {
+    general: "60:40",
+    special_category: "90:10",
+    ut_with_legislature: "90:10",
+    ut_without_legislature: "100:0",
+  };
+  const sharingRatio =
+    state.pmjvkSharingRatio ||
+    (state.stateCategory ? categoryRatioMap[state.stateCategory] : null) ||
+    "60:40";
+
+  return {
+    Id: state.Id,
+    name: state.name,
+    stateCode: state.stateCode,
+    stateCategory: state.stateCategory,
+    sharingRatio,
+    slsCode: state.pmjvkSlsCode || null,
+    bankName: state.pmjvkBankName || "Reserve Bank of India",
+    bankAccount: state.pmjvkBankAccount || null,
+    ifscCode: state.pmjvkIfscCode || null,
+  };
+};
+
 const getAllDistricts = async () => {
   return await db.districts.findAll({
     order: [["name", "ASC"]],
@@ -164,4 +213,6 @@ module.exports = {
   getAllRoles: withMasterDataCaching(getAllRoles, "roles"),
   getAllCGOs: withMasterDataCaching(getAllCGOs, "cgos"),
   getAllPqProjectTypes: withMasterDataCaching(getAllPqProjectTypes, "pq_project_types"),
+  getStatePmjvkDetails,
+  updateStatePmjvkDetails,
 };

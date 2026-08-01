@@ -1,5 +1,6 @@
 "use strict";
 
+const db = require("../models");
 const financeAdminService = require("../services/financeAdminService");
 const {
   resServerError,
@@ -9,6 +10,14 @@ const {
   resReqError,
   resPaginationDoc,
 } = require("../utils/response");
+
+const getActorStateId = async (actorId) => {
+  if (!actorId) return null;
+  const user = await db.users.findByPk(actorId, {
+    attributes: ["Id", "stateId"],
+  });
+  return user?.stateId || null;
+};
 
 const buildPatchPayload = (body, fields) => {
   const payload = {};
@@ -20,7 +29,7 @@ const buildPatchPayload = (body, fields) => {
   return payload;
 };
 
-const handlePatch = async (req, res, { fields, serviceFn, label }) => {
+const handlePatch = async (req, res, { fields, serviceFn, label, requireOwnState = false }) => {
   try {
     const { id } = req.params;
     if (!id) return resReqError(res, `${label} id is required`);
@@ -30,15 +39,27 @@ const handlePatch = async (req, res, { fields, serviceFn, label }) => {
       return resReqError(res, "At least one field or document is required to update");
     }
 
+    let actorStateId = null;
+    if (requireOwnState) {
+      actorStateId = await getActorStateId(req.user?.userId);
+      if (!actorStateId) {
+        return resReqError(res, "User state is required");
+      }
+    }
+
     const result = await serviceFn({
       id,
       payload,
       file: req.file || null,
       actorId: req.user?.userId || null,
+      actorStateId,
     });
     return resDocUpdated(res, result);
   } catch (error) {
     console.error(`${label} patch error:`, error);
+    if (error.statusCode === 403) {
+      return resReqError(res, error.message);
+    }
     if (error.statusCode === 404 || String(error.message).includes("not found")) {
       return resNotFound(res, error.message);
     }
@@ -269,6 +290,158 @@ const updateInterestRemit = (req, res) =>
 const listInterestRemits = (req, res) =>
   handleList(req, res, financeAdminService.listInterestRemits, "Interest remit");
 
+// ─── Interest Deposit To CFI ───────────────────────────────────────
+
+const createInterestDepositToCfi = async (req, res) => {
+  try {
+    const { amount, date, financialYear, challanNo, remarks } = req.body || {};
+    if (!financialYear) {
+      return resReqError(res, "financialYear is required");
+    }
+
+    const stateId = await getActorStateId(req.user?.userId);
+    if (!stateId) {
+      return resReqError(res, "User state is required");
+    }
+
+    const result = await financeAdminService.createInterestDepositToCfi({
+      payload: { amount, date, financialYear, challanNo, remarks, stateId },
+      file: req.file || null,
+      actorId: req.user?.userId || null,
+    });
+    return resDocCreated(res, result);
+  } catch (error) {
+    console.error("createInterestDepositToCfi error:", error);
+    return resServerError(res, error);
+  }
+};
+
+const updateInterestDepositToCfi = (req, res) =>
+  handlePatch(req, res, {
+    fields: ["amount", "date", "financialYear", "challanNo", "remarks"],
+    serviceFn: financeAdminService.updateInterestDepositToCfi,
+    label: "Interest deposit to CFI",
+    requireOwnState: true,
+  });
+
+const listInterestDepositToCfi = async (req, res) => {
+  try {
+    const { page = 1, size = 10 } = req.query || {};
+    const stateId = await getActorStateId(req.user?.userId);
+    if (!stateId) {
+      return resReqError(res, "User state is required");
+    }
+
+    const result = await financeAdminService.listInterestDepositToCfi({
+      page,
+      size,
+      stateId,
+    });
+    return resPaginationDoc(res, result.data, result.pagination);
+  } catch (error) {
+    console.error("Interest deposit to CFI list error:", error);
+    return resServerError(res, error);
+  }
+};
+
+const listAllInterestDepositToCfi = async (req, res) => {
+  try {
+    const { page = 1, size = 10 } = req.query || {};
+    const result = await financeAdminService.listInterestDepositToCfi({
+      page,
+      size,
+      stateId: null,
+    });
+    return resPaginationDoc(res, result.data, result.pagination);
+  } catch (error) {
+    console.error("Interest deposit to CFI list-all error:", error);
+    return resServerError(res, error);
+  }
+};
+
+// ─── State Release ─────────────────────────────────────────────────
+
+const createStateRelease = async (req, res) => {
+  try {
+    const { financialYear, amount, releaseNo, sanctionNo, remarks } =
+      req.body || {};
+    if (!financialYear) {
+      return resReqError(res, "financialYear is required");
+    }
+
+    const stateId = await getActorStateId(req.user?.userId);
+    if (!stateId) {
+      return resReqError(res, "User state is required");
+    }
+
+    const result = await financeAdminService.createStateRelease({
+      payload: {
+        financialYear,
+        amount,
+        releaseNo,
+        sanctionNo,
+        remarks,
+        stateId,
+      },
+      file: req.file || null,
+      actorId: req.user?.userId || null,
+    });
+    return resDocCreated(res, result);
+  } catch (error) {
+    console.error("createStateRelease error:", error);
+    return resServerError(res, error);
+  }
+};
+
+const updateStateRelease = (req, res) =>
+  handlePatch(req, res, {
+    fields: [
+      "financialYear",
+      "amount",
+      "releaseNo",
+      "sanctionNo",
+      "remarks",
+    ],
+    serviceFn: financeAdminService.updateStateRelease,
+    label: "State release",
+    requireOwnState: true,
+  });
+
+const listStateReleases = async (req, res) => {
+  try {
+    const { page = 1, size = 10 } = req.query || {};
+    const stateId = await getActorStateId(req.user?.userId);
+    if (!stateId) {
+      return resReqError(res, "User state is required");
+    }
+
+    const result = await financeAdminService.listStateReleases({
+      page,
+      size,
+      stateId,
+    });
+    return resPaginationDoc(res, result.data, result.pagination);
+  } catch (error) {
+    console.error("State release list error:", error);
+    return resServerError(res, error);
+  }
+};
+
+const listAllStateReleases = async (req, res) => {
+  try {
+    const { page = 1, size = 10 } = req.query || {};
+    const result = await financeAdminService.listStateReleases({
+      page,
+      size,
+      stateId: null,
+    });
+    return resPaginationDoc(res, result.data, result.pagination);
+  } catch (error) {
+    console.error("State release list-all error:", error);
+    return resServerError(res, error);
+  }
+};
+
 module.exports = {
   createMotherSanction,
   updateMotherSanction,
@@ -282,4 +455,12 @@ module.exports = {
   createInterestRemit,
   updateInterestRemit,
   listInterestRemits,
+  createInterestDepositToCfi,
+  updateInterestDepositToCfi,
+  listInterestDepositToCfi,
+  listAllInterestDepositToCfi,
+  createStateRelease,
+  updateStateRelease,
+  listStateReleases,
+  listAllStateReleases,
 };

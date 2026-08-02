@@ -496,17 +496,22 @@ router.patch("/projects/:projectId/billed-amount", verifyServiceKey, async (req,
       // done atomically in this same transaction so the two never drift out
       // of sync relative to each other.
       unholdAmountRupees = 0,
+      // Optional: reverses a previous billed conversion — used when PAO
+      // rejects a bill it had already approved (money was booked as billed
+      // at that approval, so undoing it must subtract it back out).
+      unbillAmountRupees = 0,
       updatedBy,
     } = req.body || {};
 
     const amountRupees = Number(billedAmountRupees) || 0;
     const releaseRupees = Number(unholdAmountRupees) || 0;
+    const reverseRupees = Number(unbillAmountRupees) || 0;
 
-    if (amountRupees <= 0) {
+    if (amountRupees <= 0 && reverseRupees <= 0) {
       await transaction.rollback();
       return res.status(400).json({
         status: "error",
-        statusMessage: "Billed amount must be greater than 0",
+        statusMessage: "Either billedAmountRupees or unbillAmountRupees must be greater than 0",
       });
     }
 
@@ -544,9 +549,10 @@ router.patch("/projects/:projectId/billed-amount", verifyServiceKey, async (req,
     const previousLakhs = Number(fin.total_billed_amount) || 0;
 
     const addLakhs = amountRupees / 100000;
+    const reverseLakhs = reverseRupees / 100000;
 
-    const newRupees = previousRupees + amountRupees;
-    const newLakhs = previousLakhs + addLakhs;
+    const newRupees = Math.max(0, previousRupees + amountRupees - reverseRupees);
+    const newLakhs = Math.max(0, previousLakhs + addLakhs - reverseLakhs);
 
     const previousHeldRupees = Number(fin.held_amount_rupees) || 0;
     const previousHeldLakhs = Number(fin.held_amount) || 0;
@@ -581,6 +587,8 @@ router.patch("/projects/:projectId/billed-amount", verifyServiceKey, async (req,
         newLakhs,
         addedRupees: amountRupees,
         addedLakhs: addLakhs,
+        reversedRupees: reverseRupees,
+        reversedLakhs: reverseLakhs,
         previousHeldRupees,
         newHeldRupees,
         previousHeldLakhs,

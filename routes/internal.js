@@ -174,6 +174,24 @@ router.post("/projects/batch", verifyServiceKey, async (req, res) => {
     const projectsJson = projects.map((p) => p.get({ plain: true }));
     await enrichProjectsWithDynamicUc(projectsJson);
 
+    const projectService = require("../services/projectService");
+    const ucShareByProjectId = await projectService.getUcShareSummariesByProjectId(
+      projectsJson.map((p) => p.Id)
+    );
+
+    for (const project of projectsJson) {
+      const summary = ucShareByProjectId.get(project.Id) || {
+        totalShareAgainstCenter: 0,
+        totalUtilizedAgainstCenter: 0,
+        totalUcRemainingAgainstCenter: 0,
+        totalShareAgainstState: 0,
+        totalUtilizedAgainstState: 0,
+        totalUcRemainingAgainstState: 0,
+        effectiveUnits: 0,
+      };
+      Object.assign(project, summary);
+    }
+
     return res.status(200).json({
       status: "success",
       data: projectsJson,
@@ -183,6 +201,237 @@ router.post("/projects/batch", verifyServiceKey, async (req, res) => {
     return res.status(500).json({
       status: "error",
       message: "Internal server error during batch projects fetch",
+    });
+  }
+});
+
+// Route: PUT /api/internal/projects/updateUc
+// Body: [{ projectId, stateUcSubmitted, centralUcSubmitted }, ...]
+// All amounts are in lakhs — no rupees conversion.
+// Validates submitted UC against remaining (same logic as /projects/batch), then
+// increments projectFinancialDetails + first msdp_uc_certificate row in one transaction.
+router.put("/projects/updateUc", verifyServiceKey, async (req, res) => {
+  let transaction;
+  try {
+    const items = Array.isArray(req.body) ? req.body : null;
+    if (!items || items.length === 0) {
+      return res.status(400).json({
+        status: "error",
+        statusMessage: "Body must be a non-empty array of UC update items",
+      });
+    }
+
+    const normalized = [];
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i] || {};
+      const projectId = item.projectId != null ? String(item.projectId).trim() : "";
+      const centralUcSubmitted = Number(item.centralUcSubmitted);
+      const stateUcSubmitted = Number(item.stateUcSubmitted);
+
+      if (!projectId) {
+        return res.status(400).json({
+          status: "error",
+          statusMessage: `Item at index ${i}: projectId is required`,
+        });
+      }
+      if (!Number.isFinite(centralUcSubmitted) || centralUcSubmitted < 0) {
+        return res.status(400).json({
+          status: "error",
+          statusMessage: `Item at index ${i}: centralUcSubmitted must be a non-negative number`,
+        });
+      }
+      if (!Number.isFinite(stateUcSubmitted) || stateUcSubmitted < 0) {
+        return res.status(400).json({
+          status: "error",
+          statusMessage: `Item at index ${i}: stateUcSubmitted must be a non-negative number`,
+        });
+      }
+
+      normalized.push({ projectId, centralUcSubmitted, stateUcSubmitted });
+    }
+
+    const inputIds = [...new Set(normalized.map((n) => n.projectId))];
+    const projects = await db.projects.findAll({
+      where: {
+        [db.Sequelize.Op.or]: [
+          { Id: inputIds },
+          { projectUniqueId: inputIds },
+        ],
+      },
+      attributes: ["Id", "projectUniqueId"],
+    });
+
+    const idByInput = new Map();
+    for (const project of projects) {
+      idByInput.set(project.Id, project.Id);
+      if (project.projectUniqueId) {
+        idByInput.set(project.projectUniqueId, project.Id);
+      }
+    }
+
+    const missingInputs = inputIds.filter((id) => !idByInput.has(id));
+    if (missingInputs.length) {
+      return res.status(404).json({
+        status: "error",
+        statusMessage: `Project(s) not found: ${missingInputs.join(", ")}`,
+      });
+    }
+
+    // Aggregate duplicate project entries so remaining-UC is checked once per project.
+    const aggregatedByProjectId = new Map();
+    for (const item of normalized) {
+      const resolvedId = idByInput.get(item.projectId);
+      const existing = aggregatedByProjectId.get(resolvedId) || {
+        projectId: resolvedId,
+        centralUcSubmitted: 0,
+        stateUcSubmitted: 0,
+      };
+      existing.centralUcSubmitted += item.centralUcSubmitted;
+      existing.stateUcSubmitted += item.stateUcSubmitted;
+      aggregatedByProjectId.set(resolvedId, existing);
+    }
+
+    const resolvedIds = [...aggregatedByProjectId.keys()];
+    const projectService = require("../services/projectService");
+    const ucShareByProjectId = await projectService.getUcShareSummariesByProjectId(
+      resolvedIds
+    );
+
+    for (const update of aggregatedByProjectId.values()) {
+      const summary = ucShareByProjectId.get(update.projectId) || {
+        totalUcRemainingAgainstCenter: 0,
+        totalUcRemainingAgainstState: 0,
+      };
+      const remainingCentral = Number(summary.totalUcRemainingAgainstCenter) || 0;
+      const remainingState = Number(summary.totalUcRemainingAgainstState) || 0;
+
+      if (update.centralUcSubmitted > remainingCentral) {
+        return res.status(400).json({
+          status: "error",
+          statusMessage: `Project ${update.projectId}: centralUcSubmitted (${update.centralUcSubmitted}) exceeds remaining central UC (${remainingCentral})`,
+          data: {
+            projectId: update.projectId,
+            centralUcSubmitted: update.centralUcSubmitted,
+            remainingCentralUc: remainingCentral,
+          },
+        });
+      }
+
+      if (update.stateUcSubmitted > remainingState) {
+        return res.status(400).json({
+          status: "error",
+          statusMessage: `Project ${update.projectId}: stateUcSubmitted (${update.stateUcSubmitted}) exceeds remaining state UC (${remainingState})`,
+          data: {
+            projectId: update.projectId,
+            stateUcSubmitted: update.stateUcSubmitted,
+            remainingStateUc: remainingState,
+          },
+        });
+      }
+    }
+
+    transaction = await db.sequelize.transaction();
+    const results = [];
+
+    for (const update of aggregatedByProjectId.values()) {
+      const financial = await db.projectFinancialDetails.findOne({
+        where: { projectId: update.projectId },
+        order: [["createdAt", "ASC"]],
+        transaction,
+        lock: transaction.LOCK.UPDATE,
+      });
+
+      if (!financial) {
+        await transaction.rollback();
+        return res.status(404).json({
+          status: "error",
+          statusMessage: `projectFinancialDetails not found for projectId ${update.projectId}`,
+        });
+      }
+
+      const certificate = await db.msdpUcCertificate.findOne({
+        where: {
+          project_id: update.projectId,
+          is_deleted: 0,
+        },
+        order: [["id", "ASC"]],
+        transaction,
+        lock: transaction.LOCK.UPDATE,
+      });
+
+      if (!certificate) {
+        await transaction.rollback();
+        return res.status(404).json({
+          status: "error",
+          statusMessage: `msdp_uc_certificate not found for project_id ${update.projectId}`,
+        });
+      }
+
+      const prevCentralFin = Number(financial.totalCentralUcReceived) || 0;
+      const prevStateFin = Number(financial.totalStateUcReceived) || 0;
+      const prevCentralCert = Number(certificate.total_uc_received) || 0;
+      const prevStateCert = Number(certificate.total_uc_received_state) || 0;
+
+      const nextCentralFin = prevCentralFin + update.centralUcSubmitted;
+      const nextStateFin = prevStateFin + update.stateUcSubmitted;
+      const nextCentralCert = prevCentralCert + update.centralUcSubmitted;
+      const nextStateCert = prevStateCert + update.stateUcSubmitted;
+
+      await financial.update(
+        {
+          totalCentralUcReceived: nextCentralFin,
+          totalStateUcReceived: nextStateFin,
+        },
+        { transaction }
+      );
+
+      await certificate.update(
+        {
+          total_uc_received: nextCentralCert,
+          total_uc_received_state: nextStateCert,
+        },
+        { transaction }
+      );
+
+      results.push({
+        projectId: update.projectId,
+        centralUcSubmitted: update.centralUcSubmitted,
+        stateUcSubmitted: update.stateUcSubmitted,
+        financialDetails: {
+          Id: financial.Id,
+          totalCentralUcReceived: nextCentralFin,
+          totalStateUcReceived: nextStateFin,
+        },
+        msdpUcCertificate: {
+          id: certificate.id,
+          total_uc_received: nextCentralCert,
+          total_uc_received_state: nextStateCert,
+        },
+      });
+    }
+
+    await transaction.commit();
+    transaction = null;
+
+    const { invalidateProjectCaches } = require("../utils/cacheInvalidation");
+    await Promise.all(resolvedIds.map((id) => invalidateProjectCaches(id)));
+
+    return res.status(200).json({
+      status: "success",
+      data: results,
+    });
+  } catch (error) {
+    if (transaction) {
+      try {
+        await transaction.rollback();
+      } catch (_) {
+        /* already rolled back / finished */
+      }
+    }
+    console.error("Internal API /projects/updateUc Error:", error.message);
+    return res.status(500).json({
+      status: "error",
+      statusMessage: "Internal server error during UC update",
     });
   }
 });

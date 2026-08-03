@@ -27,6 +27,7 @@ app.set("view engine", "ejs");
 app.use(express.json({ limit: "10mb" }));
 app.use(express.urlencoded({ limit: "10mb", extended: true }));
 app.use("/uploads", express.static(path.join(__dirname, "uploads")));
+app.use("/api/v1/pms/uploads", express.static(path.join(__dirname, "uploads")));
 console.log(__dirname);
 app.use("/api/internal", require("./routes/internal"));
 app.use("/api/v1/pms/project",routes.projects );

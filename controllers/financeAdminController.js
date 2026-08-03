@@ -69,11 +69,12 @@ const handlePatch = async (req, res, { fields, serviceFn, label, requireOwnState
 
 const handleList = async (req, res, serviceFn, label) => {
   try {
-    const { page = 1, size = 10, stateId } = req.query || {};
+    const { page = 1, size = 10, stateId, financialYear } = req.query || {};
     const result = await serviceFn({
       page,
       size,
       stateId: stateId || null,
+      financialYear: financialYear || null,
     });
     return resPaginationDoc(res, result.data, result.pagination);
   } catch (error) {
@@ -326,7 +327,7 @@ const updateInterestDepositToCfi = (req, res) =>
 
 const listInterestDepositToCfi = async (req, res) => {
   try {
-    const { page = 1, size = 10 } = req.query || {};
+    const { page = 1, size = 10, financialYear } = req.query || {};
     const stateId = await getActorStateId(req.user?.userId);
     if (!stateId) {
       return resReqError(res, "User state is required");
@@ -336,6 +337,7 @@ const listInterestDepositToCfi = async (req, res) => {
       page,
       size,
       stateId,
+      financialYear: financialYear || null,
     });
     return resPaginationDoc(res, result.data, result.pagination);
   } catch (error) {
@@ -346,11 +348,12 @@ const listInterestDepositToCfi = async (req, res) => {
 
 const listAllInterestDepositToCfi = async (req, res) => {
   try {
-    const { page = 1, size = 10 } = req.query || {};
+    const { page = 1, size = 10, stateId, financialYear } = req.query || {};
     const result = await financeAdminService.listInterestDepositToCfi({
       page,
       size,
-      stateId: null,
+      stateId: stateId || null,
+      financialYear: financialYear || null,
     });
     return resPaginationDoc(res, result.data, result.pagination);
   } catch (error) {
@@ -409,7 +412,7 @@ const updateStateRelease = (req, res) =>
 
 const listStateReleases = async (req, res) => {
   try {
-    const { page = 1, size = 10 } = req.query || {};
+    const { page = 1, size = 10, financialYear } = req.query || {};
     const stateId = await getActorStateId(req.user?.userId);
     if (!stateId) {
       return resReqError(res, "User state is required");
@@ -419,6 +422,7 @@ const listStateReleases = async (req, res) => {
       page,
       size,
       stateId,
+      financialYear: financialYear || null,
     });
     return resPaginationDoc(res, result.data, result.pagination);
   } catch (error) {
@@ -429,11 +433,12 @@ const listStateReleases = async (req, res) => {
 
 const listAllStateReleases = async (req, res) => {
   try {
-    const { page = 1, size = 10 } = req.query || {};
+    const { page = 1, size = 10, stateId, financialYear } = req.query || {};
     const result = await financeAdminService.listStateReleases({
       page,
       size,
-      stateId: null,
+      stateId: stateId || null,
+      financialYear: financialYear || null,
     });
     return resPaginationDoc(res, result.data, result.pagination);
   } catch (error) {

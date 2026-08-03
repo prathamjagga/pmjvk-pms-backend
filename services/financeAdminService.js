@@ -259,6 +259,7 @@ const listWithRelations = async ({
   page = 1,
   size = 10,
   stateId = null,
+  financialYear = null,
   extraIncludes = [],
 }) => {
   const pageNum = Math.max(1, parseInt(page, 10) || 1);
@@ -267,6 +268,7 @@ const listWithRelations = async ({
 
   const where = {};
   if (stateId) where.stateId = stateId;
+  if (financialYear) where.financialYear = financialYear;
 
   const { count, rows } = await model.findAndCountAll({
     where,

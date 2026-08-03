@@ -21,48 +21,85 @@ const verifyServiceKey = (req, res, next) => {
 const LAKHS_TO_RUPEES = 100000;
 
 /**
- * Adds the live SPARSH contribution to a project's totalCentralUcReceived.
+ * Recomputes totalCentralUcReceived the same way the dashboard does (see
+ * services/dashboard/baseStats.js's CERT_UC_RECEIVED_LAKH /
+ * BILLS_CENTRAL_SHARE_RUPEES / PFMS_CENTRAL_SHARE_RUPEES) — cert total
+ * (summed, not just the first row) + approved PMJVK bills + approved
+ * PFMS/SPARSH bills — plus the live fmsSparshBill contribution.
  *
- * msdp_uc_certificate (legacy UC certs) and the old pfmsData table have both
- * already been migrated — msdp_uc_certificate's totals are baked directly
- * into projectFinancialDetails.totalCentralUcReceived (verified: they match
- * exactly), and pfmsData's bills now live in fms-ms's
- * pmjvkfms."fmsSparshBill". So the only dynamic piece left to add on top of
- * the static column is approved SPARSH bills recorded there since migration.
+ * The old assumption that "pfmsData's bills now live in fms-ms's
+ * fmsSparshBill" does NOT hold for every project: the SPARSH migration is
+ * incomplete, so many projects still have their only approved-bill UC
+ * sitting in pfmsData with zero rows in fmsSparshBill. Relying on
+ * fmsSparshBill alone silently understated totalCentralUcReceived for those
+ * projects, which broke every FMS-side check keyed off UC% (e.g. the
+ * ucReconciliationService.js ₹10,000-addition cap for 98–99.9%-utilized
+ * projects never triggered because FMS saw a UC% far below 98%).
  */
 async function enrichProjectsWithDynamicUc(projects, transaction) {
   if (!Array.isArray(projects) || projects.length === 0) return;
 
+  const projectIds = projects.map((p) => p.Id).filter(Boolean);
+  const legacyIds = projects.map((p) => p.legacyId).filter((v) => v != null);
   // fmsSparshBill.projectId stores the human-readable projectUniqueId (e.g.
   // "MLHL20220056"), not the internal Id — match on that.
   const projectUniqueIdsList = projects.map((p) => p.projectUniqueId).filter(Boolean);
-  if (projectUniqueIdsList.length === 0) return;
+  if (projectIds.length === 0) return;
 
-  const sparshRows = await db.fmsSparshBill.findAll({
-    where: {
-      projectId: projectUniqueIdsList,
-      billStatus: "Approved",
-    },
-    attributes: [
-      "projectId",
-      [db.sequelize.fn("SUM", db.sequelize.col("centerShareBill")), "sum"],
-    ],
-    group: ["projectId"],
-    raw: true,
-    transaction,
-  });
+  const certRows = legacyIds.length
+    ? await db.sequelize.query(
+        `SELECT cert.pmjvk_uc_legacy_id AS legacy_id, COALESCE(SUM(cert.total_uc_received), 0) AS sum
+         FROM msdp_uc_certificate cert
+         WHERE cert.pmjvk_uc_legacy_id IN (:legacyIds) AND cert.is_deleted = 0
+         GROUP BY cert.pmjvk_uc_legacy_id`,
+        { replacements: { legacyIds }, type: db.sequelize.QueryTypes.SELECT, transaction }
+      )
+    : [];
 
-  const sparshMap = new Map();
-  for (const row of sparshRows) {
-    sparshMap.set(row.projectId, Number(row.sum) || 0);
-  }
+  const billsRows = await db.sequelize.query(
+    `SELECT pb.project_id AS project_id, COALESCE(SUM(pb.bill_central_share), 0) AS sum
+     FROM pmjvk_bills pb
+     WHERE pb.project_id IN (:projectIds) AND pb.status = '3'
+     GROUP BY pb.project_id`,
+    { replacements: { projectIds }, type: db.sequelize.QueryTypes.SELECT, transaction }
+  );
+
+  const pfmsRows = await db.sequelize.query(
+    `SELECT pf."projectId" AS project_id, COALESCE(SUM(pf.center_share_bill), 0) AS sum
+     FROM "pfmsData" pf
+     WHERE pf."projectId" IN (:projectIds) AND pf.status IN (3,10) AND pf.old_approved_status IS DISTINCT FROM 3
+     GROUP BY pf."projectId"`,
+    { replacements: { projectIds }, type: db.sequelize.QueryTypes.SELECT, transaction }
+  );
+
+  const sparshRows = projectUniqueIdsList.length
+    ? await db.fmsSparshBill.findAll({
+        where: {
+          projectId: projectUniqueIdsList,
+          billStatus: "Approved",
+        },
+        attributes: [
+          "projectId",
+          [db.sequelize.fn("SUM", db.sequelize.col("centerShareBill")), "sum"],
+        ],
+        group: ["projectId"],
+        raw: true,
+        transaction,
+      })
+    : [];
+
+  const certMap = new Map(certRows.map((r) => [String(r.legacy_id), Number(r.sum) || 0]));
+  const billsMap = new Map(billsRows.map((r) => [r.project_id, Number(r.sum) || 0]));
+  const pfmsMap = new Map(pfmsRows.map((r) => [r.project_id, Number(r.sum) || 0]));
+  const sparshMap = new Map(sparshRows.map((r) => [r.projectId, Number(r.sum) || 0]));
 
   for (const project of projects) {
-    if (project.financialDetails) {
-      const baseUcLakhs = Number(project.financialDetails.totalCentralUcReceived) || 0;
-      const sparshLakhs = (sparshMap.get(project.projectUniqueId) || 0) / LAKHS_TO_RUPEES;
-      project.financialDetails.totalCentralUcReceived = baseUcLakhs + sparshLakhs;
-    }
+    if (!project.financialDetails) continue;
+    const certLakh = project.legacyId != null ? (certMap.get(String(project.legacyId)) || 0) : 0;
+    const billsLakh = (billsMap.get(project.Id) || 0) / LAKHS_TO_RUPEES;
+    const pfmsLakh = (pfmsMap.get(project.Id) || 0) / LAKHS_TO_RUPEES;
+    const sparshLakh = (sparshMap.get(project.projectUniqueId) || 0) / LAKHS_TO_RUPEES;
+    project.financialDetails.totalCentralUcReceived = certLakh + billsLakh + pfmsLakh + sparshLakh;
   }
 }
 
@@ -155,7 +192,7 @@ router.post("/projects/batch", verifyServiceKey, async (req, res) => {
 router.get("/projects/all-financials", verifyServiceKey, async (req, res) => {
   try {
     const projects = await db.projects.findAll({
-      attributes: ["Id", "projectUniqueId", "projectName", "stateId", "sharingRatioId"],
+      attributes: ["Id", "projectUniqueId", "projectName", "stateId", "sharingRatioId", "legacyId"],
       include: [
         {
           model: db.projectFinancialDetails,

@@ -409,4 +409,96 @@ const generateCaptcha = async (req, res) => {
   }
 };
 
-module.exports = {login,verifyOtp,webLogin,generateCaptcha};
+const generateMagicLink = async (req, res) => {
+  try {
+    const { userId } = req.body;
+    if (!userId) return resReqError(res, "userId is required");
+
+    const user = await db.users.findByPk(userId);
+    if (!user) return resNotFound(res, "User not found");
+    if (!user.isActive) return resReqError(res, "Cannot generate magic link for inactive user");
+
+    const magicToken = jwt.sign(
+      { userId: user.Id, type: "magic_login" },
+      process.env.JWT_SECRET,
+      { expiresIn: "90d" }
+    );
+
+    return resFound(res, { magicToken });
+  } catch (error) {
+    console.error(error);
+    return resServerError(res, error);
+  }
+};
+
+const magicLogin = async (req, res) => {
+  try {
+    const { token } = req.query;
+    if (!token) return resReqError(res, "Token is required");
+
+    let decoded;
+    try {
+      decoded = jwt.verify(token, process.env.JWT_SECRET);
+    } catch {
+      return resReqError(res, "Invalid or expired magic link");
+    }
+
+    if (decoded.type !== "magic_login") {
+      return resReqError(res, "Invalid token type");
+    }
+
+    const user = await db.users.findOne({
+      where: { Id: decoded.userId, isActive: true },
+      include: [
+        { model: db.roles, as: "role" },
+        { model: db.states, as: "state" },
+        { model: db.districts, as: "district" },
+        { model: db.blocks, as: "block" },
+      ],
+    });
+
+    if (!user) return resNotFound(res, "User not found or inactive");
+
+    let decryptedPhone = null;
+    if (user.phoneNumber) {
+      try {
+        const rawPhone = String(user.phoneNumber);
+        decryptedPhone = rawPhone.startsWith("eyJ")
+          ? await decryptStringWithPrivateKey(rawPhone, process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY)
+          : rawPhone;
+      } catch { /* ignore */ }
+    }
+
+    const authToken = jwt.sign(
+      { userId: user.Id, phoneNumber: decryptedPhone },
+      process.env.JWT_SECRET,
+      { expiresIn: process.env.JWT_EXPIRES_IN || "7d" }
+    );
+
+    const userData = user.toJSON ? user.toJSON() : { ...user };
+    delete userData.passwordHash;
+
+    const decryptedFields = ["username", "email", "phoneNumber"];
+    for (const field of decryptedFields) {
+      if (userData[field] && typeof userData[field] === "string" && userData[field].startsWith("eyJ")) {
+        try {
+          userData[field] = await decryptStringWithPrivateKey(
+            userData[field],
+            process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
+          );
+        } catch { /* ignore */ }
+      }
+    }
+
+    return resFound(res, {
+      message: "Login successful",
+      token: authToken,
+      user: userData,
+    });
+  } catch (error) {
+    console.error(error);
+    return resServerError(res, error);
+  }
+};
+
+module.exports = {login,verifyOtp,webLogin,generateCaptcha,generateMagicLink,magicLogin};

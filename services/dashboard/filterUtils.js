@@ -21,7 +21,7 @@ const parseIsNigrani = (isNigrani) => {
 };
 
 const buildPmjvkOrmFilters = async (filters = {}) => {
-  const { stateId, districtId, year, yearUpTo, yearFrom } = filters;
+  const { stateId, districtId, sectorId, year, yearUpTo, yearFrom } = filters;
 
   const projectWhere = {
     [db.Sequelize.Op.and]: [
@@ -36,6 +36,9 @@ const buildPmjvkOrmFilters = async (filters = {}) => {
   }
   if (districtId) {
     projectWhere.districtId = districtId;
+  }
+  if (sectorId) {
+    projectWhere.sectorId = sectorId;
   }
 
   if (year && year !== "All") {

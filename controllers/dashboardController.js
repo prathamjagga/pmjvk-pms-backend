@@ -6,6 +6,7 @@ const getPmjvkQueryFilters = (query) => {
   const {
     stateId,
     districtId,
+    sectorId,
     year,
     status,
     aspirationalBlock,
@@ -30,6 +31,7 @@ const getPmjvkQueryFilters = (query) => {
   return {
     stateId,
     districtId,
+    sectorId,
     year,
     status,
     aspirationalBlock,

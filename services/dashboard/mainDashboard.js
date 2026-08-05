@@ -630,12 +630,18 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
       !hasFilterValue(filters.status) &&
       legacyTotals.netLegacyActiveUnits > 0
     ) {
+      // QPR drops approved after the May-2025 snapshot are not in legacyTotals.totalLegacyDrops.
+      // Use liveTotalDroppedUnits (which includes APPROVED BY SLC) rather than totalDroppedUnits
+      // (which only covers APPROVED status projects) to catch all post-snapshot drops.
+      const newQprDrops = Math.max(0, legacyTotals.liveTotalDroppedUnits - legacyTotals.totalLegacyDrops);
+      const adjustedLegacyActive = Math.max(0, legacyTotals.netLegacyActiveUnits - newQprDrops);
+
       const [scaledCompleted, scaledWip, scaledNotStarted] = scaleWholeNumbersToSum(
         [completed, wip, notStarted],
-        legacyTotals.netLegacyActiveUnits
+        adjustedLegacyActive
       );
 
-      finalTotalUnits = legacyTotals.netLegacyActiveUnits;
+      finalTotalUnits = adjustedLegacyActive;
       finalCompleted = scaledCompleted;
       finalWip = scaledWip;
       finalNotStarted = scaledNotStarted;

@@ -240,6 +240,28 @@ const PROJECT_PHYSICAL_STATUS_FILTERS = [
   "All",
 ];
 
+const _UNIT_COMPLETED_SQL = `(
+  SELECT COALESCE(SUM(COALESCE(pud."noOfUnitsCompleted",0)+COALESCE(pud."noOfUnitsCompletedNotFunctional",0)+COALESCE(pud."noOfUnitsFunctional",0)),0)
+  FROM "projectUnitDetails" pud
+  WHERE pud."projectId"="projects"."Id" AND (pud."isDeleted"=0 OR pud."isDeleted" IS NULL)
+)`;
+const _UNIT_WIP_SQL = `(
+  SELECT COALESCE(SUM(COALESCE(pud."noOfUnitsWorkInProgress",0)),0)
+  FROM "projectUnitDetails" pud
+  WHERE pud."projectId"="projects"."Id" AND (pud."isDeleted"=0 OR pud."isDeleted" IS NULL)
+)`;
+const _EFFECTIVE_UNITS_SQL = `GREATEST(COALESCE("projects"."nUnits",0)-COALESCE("projects"."droppedUnitsNumber",0),0)`;
+
+const buildPhysicalStatusLiteral = (status) => {
+  if (status === "Completed")
+    return db.Sequelize.literal(`${_EFFECTIVE_UNITS_SQL}>0 AND ${_UNIT_COMPLETED_SQL}>=${_EFFECTIVE_UNITS_SQL}`);
+  if (status === "Work In Progress")
+    return db.Sequelize.literal(`NOT(${_EFFECTIVE_UNITS_SQL}>0 AND ${_UNIT_COMPLETED_SQL}>=${_EFFECTIVE_UNITS_SQL}) AND ${_UNIT_WIP_SQL}>0`);
+  if (status === "Not Started")
+    return db.Sequelize.literal(`${_UNIT_COMPLETED_SQL}=0 AND ${_UNIT_WIP_SQL}=0`);
+  return null;
+};
+
 const parseBooleanQueryFilter = (value) => {
   if (value === undefined || value === null) return null;
   if (typeof value === "boolean") return value;
@@ -1388,7 +1410,7 @@ const getProjectUnitStatsByProjectId = async (projectIds) => {
     return new Map();
   }
 
-  const [droppedRows, completedRows, geoTaggedRows] = await Promise.all([
+  const [droppedRows, completedRows, wipRows, attachedRows, geoTaggedRows] = await Promise.all([
     db.projectUnitDetails.findAll({
       attributes: [
         "projectId",
@@ -1424,6 +1446,38 @@ const getProjectUnitStatsByProjectId = async (projectIds) => {
     db.projectUnitDetails.findAll({
       attributes: [
         "projectId",
+        [db.sequelize.fn("SUM", db.sequelize.col("noOfUnitsWorkInProgress")), "totalWipUnits"],
+      ],
+      where: {
+        projectId: { [Op.in]: projectIds },
+        ...ACTIVE_UNIT_DETAIL_WHERE,
+      },
+      group: ["projectId"],
+      raw: true,
+    }),
+    db.projectUnitDetails.findAll({
+      attributes: [
+        "projectId",
+        [db.sequelize.fn("COUNT", db.sequelize.col("Id")), "unitsWithAttachments"],
+      ],
+      where: {
+        projectId: { [Op.in]: projectIds },
+        ...ACTIVE_UNIT_DETAIL_WHERE,
+        [Op.and]: db.sequelize.literal(`EXISTS (
+          SELECT 1 FROM "attachments" a
+          WHERE a."entityId"::text = "projectUnitDetails"."Id"::text
+            AND (
+              a."attachmentType" IN ('PHOTO1','PHOTO2','UNIT_PHOTO','image','video','audio')
+              OR a."entityType" IN ('PROJECT_UNIT_IMAGE','image','PROJECT_UNIT_VIDEO','PROJECT_UNIT_AUDIO','PROJECT_UNIT')
+            )
+        )`),
+      },
+      group: ["projectId"],
+      raw: true,
+    }),
+    db.projectUnitDetails.findAll({
+      attributes: [
+        "projectId",
         [db.sequelize.fn("COUNT", db.sequelize.col("Id")), "totalGeoTaggedUnits"],
       ],
       where: {
@@ -1440,7 +1494,7 @@ const getProjectUnitStatsByProjectId = async (projectIds) => {
   const statsByProjectId = new Map(
     projectIds.map((projectId) => [
       projectId,
-      { totalDroppedUnits: 0, totalCompletedUnits: 0, totalGeoTaggedUnits: 0 },
+      { totalDroppedUnits: 0, totalCompletedUnits: 0, totalWipUnits: 0, unitsWithAttachments: 0, totalGeoTaggedUnits: 0 },
     ])
   );
 
@@ -1455,6 +1509,20 @@ const getProjectUnitStatsByProjectId = async (projectIds) => {
     const stats = statsByProjectId.get(row.projectId);
     if (stats) {
       stats.totalCompletedUnits = Number(row.totalCompletedUnits || 0);
+    }
+  }
+
+  for (const row of wipRows) {
+    const stats = statsByProjectId.get(row.projectId);
+    if (stats) {
+      stats.totalWipUnits = Number(row.totalWipUnits || 0);
+    }
+  }
+
+  for (const row of attachedRows) {
+    const stats = statsByProjectId.get(row.projectId);
+    if (stats) {
+      stats.unitsWithAttachments = Number(row.unitsWithAttachments || 0);
     }
   }
 
@@ -2109,7 +2177,7 @@ const getProjectListByRole = async (
     where.yearApproval = approvalYear;
   }
   if (resolvedProjectPhysicalStatus) {
-    where.derivedProjectPhysicalStatus = resolvedProjectPhysicalStatus;
+    andConditions.push(buildPhysicalStatusLiteral(resolvedProjectPhysicalStatus));
   }
   if (resolvedHideActivePostSnaUcProjects === true) {
     where.hasActivePostSnaUc = false;
@@ -2354,7 +2422,6 @@ const getProjectListByRole = async (
     "blockTownName",
     "stateName",
     "districtName",
-    "derivedProjectPhysicalStatus",
     [
       db.sequelize.literal(
         `(COALESCE("financialDetails"."centralSupport", 0) - (COALESCE("financialDetails"."totalCentralUcReceived", 0) + COALESCE("financialDetails"."total_billed_amount", 0)))`
@@ -2580,6 +2647,8 @@ const getProjectListByRole = async (
     };
     const totalDroppedUnitsForProject = unitStats.totalDroppedUnits;
     const totalCompletedUnitsForProject = unitStats.totalCompletedUnits;
+    const totalWipUnitsForProject = unitStats.totalWipUnits;
+    const totalAttachedUnitsForProject = unitStats.unitsWithAttachments;
 
     // Bills already linked/allocated to this project reserve their netAmount
     // via held_amount until rejected or converted to total_billed_amount on
@@ -2612,9 +2681,15 @@ const getProjectListByRole = async (
       totalUnits,
       totalDroppedUnits: totalDroppedUnitsForProject,
       totalCompletedUnits: totalCompletedUnitsForProject,
+      totalWipUnits: totalWipUnitsForProject,
       totalGeoTaggedUnits: unitStats.totalGeoTaggedUnits,
       totalEffectiveUnits: totalEffectiveUnitsForProject,
-      projectPhysicalStatus: project.derivedProjectPhysicalStatus || null,
+      projectPhysicalStatus:
+        totalEffectiveUnitsForProject > 0 && totalCompletedUnitsForProject >= totalEffectiveUnitsForProject
+          ? "Completed"
+          : totalWipUnitsForProject > 0 || totalAttachedUnitsForProject > 0
+          ? "Work In Progress"
+          : "Not Started",
       sharingRatio: sharingRatioStr,
       centralShare,
       stateShare,
@@ -2870,7 +2945,7 @@ const getUnitsListByRole = async (
     projectListConditions.push({ yearApproval: approvalYear });
   }
   if (resolvedProjectPhysicalStatus) {
-    projectListConditions.push({ derivedProjectPhysicalStatus: resolvedProjectPhysicalStatus });
+    projectListConditions.push(buildPhysicalStatusLiteral(resolvedProjectPhysicalStatus));
   }
   if (resolvedWhetherGirlsCentric === true) {
     projectListConditions.push({ whetherGirlsCentric: "Yes" });
@@ -3701,9 +3776,7 @@ const buildUnitsListByRoleScope = async ({
     projectListConditions.push({ yearApproval: approvalYear });
   }
   if (resolvedProjectPhysicalStatus) {
-    projectListConditions.push({
-      derivedProjectPhysicalStatus: resolvedProjectPhysicalStatus,
-    });
+    projectListConditions.push(buildPhysicalStatusLiteral(resolvedProjectPhysicalStatus));
   }
   if (resolvedWhetherGirlsCentric === true) {
     projectListConditions.push({ whetherGirlsCentric: "Yes" });
@@ -6846,6 +6919,31 @@ const getProjectById = async (projectId) => {
     plainResult = result ? (result.get ? result.get({ plain: true }) : result) : null;
 
     if (plainResult) {
+      // Batch fetch all unit media (gallery + Bhuvan status detection)
+      if (plainResult.unitDetails?.length) {
+        const unitIds = plainResult.unitDetails.map((u) => u.Id);
+        const unitMediaRows = await db.sequelize.query(
+          `SELECT * FROM "attachments"
+           WHERE "entityId" IN (:unitIds)
+           AND (
+             "entityType" IN ('PROJECT_UNIT_IMAGE', 'PROJECT_UNIT_VIDEO', 'PROJECT_UNIT_AUDIO')
+             OR ("entityType" = 'PROJECT_UNIT' AND "attachmentType" IN ('PHOTO1', 'PHOTO2'))
+           )`,
+          { replacements: { unitIds }, type: db.Sequelize.QueryTypes.SELECT }
+        );
+        // Index by unitId for status detection
+        const mediaByUnit = {};
+        for (const m of unitMediaRows) {
+          if (!mediaByUnit[m.entityId]) mediaByUnit[m.entityId] = [];
+          mediaByUnit[m.entityId].push(m);
+        }
+        for (const unit of plainResult.unitDetails) {
+          unit.attachments = mediaByUnit[unit.Id] || [];
+        }
+        // Gallery field: all unit media flat (frontend reads this to show photos/audio/video)
+        plainResult.unitMedia = unitMediaRows;
+      }
+
       if (plainResult.unitDetails?.length) {
         for (const unit of plainResult.unitDetails) {
           unit.sharingRatio = await resolveUnitSharingRatio(unit);
@@ -7763,6 +7861,20 @@ const resolveUnitWorkStatusKey = (unit, project = null) => {
   if (completed > 0) return "Completed";
   if (wip > 0) return "WIP";
 
+  // Nigrani legacy status and geotagging flag — authoritative status from projectUnitDetails
+  const nigraniStatus = (unit.nigraniCurrentStatus || "").toLowerCase();
+  if (nigraniStatus === "completed") return "Completed";
+  if (
+    nigraniStatus === "wip" ||
+    Number(unit.isGeotagged || 0) > 0 ||
+    (unit.lat != null && unit.lng != null)  // lat/lng = field visited, consistent with getStatusAndScale
+  ) return "WIP";
+  // Bhuvan geotagging: PHOTO1/PHOTO2 attachments confirm field work started
+  const hasBhuvanPhoto = (unit.attachments || []).some(
+    (a) => a.attachmentType === "PHOTO1" || a.attachmentType === "PHOTO2"
+  );
+  if (hasBhuvanPhoto) return "WIP";
+
   if (project && completed === 0 && wip === 0) {
     const projectCompleted =
       Number(project.unitsCompleted || 0) +
@@ -7770,13 +7882,8 @@ const resolveUnitWorkStatusKey = (unit, project = null) => {
       Number(project.completedFunctionalUnits || 0) +
       Number(project.completedNotFunctionalUnits || 0);
     const projectWip = Number(project.workInProgressUnits || 0);
-    const derived = String(
-      project.derivedProjectPhysicalStatus || project.status || ""
-    ).toLowerCase();
-    if (projectCompleted > 0 || derived.includes("complet")) return "Completed";
-    if (projectWip > 0 || derived.includes("progress") || derived === "wip") {
-      return "WIP";
-    }
+    if (projectCompleted > 0) return "Completed";
+    if (projectWip > 0) return "WIP";
   }
 
   return "NotStarted";
@@ -7793,13 +7900,10 @@ const resolveProjectWorkStatusKey = (project) => {
     Number(project?.completedNotFunctionalUnits || 0);
   const wip = Number(project?.workInProgressUnits || 0);
   const notStarted = Number(project?.unitsNotStarted || 0);
-  const derived = String(
-    project?.derivedProjectPhysicalStatus || project?.status || ""
-  ).toLowerCase();
 
-  if (completed > 0 || derived.includes("complet")) return "Completed";
-  if (wip > 0 || derived.includes("progress") || derived === "wip") return "WIP";
-  if (notStarted > 0 || derived.includes("not started")) return "NotStarted";
+  if (completed > 0) return "Completed";
+  if (wip > 0) return "WIP";
+  if (notStarted > 0) return "NotStarted";
   return null;
 };
 

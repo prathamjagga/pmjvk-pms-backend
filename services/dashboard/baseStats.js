@@ -118,7 +118,7 @@ const loadPmjvkBaseStatsData = async (filters = {}, options = {}) => {
   const projects = await db.sequelize.transaction(async (transaction) => {
     // Default work_mem is 4MB — this join+agg OOMs nationwide (35k projects / 400k units).
     await db.sequelize.query("SET LOCAL work_mem = '256MB'", { transaction });
-    await db.sequelize.query("SET LOCAL hash_mem_multiplier = 2.0", { transaction }).catch(() => {});
+    await db.sequelize.query("SET LOCAL hash_mem_multiplier = 2.0", { transaction }).catch(() => { });
 
     return db.projects.findAll({
       attributes,
@@ -627,7 +627,7 @@ const getLegacyTotalsByState = async (yearApprovalIds = null) => {
 
 /** Same totals as getLegacyTotalsByState, scoped to one state (matches the single-state raw SQL). */
 const getLegacyTotalsForState = async (stateId, yearApprovalIds = null) => {
-  const empty = { totalLegacyUnits: 0, totalLegacyDrops: 0, netLegacyActiveUnits: 0 };
+  const empty = { totalLegacyUnits: 0, totalLegacyDrops: 0, netLegacyActiveUnits: 0, liveTotalDroppedUnits: 0 };
   if (Array.isArray(yearApprovalIds) && yearApprovalIds.length === 0) return empty;
 
   const conditions = [`s."Id" = :stateId`];
@@ -637,22 +637,38 @@ const getLegacyTotalsForState = async (stateId, yearApprovalIds = null) => {
     replacements.yearApprovalIds = yearApprovalIds;
   }
 
-  const rows = await db.sequelize.query(
-    `SELECT
-       SUM(CAST(COALESCE(lp.units_number, '0') AS INTEGER)) AS "totalLegacyUnits",
-       SUM(CAST(COALESCE(lp.droped_unit, '0') AS INTEGER) + CAST(COALESCE(lp.new_drop, '0') AS INTEGER)) AS "totalLegacyDrops"
-     FROM "physical_progress_till_01052025" lp
-     JOIN states s ON TRIM(s."stateCode") = TRIM(lp."state_code")
-     WHERE ${conditions.join(" AND ")}`,
-    { replacements, type: db.Sequelize.QueryTypes.SELECT }
-  );
+  const [rows, liveDropRows] = await Promise.all([
+    db.sequelize.query(
+      `SELECT
+         SUM(CAST(COALESCE(lp.units_number, '0') AS INTEGER)) AS "totalLegacyUnits",
+         SUM(CAST(COALESCE(lp.droped_unit, '0') AS INTEGER) + CAST(COALESCE(lp.new_drop, '0') AS INTEGER)) AS "totalLegacyDrops"
+       FROM "physical_progress_till_01052025" lp
+       JOIN states s ON TRIM(s."stateCode") = TRIM(lp."state_code")
+       WHERE ${conditions.join(" AND ")}`,
+      { replacements, type: db.Sequelize.QueryTypes.SELECT }
+    ),
+    // Live drop count includes APPROVED BY SLC which the main baseStats query excludes.
+    // Used to detect new QPR drops that occurred after the May-2025 snapshot.
+    db.sequelize.query(
+      `SELECT COALESCE(SUM(pud."droppedUnit"), 0) AS "liveTotalDroppedUnits"
+       FROM "projectUnitDetails" pud
+       JOIN projects p ON p."Id" = pud."projectId"
+       JOIN "refStatuses" rs ON rs."Id" = p."refStatusId"
+         AND rs.name IN ('APPROVED', 'APPROVED BY SLC')
+       WHERE p."stateId" = :stateId
+         AND (pud."isDeleted" IS NULL OR pud."isDeleted" = '0')`,
+      { replacements: { stateId }, type: db.Sequelize.QueryTypes.SELECT }
+    ),
+  ]);
 
   const totalLegacyUnits = Number(rows[0]?.totalLegacyUnits || 0);
   const totalLegacyDrops = Number(rows[0]?.totalLegacyDrops || 0);
+  const liveTotalDroppedUnits = Number(liveDropRows[0]?.liveTotalDroppedUnits || 0);
   return {
     totalLegacyUnits,
     totalLegacyDrops,
     netLegacyActiveUnits: totalLegacyUnits - totalLegacyDrops,
+    liveTotalDroppedUnits,
   };
 };
 
@@ -679,7 +695,7 @@ const getLegacyDropsIndiaWideTotal = async () => {
   return Number(stateRows[0]?.totalDrops || 0) + Number(centralRows[0]?.totalDrops || 0);
 };
 
-const getStatusAndScale = (p, statusFilter) => {
+const getStatusAndScale = (p, statusFilter, { bhuvanProjectIds = null } = {}) => {
   const nUnits = parseFloat(p.nUnits || 0);
   const unitsCompleted = parseFloat(p.unitsCompleted || 0);
   const droppedUnits = parseFloat(p.droppedUnits || 0);
@@ -710,7 +726,7 @@ const getStatusAndScale = (p, statusFilter) => {
   const projectCompletedUnits = Math.max(
     0,
     effectiveUnits - wipUnits - notStartedUnits - tbdUnits
-);
+  );
   let matchesFilter = true;
   let statusUnits = effectiveUnits;
   // Financial figures (cost, central/state share, UC, etc.) reflect the gross sanctioned/
@@ -719,20 +735,26 @@ const getStatusAndScale = (p, statusFilter) => {
   // (statusUnits/effectiveUnits above) are net of drops.
   let scale = 1.0;
 
+  const geotaggedUnits = parseFloat(p.geotaggedUnits || 0);
+
   if (statusFilter && statusFilter !== 'All') {
     if (statusFilter === 'Completed') {
       matchesFilter = (projectCompletedUnits > 0);
       statusUnits = projectCompletedUnits;
       scale = effectiveUnits > 0 ? (projectCompletedUnits / effectiveUnits) : 0;
     } else if (statusFilter === 'WIP') {
-      matchesFilter = (physicalStatus === 'Not Complete' && wipUnits > 0);
-      statusUnits = wipUnits;
-      scale = effectiveUnits > 0 ? (wipUnits / effectiveUnits) : 0;
-    }  else if (statusFilter === 'Not Started') {
-      matchesFilter = notStartedUnits > 0;
+      // Include projects with formal WIP units OR Nigrani geotagged OR Bhuvan-geotagged (field work has started)
+      const hasBhuvan = bhuvanProjectIds != null && bhuvanProjectIds.has(p.Id);
+      matchesFilter = (physicalStatus === 'Not Complete' && (wipUnits > 0 || geotaggedUnits > 0 || hasBhuvan));
+      statusUnits = wipUnits > 0 ? wipUnits : (geotaggedUnits > 0 ? geotaggedUnits : 1);
+      scale = effectiveUnits > 0 ? (statusUnits / effectiveUnits) : 0;
+    } else if (statusFilter === 'Not Started') {
+      // Exclude projects where any unit has been geotagged (Nigrani or Bhuvan — field work has started)
+      const hasBhuvan = bhuvanProjectIds != null && bhuvanProjectIds.has(p.Id);
+      matchesFilter = (physicalStatus === 'Not Complete' && unitsCompleted === 0 && wipUnits === 0 && notStartedUnits > 0 && geotaggedUnits === 0 && !hasBhuvan);
       statusUnits = notStartedUnits;
       scale = effectiveUnits > 0 ? notStartedUnits / effectiveUnits : 0;
-    }  else if (statusFilter === 'TBD') {
+    } else if (statusFilter === 'TBD') {
       matchesFilter = (physicalStatus === 'Not Complete' && unitsCompleted === 0 && wipUnits === 0 && tbdUnits > 0);
       statusUnits = tbdUnits;
       scale = effectiveUnits > 0 ? (tbdUnits / effectiveUnits) : 0;
@@ -742,11 +764,11 @@ const getStatusAndScale = (p, statusFilter) => {
       scale = 0;
     }
   }
-// else if (statusFilter === 'Not Started') {
-//       matchesFilter = (physicalStatus === 'Not Complete' && unitsCompleted === 0 && wipUnits === 0 && notStartedUnits > 0);
-//       statusUnits = notStartedUnits;
-//       scale = effectiveUnits > 0 ? (notStartedUnits / effectiveUnits) : 0;
-//     }
+  // else if (statusFilter === 'Not Started') {
+  //       matchesFilter = (physicalStatus === 'Not Complete' && unitsCompleted === 0 && wipUnits === 0 && notStartedUnits > 0);
+  //       statusUnits = notStartedUnits;
+  //       scale = effectiveUnits > 0 ? (notStartedUnits / effectiveUnits) : 0;
+  //     }
   return { matchesFilter, statusUnits, scale };
 };
 

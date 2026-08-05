@@ -436,6 +436,130 @@ router.put("/projects/updateUc", verifyServiceKey, async (req, res) => {
   }
 });
 
+// Route: PUT /api/internal/projects/updateActiveUcStatus
+// Body: [{ projectId, hasActivePostSnaUc }, ...]
+// Bulk-updates hasActivePostSnaUc for each project in a single SQL statement.
+router.put("/projects/updateActiveUcStatus", verifyServiceKey, async (req, res) => {
+  try {
+    const items = Array.isArray(req.body) ? req.body : null;
+    if (!items || items.length === 0) {
+      return res.status(400).json({
+        status: "error",
+        statusMessage:
+          "Body must be a non-empty array of { projectId, hasActivePostSnaUc } items",
+      });
+    }
+
+    const normalized = [];
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i] || {};
+      const projectId =
+        item.projectId != null ? String(item.projectId).trim() : "";
+      const hasActivePostSnaUc = item.hasActivePostSnaUc;
+
+      if (!projectId) {
+        return res.status(400).json({
+          status: "error",
+          statusMessage: `Item at index ${i}: projectId is required`,
+        });
+      }
+      if (typeof hasActivePostSnaUc !== "boolean") {
+        return res.status(400).json({
+          status: "error",
+          statusMessage: `Item at index ${i}: hasActivePostSnaUc must be a boolean`,
+        });
+      }
+
+      normalized.push({ projectId, hasActivePostSnaUc });
+    }
+
+    const inputIds = [...new Set(normalized.map((n) => n.projectId))];
+    const projects = await db.projects.findAll({
+      where: {
+        [db.Sequelize.Op.or]: [
+          { Id: inputIds },
+          { projectUniqueId: inputIds },
+        ],
+      },
+      attributes: ["Id", "projectUniqueId"],
+    });
+
+    const idByInput = new Map();
+    for (const project of projects) {
+      idByInput.set(project.Id, project.Id);
+      if (project.projectUniqueId) {
+        idByInput.set(project.projectUniqueId, project.Id);
+      }
+    }
+
+    const missingInputs = inputIds.filter((id) => !idByInput.has(id));
+    if (missingInputs.length) {
+      return res.status(404).json({
+        status: "error",
+        statusMessage: `Project(s) not found: ${missingInputs.join(", ")}`,
+      });
+    }
+
+    // Last write wins if the same project appears more than once.
+    const statusByProjectId = new Map();
+    for (const item of normalized) {
+      statusByProjectId.set(
+        idByInput.get(item.projectId),
+        item.hasActivePostSnaUc
+      );
+    }
+
+    const resolvedEntries = [...statusByProjectId.entries()];
+    const caseFragments = [];
+    const replacements = {};
+    const resolvedIds = [];
+
+    resolvedEntries.forEach(([projectId, hasActivePostSnaUc], index) => {
+      const idKey = `id${index}`;
+      const flagKey = `flag${index}`;
+      caseFragments.push(`WHEN :${idKey} THEN :${flagKey}`);
+      replacements[idKey] = projectId;
+      replacements[flagKey] = hasActivePostSnaUc;
+      resolvedIds.push(projectId);
+    });
+
+    replacements.ids = resolvedIds;
+
+    const [, meta] = await db.sequelize.query(
+      `
+      UPDATE "projects"
+      SET
+        "hasActivePostSnaUc" = CASE "Id"
+          ${caseFragments.join("\n          ")}
+        END,
+        "updatedAt" = NOW()
+      WHERE "Id" IN (:ids)
+      `,
+      { replacements }
+    );
+
+    return res.status(200).json({
+      status: "success",
+      data: {
+        updatedCount: meta?.rowCount ?? resolvedIds.length,
+        projects: resolvedEntries.map(([projectId, hasActivePostSnaUc]) => ({
+          projectId,
+          hasActivePostSnaUc,
+        })),
+      },
+    });
+  } catch (error) {
+    console.error(
+      "Internal API /projects/updateActiveUcStatus Error:",
+      error.message
+    );
+    return res.status(500).json({
+      status: "error",
+      statusMessage: "Internal server error during active UC status update",
+    });
+  }
+});
+
 // Route: GET /api/internal/projects/all-financials
 // Fetches all projects with their financial and sharing ratio details
 router.get("/projects/all-financials", verifyServiceKey, async (req, res) => {

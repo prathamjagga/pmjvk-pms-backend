@@ -504,6 +504,7 @@ const searchProjects = async (options = {}) => {
     search = null,
     minUcPercentage = null,
     maxUcPercentage = null,
+    hideActivePostSnaUcProjects = false,
     actorId = null,
     sectorId = null,
     districtId = null,
@@ -579,6 +580,9 @@ const searchProjects = async (options = {}) => {
   if (yearApproval) {
     andConditions.push({ yearApproval });
   }
+  if (hideActivePostSnaUcProjects) {
+    andConditions.push({ hasActivePostSnaUc: false });
+  }
 
   if (andConditions.length === 0 && !applyUcFilter) {
     return [];
@@ -616,11 +620,7 @@ const searchProjects = async (options = {}) => {
       "districtId",
       "nUnits",
       [UC_SEARCH_CERT_UC_RECEIVED_LAKH, "certUcReceivedLakh"],
-      [UC_SEARCH_BILLS_CENTRAL_SHARE_RUPEES, "billsCentralShareRupees"],
-      [UC_SEARCH_PFMS_CENTRAL_SHARE_RUPEES, "pfmsCentralShareRupees"],
       [UC_SEARCH_CERT_UC_RECEIVED_STATE_LAKH, "certUcReceivedStateLakh"],
-      [UC_SEARCH_BILLS_STATE_SHARE_RUPEES, "billsStateShareRupees"],
-      [UC_SEARCH_PFMS_STATE_SHARE_RUPEES, "pfmsStateShareRupees"],
     ],
     include: [
       financialInclude,
@@ -667,23 +667,13 @@ const searchProjects = async (options = {}) => {
 
   const LAKHS_TO_RUPEES = 100000;
 
-  // UC received = certificate total + approved PMJVK bills + approved PFMS/SPARSH bills —
-  // the bill-based workflow is the primary UC-reconciliation path for post-2018 projects, so
-  // financialDetails.totalCentralUcReceived (cert-only, first-certificate-only) alone
-  // undercounts them.
-  const getUcReceivedLakh = (project) => {
-    const certLakh = Number(project.get("certUcReceivedLakh") || 0);
-    const billsLakh = Number(project.get("billsCentralShareRupees") || 0) / LAKHS_TO_RUPEES;
-    const pfmsLakh = Number(project.get("pfmsCentralShareRupees") || 0) / LAKHS_TO_RUPEES;
-    return certLakh + billsLakh + pfmsLakh;
-  };
+  // filterProject UC totals are certificate-only (msdp_uc_certificate), for both
+  // centre and state — do not include pmjvk_bills / pfmsData amounts here.
+  const getUcReceivedLakh = (project) =>
+    Number(project.get("certUcReceivedLakh") || 0);
 
-  const getStateUcReceivedLakh = (project) => {
-    const certLakh = Number(project.get("certUcReceivedStateLakh") || 0);
-    const billsLakh = Number(project.get("billsStateShareRupees") || 0) / LAKHS_TO_RUPEES;
-    const pfmsLakh = Number(project.get("pfmsStateShareRupees") || 0) / LAKHS_TO_RUPEES;
-    return certLakh + billsLakh + pfmsLakh;
-  };
+  const getStateUcReceivedLakh = (project) =>
+    Number(project.get("certUcReceivedStateLakh") || 0);
 
   const getUtilizationPercentage = (project) => {
     const centralShare = Number(project.financialDetails?.centralSupport || 0);
@@ -2009,7 +1999,8 @@ const getProjectListByRole = async (
   onlySelectIds = "false",
   fetchAllMatchingIds = "false",
   exportFlag = "false",
-  exportFormat = "excel"
+  exportFormat = "excel",
+  hideActivePostSnaUcProjects = null
 ) => {
   const isExport = String(exportFlag).toLowerCase() === "true";
   const shouldOnlySelectIds = isTruthyFlag(onlySelectIds);
@@ -2023,6 +2014,9 @@ const getProjectListByRole = async (
   const resolvedStateUcPending = parseBooleanQueryFilter(stateUcPending);
   const resolvedWhetherGirlsCentric = parseBooleanQueryFilter(whetherGirlsCentric);
   const resolvedIsPmjvk = parseBooleanQueryFilter(isPmjvk);
+  const resolvedHideActivePostSnaUcProjects = parseBooleanQueryFilter(
+    hideActivePostSnaUcProjects
+  );
   const resolvedProjectPhysicalStatus = parseProjectPhysicalStatusFilter(projectPhysicalStatus);
   const resolvedPqProjectTypeIds = [...new Set(parseIdList(pqProjectTypeId))].sort();
 
@@ -2032,7 +2026,7 @@ const getProjectListByRole = async (
     throw error;
   }
 
-  const cacheKey = `pms:project:listbyrole:v2:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${billDate || ""}:${amount || ""}:${fieldOfficerAssigned ?? ""}:${stateOfficerAssigned ?? ""}:${districtOfficerAssigned ?? ""}:${includeProjectAssignments}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${sectorId || ""}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}`;
+  const cacheKey = `pms:project:listbyrole:v2:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${billDate || ""}:${amount || ""}:${fieldOfficerAssigned ?? ""}:${stateOfficerAssigned ?? ""}:${districtOfficerAssigned ?? ""}:${includeProjectAssignments}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${sectorId || ""}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${hideActivePostSnaUcProjects ?? ""}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}`;
   let cached = null;
   if (!isExport && bypassCache !== "true") {
     cached = await redisService.get(cacheKey);
@@ -2116,6 +2110,9 @@ const getProjectListByRole = async (
   }
   if (resolvedProjectPhysicalStatus) {
     where.derivedProjectPhysicalStatus = resolvedProjectPhysicalStatus;
+  }
+  if (resolvedHideActivePostSnaUcProjects === true) {
+    where.hasActivePostSnaUc = false;
   }
   if (resolvedWhetherGirlsCentric === true) {
     where.whetherGirlsCentric = "Yes";

@@ -95,7 +95,7 @@ const delPattern = async (pattern) => {
       keysToDelete.push(key);
     }
     if (keysToDelete.length > 0) {
-      await redisClient.del(...keysToDelete);
+      await redisClient.del(keysToDelete);
     }
     return true;
   } catch (err) {

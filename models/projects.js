@@ -170,6 +170,11 @@ module.exports = (sequelize, DataTypes) => {
 
       // Booleans / flags
       hasActiveTenders: DataTypes.BOOLEAN,
+      hasActivePostSnaUc: {
+        type: DataTypes.BOOLEAN,
+        allowNull: false,
+        defaultValue: false,
+      },
       isPmjvk: {
         type: DataTypes.INTEGER,
         allowNull: false,

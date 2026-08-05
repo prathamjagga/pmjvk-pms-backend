@@ -504,6 +504,7 @@ const searchProjects = async (options = {}) => {
     search = null,
     minUcPercentage = null,
     maxUcPercentage = null,
+    hideActivePostSnaUcProjects = false,
     actorId = null,
     sectorId = null,
     districtId = null,
@@ -578,6 +579,9 @@ const searchProjects = async (options = {}) => {
   }
   if (yearApproval) {
     andConditions.push({ yearApproval });
+  }
+  if (hideActivePostSnaUcProjects) {
+    andConditions.push({ hasActivePostSnaUc: false });
   }
 
   if (andConditions.length === 0 && !applyUcFilter) {
@@ -2009,7 +2013,8 @@ const getProjectListByRole = async (
   onlySelectIds = "false",
   fetchAllMatchingIds = "false",
   exportFlag = "false",
-  exportFormat = "excel"
+  exportFormat = "excel",
+  hideActivePostSnaUcProjects = null
 ) => {
   const isExport = String(exportFlag).toLowerCase() === "true";
   const shouldOnlySelectIds = isTruthyFlag(onlySelectIds);
@@ -2023,6 +2028,9 @@ const getProjectListByRole = async (
   const resolvedStateUcPending = parseBooleanQueryFilter(stateUcPending);
   const resolvedWhetherGirlsCentric = parseBooleanQueryFilter(whetherGirlsCentric);
   const resolvedIsPmjvk = parseBooleanQueryFilter(isPmjvk);
+  const resolvedHideActivePostSnaUcProjects = parseBooleanQueryFilter(
+    hideActivePostSnaUcProjects
+  );
   const resolvedProjectPhysicalStatus = parseProjectPhysicalStatusFilter(projectPhysicalStatus);
   const resolvedPqProjectTypeIds = [...new Set(parseIdList(pqProjectTypeId))].sort();
 
@@ -2032,7 +2040,7 @@ const getProjectListByRole = async (
     throw error;
   }
 
-  const cacheKey = `pms:project:listbyrole:v2:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${billDate || ""}:${amount || ""}:${fieldOfficerAssigned ?? ""}:${stateOfficerAssigned ?? ""}:${districtOfficerAssigned ?? ""}:${includeProjectAssignments}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${sectorId || ""}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}`;
+  const cacheKey = `pms:project:listbyrole:v2:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${billDate || ""}:${amount || ""}:${fieldOfficerAssigned ?? ""}:${stateOfficerAssigned ?? ""}:${districtOfficerAssigned ?? ""}:${includeProjectAssignments}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${sectorId || ""}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${hideActivePostSnaUcProjects ?? ""}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}`;
   let cached = null;
   if (!isExport && bypassCache !== "true") {
     cached = await redisService.get(cacheKey);
@@ -2116,6 +2124,9 @@ const getProjectListByRole = async (
   }
   if (resolvedProjectPhysicalStatus) {
     where.derivedProjectPhysicalStatus = resolvedProjectPhysicalStatus;
+  }
+  if (resolvedHideActivePostSnaUcProjects === true) {
+    where.hasActivePostSnaUc = false;
   }
   if (resolvedWhetherGirlsCentric === true) {
     where.whetherGirlsCentric = "Yes";

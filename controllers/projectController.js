@@ -117,6 +117,7 @@ const getProjectListByRole = async (req, res) => {
       pqProjectTypeId,
       approvalYear,
       projectPhysicalStatus,
+      hideActivePostSnaUcProjects,
       sortKey,
       sortOrder,
       export: exportFlag,
@@ -160,7 +161,8 @@ const getProjectListByRole = async (req, res) => {
       onlySelectIds,
       fetchAllMatchingIds,
       exportFlag,
-      exportFormat
+      exportFormat,
+      hideActivePostSnaUcProjects
     );
     if (result?.isExport) {
       return sendExportResponse(res, result);
@@ -1089,6 +1091,7 @@ const searchProjects = async (req, res) => {
       yearApproval,
       minUcPercentage,
       maxUcPercentage,
+      hideActivePostSnaUcProjects,
       page = 1,
       size = 100,
     } = req.query;
@@ -1096,6 +1099,10 @@ const searchProjects = async (req, res) => {
     const trimmedSearch = search?.trim() || null;
     const hasUcFilter =
       minUcPercentage != null && String(minUcPercentage).trim() !== "";
+    const shouldHideActivePostSnaUcProjects =
+      hideActivePostSnaUcProjects === true ||
+      hideActivePostSnaUcProjects === "true" ||
+      hideActivePostSnaUcProjects === "1";
 
     if (!trimmedSearch && !hasUcFilter) {
       return resReqError(
@@ -1113,6 +1120,7 @@ const searchProjects = async (req, res) => {
       yearApproval,
       minUcPercentage,
       maxUcPercentage,
+      hideActivePostSnaUcProjects: shouldHideActivePostSnaUcProjects,
       page,
       size,
       actorId: req.user?.userId || null,

@@ -2775,7 +2775,7 @@ const fetchPmjvkUnitsPage = async ({
         required: false,
         where: {
           entityType: {
-            [db.Sequelize.Op.in]: ["PROJECT_UNIT", "PROJECT_UNIT_IMAGE"],
+            [db.Sequelize.Op.in]: ["PROJECT_UNIT_IMAGE"],
           },
         },
       },

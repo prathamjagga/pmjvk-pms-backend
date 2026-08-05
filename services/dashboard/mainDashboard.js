@@ -599,10 +599,13 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
     tbd += tbdUnits;
   }
 
-  const completed = filters.status === 'Completed'
-    ? totalUnits
-    : Math.max(0, totalUnits - wip - notStarted - tbd);
-
+  // const completed = filters.status === 'Completed'
+  //   ? totalUnits
+  //   : Math.max(0, totalUnits - wip - notStarted - tbd);
+  let completed = Math.max(
+    0,
+    totalProjects - wip - notStarted - tbd
+);
   // Reconcile the state-level "Units Approved" / Unit Status tiles against the
   // authoritative pre-migration snapshot (physical_progress_till_01052025) when the
   // view is scoped cleanly enough for that table to answer it (single state, no

@@ -693,21 +693,24 @@ const getStatusAndScale = (p, statusFilter) => {
   const effectiveUnits = nUnits - droppedUnits;
 
   // Calculate the incomplete components exactly matching the legacy dashboard loops
-  let wipUnitsMatched = 0;
-  if (physicalStatus === 'Not Complete' && wipUnits > 0) {
-    wipUnitsMatched = wipUnits;
-  }
-  let notStartedUnitsMatched = 0;
-  if (physicalStatus === 'Not Complete' && wipUnits === 0 && unitsCompleted === 0 && tbdUnits === 0 && notStartedUnits > 0) {
-    notStartedUnitsMatched = notStartedUnits;
-  }
-  let tbdUnitsMatched = 0;
-  if (physicalStatus === 'Not Complete' && wipUnits === 0 && unitsCompleted === 0 && tbdUnits > 0) {
-    tbdUnitsMatched = tbdUnits;
-  }
+  // let wipUnitsMatched = 0;
+  // if (physicalStatus === 'Not Complete' && wipUnits > 0) {
+  //   wipUnitsMatched = wipUnits;
+  // }
+  // let notStartedUnitsMatched = 0;
+  // if (physicalStatus === 'Not Complete' && wipUnits === 0 && unitsCompleted === 0 && tbdUnits === 0 && notStartedUnits > 0) {
+  //   notStartedUnitsMatched = notStartedUnits;
+  // }
+  // let tbdUnitsMatched = 0;
+  // if (physicalStatus === 'Not Complete' && wipUnits === 0 && unitsCompleted === 0 && tbdUnits > 0) {
+  //   tbdUnitsMatched = tbdUnits;
+  // }
 
-  const projectCompletedUnits = Math.max(0, effectiveUnits - wipUnitsMatched - notStartedUnitsMatched - tbdUnitsMatched);
-
+  // const projectCompletedUnits = Math.max(0, effectiveUnits - wipUnitsMatched - notStartedUnitsMatched - tbdUnitsMatched);
+  const projectCompletedUnits = Math.max(
+    0,
+    effectiveUnits - wipUnits - notStartedUnits - tbdUnits
+);
   let matchesFilter = true;
   let statusUnits = effectiveUnits;
   // Financial figures (cost, central/state share, UC, etc.) reflect the gross sanctioned/
@@ -725,11 +728,11 @@ const getStatusAndScale = (p, statusFilter) => {
       matchesFilter = (physicalStatus === 'Not Complete' && wipUnits > 0);
       statusUnits = wipUnits;
       scale = effectiveUnits > 0 ? (wipUnits / effectiveUnits) : 0;
-    } else if (statusFilter === 'Not Started') {
-      matchesFilter = (physicalStatus === 'Not Complete' && unitsCompleted === 0 && wipUnits === 0 && notStartedUnits > 0);
+    }  else if (statusFilter === 'Not Started') {
+      matchesFilter = notStartedUnits > 0;
       statusUnits = notStartedUnits;
-      scale = effectiveUnits > 0 ? (notStartedUnits / effectiveUnits) : 0;
-    } else if (statusFilter === 'TBD') {
+      scale = effectiveUnits > 0 ? notStartedUnits / effectiveUnits : 0;
+    }  else if (statusFilter === 'TBD') {
       matchesFilter = (physicalStatus === 'Not Complete' && unitsCompleted === 0 && wipUnits === 0 && tbdUnits > 0);
       statusUnits = tbdUnits;
       scale = effectiveUnits > 0 ? (tbdUnits / effectiveUnits) : 0;
@@ -739,7 +742,11 @@ const getStatusAndScale = (p, statusFilter) => {
       scale = 0;
     }
   }
-
+// else if (statusFilter === 'Not Started') {
+//       matchesFilter = (physicalStatus === 'Not Complete' && unitsCompleted === 0 && wipUnits === 0 && notStartedUnits > 0);
+//       statusUnits = notStartedUnits;
+//       scale = effectiveUnits > 0 ? (notStartedUnits / effectiveUnits) : 0;
+//     }
   return { matchesFilter, statusUnits, scale };
 };
 

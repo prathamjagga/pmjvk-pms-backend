@@ -3,6 +3,9 @@ const redisService = require("../utils/redisService");
 
 const getAllSectors = async () => {
   const result = await db.sectors.findAll({
+    where:{
+    status:"1"
+    },
     order: [["name", "ASC"]],
   });
   return result;

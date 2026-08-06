@@ -384,14 +384,14 @@ const webLogin = async (req, res) => {
 
 const generateCaptcha = async (req, res) => {
   try {
-    // Case XII: CAPTCHA size increased to 6 alphanumeric characters
     const captcha = svgCaptcha.create({
       size: 6,
-      noise: 2,
-      color: true,
+      noise: 1,
+      color: false,
+      background: "#f9fafb",
       width: 180,
       height: 60,
-      fontSize: 48,
+      fontSize: 52,
       charPreset: CAPTCHA_CHARSET,
       ignoreChars: "01liLIoO",
     });
@@ -402,14 +402,20 @@ const generateCaptcha = async (req, res) => {
       captchaExpiryTime: new Date(getCurrentISTTime().getTime() + 60 * 1000),
     });
 
-    const blurredSvg = captcha.data
-      .replace("<svg", "<svg")
-      .replace(">", "><defs><filter id=\"captchaBlur\"><feGaussianBlur stdDeviation=\"1.1\" /></filter></defs>")
-      .replace(/<text /g, "<text filter=\"url(#captchaBlur)\" ");
+    // Post-process SVG: svg-captcha renders each character as a <path fill="#color">
+    // element (not <text>). Replace fill on character paths with solid black.
+    // Noise lines use fill="none" + stroke so they are unaffected.
+    const processedSvg = captcha.data
+      // Inject a mild blur filter for OCR resistance
+      .replace(/(<svg[^>]*>)/, '$1<defs><filter id="cf"><feGaussianBlur stdDeviation="0.6"/></filter></defs>')
+      // Force all character path fills to black (leaves fill="none" noise lines intact)
+      .replace(/(<path\s[^>]*?)fill="#[^"]*"/g, '$1fill="#111111"')
+      // Apply blur to character paths (those with fill, not the noise stroke-only paths)
+      .replace(/(<path\s[^>]*?fill="#111111"[^>]*?)(?!\bfilter)/g, '$1 filter="url(#cf)"');
 
     return resFound(res, {
       captchaId: captchaEntry.Id,
-      captchaImage: blurredSvg,
+      captchaImage: processedSvg,
     });
   } catch (error) {
     console.error(error);
@@ -521,10 +527,90 @@ const logout = async (req, res) => {
       if (ttl > 0) {
         await redisService.set(`blacklist:${tokenHash}`, 1, ttl);
       }
-      // Also remove the activity key so inactivity check fails immediately
       await redisService.del(`session:activity:${tokenHash}`);
     }
     return resFound(res, { message: "Logged out successfully" });
+  } catch (error) {
+    console.error(error);
+    return resServerError(res, error);
+  }
+};
+
+const forgotPassword = async (req, res) => {
+  try {
+    const { identifier } = req.body;
+    if (!identifier) return resReqError(res, "Username or mobile number is required");
+
+    const trimmed = String(identifier).trim();
+
+    let user = null;
+    if (/^\d{10,15}$/.test(trimmed)) {
+      user = await findUserByDecryptedField("phoneNumber", trimmed);
+    }
+    if (!user) {
+      user = await findUserByDecryptedField("username", trimmed);
+    }
+
+    if (!user) return resReqError(res, "No account found with this information");
+    if (!user.isActive) return resReqError(res, "Account is inactive");
+
+    const rawPhone = String(user.phoneNumber || "");
+    let decryptedPhone = rawPhone;
+    if (rawPhone.startsWith("eyJ")) {
+      try {
+        decryptedPhone = await decryptStringWithPrivateKey(rawPhone, process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY);
+      } catch (e) {
+        return resServerError(res, e);
+      }
+    }
+
+    if (!decryptedPhone) return resReqError(res, "No phone number registered for this account");
+
+    const generatedOtp = generateSecureOtp(decryptedPhone);
+
+    await db.otps.create({
+      phoneNumber: decryptedPhone,
+      otp: generatedOtp,
+      expiresAt: new Date(Date.now() + 10 * 60 * 1000),
+    });
+
+    return resFound(res, {
+      message: "OTP sent to your registered mobile number",
+      phoneNumber: decryptedPhone,
+    });
+  } catch (error) {
+    console.error(error);
+    return resServerError(res, error);
+  }
+};
+
+const resetPassword = async (req, res) => {
+  try {
+    const { phoneNumber, otp, newPassword } = req.body;
+    if (!phoneNumber || !otp || !newPassword) {
+      return resReqError(res, "Phone number, OTP, and new password are required");
+    }
+    if (newPassword.length < 8) return resReqError(res, "Password must be at least 8 characters");
+
+    const otpRecord = await db.otps.findOne({
+      where: { phoneNumber, otp, isUsed: false },
+      order: [["createdAt", "DESC"]],
+    });
+
+    if (!otpRecord) return resReqError(res, "Invalid OTP");
+    if (otpRecord.expiresAt < new Date()) return resReqError(res, "OTP has expired. Please request a new one.");
+
+    const user = await findUserByDecryptedField("phoneNumber", phoneNumber);
+    if (!user) return resReqError(res, "User not found");
+    if (!user.isActive) return resReqError(res, "Account is inactive");
+
+    const newHash = await bcrypt.hash(newPassword, 10);
+    await user.update({ passwordHash: newHash });
+
+    otpRecord.isUsed = true;
+    await otpRecord.save();
+
+    return resFound(res, { message: "Password reset successfully. You can now sign in with your new password." });
   } catch (error) {
     console.error(error);
     return resServerError(res, error);
@@ -539,4 +625,6 @@ module.exports = {
   generateMagicLink,
   magicLogin,
   logout,
+  forgotPassword,
+  resetPassword,
 };

@@ -77,7 +77,6 @@ const changeUserActiveStatusSchema = z.object({
   isActive: z.boolean(),
 });
 
-// Case XVIII: change password requires current + new password
 const changePasswordSchema = z.object({
   currentPassword: z.string().min(1, "Current password is required"),
   newPassword: strongPassword,

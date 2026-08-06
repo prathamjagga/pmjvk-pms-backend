@@ -9,6 +9,8 @@ routes.post("/login", otpRequestIpLimiter, loginController.login);
 routes.post("/webLogin", webLoginLimiter, loginController.webLogin);
 routes.post("/verifyOtp", loginController.verifyOtp);
 routes.post("/generateCaptcha", loginController.generateCaptcha);
+routes.post("/forgotPassword", loginController.forgotPassword);
+routes.post("/resetPassword", loginController.resetPassword);
 routes.post(
   "/generateMagicLink",
   authMiddleware,

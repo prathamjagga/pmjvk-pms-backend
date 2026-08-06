@@ -60,10 +60,6 @@ const createUser = async (req, res) => {
     } catch (notificationError) {
       console.error("Failed to create user creation notifications:", notificationError);
     }
-    // const encryptedData = await encryptObject(
-    //   user,
-    //   process.env.LOGIN_CREDENTIALS_ENCRYPTION_PUBLIC_KEY
-    // );
     return resDocCreated(res, user);
   } catch (error) {
     console.error(error);
@@ -101,10 +97,6 @@ const updateUser = async (req, res) => {
     } catch (notificationError) {
       console.error("Failed to create user update notifications:", notificationError);
     }
-    // const encryptedData = await encryptObject(
-    //   user,
-    //   process.env.LOGIN_CREDENTIALS_ENCRYPTION_PUBLIC_KEY
-    // );
     return resDocUpdated(res, user);
   } catch (error) {
     console.error(error);
@@ -155,10 +147,6 @@ const getUserById = async (req, res) => {
   try {
     const { id } = req.params;
     const user = await userService.getUserById(id);
-    // const encryptedUser = await encryptObject(
-    //   user,
-    //   process.env.LOGIN_CREDENTIALS_ENCRYPTION_PUBLIC_KEY
-    // );
     return resFound(res, user);
   } catch (error) {
     console.error(error);
@@ -174,10 +162,6 @@ const getCountsByRole = async (req, res) => {
     const { isActive, officer } = req.query;
     const actorId = req?.user?.userId || req?.user?.id || null;
     const data = await userService.getCountsByRole(actorId, { isActive, officer });
-    // const encryptedData = await encryptObject(
-    //   data,
-    //   process.env.LOGIN_CREDENTIALS_ENCRYPTION_PUBLIC_KEY
-    // );
     return resFound(res, data);
   } catch (error) {
     console.error(error);
@@ -202,10 +186,6 @@ const getAllUsers = async (req, res) => {
       actorId,
     });
 
-    // const encryptedData = await encryptObject(
-    //   result.data,
-    //   process.env.LOGIN_CREDENTIALS_ENCRYPTION_PUBLIC_KEY
-    // );
     return resFound(res, {
       ...result,
       data: result.data,
@@ -216,7 +196,6 @@ const getAllUsers = async (req, res) => {
   }
 };
 
-// Case XVIII: allow authenticated users to change their own password.
 const changePassword = async (req, res) => {
   try {
     const userId = req?.user?.userId;
@@ -238,23 +217,24 @@ const changePassword = async (req, res) => {
     const user = await db.users.findByPk(userId);
     if (!user) return resReqError(res, "User not found");
 
-    // Verify current password
+    if (!user.passwordHash) {
+      return resReqError(res, "No password set for this account. Please use Forgot Password.");
+    }
+
     let currentValid = false;
-    if (user.passwordHash) {
-      if (user.passwordHash.startsWith("$2")) {
-        currentValid = await bcrypt.compare(currentPassword, user.passwordHash);
-      } else {
-        currentValid = user.passwordHash === currentPassword;
-      }
+    if (user.passwordHash.startsWith("$2")) {
+      currentValid = await bcrypt.compare(currentPassword, user.passwordHash);
+    } else {
+      currentValid = user.passwordHash === currentPassword;
     }
     if (!currentValid) return resReqError(res, "Current password is incorrect");
 
-    // Prevent reuse of the same password
-    const isSamePassword = await bcrypt.compare(newPassword, user.passwordHash);
+    const isSamePassword = user.passwordHash.startsWith("$2")
+      ? await bcrypt.compare(newPassword, user.passwordHash)
+      : user.passwordHash === newPassword;
     if (isSamePassword) return resReqError(res, "New password must be different from the current password");
 
-    const saltRounds = 10;
-    const newHash = await bcrypt.hash(newPassword, saltRounds);
+    const newHash = await bcrypt.hash(newPassword, 10);
     await user.update({ passwordHash: newHash });
 
     return resFound(res, { message: "Password changed successfully" });

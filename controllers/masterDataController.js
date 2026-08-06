@@ -94,6 +94,15 @@ const getAllStates = async (req, res) => {
   }
 };
 
+const getAllValidStates = async (req, res) => {
+  try {
+    const result = await masterDataService.getAllValidStates();
+    return resFound(res, result);
+  } catch (error) {
+    return resServerError(res, error);
+  }
+};
+
 const getStatePmjvkDetails = async (req, res) => {
   try {
     const { id } = req.params;
@@ -207,6 +216,7 @@ module.exports = {
   getAllTenderStatuses,
   getAllAreaTypes,
   getAllStates,
+  getAllValidStates,
   getStatePmjvkDetails,
   updateStatePmjvkDetails,
   getAllDistricts,

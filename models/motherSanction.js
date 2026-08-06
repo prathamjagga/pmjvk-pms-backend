@@ -21,6 +21,10 @@ module.exports = (sequelize, DataTypes) => {
         foreignKey: "updatedBy",
         as: "updater",
       });
+      motherSanction.belongsTo(models.refStatuses, {
+        foreignKey: "status",
+        as: "statusDetails",
+      });
     }
   }
 
@@ -58,6 +62,10 @@ module.exports = (sequelize, DataTypes) => {
       },
       remarks: {
         type: DataTypes.TEXT,
+        allowNull: true,
+      },
+      status: {
+        type: DataTypes.STRING(15),
         allowNull: true,
       },
       createdBy: {

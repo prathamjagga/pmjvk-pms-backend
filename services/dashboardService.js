@@ -64,7 +64,7 @@ const getCacheKey = (prefix, params = {}) => {
   return `pms:dashboard:${prefix}:${sortedParams}`;
 };
 
-const withCaching = (fn, name, ttl = 1800) => {
+const withCaching = (fn, name, ttl = 86400) => {
   return async (...args) => {
     const params = args[0] || {};
     const cacheKey = getCacheKey(name, params);

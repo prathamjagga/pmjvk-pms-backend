@@ -4,7 +4,7 @@ const { EXCLUDED_VALID_STATE_NAMES } = require("../utils/stateConstants");
 
 const getAllSectors = async (includeAll = false) => {
   const options = {
-    order: [["name", "ASC"]],
+    order: [["order", "ASC"]],
   };
   if (!includeAll) {
     options.where = { status: "1" };

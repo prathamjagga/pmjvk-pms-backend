@@ -30,6 +30,10 @@ module.exports = (sequelize, DataTypes) => {
         type: DataTypes.STRING(300),
         allowNull: false,
       },
+      order: {
+        type: DataTypes.INTEGER,
+        field: "order",
+      },
       sectorCode: DataTypes.TEXT,
       status: DataTypes.TEXT,
       isDeleted: DataTypes.BOOLEAN,

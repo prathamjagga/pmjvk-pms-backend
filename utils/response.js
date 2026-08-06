@@ -3,35 +3,35 @@ let resNotFound = (res, errMsg) => {
     .status(203)
     .send({ statusCode: "203", statusMessage: "Not Found!!", error: errMsg });
 };
+// Case IX: never expose raw error objects, stack traces, or Sequelize internals to clients.
 let resServerError = (res, error) => {
   console.error(error);
 
   if (error?.errors) {
-    if (error.errors[0].validatorKey === "not_unique") {
-      let errMsg = String(error.errors[0].message);
-      return res.status(203).send({
-        statusCode: "203",
-        statusMessage: errMsg.replace("_u1", ""),
+    if (error.errors[0]?.validatorKey === "not_unique") {
+      const errMsg = String(error.errors[0].message).replace("_u1", "");
+      return res.status(409).send({
+        statusCode: "409",
+        statusMessage: errMsg,
         error: [],
       });
-    } else {
-      return res.status(500).send({
-        statusCode: "500",
-        statusMessage: "Server Error!!",
-        error: error,
-      });
     }
-  } else if (error?.parent?.code === "ER_DATA_TOO_LONG") {
-    return res
-      .status(203)
-      .send({ statusCode: "203", statusMessage: "Data too long.", error: [] });
-  } else {
-    return res.status(500).send({
-      statusCode: "500",
-      statusMessage: "Server Error!!",
-      error: error,
+  }
+
+  if (error?.parent?.code === "ER_DATA_TOO_LONG") {
+    return res.status(400).send({
+      statusCode: "400",
+      statusMessage: "Data too long.",
+      error: [],
     });
   }
+
+  // Generic 500 — no internal detail leaked to client
+  return res.status(500).send({
+    statusCode: "500",
+    statusMessage: "An internal server error occurred. Please try again later.",
+    error: [],
+  });
 };
 let resDocCreated = (res, doc) => {
   return res.status(200).send({

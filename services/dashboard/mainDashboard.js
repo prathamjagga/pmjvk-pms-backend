@@ -404,15 +404,23 @@ const getProjectTypeStateSummary = async () => {
 };
 
 const getHomepageData = async () => {
+  const notDeletedWhere = {
+    [Sequelize.Op.and]: [
+      Sequelize.literal(`COALESCE("projects"."isDeleted", 0) = 0`),
+    ],
+  };
+  const approvedInclude = getApprovedRefStatusInclude();
+
   const [
     totalProjectsSanctioned,
     totalDistrictsCovered,
-    statesCoveredRow,
-    totalCentralRelease,
-    totalStateRelease,
+    totalStatesCovered,
+    releaseSums,
   ] = await Promise.all([
     db.projects.count({
+      where: notDeletedWhere,
       include: [
+        approvedInclude,
         {
           model: db.projectFinancialDetails,
           as: "financialDetails",
@@ -429,41 +437,57 @@ const getHomepageData = async () => {
       col: "Id",
     }),
     db.projects.count({
+      where: notDeletedWhere,
+      include: [approvedInclude],
       distinct: true,
       col: "districtId",
+    }),
+    db.projects.count({
+      where: notDeletedWhere,
+      include: [approvedInclude],
+      distinct: true,
+      col: "stateId",
     }),
     db.projects.findOne({
       attributes: [
         [
           Sequelize.fn(
-            "COUNT",
-            Sequelize.fn("DISTINCT", Sequelize.col("district.stateId"))
+            "SUM",
+            Sequelize.col("financialDetails.total_central_release")
           ),
-          "totalStatesCovered",
+          "totalCentralRelease",
+        ],
+        [
+          Sequelize.fn(
+            "SUM",
+            Sequelize.col("financialDetails.total_state_release")
+          ),
+          "totalStateRelease",
         ],
       ],
+      where: notDeletedWhere,
       include: [
+        approvedInclude,
         {
-          model: db.districts,
-          as: "district",
+          model: db.projectFinancialDetails,
+          as: "financialDetails",
           attributes: [],
           required: true,
         },
       ],
       raw: true,
     }),
-    db.projectFinancialDetails.sum("total_central_release"),
-    db.projectFinancialDetails.sum("total_state_release"),
   ]);
+
+  const totalCentralRelease = parseFloat(releaseSums?.totalCentralRelease) || 0;
+  const totalStateRelease = parseFloat(releaseSums?.totalStateRelease) || 0;
 
   return {
     totalProjectsSanctioned: totalProjectsSanctioned || 0,
     totalBeneficiaries: null,
     totalDistrictsCovered: totalDistrictsCovered || 0,
-    totalStatesCovered:
-      parseInt(statesCoveredRow?.totalStatesCovered, 10) || 0,
-    totalFundsReleased:
-      (totalCentralRelease ?? 0) + (totalStateRelease ?? 0),
+    totalStatesCovered: totalStatesCovered || 0,
+    totalFundsReleased: totalCentralRelease + totalStateRelease,
   };
 };
 

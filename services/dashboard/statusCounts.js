@@ -2512,21 +2512,21 @@ const buildUnitStatusWhere = (statusFilter) => {
       `)`
     );
   }
-  // if (statusFilter === "Not Started") {
-  //   // Exclude units where any geotagging signal confirms field work has started
-  //   return db.sequelize.literal(
-  //     `${notDropped} AND ${completedExpr} = 0 AND ${wipExpr} = 0` +
-  //     ` AND COALESCE("projectUnitDetails"."nigraniCurrentStatus",'') NOT IN ('wip','completed')` +
-  //     ` AND COALESCE("projectUnitDetails"."isGeotagged", 0) = 0` +
-  //     ` AND ("projectUnitDetails"."lat" IS NULL OR "projectUnitDetails"."lng" IS NULL)` +
-  //     ` AND NOT ${BHUVAN_ATTACH_EXISTS_SQL}`
-  //   );
-  // }
-
   if (statusFilter === "Not Started") {
-  return db.sequelize.literal(
-    `${notDropped} AND ${completedExpr} = 0 AND COALESCE("projectUnitDetails"."noOfUnitsNotStarted", 0) > 0`
-  );
+    // Exclude units where any geotagging signal confirms field work has started
+    return db.sequelize.literal(
+      `${notDropped} AND ${completedExpr} = 0 AND ${wipExpr} = 0` +
+      ` AND COALESCE("projectUnitDetails"."nigraniCurrentStatus",'') NOT IN ('wip','completed')` +
+      ` AND COALESCE("projectUnitDetails"."isGeotagged", 0) = 0` +
+      ` AND ("projectUnitDetails"."lat" IS NULL OR "projectUnitDetails"."lng" IS NULL)` +
+      ` AND NOT ${BHUVAN_ATTACH_EXISTS_SQL}`
+    );
+  }
+
+  // if (statusFilter === "Not Started") {
+  // return db.sequelize.literal(
+  //   `${notDropped} AND ${completedExpr} = 0 AND COALESCE("projectUnitDetails"."noOfUnitsNotStarted", 0) > 0`
+  // );
 }
   // Overdue has no unit-level mapping in this dashboard
   if (statusFilter === "Overdue") {

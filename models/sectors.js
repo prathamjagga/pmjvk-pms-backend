@@ -32,7 +32,7 @@ module.exports = (sequelize, DataTypes) => {
       },
       order: {
         type: DataTypes.INTEGER,
-        field: "display_order",
+        field: "order",
       },
       sectorCode: DataTypes.TEXT,
       status: DataTypes.TEXT,

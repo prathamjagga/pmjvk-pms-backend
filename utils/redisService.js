@@ -104,11 +104,27 @@ const delPattern = async (pattern) => {
   }
 };
 
+// Atomically increment a counter; set expiry only on first increment
+const incrWithExpiry = async (key, ttlSeconds) => {
+  if (!isRedisConnected || !redisClient) return null;
+  try {
+    const count = await redisClient.incr(key);
+    if (count === 1) {
+      await redisClient.expire(key, ttlSeconds);
+    }
+    return count;
+  } catch (err) {
+    console.error(`Redis INCR error for key ${key}:`, err.message);
+    return null;
+  }
+};
+
 module.exports = {
   initRedis,
   get,
   set,
   del,
   delPattern,
+  incrWithExpiry,
   isConnected: () => isRedisConnected,
 };

@@ -526,6 +526,9 @@ const SENSITIVE_USER_FIELDS = [
 const decryptUserFieldsForResponse = async (userRecord) => {
   const userData = userRecord?.toJSON ? userRecord.toJSON() : { ...userRecord };
 
+  // Case III: never expose the password hash in any API response
+  delete userData.passwordHash;
+
   for (const field of SENSITIVE_USER_FIELDS) {
     const encryptedValue = userData[field];
     if (!encryptedValue) {

@@ -2,9 +2,11 @@ const loginController = require("../controllers/loginController");
 const routes = require("express").Router();
 const authMiddleware = require("../middlewares/authMiddleware");
 const checkPermission = require("../middlewares/permissionMiddleware");
+const { webLoginLimiter, otpRequestIpLimiter } = require("../middlewares/rateLimiter");
 
-routes.post("/login", loginController.login);
-routes.post("/webLogin", loginController.webLogin);
+// Case II: IP-based rate limiting applied to all unauthenticated login/OTP endpoints
+routes.post("/login", otpRequestIpLimiter, loginController.login);
+routes.post("/webLogin", webLoginLimiter, loginController.webLogin);
 routes.post("/verifyOtp", loginController.verifyOtp);
 routes.post("/generateCaptcha", loginController.generateCaptcha);
 routes.post(
@@ -14,5 +16,8 @@ routes.post(
   loginController.generateMagicLink
 );
 routes.get("/magicLogin", loginController.magicLogin);
+
+// Case VII: logout invalidates the token via Redis blacklist
+routes.post("/logout", authMiddleware, loginController.logout);
 
 module.exports = routes;

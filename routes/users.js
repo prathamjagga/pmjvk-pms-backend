@@ -35,6 +35,9 @@ routes.use(authMiddleware);
 
 routes.post("/updateProfile", getProfileUpload(), userController.updateProfile);
 
+// Case XVIII: any authenticated user can change their own password (no special permission needed)
+routes.put("/changePassword", userController.changePassword);
+
 routes.post(
   "/changeActiveStatus",
   checkPermission("user-management", "activate_deactivate_user"),

@@ -2,6 +2,9 @@ let path = require("path");
 let db = require("./models");
 let routes = require("./routes");
 const express = require("express");
+const cors = require("cors");
+const helmet = require("helmet");
+const morgan = require("morgan");
 const { initRedis } = require("./utils/redisService");
 const { startDbCacheListener } = require("./utils/dbCacheListener");
 
@@ -19,24 +22,100 @@ const dbCacheListenerReady = redisReady
   });
 
 const app = express();
-const cors = require("cors");
 const { devAdminOnly, isDevAdminEnabled } = require("./middlewares/devAdminOnly");
-app.use(cors());
+const { sanitizeBody } = require("./middlewares/sanitize");
+
+// Case XIV: remove the default Express X-Powered-By header
+app.disable("x-powered-by");
+
+// Case XIII: security headers via Helmet
+// ContentSecurityPolicy is kept minimal here since this is primarily a REST API;
+// tune it further if the app serves HTML pages with inline scripts.
+app.use(
+  helmet({
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        scriptSrc: ["'self'"],
+        styleSrc: ["'self'", "'unsafe-inline'"],
+        imgSrc: ["'self'", "data:"],
+        connectSrc: ["'self'"],
+        fontSrc: ["'self'"],
+        objectSrc: ["'none'"],
+        frameSrc: ["'none'"],
+        upgradeInsecureRequests: [],
+      },
+    },
+    // Case IV: enforce HTTPS via HSTS (2-year max-age)
+    hsts: {
+      maxAge: 63072000,
+      includeSubDomains: true,
+      preload: true,
+    },
+    referrerPolicy: { policy: "strict-origin-when-cross-origin" },
+    permittedCrossDomainPolicies: false,
+    xContentTypeOptions: true,
+    xFrameOptions: { action: "deny" },
+  })
+);
+
+// Add Permissions-Policy header manually (not yet in Helmet v7 by default)
+app.use((req, res, next) => {
+  res.setHeader("Permissions-Policy", "geolocation=(), camera=(), microphone=(), payment=()");
+  next();
+});
+
+// Case XIX: request logging (access log)
+app.use(morgan("combined"));
+
+// Case XV: restrict CORS to explicitly allowed origins.
+// Set CORS_ALLOWED_ORIGINS=https://yourdomain.com,https://admin.yourdomain.com in .env
+const ALLOWED_ORIGINS = process.env.CORS_ALLOWED_ORIGINS
+  ? process.env.CORS_ALLOWED_ORIGINS.split(",").map((o) => o.trim()).filter(Boolean)
+  : null;
+
+if (!ALLOWED_ORIGINS) {
+  console.warn(
+    "[SECURITY] CORS_ALLOWED_ORIGINS not set — all origins allowed. " +
+    "Set this env var to restrict CORS in production."
+  );
+}
+
+app.use(
+  cors({
+    origin: ALLOWED_ORIGINS
+      ? (origin, cb) => {
+          // Allow server-to-server calls (no Origin header) and listed origins
+          if (!origin || ALLOWED_ORIGINS.includes(origin)) {
+            cb(null, true);
+          } else {
+            cb(new Error("Not allowed by CORS"));
+          }
+        }
+      : true,
+    credentials: true,
+    methods: ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization", "X-Service-Key"],
+  })
+);
+
 app.set("view engine", "ejs");
-// middleware for retriving request body
 app.use(express.json({ limit: "10mb" }));
 app.use(express.urlencoded({ limit: "10mb", extended: true }));
+
+// Case IX: strip HTML tags and null bytes from all incoming request bodies
+app.use(sanitizeBody);
 app.use("/uploads", express.static(path.join(__dirname, "uploads")));
 app.use("/api/v1/pms/uploads", express.static(path.join(__dirname, "uploads")));
-console.log(__dirname);
+
 app.use("/api/internal", require("./routes/internal"));
-app.use("/api/v1/pms/project",routes.projects );
-app.use("/api/v1/pms/files",routes.files );
-app.use("/api/v1/pms/login",routes.login );
-app.use("/api/v1/pms/mobile",routes.mobile );
-app.use("/api/v1/pms/master",routes.master );
+app.use("/api/v1/pms/project", routes.projects);
+app.use("/api/v1/pms/files", routes.files);
+app.use("/api/v1/pms/login", routes.login);
+app.use("/api/v1/pms/mobile", routes.mobile);
+app.use("/api/v1/pms/master", routes.master);
 app.use("/api/v1/pms/dashboard", routes.dashboard);
-app.use("/api/v1/pms/user",routes.user );
+app.use("/api/v1/pms/user", routes.user);
 app.use("/api/v1/pms/administrative_sanction", routes.administrativeSanction);
 app.use("/api/v1/pms/announcement", routes.announcements);
 app.use("/api/v1/pms/latest-update", routes.latestUpdates);
@@ -61,19 +140,38 @@ if (isDevAdminEnabled()) {
   });
 }
 
-const PORT = '3000';
-const HOST = '0.0.0.0';
-process.on('uncaughtException', (err) => {
-  console.error('Uncaught Exception:', err);
+// Case IX: centralized error handler — catch any unhandled Express errors and
+// return a sanitized response (no stack traces or internal details to the client).
+// eslint-disable-next-line no-unused-vars
+app.use((err, req, res, next) => {
+  console.error("[Global Error Handler]", err);
+  if (err.message === "Not allowed by CORS") {
+    return res.status(403).json({
+      statusCode: "403",
+      statusMessage: "CORS policy violation",
+      error: [],
+    });
+  }
+  return res.status(500).json({
+    statusCode: "500",
+    statusMessage: "An internal server error occurred. Please try again later.",
+    error: [],
+  });
 });
 
-process.on('unhandledRejection', (err) => {
-  console.error('Unhandled Rejection:', err);
+const PORT = "3000";
+const HOST = "0.0.0.0";
+
+process.on("uncaughtException", (err) => {
+  console.error("Uncaught Exception:", err);
 });
+
+process.on("unhandledRejection", (err) => {
+  console.error("Unhandled Rejection:", err);
+});
+
 app.listen(PORT, HOST, () => {
-  console.log(
-    `Pmjvk backend server is running on port http://${HOST}:${PORT}`
-  );
+  console.log(`Pmjvk backend server is running on port http://${HOST}:${PORT}`);
   console.log(
     `Role mapping UI: http://${HOST === "0.0.0.0" ? "localhost" : HOST}:${PORT}/api/v1/pms/role-to-role-mapping`
   );
@@ -82,22 +180,22 @@ app.listen(PORT, HOST, () => {
       `Dev admin UI: http://${HOST === "0.0.0.0" ? "localhost" : HOST}:${PORT}/dev-admin`
     );
   }
-  // Pre-warm dashboard cache so first user request is fast
-  warmDashboardCache().catch(err => console.warn("Cache warm-up failed:", err.message));
+  warmDashboardCache().catch(err =>
+    console.warn("Cache warm-up failed:", err.message)
+  );
 
-  // Refresh dashboard cache every 25 minutes (before 30-min TTL expires)
   const WARM_INTERVAL_MS = 25 * 60 * 1000;
   let warmRunning = false;
   setInterval(async () => {
     if (warmRunning) return;
     warmRunning = true;
-    await warmDashboardCache().catch(err => console.warn("Periodic cache warm-up failed:", err.message));
+    await warmDashboardCache().catch(err =>
+      console.warn("Periodic cache warm-up failed:", err.message)
+    );
     warmRunning = false;
   }, WARM_INTERVAL_MS);
 });
 
-// Matches the filter object shape that getPmjvkQueryFilters() produces from req.query
-// so the cache key matches what API requests generate
 function makeWarmFilters(isMsdp) {
   return {
     stateId: undefined, districtId: undefined, year: undefined, status: undefined,
@@ -108,7 +206,6 @@ function makeWarmFilters(isMsdp) {
 }
 
 async function warmDashboardCache() {
-  // Wait for Redis to connect before warming so cache gets stored
   await redisReady;
 
   const svc = require("./services/dashboardService");
@@ -125,7 +222,6 @@ async function warmDashboardCache() {
   ].filter(Boolean);
 
   const tasks = isMsdpValues.flatMap(isMsdp => fns.map(fn => ({ fn, isMsdp })));
-
   console.log(`Cache warm-up starting... (${tasks.length} tasks, sequential)`);
   const start = Date.now();
 

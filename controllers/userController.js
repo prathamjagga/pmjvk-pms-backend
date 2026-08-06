@@ -1,5 +1,6 @@
 "use strict";
 
+const bcrypt = require("bcryptjs");
 const {
   resServerError,
   resDocCreated,
@@ -11,6 +12,7 @@ const userService = require("../services/userService");
 const db = require("../models");
 const { encryptObject } = require("../utils/crypto");
 const notificationService = require("../services/notificationService");
+const { changePasswordSchema } = require("../validations/users");
 
 
 const updateProfile = async (req, res) => {
@@ -214,6 +216,54 @@ const getAllUsers = async (req, res) => {
   }
 };
 
+// Case XVIII: allow authenticated users to change their own password.
+const changePassword = async (req, res) => {
+  try {
+    const userId = req?.user?.userId;
+    if (!userId) return resReqError(res, "User not authenticated");
+
+    let parsed;
+    try {
+      parsed = changePasswordSchema.parse(req.body);
+    } catch (err) {
+      return resReqError(
+        res,
+        "Validation Error(s)",
+        err.issues?.map((i) => ({ message: i.message })) || []
+      );
+    }
+
+    const { currentPassword, newPassword } = parsed;
+
+    const user = await db.users.findByPk(userId);
+    if (!user) return resReqError(res, "User not found");
+
+    // Verify current password
+    let currentValid = false;
+    if (user.passwordHash) {
+      if (user.passwordHash.startsWith("$2")) {
+        currentValid = await bcrypt.compare(currentPassword, user.passwordHash);
+      } else {
+        currentValid = user.passwordHash === currentPassword;
+      }
+    }
+    if (!currentValid) return resReqError(res, "Current password is incorrect");
+
+    // Prevent reuse of the same password
+    const isSamePassword = await bcrypt.compare(newPassword, user.passwordHash);
+    if (isSamePassword) return resReqError(res, "New password must be different from the current password");
+
+    const saltRounds = 10;
+    const newHash = await bcrypt.hash(newPassword, saltRounds);
+    await user.update({ passwordHash: newHash });
+
+    return resFound(res, { message: "Password changed successfully" });
+  } catch (error) {
+    console.error(error);
+    return resServerError(res, error);
+  }
+};
+
 module.exports = {
   updateProfile,
   createUser,
@@ -222,4 +272,5 @@ module.exports = {
   getUserById,
   getCountsByRole,
   getAllUsers,
+  changePassword,
 };

@@ -75,6 +75,32 @@ const computeStateUcReceivedLakhFromAttrs = (project) => {
   return certLakh + billsLakh + pfmsLakh;
 };
 
+const computeCertUcLakhFromAttrs = (project) =>
+  Number(project.get?.("certUcReceivedLakh") ?? project.certUcReceivedLakh ?? 0);
+
+const computeCertStateUcLakhFromAttrs = (project) =>
+  Number(project.get?.("certUcReceivedStateLakh") ?? project.certUcReceivedStateLakh ?? 0);
+
+const computeBillAmountAgainstCenterLakhFromAttrs = (project) => {
+  const billsLakh =
+    Number(project.get?.("billsCentralShareRupees") ?? project.billsCentralShareRupees ?? 0) /
+    LAKHS_TO_RUPEES;
+  const pfmsLakh =
+    Number(project.get?.("pfmsCentralShareRupees") ?? project.pfmsCentralShareRupees ?? 0) /
+    LAKHS_TO_RUPEES;
+  return billsLakh + pfmsLakh;
+};
+
+const computeBillAmountAgainstStateLakhFromAttrs = (project) => {
+  const billsLakh =
+    Number(project.get?.("billsStateShareRupees") ?? project.billsStateShareRupees ?? 0) /
+    LAKHS_TO_RUPEES;
+  const pfmsLakh =
+    Number(project.get?.("pfmsStateShareRupees") ?? project.pfmsStateShareRupees ?? 0) /
+    LAKHS_TO_RUPEES;
+  return billsLakh + pfmsLakh;
+};
+
 const buildUcShareSummaryFromProject = (project) => {
   const fin = project.financialDetails;
   if (!fin) {
@@ -85,13 +111,21 @@ const buildUcShareSummaryFromProject = (project) => {
       totalShareAgainstState: 0,
       totalUtilizedAgainstState: 0,
       totalUcRemainingAgainstState: 0,
+      totalUcAgainstCenter: 0,
+      totalUcAgainstState: 0,
+      totalBillAmountAgainstCenter: 0,
+      totalBillAmountAgainstState: 0,
     };
   }
 
   const centralSupport = Number(fin.centralSupport || 0);
   const stateSupport = Number(fin.stateSupport || 0);
-  const ucReceived = computeUcReceivedLakhFromAttrs(project);
-  const stateUcReceived = computeStateUcReceivedLakhFromAttrs(project);
+  const totalUcAgainstCenter = computeCertUcLakhFromAttrs(project);
+  const totalUcAgainstState = computeCertStateUcLakhFromAttrs(project);
+  const totalBillAmountAgainstCenter = computeBillAmountAgainstCenterLakhFromAttrs(project);
+  const totalBillAmountAgainstState = computeBillAmountAgainstStateLakhFromAttrs(project);
+  const ucReceived = totalUcAgainstCenter + totalBillAmountAgainstCenter;
+  const stateUcReceived = totalUcAgainstState + totalBillAmountAgainstState;
 
   return {
     totalShareAgainstCenter: centralSupport,
@@ -100,6 +134,10 @@ const buildUcShareSummaryFromProject = (project) => {
     totalShareAgainstState: stateSupport,
     totalUtilizedAgainstState: stateUcReceived,
     totalUcRemainingAgainstState: Math.max(0, stateSupport - stateUcReceived),
+    totalUcAgainstCenter,
+    totalUcAgainstState,
+    totalBillAmountAgainstCenter,
+    totalBillAmountAgainstState,
   };
 };
 
@@ -2094,7 +2132,7 @@ const getProjectListByRole = async (
     throw error;
   }
 
-  const cacheKey = `pms:project:listbyrole:v2:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${billDate || ""}:${amount || ""}:${fieldOfficerAssigned ?? ""}:${stateOfficerAssigned ?? ""}:${districtOfficerAssigned ?? ""}:${includeProjectAssignments}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${sectorId || ""}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${hideActivePostSnaUcProjects ?? ""}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}`;
+  const cacheKey = `pms:project:listbyrole:v3:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${billDate || ""}:${amount || ""}:${fieldOfficerAssigned ?? ""}:${stateOfficerAssigned ?? ""}:${districtOfficerAssigned ?? ""}:${includeProjectAssignments}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${sectorId || ""}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${hideActivePostSnaUcProjects ?? ""}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}`;
   let cached = null;
   if (!isExport && bypassCache !== "true") {
     cached = await redisService.get(cacheKey);
@@ -2599,10 +2637,16 @@ const getProjectListByRole = async (
   }
 
   const pageProjectIds = rows.map((project) => project.Id);
-  const [geoTaggedUnitsByProjectId, unitStatsByProjectId, validationStatusesByProjectId] = await Promise.all([
+  const [
+    geoTaggedUnitsByProjectId,
+    unitStatsByProjectId,
+    validationStatusesByProjectId,
+    ucShareByProjectId,
+  ] = await Promise.all([
     getFirstGeoTaggedUnitsByProjectId(pageProjectIds),
     getProjectUnitStatsByProjectId(pageProjectIds),
-    getProjectValidationStatuses(pageProjectIds)
+    getProjectValidationStatuses(pageProjectIds),
+    getUcShareSummariesByProjectId(pageProjectIds),
   ]);
 
   let assignmentsByProjectId = null;
@@ -2658,6 +2702,12 @@ const getProjectListByRole = async (
     const maxEligibleAmt = Math.max(0, (Number(project.getDataValue("maxEligibleAmt")) || 0) - heldAmt);
     const totalProjectCost = Number(project.financialDetails?.totalProjectCost) || 0;
     const totalEffectiveUnitsForProject = Math.max(0, totalUnits - totalDroppedUnitsForProject);
+    const ucShare = ucShareByProjectId.get(project.Id) || {
+      totalUcAgainstCenter: 0,
+      totalUcAgainstState: 0,
+      totalBillAmountAgainstCenter: 0,
+      totalBillAmountAgainstState: 0,
+    };
 
     const item = {
       Id: project.Id,
@@ -2693,6 +2743,10 @@ const getProjectListByRole = async (
       sharingRatio: sharingRatioStr,
       centralShare,
       stateShare,
+      totalUcAgainstCenter: ucShare.totalUcAgainstCenter,
+      totalUcAgainstState: ucShare.totalUcAgainstState,
+      totalBillAmountAgainstCenter: ucShare.totalBillAmountAgainstCenter,
+      totalBillAmountAgainstState: ucShare.totalBillAmountAgainstState,
       updatedAt: project.updatedAt || null,
       lastActivityAt: formatExportDateTime(project.updatedAt)
     };

@@ -1,4 +1,5 @@
 const db = require("../../models");
+const { Op } = db.Sequelize;
 
 const hasFilterValue = (value) =>
   value !== undefined && value !== null && String(value).trim() !== "";
@@ -20,6 +21,53 @@ const parseIsNigrani = (isNigrani) => {
   return null;
 };
 
+const DWS_RELATED_SECTOR_NAMES = ["DWS", "Drinking Water", "Sanitation"];
+const OTHER_COMMUNITY_INFRA_RELATED_SECTOR_NAMES = [
+  "Other Community Infrastructure",
+  "Misc",
+  "Others/Misc",
+  "Renewable Energy",
+  "Tourism",
+  "Innovative",
+  "Culture Centre",
+];
+
+const findSectorIdsByNames = async (names = []) => {
+  if (!names.length) return [];
+  const rows = await db.sectors.findAll({
+    attributes: ["Id", "name"],
+    where: { name: { [Op.in]: names } },
+  });
+  return rows.map((r) => r.Id);
+};
+
+/**
+ * Expands composite dashboard sectors into the related sector ids used on projects.
+ * - DWS → DWS + Drinking Water + Sanitation
+ * - Other Community Infrastructure → OCI + Misc + Others/Misc + Renewable Energy + Tourism + Innovative + Culture Centre
+ * - else → [sectorId]
+ */
+const resolveExpandedSectorIds = async (sectorId) => {
+  if (!hasFilterValue(sectorId)) return null;
+
+  const id = String(sectorId).trim();
+  const sector = await db.sectors.findByPk(id, { attributes: ["Id", "name"] });
+  if (!sector) return [id];
+
+  const name = String(sector.name || "").trim();
+  let relatedNames = null;
+  if (name === "DWS") {
+    relatedNames = DWS_RELATED_SECTOR_NAMES;
+  } else if (name === "Other Community Infrastructure") {
+    relatedNames = OTHER_COMMUNITY_INFRA_RELATED_SECTOR_NAMES;
+  }
+
+  if (!relatedNames) return [sector.Id];
+
+  const relatedIds = await findSectorIdsByNames(relatedNames);
+  return [...new Set([sector.Id, ...relatedIds])];
+};
+
 const buildPmjvkOrmFilters = async (filters = {}) => {
   const { stateId, districtId, sectorId, year, yearUpTo, yearFrom } = filters;
 
@@ -38,7 +86,12 @@ const buildPmjvkOrmFilters = async (filters = {}) => {
     projectWhere.districtId = districtId;
   }
   if (sectorId) {
-    projectWhere.sectorId = sectorId;
+    const expandedSectorIds = await resolveExpandedSectorIds(sectorId);
+    if (expandedSectorIds?.length === 1) {
+      projectWhere.sectorId = expandedSectorIds[0];
+    } else if (expandedSectorIds?.length > 1) {
+      projectWhere.sectorId = { [Op.in]: expandedSectorIds };
+    }
   }
 
   if (year && year !== "All") {

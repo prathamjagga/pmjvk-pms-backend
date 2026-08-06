@@ -6,7 +6,7 @@ const getAllSectors = async () => {
     where:{
     status:"1"
     },
-    order: [["name", "ASC"]],
+    order: [["order", "ASC"]],
   });
   return result;
 };

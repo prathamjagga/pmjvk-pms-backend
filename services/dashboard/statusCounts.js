@@ -2523,11 +2523,11 @@ const buildUnitStatusWhere = (statusFilter) => {
     );
   }
 
-  // if (statusFilter === "Not Started") {
-  // return db.sequelize.literal(
-  //   `${notDropped} AND ${completedExpr} = 0 AND COALESCE("projectUnitDetails"."noOfUnitsNotStarted", 0) > 0`
-  // );
-}
+//   if (statusFilter === "Not Started") {
+//   return db.sequelize.literal(
+//     `${notDropped} AND ${completedExpr} = 0 AND COALESCE("projectUnitDetails"."noOfUnitsNotStarted", 0) > 0`
+//   );
+// }
   // Overdue has no unit-level mapping in this dashboard
   if (statusFilter === "Overdue") {
     return db.sequelize.literal("1 = 0");

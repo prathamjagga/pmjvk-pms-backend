@@ -2,8 +2,10 @@
 
 const path = require("path");
 const fs = require("fs");
+const { Op } = require("sequelize");
 const db = require("../models");
 const userService = require("./userService");
+const { generateFinanceAdminExport } = require("../utils/financeAdminExport");
 
 const ENTITY_TYPES = {
   motherSanction: "MOTHER_SANCTION",
@@ -13,6 +15,12 @@ const ENTITY_TYPES = {
   interestDepositToCfi: "INTEREST_DEPOSIT_TO_CFI",
   stateRelease: "STATE_RELEASE",
 };
+
+const INTEREST_REMIT_MINISTRY_ROLES = [
+  "Ministry Agency",
+  "Ministry Admin",
+  "PMU Ministry Agency",
+];
 
 const USER_ATTRIBUTES = ["Id", "name", "firstName", "lastName", "phoneNumber", "email"];
 
@@ -153,6 +161,81 @@ const notFoundError = (label) => {
   return err;
 };
 
+const resolveRefStatusIdByName = async (name) => {
+  const status = await db.refStatuses.findOne({
+    where: { name },
+    attributes: ["Id"],
+  });
+  if (!status) {
+    const err = new Error(`refStatuses row with name "${name}" not found`);
+    err.statusCode = 400;
+    throw err;
+  }
+  return status.Id;
+};
+
+const getActorRoleNameByUserId = async (actorId) => {
+  if (!actorId) return null;
+  const user = await db.users.findByPk(actorId, {
+    attributes: ["Id", "roleId"],
+    include: [
+      {
+        model: db.roles,
+        as: "role",
+        attributes: ["Id", "name"],
+        required: false,
+      },
+    ],
+  });
+  return user?.role?.name || null;
+};
+
+const isInterestRemitMinistryRole = (roleName) =>
+  INTEREST_REMIT_MINISTRY_ROLES.includes(roleName);
+
+const motherSanctionIncludes = () => [
+  stateInclude(),
+  {
+    model: db.financialYears,
+    as: "financialYearDetails",
+    attributes: ["Id", "value"],
+    required: false,
+  },
+  {
+    model: db.refStatuses,
+    as: "statusDetails",
+    attributes: ["Id", "name", "label"],
+    required: false,
+  },
+  ...userIncludes(),
+];
+
+const formatMotherSanctionResponse = async (id, document = null) => {
+  const loaded = await db.motherSanction.findByPk(id, {
+    include: motherSanctionIncludes(),
+  });
+  if (!loaded) throw notFoundError("Mother sanction");
+
+  const json = loaded.toJSON();
+  let attachment = document;
+  if (attachment === null) {
+    attachment = await db.attachments.findOne({
+      where: {
+        entityId: id,
+        entityType: ENTITY_TYPES.motherSanction,
+      },
+      order: [["createdAt", "DESC"]],
+    });
+  }
+
+  return {
+    ...json,
+    creator: await decryptCreatorUpdaterFields(json.creator),
+    updater: await decryptCreatorUpdaterFields(json.updater),
+    document: attachment || null,
+  };
+};
+
 const createWithDocument = async ({
   model,
   entityType,
@@ -260,20 +343,67 @@ const listWithRelations = async ({
   size = 10,
   stateId = null,
   financialYear = null,
+  status = null,
+  search = null,
+  searchColumn = null,
+  excel = false,
   extraIncludes = [],
 }) => {
-  const pageNum = Math.max(1, parseInt(page, 10) || 1);
-  const sizeNum = Math.min(100, Math.max(1, parseInt(size, 10) || 10));
-  const offset = (pageNum - 1) * sizeNum;
+  const isExcel =
+    excel === true || excel === "true" || excel === "1";
 
   const where = {};
   if (stateId) where.stateId = stateId;
   if (financialYear) where.financialYear = financialYear;
+  if (status) where.status = status;
+  if (searchColumn && search && String(search).trim()) {
+    where[searchColumn] = { [Op.iLike]: `%${String(search).trim()}%` };
+  }
+
+  const include = [stateInclude(), ...userIncludes(), ...extraIncludes];
+  const order = [["createdAt", "DESC"]];
+
+  if (isExcel) {
+    const rows = await model.findAll({
+      where,
+      include,
+      order,
+    });
+
+    const attachmentMap = await getAttachmentsMap(
+      rows.map((r) => r.Id),
+      entityType
+    );
+
+    const data = await Promise.all(
+      rows.map(async (row) => {
+        const json = row.toJSON();
+        const docs = attachmentMap[row.Id] || [];
+        return {
+          ...json,
+          creator: await decryptCreatorUpdaterFields(json.creator),
+          updater: await decryptCreatorUpdaterFields(json.updater),
+          document: docs[0] || null,
+          documents: docs,
+        };
+      })
+    );
+
+    const exportPayload = await generateFinanceAdminExport(entityType, data);
+    return {
+      isExport: true,
+      ...exportPayload,
+    };
+  }
+
+  const pageNum = Math.max(1, parseInt(page, 10) || 1);
+  const sizeNum = Math.min(100, Math.max(1, parseInt(size, 10) || 10));
+  const offset = (pageNum - 1) * sizeNum;
 
   const { count, rows } = await model.findAndCountAll({
     where,
-    include: [stateInclude(), ...userIncludes(), ...extraIncludes],
-    order: [["createdAt", "DESC"]],
+    include,
+    order,
     limit: sizeNum,
     offset,
     distinct: true,
@@ -313,7 +443,8 @@ const listWithRelations = async ({
 
 const createMotherSanction = async ({ payload, file, actorId }) => {
   const allocated = parseOptionalNumber(payload.amountAllocated);
-  return createWithDocument({
+  const draftStatusId = await resolveRefStatusIdByName("DRAFT");
+  const created = await createWithDocument({
     model: db.motherSanction,
     entityType: ENTITY_TYPES.motherSanction,
     data: {
@@ -323,10 +454,13 @@ const createMotherSanction = async ({ payload, file, actorId }) => {
       sanctionNumber: payload.sanctionNumber || null,
       remarks: payload.remarks || null,
       financialYear: payload.financialYear || null,
+      status: draftStatusId,
     },
     file,
     actorId,
   });
+
+  return formatMotherSanctionResponse(created.Id, created.document);
 };
 
 const updateMotherSanction = async ({ id, payload, file, actorId }) => {
@@ -344,7 +478,12 @@ const updateMotherSanction = async ({ id, payload, file, actorId }) => {
     updates.financialYear = payload.financialYear || null;
   }
 
-  return patchWithDocument({
+  // Document uploaded at approval time → mark as APPROVED
+  if (file) {
+    updates.status = await resolveRefStatusIdByName("APPROVED");
+  }
+
+  const updated = await patchWithDocument({
     model: db.motherSanction,
     entityType: ENTITY_TYPES.motherSanction,
     id,
@@ -353,13 +492,23 @@ const updateMotherSanction = async ({ id, payload, file, actorId }) => {
     actorId,
     label: "Mother sanction",
   });
+
+  return formatMotherSanctionResponse(updated.Id, updated.document);
 };
 
-const listMotherSanctions = async (opts) =>
-  listWithRelations({
+const listMotherSanctions = async (opts = {}) => {
+  const { status, ...rest } = opts;
+  let statusId = null;
+  if (status && String(status).trim()) {
+    statusId = await resolveRefStatusIdByName(String(status).trim());
+  }
+
+  return listWithRelations({
     model: db.motherSanction,
     entityType: ENTITY_TYPES.motherSanction,
-    ...opts,
+    ...rest,
+    status: statusId,
+    searchColumn: "sanctionNumber",
     extraIncludes: [
       {
         model: db.financialYears,
@@ -367,8 +516,15 @@ const listMotherSanctions = async (opts) =>
         attributes: ["Id", "value"],
         required: false,
       },
+      {
+        model: db.refStatuses,
+        as: "statusDetails",
+        attributes: ["Id", "name", "label"],
+        required: false,
+      },
     ],
   });
+};
 
 // ─── CFI Returns ───────────────────────────────────────────────────
 
@@ -415,6 +571,7 @@ const listCfiReturns = async (opts) =>
     model: db.cfiReturns,
     entityType: ENTITY_TYPES.cfiReturns,
     ...opts,
+    searchColumn: "sanctionNo",
     extraIncludes: [
       {
         model: db.financialYears,
@@ -472,6 +629,7 @@ const listCgoCentralReleases = async (opts) =>
     model: db.cgoCentralRelease,
     entityType: ENTITY_TYPES.cgoCentralRelease,
     ...opts,
+    searchColumn: "sanctionNo",
     extraIncludes: [
       {
         model: db.financialYears,
@@ -484,8 +642,57 @@ const listCgoCentralReleases = async (opts) =>
 
 // ─── Interest Remit ────────────────────────────────────────────────
 
-const createInterestRemit = async ({ payload, file, actorId }) =>
-  createWithDocument({
+const interestRemitIncludes = () => [
+  stateInclude(),
+  {
+    model: db.financialYears,
+    as: "financialYearDetails",
+    attributes: ["Id", "value"],
+    required: false,
+  },
+  {
+    model: db.refStatuses,
+    as: "statusDetails",
+    attributes: ["Id", "name", "label"],
+    required: false,
+  },
+  ...userIncludes(),
+];
+
+const formatInterestRemitResponse = async (id, document = null) => {
+  const loaded = await db.interestRemit.findByPk(id, {
+    include: interestRemitIncludes(),
+  });
+  if (!loaded) throw notFoundError("Interest remit");
+
+  const json = loaded.toJSON();
+  let attachment = document;
+  if (attachment === null) {
+    attachment = await db.attachments.findOne({
+      where: {
+        entityId: id,
+        entityType: ENTITY_TYPES.interestRemit,
+      },
+      order: [["createdAt", "DESC"]],
+    });
+  }
+
+  return {
+    ...json,
+    creator: await decryptCreatorUpdaterFields(json.creator),
+    updater: await decryptCreatorUpdaterFields(json.updater),
+    document: attachment || null,
+  };
+};
+
+const createInterestRemit = async ({ payload, file, actorId }) => {
+  const roleName = await getActorRoleNameByUserId(actorId);
+  const statusName = isInterestRemitMinistryRole(roleName)
+    ? "APPROVED"
+    : "DRAFT";
+  const statusId = await resolveRefStatusIdByName(statusName);
+
+  const created = await createWithDocument({
     model: db.interestRemit,
     entityType: ENTITY_TYPES.interestRemit,
     data: {
@@ -495,10 +702,14 @@ const createInterestRemit = async ({ payload, file, actorId }) =>
       sanctionNo: payload.sanctionNo || null,
       remarks: payload.remarks || null,
       financialYear: payload.financialYear || null,
+      status: statusId,
     },
     file,
     actorId,
   });
+
+  return formatInterestRemitResponse(created.Id, created.document);
+};
 
 const updateInterestRemit = async ({ id, payload, file, actorId }) => {
   const updates = {};
@@ -513,7 +724,7 @@ const updateInterestRemit = async ({ id, payload, file, actorId }) => {
     updates.financialYear = payload.financialYear || null;
   }
 
-  return patchWithDocument({
+  const updated = await patchWithDocument({
     model: db.interestRemit,
     entityType: ENTITY_TYPES.interestRemit,
     id,
@@ -522,6 +733,35 @@ const updateInterestRemit = async ({ id, payload, file, actorId }) => {
     actorId,
     label: "Interest remit",
   });
+
+  return formatInterestRemitResponse(updated.Id, updated.document);
+};
+
+const actionInterestRemit = async ({ id, type, actorId }) => {
+  const roleName = await getActorRoleNameByUserId(actorId);
+  if (!isInterestRemitMinistryRole(roleName)) {
+    throw forbiddenError(
+      "Only Ministry Agency, Ministry Admin, or PMU Ministry Agency can approve or reject interest remit"
+    );
+  }
+
+  const actionType = String(type || "").trim().toLowerCase();
+  if (actionType !== "approve" && actionType !== "reject") {
+    const err = new Error('type must be "approve" or "reject"');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const record = await db.interestRemit.findByPk(id);
+  if (!record) throw notFoundError("Interest remit");
+
+  const statusName = actionType === "approve" ? "APPROVED" : "REJECTED";
+  await record.update({
+    status: await resolveRefStatusIdByName(statusName),
+    updatedBy: actorId || null,
+  });
+
+  return formatInterestRemitResponse(record.Id);
 };
 
 const listInterestRemits = async (opts) =>
@@ -529,11 +769,18 @@ const listInterestRemits = async (opts) =>
     model: db.interestRemit,
     entityType: ENTITY_TYPES.interestRemit,
     ...opts,
+    searchColumn: "sanctionNo",
     extraIncludes: [
       {
         model: db.financialYears,
         as: "financialYearDetails",
         attributes: ["Id", "value"],
+        required: false,
+      },
+      {
+        model: db.refStatuses,
+        as: "statusDetails",
+        attributes: ["Id", "name", "label"],
         required: false,
       },
     ],
@@ -674,6 +921,7 @@ module.exports = {
   listCgoCentralReleases,
   createInterestRemit,
   updateInterestRemit,
+  actionInterestRemit,
   listInterestRemits,
   createInterestDepositToCfi,
   updateInterestDepositToCfi,

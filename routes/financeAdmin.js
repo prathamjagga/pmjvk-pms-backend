@@ -110,6 +110,12 @@ routes.patch(
   documentUpload,
   financeAdminController.updateInterestRemit
 );
+routes.post(
+  "/finance-admin/interestRemit/:id/action",
+  authMiddleware,
+  checkPermission(FA, "update_interest_remit"),
+  financeAdminController.actionInterestRemit
+);
 routes.get(
   "/finance-admin/interestRemit/list",
   authMiddleware,

@@ -57,7 +57,7 @@ const handlePatch = async (req, res, { fields, serviceFn, label, requireOwnState
     return resDocUpdated(res, result);
   } catch (error) {
     console.error(`${label} patch error:`, error);
-    if (error.statusCode === 403) {
+    if (error.statusCode === 403 || error.statusCode === 400) {
       return resReqError(res, error.message);
     }
     if (error.statusCode === 404 || String(error.message).includes("not found")) {
@@ -67,15 +67,33 @@ const handlePatch = async (req, res, { fields, serviceFn, label, requireOwnState
   }
 };
 
+const sendExportResponse = (res, result) => {
+  res.setHeader("Content-Type", result.contentType);
+  res.setHeader(
+    "Content-Disposition",
+    `attachment; filename="${result.fileName}"`
+  );
+  return res.send(result.buffer);
+};
+
+const isExcelFlag = (value) =>
+  value === true || value === "true" || value === "1";
+
 const handleList = async (req, res, serviceFn, label) => {
   try {
-    const { page = 1, size = 10, stateId, financialYear } = req.query || {};
+    const { page = 1, size = 10, stateId, financialYear, search, excel } =
+      req.query || {};
     const result = await serviceFn({
       page,
       size,
       stateId: stateId || null,
       financialYear: financialYear || null,
+      search: search || null,
+      excel: isExcelFlag(excel),
     });
+    if (result?.isExport) {
+      return sendExportResponse(res, result);
+    }
     return resPaginationDoc(res, result.data, result.pagination);
   } catch (error) {
     console.error(`${label} list error:`, error);
@@ -119,6 +137,9 @@ const createMotherSanction = async (req, res) => {
     return resDocCreated(res, result);
   } catch (error) {
     console.error("createMotherSanction error:", error);
+    if (error.statusCode === 400) {
+      return resReqError(res, error.message);
+    }
     return resServerError(res, error);
   }
 };
@@ -137,8 +158,35 @@ const updateMotherSanction = (req, res) =>
     label: "Mother sanction",
   });
 
-const listMotherSanctions = (req, res) =>
-  handleList(req, res, financeAdminService.listMotherSanctions, "Mother sanction");
+const listMotherSanctions = async (req, res) => {
+  try {
+    const {
+      page = 1,
+      size = 10,
+      stateId,
+      financialYear,
+      status,
+      search,
+      excel,
+    } = req.query || {};
+    const result = await financeAdminService.listMotherSanctions({
+      page,
+      size,
+      stateId: stateId || null,
+      financialYear: financialYear || null,
+      status: status || null,
+      search: search || null,
+      excel: isExcelFlag(excel),
+    });
+    if (result?.isExport) {
+      return sendExportResponse(res, result);
+    }
+    return resPaginationDoc(res, result.data, result.pagination);
+  } catch (error) {
+    console.error("Mother sanction list error:", error);
+    return resServerError(res, error);
+  }
+};
 
 // ─── CFI Returns ───────────────────────────────────────────────────
 
@@ -270,6 +318,9 @@ const createInterestRemit = async (req, res) => {
     return resDocCreated(res, result);
   } catch (error) {
     console.error("createInterestRemit error:", error);
+    if (error.statusCode === 400) {
+      return resReqError(res, error.message);
+    }
     return resServerError(res, error);
   }
 };
@@ -287,6 +338,37 @@ const updateInterestRemit = (req, res) =>
     serviceFn: financeAdminService.updateInterestRemit,
     label: "Interest remit",
   });
+
+const actionInterestRemit = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { type } = req.query || {};
+    if (!id) return resReqError(res, "Interest remit id is required");
+
+    const result = await financeAdminService.actionInterestRemit({
+      id,
+      type,
+      actorId: req.user?.userId || null,
+    });
+    return resDocUpdated(res, result);
+  } catch (error) {
+    console.error("Interest remit action error:", error);
+    if (error.statusCode === 403) {
+      return res.status(403).json({
+        statusCode: "403",
+        statusMessage: error.message,
+        error: error.message,
+      });
+    }
+    if (error.statusCode === 400) {
+      return resReqError(res, error.message);
+    }
+    if (error.statusCode === 404 || String(error.message).includes("not found")) {
+      return resNotFound(res, error.message);
+    }
+    return resServerError(res, error);
+  }
+};
 
 const listInterestRemits = (req, res) =>
   handleList(req, res, financeAdminService.listInterestRemits, "Interest remit");
@@ -327,7 +409,7 @@ const updateInterestDepositToCfi = (req, res) =>
 
 const listInterestDepositToCfi = async (req, res) => {
   try {
-    const { page = 1, size = 10, financialYear } = req.query || {};
+    const { page = 1, size = 10, financialYear, excel } = req.query || {};
     const stateId = await getActorStateId(req.user?.userId);
     if (!stateId) {
       return resReqError(res, "User state is required");
@@ -338,7 +420,11 @@ const listInterestDepositToCfi = async (req, res) => {
       size,
       stateId,
       financialYear: financialYear || null,
+      excel: isExcelFlag(excel),
     });
+    if (result?.isExport) {
+      return sendExportResponse(res, result);
+    }
     return resPaginationDoc(res, result.data, result.pagination);
   } catch (error) {
     console.error("Interest deposit to CFI list error:", error);
@@ -348,13 +434,17 @@ const listInterestDepositToCfi = async (req, res) => {
 
 const listAllInterestDepositToCfi = async (req, res) => {
   try {
-    const { page = 1, size = 10, stateId, financialYear } = req.query || {};
+    const { page = 1, size = 10, stateId, financialYear, excel } = req.query || {};
     const result = await financeAdminService.listInterestDepositToCfi({
       page,
       size,
       stateId: stateId || null,
       financialYear: financialYear || null,
+      excel: isExcelFlag(excel),
     });
+    if (result?.isExport) {
+      return sendExportResponse(res, result);
+    }
     return resPaginationDoc(res, result.data, result.pagination);
   } catch (error) {
     console.error("Interest deposit to CFI list-all error:", error);
@@ -412,7 +502,7 @@ const updateStateRelease = (req, res) =>
 
 const listStateReleases = async (req, res) => {
   try {
-    const { page = 1, size = 10, financialYear } = req.query || {};
+    const { page = 1, size = 10, financialYear, excel } = req.query || {};
     const stateId = await getActorStateId(req.user?.userId);
     if (!stateId) {
       return resReqError(res, "User state is required");
@@ -423,7 +513,11 @@ const listStateReleases = async (req, res) => {
       size,
       stateId,
       financialYear: financialYear || null,
+      excel: isExcelFlag(excel),
     });
+    if (result?.isExport) {
+      return sendExportResponse(res, result);
+    }
     return resPaginationDoc(res, result.data, result.pagination);
   } catch (error) {
     console.error("State release list error:", error);
@@ -433,13 +527,17 @@ const listStateReleases = async (req, res) => {
 
 const listAllStateReleases = async (req, res) => {
   try {
-    const { page = 1, size = 10, stateId, financialYear } = req.query || {};
+    const { page = 1, size = 10, stateId, financialYear, excel } = req.query || {};
     const result = await financeAdminService.listStateReleases({
       page,
       size,
       stateId: stateId || null,
       financialYear: financialYear || null,
+      excel: isExcelFlag(excel),
     });
+    if (result?.isExport) {
+      return sendExportResponse(res, result);
+    }
     return resPaginationDoc(res, result.data, result.pagination);
   } catch (error) {
     console.error("State release list-all error:", error);
@@ -459,6 +557,7 @@ module.exports = {
   listCgoCentralReleases,
   createInterestRemit,
   updateInterestRemit,
+  actionInterestRemit,
   listInterestRemits,
   createInterestDepositToCfi,
   updateInterestDepositToCfi,

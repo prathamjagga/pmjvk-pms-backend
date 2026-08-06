@@ -1,5 +1,6 @@
 const db = require("../models");
 const redisService = require("../utils/redisService");
+const { EXCLUDED_VALID_STATE_NAMES } = require("../utils/stateConstants");
 
 const getAllSectors = async () => {
   const result = await db.sectors.findAll({
@@ -65,6 +66,15 @@ const getAllAreaTypes = async () => {
 
 const getAllStates = async () => {
   return await db.states.findAll({
+    order: [["name", "ASC"]],
+  });
+};
+
+const getAllValidStates = async () => {
+  return await db.states.findAll({
+    where: {
+      name: { [db.Sequelize.Op.notIn]: EXCLUDED_VALID_STATE_NAMES },
+    },
     order: [["name", "ASC"]],
   });
 };
@@ -207,6 +217,7 @@ module.exports = {
   getAllTenderStatuses: withMasterDataCaching(getAllTenderStatuses, "tender_statuses"),
   getAllAreaTypes: withMasterDataCaching(getAllAreaTypes, "area_types"),
   getAllStates: withMasterDataCaching(getAllStates, "states"),
+  getAllValidStates: withMasterDataCaching(getAllValidStates, "valid_states"),
   getAllDistricts: withMasterDataCaching(getAllDistricts, "districts"),
   getAllBlocks: withMasterDataCaching(getAllBlocks, "blocks"),
   getAllFinancialYears: withMasterDataCaching(getAllFinancialYears, "financial_years"),

@@ -1,0 +1,16 @@
+"use strict";
+
+const EXCLUDED_VALID_STATE_NAMES = [
+  "Andaman & Nicobar",
+  "CHANDIGARH",
+  "DADRA AND NAGAR HAVELI",
+  "DAMAN AND DIU",
+  "LADAKH",
+  "LAKSHADWEEP",
+  "PONDICHERRY",
+  "THE DADRA AND NAGAR HAVELI",
+];
+
+module.exports = {
+  EXCLUDED_VALID_STATE_NAMES,
+};

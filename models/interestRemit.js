@@ -21,6 +21,10 @@ module.exports = (sequelize, DataTypes) => {
         foreignKey: "financialYear",
         as: "financialYearDetails",
       });
+      interestRemit.belongsTo(models.refStatuses, {
+        foreignKey: "status",
+        as: "statusDetails",
+      });
     }
   }
 
@@ -38,6 +42,7 @@ module.exports = (sequelize, DataTypes) => {
       sanctionNo: DataTypes.STRING(255),
       remarks: DataTypes.TEXT,
       financialYear: DataTypes.STRING(15),
+      status: DataTypes.STRING(15),
       createdBy: DataTypes.STRING(15),
       updatedBy: DataTypes.STRING(15),
     },

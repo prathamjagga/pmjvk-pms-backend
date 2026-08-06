@@ -8,7 +8,11 @@ const {
 
 const getAllSectors = async (req, res) => {
   try {
-    const result = await masterDataService.getAllSectors();
+    const includeAll =
+      req.query?.all === true ||
+      req.query?.all === "true" ||
+      req.query?.all === "1";
+    const result = await masterDataService.getAllSectors(includeAll);
     return resFound(res, result);
   } catch (error) {
     return resServerError(res, error);

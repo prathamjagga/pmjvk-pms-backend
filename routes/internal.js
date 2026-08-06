@@ -3,6 +3,7 @@
 const express = require("express");
 const router = express.Router();
 const db = require("../models");
+const masterRoutes = require("./master");
 
 // Middleware to verify the shared inter-service secret key
 const verifyServiceKey = (req, res, next) => {
@@ -17,6 +18,9 @@ const verifyServiceKey = (req, res, next) => {
   }
   next();
 };
+
+// Master data APIs (same handlers as /api/v1/pms/master/*)
+router.use("/master", verifyServiceKey, masterRoutes);
 
 const LAKHS_TO_RUPEES = 100000;
 

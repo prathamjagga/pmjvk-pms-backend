@@ -14,16 +14,17 @@ const {
 
 routes.post(
   "/",
-  // decryptObjectMiddleware,
   authMiddleware,
   checkPermission.any([["user-management", "create_user"], ["officer-assignment", "create_user_officer_assignment"]]),
   validateUserCreateOrUpdate(createUserSchema),
   userController.createUser
 );
 
+// Must be BEFORE /:id so Express doesn't treat "changePassword" as an id param
+routes.put("/changePassword", authMiddleware, userController.changePassword);
+
 routes.put(
   "/:id",
-  // decryptObjectMiddleware,
   authMiddleware,
   checkPermission("user-management", "edit_user"),
   validateUserCreateOrUpdate(updateUserSchema),

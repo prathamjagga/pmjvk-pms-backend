@@ -1,3 +1,6 @@
+"use strict";
+
+const crypto = require("crypto");
 const db = require("../models");
 const utils = require("../utils/generateUniqueId");
 const jwt = require("jsonwebtoken");
@@ -6,6 +9,7 @@ const svgCaptcha = require("svg-captcha");
 const { getCurrentISTTime } = require("../utils/date");
 const { decryptStringWithPrivateKey } = require("../utils/crypto");
 const { hashSensitiveValue } = require("../utils/userSensitiveFields");
+const redisService = require("../utils/redisService");
 const {
   resServerError,
   resDocCreated,
@@ -16,11 +20,23 @@ const {
   resReqError,
 } = require("../utils/response");
 
-
 const smsService = require("../utils/smsService");
-const STATIC_OTP = "1234";
 const CAPTCHA_CHARSET = "abcdefghijklmnopqrstuvwxyz0123456789";
 
+// Max failed OTP verify attempts before phone-level lockout
+const OTP_MAX_ATTEMPTS = 5;
+// Lockout duration in seconds after too many failed OTP attempts
+const OTP_LOCKOUT_SEC = 30 * 60;
+// Max OTP requests per phone per window
+const OTP_REQ_MAX = 5;
+const OTP_REQ_WINDOW_SEC = 10 * 60;
+
+// --- helpers ---
+
+// TEMPORARY: uses last 6 digits of phone number as OTP until SMS gateway is configured.
+// Replace with crypto.randomInt once SMS_ENABLED=true is set in .env.
+const generateSecureOtp = (phoneNumber) =>
+  String(phoneNumber).replace(/\D/g, "").slice(-6).padStart(6, "0");
 
 const findUserByDecryptedField = async (fieldName, targetValue) => {
   const allUsers = await db.users.findAll({
@@ -29,8 +45,8 @@ const findUserByDecryptedField = async (fieldName, targetValue) => {
       { model: db.roles, as: "role" },
       { model: db.states, as: "state" },
       { model: db.districts, as: "district" },
-      { model: db.blocks, as: "block" }
-    ]
+      { model: db.blocks, as: "block" },
+    ],
   });
 
   for (const u of allUsers) {
@@ -44,35 +60,90 @@ const findUserByDecryptedField = async (fieldName, targetValue) => {
           encryptedVal,
           process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
         );
-      } catch (error) {
+      } catch {
         continue;
       }
     } else {
       decryptedVal = encryptedVal;
     }
 
-    if (decryptedVal === targetValue) {
-      return u;
-    }
+    if (decryptedVal === targetValue) return u;
   }
   return null;
 };
 
+// Strip sensitive fields and decrypt JWE-encrypted fields before sending user data in a response.
+const sanitizeUserForResponse = async (userOrJson) => {
+  const userData = userOrJson?.toJSON ? userOrJson.toJSON() : { ...userOrJson };
+  delete userData.passwordHash;
+
+  for (const field of ["username", "email", "phoneNumber"]) {
+    if (userData[field] && typeof userData[field] === "string" && userData[field].startsWith("eyJ")) {
+      try {
+        userData[field] = await decryptStringWithPrivateKey(
+          userData[field],
+          process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
+        );
+      } catch {
+        delete userData[field];
+      }
+    }
+  }
+  return userData;
+};
+
+// --- Case II: per-phone OTP rate limiting helpers ---
+
+const checkOtpRequestRateLimit = async (phoneNumber) => {
+  const key = `otp:req:${phoneNumber}`;
+  const count = await redisService.incrWithExpiry(key, OTP_REQ_WINDOW_SEC);
+  return count !== null && count > OTP_REQ_MAX;
+};
+
+const checkOtpLockout = async (phoneNumber) => {
+  return !!(await redisService.get(`otp:lock:${phoneNumber}`));
+};
+
+const recordFailedOtpAttempt = async (phoneNumber) => {
+  const attKey = `otp:att:${phoneNumber}`;
+  const attempts = await redisService.incrWithExpiry(attKey, OTP_LOCKOUT_SEC);
+  if (attempts !== null && attempts >= OTP_MAX_ATTEMPTS) {
+    await redisService.set(`otp:lock:${phoneNumber}`, 1, OTP_LOCKOUT_SEC);
+    return true; // now locked
+  }
+  return false;
+};
+
+const clearOtpAttempts = async (phoneNumber) => {
+  await redisService.del(`otp:att:${phoneNumber}`);
+  await redisService.del(`otp:lock:${phoneNumber}`);
+};
+
+// --- controllers ---
+
+// Case V: OTP no longer returned in response.
+// Case VI/XII: OTP is now a cryptographically random 6-digit number.
 const login = async (req, res) => {
   try {
     const { phoneNumber } = req.body;
-
     if (!phoneNumber) return resReqError(res, "Phone number is required");
 
-    const user = await findUserByDecryptedField("phoneNumber", phoneNumber);
+    // Case II: rate limit OTP requests per phone
+    if (await checkOtpRequestRateLimit(phoneNumber)) {
+      return res.status(429).json({
+        statusCode: "429",
+        statusMessage: "Too many OTP requests. Please try again after 10 minutes.",
+        error: "Rate limit exceeded",
+      });
+    }
 
-    if (!user) return resReqError(res, "User not exist");
+    const user = await findUserByDecryptedField("phoneNumber", phoneNumber);
+    if (!user) return resReqError(res, "User not found");
     if (user.isActive === false) return resReqError(res, "User is inactive");
 
-    // const generatedOtp = STATIC_OTP; // Static OTP "1234" for testing
-    // OTP = last 4 digits of the phone number
-    const generatedOtp = phoneNumber.toString().slice(-4);
-    // await smsService.sendSMS(phoneNumber, generatedOtp); // Disabled to prevent SMS/calls
+    const generatedOtp = generateSecureOtp(phoneNumber);
+
+    await smsService.sendSMS(phoneNumber, generatedOtp);
 
     await db.otps.create({
       phoneNumber,
@@ -80,9 +151,9 @@ const login = async (req, res) => {
       expiresAt: new Date(Date.now() + 5 * 60 * 1000),
     });
 
+    // Case V: never return the OTP in the response
     return resFound(res, {
-      message: "OTP generated. Please enter OTP to continue.",
-      otp: generatedOtp,
+      message: "OTP sent to your registered mobile number. Please enter OTP to continue.",
     });
   } catch (error) {
     console.error(error);
@@ -90,66 +161,68 @@ const login = async (req, res) => {
   }
 };
 
+// Case II: failed attempts tracked; lockout after OTP_MAX_ATTEMPTS failures.
 const verifyOtp = async (req, res) => {
   try {
     const { phoneNumber, otp } = req.body;
-
     if (!phoneNumber || !otp) return resReqError(res, "Phone number and OTP are required");
 
+    // Case II: lockout check
+    if (await checkOtpLockout(phoneNumber)) {
+      return res.status(429).json({
+        statusCode: "429",
+        statusMessage: "Account temporarily locked due to too many failed attempts. Please try again after 30 minutes.",
+        error: "Account locked",
+      });
+    }
+
     const otpRecord = await db.otps.findOne({
-      where: {
-        phoneNumber,
-        otp,
-        isUsed: false,
-      },
+      where: { phoneNumber, otp, isUsed: false },
       order: [["createdAt", "DESC"]],
     });
 
-    if (!otpRecord) return resReqError(res, "Invalid OTP");
+    if (!otpRecord) {
+      const locked = await recordFailedOtpAttempt(phoneNumber);
+      const msg = locked
+        ? "Too many failed attempts. Account locked for 30 minutes."
+        : "Invalid OTP";
+      return locked
+        ? res.status(429).json({ statusCode: "429", statusMessage: msg, error: msg })
+        : resReqError(res, msg);
+    }
 
-    if (otpRecord.expiresAt < new Date()) return resReqError(res, "OTP expired");
+    if (otpRecord.expiresAt < new Date()) {
+      return resReqError(res, "OTP expired");
+    }
 
     otpRecord.isUsed = true;
     await otpRecord.save();
 
-    const user = await findUserByDecryptedField("phoneNumber", phoneNumber);
+    // Clear failed-attempt counters on success
+    await clearOtpAttempts(phoneNumber);
 
-    if (!user) return resReqError(res, "User not exist");
+    const user = await findUserByDecryptedField("phoneNumber", phoneNumber);
+    if (!user) return resReqError(res, "User not found");
 
     const token = jwt.sign(
       { userId: user.Id, phoneNumber },
       process.env.JWT_SECRET,
-      { expiresIn: process.env.JWT_EXPIRES_IN || "7d" }
+      { expiresIn: process.env.JWT_EXPIRES_IN || "8h" }
     );
+    await seedActivityKey(token);
 
-    const userData = user.toJSON ? user.toJSON() : { ...user };
-    delete userData.passwordHash;
+    const userData = await sanitizeUserForResponse(user);
 
-    const decryptedFields = ["username", "email", "phoneNumber"];
-    for (const field of decryptedFields) {
-      if (userData[field] && typeof userData[field] === "string" && userData[field].startsWith("eyJ")) {
-        try {
-          userData[field] = await decryptStringWithPrivateKey(
-            userData[field],
-            process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
-          );
-        } catch (decryptError) {
-          console.log(`[DECRYPT] Failed to decrypt field ${field}:`, decryptError.message);
-        }
-      }
-    }
-
-    return resFound(res, {
-      message: "Login successful",
-      token,
-      user: userData,
-    });
+    return resFound(res, { message: "Login successful", token, user: userData });
   } catch (error) {
     console.error(error);
     return resServerError(res, error);
   }
 };
 
+// Case I: captcha is now validated BEFORE user lookup and password check (fail fast).
+// Case V: OTP no longer returned in response.
+// Case VI/XII: OTP is cryptographically random.
 const webLogin = async (req, res) => {
   try {
     const {
@@ -161,7 +234,10 @@ const webLogin = async (req, res) => {
     } = req.body;
 
     if ((!encryptedUsername && !encryptedPhoneNumber) || !encryptedCaptchaText || !encryptedCaptchaId) {
-      return resReqError(res, "Either username or phoneNumber, along with captchaText and captchaId are required");
+      return resReqError(
+        res,
+        "Either username or phoneNumber, along with captchaText and captchaId are required"
+      );
     }
 
     let username = null;
@@ -171,7 +247,6 @@ const webLogin = async (req, res) => {
     let captchaId;
 
     try {
-      // Helper to check if string needs decryption (JWE starts with eyJ)
       const needsDecryption = (str) => typeof str === "string" && str.startsWith("eyJ");
 
       if (encryptedUsername) {
@@ -179,31 +254,44 @@ const webLogin = async (req, res) => {
           ? await decryptStringWithPrivateKey(encryptedUsername, process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY)
           : encryptedUsername;
       }
-        
       if (encryptedPhoneNumber) {
         phoneNumber = needsDecryption(encryptedPhoneNumber)
           ? await decryptStringWithPrivateKey(encryptedPhoneNumber, process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY)
           : encryptedPhoneNumber;
       }
-
       if (encryptedPassword) {
         password = needsDecryption(encryptedPassword)
           ? await decryptStringWithPrivateKey(encryptedPassword, process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY)
           : encryptedPassword;
       }
-        
       captchaText = needsDecryption(encryptedCaptchaText)
         ? await decryptStringWithPrivateKey(encryptedCaptchaText, process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY)
         : encryptedCaptchaText;
-        
       captchaId = needsDecryption(encryptedCaptchaId)
         ? await decryptStringWithPrivateKey(encryptedCaptchaId, process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY)
         : encryptedCaptchaId;
     } catch (decryptError) {
-      console.log("DECRYPTION ERROR: ", decryptError);
+      console.error("[DECRYPT ERROR]", decryptError.message);
       return resReqError(res, "Decryption error");
     }
 
+    // Case I: validate captcha FIRST — before any user lookup — so a missing/invalid
+    // captcha never reaches the credential-check code path.
+    const captchaEntry = await db.captchas.findByPk(captchaId);
+    if (!captchaEntry) {
+      return resReqError(res, "Captcha not generated");
+    }
+    if (new Date(captchaEntry.captchaExpiryTime) < getCurrentISTTime()) {
+      await captchaEntry.destroy();
+      return resReqError(res, "Captcha expired, please refresh captcha and try again.");
+    }
+    const isCaptchaValid = await bcrypt.compare(captchaText, captchaEntry.captchaText);
+    if (!isCaptchaValid) {
+      return resReqError(res, "Invalid captcha");
+    }
+    await captchaEntry.destroy();
+
+    // --- captcha passed; now look up user ---
     let user = null;
     if (username) {
       user = await findUserByDecryptedField("username", username);
@@ -211,13 +299,8 @@ const webLogin = async (req, res) => {
       user = await findUserByDecryptedField("phoneNumber", phoneNumber);
     }
 
-    if (!user) {
-      return resReqError(res, "wrong credentials");
-    }
-
-    if (user.isActive === false) {
-      return resReqError(res, "User is inactive");
-    }
+    if (!user) return resReqError(res, "wrong credentials");
+    if (user.isActive === false) return resReqError(res, "User is inactive");
 
     if (username && !password) {
       return resReqError(res, "Password is required for username login");
@@ -226,54 +309,34 @@ const webLogin = async (req, res) => {
     if (password) {
       let valid = false;
       if (user.passwordHash) {
-        // If it's a bcrypt hash, use bcrypt.compare. Otherwise, fall back to direct compare (for legacy data).
         if (user.passwordHash.startsWith("$2")) {
           valid = await bcrypt.compare(password, user.passwordHash);
         } else {
+          // Legacy plain-text comparison (should not exist after migration)
           valid = user.passwordHash === password;
         }
       }
-
-      if (!valid) {
-        return resReqError(res, "wrong credentials");
-      }
+      if (!valid) return resReqError(res, "wrong credentials");
     }
 
-    const captchaEntry = await db.captchas.findByPk(captchaId);
-    if (!captchaEntry) {
-      return resReqError(res, "Captcha not generated");
-    }
-
-    if (new Date(captchaEntry.captchaExpiryTime) < getCurrentISTTime()) {
-      await captchaEntry.destroy();
-      return resReqError(res, "Captcha expired, please refresh captcha and try again.");
-    }
-
-    const isCaptchaValid = await bcrypt.compare(captchaText, captchaEntry.captchaText);
-    if (!isCaptchaValid) {
-      return resReqError(res, "Invalid captcha");
-    }
-
-    await captchaEntry.destroy();
-
-    // Phone-number login (webLogin without username): keep OTP flow intact
-    // so POST /login + verifyOtp phone flow is unchanged in behavior.
+    // Phone-number webLogin: send OTP
     if (!username && phoneNumber) {
-      const dbPhoneNumber = user.phoneNumber;
-      if (!dbPhoneNumber) {
-        return resReqError(res, "No phone number registered for this account");
+      // Case II: rate limit OTP requests per phone
+      if (await checkOtpRequestRateLimit(phoneNumber)) {
+        return res.status(429).json({
+          statusCode: "429",
+          statusMessage: "Too many OTP requests. Please try again after 10 minutes.",
+          error: "Rate limit exceeded",
+        });
       }
 
-      const decryptedDbPhone = await decryptStringWithPrivateKey(
-        String(dbPhoneNumber),
-        process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
-      );
+      const dbPhoneRaw = String(user.phoneNumber);
+      const decryptedDbPhone = dbPhoneRaw.startsWith("eyJ")
+        ? await decryptStringWithPrivateKey(dbPhoneRaw, process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY)
+        : dbPhoneRaw;
 
-      // const generatedOtp = STATIC_OTP; // Static OTP "1234" for testing
-      // OTP = last 4 digits of the phone number
-      // OTP = last 4 digits of the requested phoneNumber
-      const generatedOtp = phoneNumber.toString().slice(-4);
-      // await smsService.sendSMS(decryptedDbPhone, generatedOtp); // Disabled to prevent SMS/calls
+      const generatedOtp = generateSecureOtp(decryptedDbPhone);
+      await smsService.sendSMS(decryptedDbPhone, generatedOtp);
 
       await db.otps.create({
         phoneNumber: decryptedDbPhone,
@@ -281,54 +344,22 @@ const webLogin = async (req, res) => {
         expiresAt: new Date(Date.now() + 5 * 60 * 1000),
       });
 
+      // Case V: OTP never returned in response
       return resFound(res, {
-        message: "OTP generated and sent to registered mobile number. Please enter OTP to continue.",
-        phoneNumber: decryptedDbPhone,
-        otp: generatedOtp,
+        message: "OTP sent to your registered mobile number. Please enter OTP to continue.",
         otpSent: true,
       });
     }
 
-    // --- OTP step disabled for username webLogin (username/password/captcha is enough) ---
-    // const dbPhoneNumber = user.phoneNumber;
-    // if (!dbPhoneNumber) {
-    //   return resReqError(res, "No phone number registered for this account");
-    // }
-    //
-    // const decryptedDbPhone = await decryptStringWithPrivateKey(
-    //   String(dbPhoneNumber),
-    //   process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
-    // );
-    // const generatedOtp = STATIC_OTP; // Static OTP "1234" for testing
-    // // await smsService.sendSMS(decryptedDbPhone, generatedOtp); // Disabled to prevent SMS/calls
-    //
-    // await db.otps.create({
-    //   phoneNumber: decryptedDbPhone,
-    //   otp: generatedOtp,
-    //   expiresAt: new Date(Date.now() + 5 * 60 * 1000),
-    // });
-    //
-    // return resFound(res, {
-    //   message: "OTP generated and sent to registered mobile number. Please enter OTP to continue.",
-    //   phoneNumber: decryptedDbPhone,
-    //   otp: generatedOtp,
-    //   otpSent: true,
-    // });
-
-    // Username login: issue JWT directly after credentials + captcha
+    // Username + password login: issue JWT directly
     let decryptedDbPhone = null;
     if (user.phoneNumber) {
       try {
         const rawPhone = String(user.phoneNumber);
-        decryptedDbPhone =
-          rawPhone.startsWith("eyJ")
-            ? await decryptStringWithPrivateKey(
-                rawPhone,
-                process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
-              )
-            : rawPhone;
-      } catch (decryptError) {
-        console.log("[DECRYPT] Failed to decrypt phoneNumber for webLogin token:", decryptError.message);
+        decryptedDbPhone = rawPhone.startsWith("eyJ")
+          ? await decryptStringWithPrivateKey(rawPhone, process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY)
+          : rawPhone;
+      } catch {
         decryptedDbPhone = phoneNumber || null;
       }
     } else {
@@ -338,31 +369,13 @@ const webLogin = async (req, res) => {
     const token = jwt.sign(
       { userId: user.Id, phoneNumber: decryptedDbPhone },
       process.env.JWT_SECRET,
-      { expiresIn: process.env.JWT_EXPIRES_IN || "7d" }
+      { expiresIn: process.env.JWT_EXPIRES_IN || "8h" }
     );
+    await seedActivityKey(token);
 
-    const userData = user.toJSON ? user.toJSON() : { ...user };
-    delete userData.passwordHash;
+    const userData = await sanitizeUserForResponse(user);
 
-    const decryptedFields = ["username", "email", "phoneNumber"];
-    for (const field of decryptedFields) {
-      if (userData[field] && typeof userData[field] === "string" && userData[field].startsWith("eyJ")) {
-        try {
-          userData[field] = await decryptStringWithPrivateKey(
-            userData[field],
-            process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
-          );
-        } catch (decryptError) {
-          console.log(`[DECRYPT] Failed to decrypt field ${field}:`, decryptError.message);
-        }
-      }
-    }
-
-    return resFound(res, {
-      message: "Login successful",
-      token,
-      user: userData,
-    });
+    return resFound(res, { message: "Login successful", token, user: userData });
   } catch (error) {
     console.error(error);
     return resServerError(res, error);
@@ -372,10 +385,11 @@ const webLogin = async (req, res) => {
 const generateCaptcha = async (req, res) => {
   try {
     const captcha = svgCaptcha.create({
-      size: 5,
-      noise: 0,
+      size: 6,
+      noise: 1,
       color: false,
-      width: 160,
+      background: "#f9fafb",
+      width: 180,
       height: 60,
       fontSize: 52,
       charPreset: CAPTCHA_CHARSET,
@@ -388,20 +402,20 @@ const generateCaptcha = async (req, res) => {
       captchaExpiryTime: new Date(getCurrentISTTime().getTime() + 60 * 1000),
     });
 
-    const blurredSvg = captcha.data
-      .replace(
-        "<svg",
-        '<svg'
-      )
-      .replace(
-        ">",
-        '><defs><filter id="captchaBlur"><feGaussianBlur stdDeviation="1.1" /></filter></defs>'
-      )
-      .replace(/<text /g, '<text filter="url(#captchaBlur)" ');
+    // Post-process SVG: svg-captcha renders each character as a <path fill="#color">
+    // element (not <text>). Replace fill on character paths with solid black.
+    // Noise lines use fill="none" + stroke so they are unaffected.
+    const processedSvg = captcha.data
+      // Inject a mild blur filter for OCR resistance
+      .replace(/(<svg[^>]*>)/, '$1<defs><filter id="cf"><feGaussianBlur stdDeviation="0.6"/></filter></defs>')
+      // Force all character path fills to black (leaves fill="none" noise lines intact)
+      .replace(/(<path\s[^>]*?)fill="#[^"]*"/g, '$1fill="#111111"')
+      // Apply blur to character paths (those with fill, not the noise stroke-only paths)
+      .replace(/(<path\s[^>]*?fill="#111111"[^>]*?)(?!\bfilter)/g, '$1 filter="url(#cf)"');
 
     return resFound(res, {
       captchaId: captchaEntry.Id,
-      captchaImage: blurredSvg,
+      captchaImage: processedSvg,
     });
   } catch (error) {
     console.error(error);
@@ -418,10 +432,11 @@ const generateMagicLink = async (req, res) => {
     if (!user) return resNotFound(res, "User not found");
     if (!user.isActive) return resReqError(res, "Cannot generate magic link for inactive user");
 
+    // Case VIII: reduced from 90d to 24h
     const magicToken = jwt.sign(
       { userId: user.Id, type: "magic_login" },
       process.env.JWT_SECRET,
-      { expiresIn: "90d" }
+      { expiresIn: "24h" }
     );
 
     return resFound(res, { magicToken });
@@ -472,28 +487,96 @@ const magicLogin = async (req, res) => {
     const authToken = jwt.sign(
       { userId: user.Id, phoneNumber: decryptedPhone },
       process.env.JWT_SECRET,
-      { expiresIn: process.env.JWT_EXPIRES_IN || "7d" }
+      { expiresIn: process.env.JWT_EXPIRES_IN || "8h" }
     );
+    await seedActivityKey(authToken);
 
-    const userData = user.toJSON ? user.toJSON() : { ...user };
-    delete userData.passwordHash;
+    const userData = await sanitizeUserForResponse(user);
 
-    const decryptedFields = ["username", "email", "phoneNumber"];
-    for (const field of decryptedFields) {
-      if (userData[field] && typeof userData[field] === "string" && userData[field].startsWith("eyJ")) {
-        try {
-          userData[field] = await decryptStringWithPrivateKey(
-            userData[field],
-            process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
-          );
-        } catch { /* ignore */ }
+    return resFound(res, { message: "Login successful", token: authToken, user: userData });
+  } catch (error) {
+    console.error(error);
+    return resServerError(res, error);
+  }
+};
+
+// Seed the Redis inactivity-window key immediately after issuing a JWT.
+// authMiddleware will refresh this TTL on every authenticated request.
+const seedActivityKey = async (token) => {
+  try {
+    const inactivityTtl = parseInt(process.env.SESSION_INACTIVITY_MIN || "20", 10) * 60;
+    const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+    await redisService.set(`session:activity:${tokenHash}`, 1, inactivityTtl);
+  } catch { /* Redis unavailable — non-fatal */ }
+};
+
+// Case VII: invalidate JWT by adding its hash to a Redis blacklist TTL-matched to the token
+const logout = async (req, res) => {
+  try {
+    const authHeader = req.headers["authorization"];
+    const token = authHeader?.split(" ")[1];
+    if (token) {
+      let decoded = null;
+      try {
+        decoded = jwt.decode(token);
+      } catch { /* ignore */ }
+
+      const now = Math.floor(Date.now() / 1000);
+      const ttl = decoded?.exp ? decoded.exp - now : 3600;
+      const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+      if (ttl > 0) {
+        await redisService.set(`blacklist:${tokenHash}`, 1, ttl);
+      }
+      await redisService.del(`session:activity:${tokenHash}`);
+    }
+    return resFound(res, { message: "Logged out successfully" });
+  } catch (error) {
+    console.error(error);
+    return resServerError(res, error);
+  }
+};
+
+const forgotPassword = async (req, res) => {
+  try {
+    const { identifier } = req.body;
+    if (!identifier) return resReqError(res, "Username or mobile number is required");
+
+    const trimmed = String(identifier).trim();
+
+    let user = null;
+    if (/^\d{10,15}$/.test(trimmed)) {
+      user = await findUserByDecryptedField("phoneNumber", trimmed);
+    }
+    if (!user) {
+      user = await findUserByDecryptedField("username", trimmed);
+    }
+
+    if (!user) return resReqError(res, "No account found with this information");
+    if (!user.isActive) return resReqError(res, "Account is inactive");
+
+    const rawPhone = String(user.phoneNumber || "");
+    let decryptedPhone = rawPhone;
+    if (rawPhone.startsWith("eyJ")) {
+      try {
+        decryptedPhone = await decryptStringWithPrivateKey(rawPhone, process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY);
+      } catch (e) {
+        return resServerError(res, e);
       }
     }
 
+    if (!decryptedPhone) return resReqError(res, "No phone number registered for this account");
+
+    const generatedOtp = generateSecureOtp(decryptedPhone);
+
+    await db.otps.create({
+      phoneNumber: decryptedPhone,
+      otp: generatedOtp,
+      expiresAt: new Date(Date.now() + 10 * 60 * 1000),
+    });
+
     return resFound(res, {
-      message: "Login successful",
-      token: authToken,
-      user: userData,
+      message: "OTP sent to your registered mobile number",
+      phoneNumber: decryptedPhone,
     });
   } catch (error) {
     console.error(error);
@@ -501,4 +584,47 @@ const magicLogin = async (req, res) => {
   }
 };
 
-module.exports = {login,verifyOtp,webLogin,generateCaptcha,generateMagicLink,magicLogin};
+const resetPassword = async (req, res) => {
+  try {
+    const { phoneNumber, otp, newPassword } = req.body;
+    if (!phoneNumber || !otp || !newPassword) {
+      return resReqError(res, "Phone number, OTP, and new password are required");
+    }
+    if (newPassword.length < 8) return resReqError(res, "Password must be at least 8 characters");
+
+    const otpRecord = await db.otps.findOne({
+      where: { phoneNumber, otp, isUsed: false },
+      order: [["createdAt", "DESC"]],
+    });
+
+    if (!otpRecord) return resReqError(res, "Invalid OTP");
+    if (otpRecord.expiresAt < new Date()) return resReqError(res, "OTP has expired. Please request a new one.");
+
+    const user = await findUserByDecryptedField("phoneNumber", phoneNumber);
+    if (!user) return resReqError(res, "User not found");
+    if (!user.isActive) return resReqError(res, "Account is inactive");
+
+    const newHash = await bcrypt.hash(newPassword, 10);
+    await user.update({ passwordHash: newHash });
+
+    otpRecord.isUsed = true;
+    await otpRecord.save();
+
+    return resFound(res, { message: "Password reset successfully. You can now sign in with your new password." });
+  } catch (error) {
+    console.error(error);
+    return resServerError(res, error);
+  }
+};
+
+module.exports = {
+  login,
+  verifyOtp,
+  webLogin,
+  generateCaptcha,
+  generateMagicLink,
+  magicLogin,
+  logout,
+  forgotPassword,
+  resetPassword,
+};

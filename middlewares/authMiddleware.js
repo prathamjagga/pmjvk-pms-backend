@@ -1,7 +1,42 @@
+"use strict";
+
+const crypto = require("crypto");
 const jwt = require("jsonwebtoken");
+const redisService = require("../utils/redisService");
 const { unauthenticatedResponse } = require("../utils/response");
 
-const authMiddleware = (req, res, next) => {
+// Inactivity timeout in minutes (default 20, override via SESSION_INACTIVITY_MIN)
+const getInactivityTtl = () =>
+  parseInt(process.env.SESSION_INACTIVITY_MIN || "20", 10) * 60;
+
+// Case VII: check whether the token has been blacklisted (logged out) via Redis.
+const isTokenBlacklisted = async (tokenHash) => {
+  try {
+    const entry = await redisService.get(`blacklist:${tokenHash}`);
+    return !!entry;
+  } catch {
+    return false; // Redis down → fail open
+  }
+};
+
+// Case VIII: sliding-window inactivity check.
+// On every authenticated request the TTL for the activity key is refreshed.
+// A missing key means the session timed out due to inactivity.
+const checkAndRefreshActivity = async (tokenHash) => {
+  if (!redisService.isConnected()) return true; // Redis unavailable → don't block
+
+  const key = `session:activity:${tokenHash}`;
+  try {
+    const isActive = await redisService.get(key);
+    if (!isActive) return false; // key expired → inactivity timeout
+    await redisService.set(key, 1, getInactivityTtl()); // slide the window
+    return true;
+  } catch {
+    return true; // Redis error → fail open
+  }
+};
+
+const authMiddleware = async (req, res, next) => {
   try {
     const authHeader = req.headers["authorization"];
     if (!authHeader) return unauthenticatedResponse(res, "User not authenticated");
@@ -10,7 +45,23 @@ const authMiddleware = (req, res, next) => {
     if (!token) return unauthenticatedResponse(res, "User not authenticated");
 
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
-    req.user = decoded; 
+    const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+
+    // Case VII: reject blacklisted (logged-out) tokens
+    if (await isTokenBlacklisted(tokenHash)) {
+      return unauthenticatedResponse(res, "Token has been revoked. Please log in again.");
+    }
+
+    // Case VIII: enforce inactivity timeout
+    const stillActive = await checkAndRefreshActivity(tokenHash);
+    if (!stillActive) {
+      return unauthenticatedResponse(
+        res,
+        "Session expired due to inactivity. Please log in again."
+      );
+    }
+
+    req.user = decoded;
     next();
   } catch (error) {
     if (error.name !== "TokenExpiredError" && error.name !== "JsonWebTokenError") {

@@ -2,16 +2,16 @@ const db = require("../models");
 const redisService = require("../utils/redisService");
 const { EXCLUDED_VALID_STATE_NAMES } = require("../utils/stateConstants");
 
-const getAllSectors = async () => {
-  const result = await db.sectors.findAll({
-    where:{
-    status:"1"
-    },
+const getAllSectors = async (includeAll = false) => {
+  const options = {
     order: [["order", "ASC"]],
-  });
-  return result;
+  };
+  if (!includeAll) {
+    options.where = { status: "1" };
+  }
+  return db.sectors.findAll(options);
 };
-//
+
 const getAllProjectSchemes = async () => {
   const result = await db.projectSchemes.findAll({
     order: [["name", "ASC"]],

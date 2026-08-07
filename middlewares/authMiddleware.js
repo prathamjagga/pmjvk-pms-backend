@@ -10,12 +10,14 @@ const getInactivityTtl = () =>
   parseInt(process.env.SESSION_INACTIVITY_MIN || "20", 10) * 60;
 
 // Case VII: check whether the token has been blacklisted (logged out) via Redis.
+// Fail-closed: if Redis is down we cannot verify the blacklist, so we reject the token.
 const isTokenBlacklisted = async (tokenHash) => {
+  if (!redisService.isConnected()) return true; // Redis unavailable → deny to be safe
   try {
     const entry = await redisService.get(`blacklist:${tokenHash}`);
     return !!entry;
   } catch {
-    return false; // Redis down → fail open
+    return true; // Redis error → fail closed
   }
 };
 

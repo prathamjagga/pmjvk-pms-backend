@@ -229,10 +229,11 @@ const getNigraniBaseStatsData = async (filters = {}, options = {}) => {
   const nonGeotaggedUnit = buildNigraniNonGeotaggedUnitSql(activeUnit);
   // Legacy CSV Current Status lives in nigraniCurrentStatus (not shared noOfUnits* flags).
   // Values: completed | wip | notStarted | new  ("New" is kept separate from Not Started).
+  // isGeotagged = 1 overrides notStarted/new → WIP (geotagging means work has started).
   const nigraniCompletedUnit = `"unitDetails"."nigraniCurrentStatus" = 'completed'`;
-  const nigraniWipUnit = `"unitDetails"."nigraniCurrentStatus" = 'wip'`;
-  const nigraniNotStartedUnit = `"unitDetails"."nigraniCurrentStatus" = 'notStarted'`;
-  const nigraniNewUnit = `"unitDetails"."nigraniCurrentStatus" = 'new'`;
+  const nigraniWipUnit = `("unitDetails"."nigraniCurrentStatus" = 'wip' OR COALESCE("unitDetails"."isGeotagged", 0) = 1) AND "unitDetails"."nigraniCurrentStatus" != 'completed'`;
+  const nigraniNotStartedUnit = `"unitDetails"."nigraniCurrentStatus" = 'notStarted' AND COALESCE("unitDetails"."isGeotagged", 0) = 0`;
+  const nigraniNewUnit = `"unitDetails"."nigraniCurrentStatus" = 'new' AND COALESCE("unitDetails"."isGeotagged", 0) = 0`;
   // When true, each project×organization pair is a row so State vs CGO units split correctly.
   const groupByOrganization = options.groupByOrganization === true;
 
@@ -695,7 +696,7 @@ const getLegacyDropsIndiaWideTotal = async () => {
   return Number(stateRows[0]?.totalDrops || 0) + Number(centralRows[0]?.totalDrops || 0);
 };
 
-const getStatusAndScale = (p, statusFilter, { bhuvanProjectIds = null } = {}) => {
+const getStatusAndScale = (p, statusFilter, { wipActivityProjectIds = null } = {}) => {
   const nUnits = parseFloat(p.nUnits || 0);
   const unitsCompleted = parseFloat(p.unitsCompleted || 0);
   const droppedUnits = parseFloat(p.droppedUnits || 0);
@@ -743,16 +744,20 @@ const getStatusAndScale = (p, statusFilter, { bhuvanProjectIds = null } = {}) =>
       statusUnits = projectCompletedUnits;
       scale = effectiveUnits > 0 ? (projectCompletedUnits / effectiveUnits) : 0;
     } else if (statusFilter === 'WIP') {
-  // Include projects with formal WIP units OR Nigrani geotagged OR Bhuvan-geotagged (field work has started)
-  const hasBhuvan = bhuvanProjectIds != null && bhuvanProjectIds.has(p.Id);
-  matchesFilter = (physicalStatus === 'Not Complete' && (wipUnits > 0 || geotaggedUnits > 0 || hasBhuvan));
-  statusUnits = wipUnits; // sirf raw wipUnits count karo — geotagged/Bhuvan sirf filter-matching ke liye hai, unit-count ke liye nahi
-  scale = effectiveUnits > 0 ? (statusUnits / effectiveUnits) : 0;
-} else if (statusFilter === 'Not Started') {
-  matchesFilter = (physicalStatus === 'Not Complete' && notStartedUnits > 0);
-  statusUnits = notStartedUnits;
-  scale = effectiveUnits > 0 ? notStartedUnits / effectiveUnits : 0;
-} else if (statusFilter === 'TBD') {
+      // Include projects with formal WIP units, lat/lng geotagged, or any extended WIP signal
+      // (isGeotagged flag, nigraniCurrentStatus wip/completed, or Bhuvan photos)
+      const hasWipActivity = wipActivityProjectIds != null && wipActivityProjectIds.has(p.Id);
+      matchesFilter = (physicalStatus === 'Not Complete' && (wipUnits > 0 || geotaggedUnits > 0 || hasWipActivity));
+      statusUnits = wipUnits > 0 ? wipUnits : (geotaggedUnits > 0 ? geotaggedUnits : 1);
+      scale = effectiveUnits > 0 ? (statusUnits / effectiveUnits) : 0;
+    } else if (statusFilter === 'Not Started') {
+      // A project is Not Started only if NO unit has any WIP signal:
+      // formal counts, lat/lng geotagging, isGeotagged flag, nigraniCurrentStatus, or Bhuvan photos
+      const hasWipActivity = wipActivityProjectIds != null && wipActivityProjectIds.has(p.Id);
+      matchesFilter = (physicalStatus === 'Not Complete' && unitsCompleted === 0 && wipUnits === 0 && notStartedUnits > 0 && geotaggedUnits === 0 && !hasWipActivity);
+      statusUnits = notStartedUnits;
+      scale = effectiveUnits > 0 ? notStartedUnits / effectiveUnits : 0;
+    } else if (statusFilter === 'TBD') {
       matchesFilter = (physicalStatus === 'Not Complete' && unitsCompleted === 0 && wipUnits === 0 && tbdUnits > 0);
       statusUnits = tbdUnits;
       scale = effectiveUnits > 0 ? (tbdUnits / effectiveUnits) : 0;

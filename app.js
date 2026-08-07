@@ -1,4 +1,5 @@
 let path = require("path");
+let fs = require("fs");
 let db = require("./models");
 let routes = require("./routes");
 const express = require("express");
@@ -7,6 +8,14 @@ const helmet = require("helmet");
 const morgan = require("morgan");
 const { initRedis } = require("./utils/redisService");
 const { startDbCacheListener } = require("./utils/dbCacheListener");
+
+// Case XIX: ensure logs directory exists and create persistent access log stream
+const logDir = path.join(__dirname, "logs");
+if (!fs.existsSync(logDir)) fs.mkdirSync(logDir, { recursive: true });
+const accessLogStream = fs.createWriteStream(
+  path.join(logDir, "access.log"),
+  { flags: "a" }
+);
 
 // Initialize Redis Cache connection — stored so warm-up can await it
 const redisReady = initRedis().catch(err => {
@@ -65,7 +74,8 @@ app.use((req, res, next) => {
   next();
 });
 
-// Case XIX: request logging (access log)
+// Case XIX: request logging — write to both console and persistent access.log file
+app.use(morgan("combined", { stream: accessLogStream }));
 app.use(morgan("combined"));
 
 // Case XV: restrict CORS to explicitly allowed origins.
@@ -140,11 +150,21 @@ if (isDevAdminEnabled()) {
   });
 }
 
-// Case IX: centralized error handler — catch any unhandled Express errors and
+// Case VIII/IX: centralized error handler — catch any unhandled Express errors and
 // return a sanitized response (no stack traces or internal details to the client).
 // eslint-disable-next-line no-unused-vars
 app.use((err, req, res, next) => {
   console.error("[Global Error Handler]", err);
+
+  // Malformed JSON body — return 400 instead of 500
+  if (err.type === "entity.parse.failed" || err instanceof SyntaxError) {
+    return res.status(400).json({
+      statusCode: "400",
+      statusMessage: "Invalid request format.",
+      error: [],
+    });
+  }
+
   if (err.message === "Not allowed by CORS") {
     return res.status(403).json({
       statusCode: "403",
@@ -152,6 +172,7 @@ app.use((err, req, res, next) => {
       error: [],
     });
   }
+
   return res.status(500).json({
     statusCode: "500",
     statusMessage: "An internal server error occurred. Please try again later.",

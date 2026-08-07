@@ -22,7 +22,9 @@ routes.post(
 );
 routes.get("/magicLogin", loginController.magicLogin);
 
-// Case VII: logout invalidates the token via Redis blacklist
-routes.post("/logout", authMiddleware, loginController.logout);
+// Case VII: logout invalidates the token via Redis blacklist.
+// No authMiddleware — inactivity timeout must not block logout so the token always gets
+// blacklisted. JWT signature is verified inside the controller instead.
+routes.post("/logout", loginController.logout);
 
 module.exports = routes;

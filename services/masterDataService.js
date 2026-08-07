@@ -128,8 +128,13 @@ const getStatePmjvkDetails = async (stateId) => {
   };
 };
 
-const getAllDistricts = async () => {
+const getAllDistricts = async (stateId) => {
+  const where = {};
+  if (stateId && String(stateId).trim() !== "") {
+    where.stateId = String(stateId).trim();
+  }
   return await db.districts.findAll({
+    where,
     order: [["name", "ASC"]],
   });
 };

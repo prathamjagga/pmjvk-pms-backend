@@ -187,12 +187,14 @@ const verifyOtp = async (req, res) => {
       const msg = locked
         ? "Too many failed attempts. Account locked for 30 minutes."
         : "Invalid OTP";
+      auditLog("OTP_FAIL", { ip: req.ip, meta: { reason: locked ? "account_locked" : "invalid_otp", phoneNumber } });
       return locked
         ? res.status(429).json({ statusCode: "429", statusMessage: msg, error: msg })
         : resReqError(res, msg);
     }
 
     if (otpRecord.expiresAt < new Date()) {
+      auditLog("OTP_FAIL", { ip: req.ip, meta: { reason: "otp_expired", phoneNumber } });
       return resReqError(res, "OTP expired");
     }
 
@@ -203,7 +205,10 @@ const verifyOtp = async (req, res) => {
     await clearOtpAttempts(phoneNumber);
 
     const user = await findUserByDecryptedField("phoneNumber", phoneNumber);
-    if (!user) return resReqError(res, "wrong credentials");
+    if (!user) {
+      auditLog("LOGIN_FAIL", { ip: req.ip, meta: { reason: "user_not_found_after_otp", phoneNumber } });
+      return resReqError(res, "wrong credentials");
+    }
 
     const token = jwt.sign(
       { userId: user.Id, phoneNumber },
@@ -214,6 +219,7 @@ const verifyOtp = async (req, res) => {
 
     const userData = await sanitizeUserForResponse(user);
 
+    auditLog("OTP_LOGIN_SUCCESS", { userId: user.Id, ip: req.ip });
     return resFound(res, { message: "Login successful", token, user: userData });
   } catch (error) {
     console.error(error);
@@ -300,7 +306,10 @@ const webLogin = async (req, res) => {
       user = await findUserByDecryptedField("phoneNumber", phoneNumber);
     }
 
-    if (!user || user.isActive === false) return resReqError(res, "wrong credentials");
+    if (!user || user.isActive === false) {
+      auditLog("LOGIN_FAIL", { ip: req.ip, meta: { reason: "user_not_found_or_inactive", attempted: username || phoneNumber } });
+      return resReqError(res, "wrong credentials");
+    }
 
     if (username && !password) {
       return resReqError(res, "Password is required for username login");
@@ -316,7 +325,10 @@ const webLogin = async (req, res) => {
           valid = user.passwordHash === password;
         }
       }
-      if (!valid) return resReqError(res, "wrong credentials");
+      if (!valid) {
+        auditLog("LOGIN_FAIL", { userId: user.Id, ip: req.ip, meta: { reason: "wrong_password" } });
+        return resReqError(res, "wrong credentials");
+      }
     }
 
     // Phone-number webLogin: send OTP
@@ -511,7 +523,9 @@ const seedActivityKey = async (token) => {
   } catch { /* Redis unavailable — non-fatal */ }
 };
 
-// Case VII: invalidate JWT by adding its hash to a Redis blacklist TTL-matched to the token
+// Case VII: invalidate JWT by adding its hash to a Redis blacklist TTL-matched to the token.
+// No authMiddleware here — inactivity check must not block logout so the token always gets
+// blacklisted, even if the session already timed out.
 const logout = async (req, res) => {
   try {
     const authHeader = req.headers["authorization"];
@@ -519,16 +533,19 @@ const logout = async (req, res) => {
     if (token) {
       let decoded = null;
       try {
-        decoded = jwt.decode(token);
-      } catch { /* ignore */ }
+        // Verify signature so we only blacklist tokens issued by this server
+        decoded = jwt.verify(token, process.env.JWT_SECRET, { ignoreExpiration: true });
+      } catch { /* invalid JWT — skip blacklisting, still return success */ }
 
-      const now = Math.floor(Date.now() / 1000);
-      const ttl = decoded?.exp ? decoded.exp - now : 3600;
-      const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
-      if (ttl > 0) {
-        await redisService.set(`blacklist:${tokenHash}`, 1, ttl);
+      if (decoded) {
+        const now = Math.floor(Date.now() / 1000);
+        const ttl = decoded.exp ? decoded.exp - now : 3600;
+        const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+        if (ttl > 0) {
+          await redisService.set(`blacklist:${tokenHash}`, 1, ttl);
+        }
+        await redisService.del(`session:activity:${tokenHash}`);
       }
-      await redisService.del(`session:activity:${tokenHash}`);
     }
     auditLog("LOGOUT", { ip: req.ip });
     return resFound(res, { message: "Logged out successfully" });

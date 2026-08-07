@@ -4,6 +4,9 @@ const authMiddleware = require("../middlewares/authMiddleware");
 const checkPermission = require("../middlewares/permissionMiddleware");
 const { webLoginLimiter, otpRequestIpLimiter } = require("../middlewares/rateLimiter");
 
+// Case IV: expose public key so the client can encrypt credentials before sending
+routes.get("/getPublicKey", loginController.getPublicKey);
+
 // Case II: IP-based rate limiting applied to all unauthenticated login/OTP endpoints
 routes.post("/login", otpRequestIpLimiter, loginController.login);
 routes.post("/webLogin", webLoginLimiter, loginController.webLogin);

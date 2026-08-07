@@ -2545,17 +2545,17 @@ const buildNigraniUnitStatusWhere = (statusFilter) => {
   }
   if (statusFilter === "WIP") {
     return db.sequelize.literal(
-      `${notDropped} AND "projectUnitDetails"."nigraniCurrentStatus" = 'wip'`
+      `${notDropped} AND ("projectUnitDetails"."nigraniCurrentStatus" = 'wip' OR COALESCE("projectUnitDetails"."isGeotagged", 0) = 1) AND "projectUnitDetails"."nigraniCurrentStatus" != 'completed'`
     );
   }
   if (statusFilter === "Not Started") {
     return db.sequelize.literal(
-      `${notDropped} AND "projectUnitDetails"."nigraniCurrentStatus" = 'notStarted'`
+      `${notDropped} AND "projectUnitDetails"."nigraniCurrentStatus" = 'notStarted' AND COALESCE("projectUnitDetails"."isGeotagged", 0) = 0`
     );
   }
   if (statusFilter === "New") {
     return db.sequelize.literal(
-      `${notDropped} AND "projectUnitDetails"."nigraniCurrentStatus" = 'new'`
+      `${notDropped} AND "projectUnitDetails"."nigraniCurrentStatus" = 'new' AND COALESCE("projectUnitDetails"."isGeotagged", 0) = 0`
     );
   }
   if (statusFilter === "Overdue") {
@@ -2622,35 +2622,44 @@ const getPmjvkLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
   // When status is set we still restrict to projects that can contribute that bucket,
   // then further filter individual units by unit-level progress (pin color source of truth).
 
-  // Pre-fetch Bhuvan-geotagged project IDs (Photo1/Photo2 attachments on units).
-  // These are not captured in pmjvk_features.geotaggedUnits (Nigrani CSV only),
-  // so we need a separate query to include them in WIP / exclude from Not Started.
-  let bhuvanProjectIds = null;
+  // Pre-fetch projects with any WIP activity signal not captured in pmjvk_features base stats:
+  //   • isGeotagged = 1  (Nigrani CSV flag, independent of lat/lng)
+  //   • nigraniCurrentStatus IN ('wip','completed')  (Nigrani legacy status)
+  //   • Bhuvan photos (PHOTO1/PHOTO2 attachments)
+  // Used by getStatusAndScale to correctly classify WIP vs Not Started at project level.
+  let wipActivityProjectIds = null;
   const allProjectIdsList = projects.map((p) => p.Id);
   if (allProjectIdsList.length > 0) {
-    const needsBhuvanCheck =
+    const needsCheck =
       !filters.status ||
       filters.status === "All" ||
       filters.status === "WIP" ||
       filters.status === "Not Started";
-    if (needsBhuvanCheck) {
-      const bhuvanRows = await db.sequelize.query(
+    if (needsCheck) {
+      const wipActivityRows = await db.sequelize.query(
         `SELECT DISTINCT pud."projectId"
          FROM "projectUnitDetails" pud
-         INNER JOIN "attachments" a ON a."entityId" = pud."Id"
-           AND a."attachmentType" IN ('PHOTO1', 'PHOTO2')
          WHERE pud."projectId" IN (:projectIds)
-           AND (pud."isDeleted" IS NULL OR pud."isDeleted" = '0')`,
+           AND (pud."isDeleted" IS NULL OR pud."isDeleted" = '0')
+           AND (
+             COALESCE(pud."isGeotagged", 0) = 1
+             OR LOWER(COALESCE(pud."nigraniCurrentStatus", '')) IN ('wip', 'completed')
+             OR EXISTS (
+               SELECT 1 FROM "attachments" a
+               WHERE a."entityId" = pud."Id"
+               AND a."attachmentType" IN ('PHOTO1', 'PHOTO2')
+             )
+           )`,
         { replacements: { projectIds: allProjectIdsList }, type: db.Sequelize.QueryTypes.SELECT }
       );
-      bhuvanProjectIds = new Set(bhuvanRows.map((r) => r.projectId));
+      wipActivityProjectIds = new Set(wipActivityRows.map((r) => r.projectId));
     }
   }
 
   const matchingProjectIds = [];
   const projectMap = {};
   for (const p of projects) {
-    const { matchesFilter } = getStatusAndScale(p, filters.status, { bhuvanProjectIds });
+    const { matchesFilter } = getStatusAndScale(p, filters.status, { wipActivityProjectIds });
     if (!matchesFilter) continue;
 
     const totalCost = parseFloat(p.totalProjectCost || 0);

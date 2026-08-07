@@ -619,7 +619,12 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
     totalCentralUcSubmitted += subUc * scale;
 
     wip += wipUnits;
-    notStarted += notStartedUnits;
+    // Only count notStartedUnits from projects that are truly Not Started at the project level.
+    // WIP projects (with GPS/geotagged signals) may have noOfUnitsNotStarted > 0 in MIS data
+    // but their project status resolves to WIP — including their notStartedUnits here would
+    // cause the sidebar "Not Started" total to exceed the filtered count (mismatch).
+    const { matchesFilter: projectIsNotStarted } = getStatusAndScale(p, 'Not Started');
+    notStarted += projectIsNotStarted ? notStartedUnits : 0;
     tbd += tbdUnits;
   }
 

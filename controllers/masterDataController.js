@@ -131,7 +131,8 @@ const updateStatePmjvkDetails = async (req, res) => {
 
 const getAllDistricts = async (req, res) => {
   try {
-    const result = await masterDataService.getAllDistricts();
+    const { stateId } = req.query;
+    const result = await masterDataService.getAllDistricts(stateId);
     return resFound(res, result);
   } catch (error) {
     return resServerError(res, error);

@@ -4,6 +4,9 @@ const authMiddleware = require("../middlewares/authMiddleware");
 const checkPermission = require("../middlewares/permissionMiddleware");
 const { webLoginLimiter, otpRequestIpLimiter } = require("../middlewares/rateLimiter");
 
+// Case IV: expose public key so the client can encrypt credentials before sending
+routes.get("/getPublicKey", loginController.getPublicKey);
+
 // Case II: IP-based rate limiting applied to all unauthenticated login/OTP endpoints
 routes.post("/login", otpRequestIpLimiter, loginController.login);
 routes.post("/webLogin", webLoginLimiter, loginController.webLogin);
@@ -19,7 +22,9 @@ routes.post(
 );
 routes.get("/magicLogin", loginController.magicLogin);
 
-// Case VII: logout invalidates the token via Redis blacklist
-routes.post("/logout", authMiddleware, loginController.logout);
+// Case VII: logout invalidates the token via Redis blacklist.
+// No authMiddleware — inactivity timeout must not block logout so the token always gets
+// blacklisted. JWT signature is verified inside the controller instead.
+routes.post("/logout", loginController.logout);
 
 module.exports = routes;

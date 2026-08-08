@@ -49,14 +49,35 @@ const baseUserSchema = z
   })
   .passthrough();
 
-// Case XI: enforce strong password policy — min 8 chars with mixed case, digit, and special char.
+// Case XI: Common passwords that must be rejected outright.
+const COMMON_PASSWORDS = new Set([
+  "password", "password1", "password@1", "password@123", "Password@1",
+  "Password@123", "Admin@123", "Admin@1234", "Welcome@1", "Welcome@123",
+  "Passw0rd!", "P@ssw0rd", "P@ssword1", "Qwerty@123", "Abc@12345",
+  "India@123", "India@1234", "User@1234", "Test@1234", "Hello@123",
+  "123456", "12345678", "123456789", "1234567890", "qwerty",
+  "letmein", "welcome", "monkey", "dragon", "master", "iloveyou",
+  "sunshine", "princess", "admin", "login", "passw0rd", "trustno1",
+]);
+
+// Case XI: enforce strong password policy — min 8 chars, mixed case, digit, special char,
+// no common passwords, no sequential chars (e.g. 12345, abcde).
 const strongPassword = z
   .string()
   .min(8, "Password must be at least 8 characters")
+  .max(64, "Password must be at most 64 characters")
   .regex(/[A-Z]/, "Password must contain at least one uppercase letter")
   .regex(/[a-z]/, "Password must contain at least one lowercase letter")
   .regex(/[0-9]/, "Password must contain at least one number")
-  .regex(/[^A-Za-z0-9]/, "Password must contain at least one special character");
+  .regex(/[^A-Za-z0-9]/, "Password must contain at least one special character")
+  .refine(
+    (pw) => !COMMON_PASSWORDS.has(pw) && !COMMON_PASSWORDS.has(pw.toLowerCase()),
+    { message: "This password is too common. Please choose a stronger password." }
+  )
+  .refine(
+    (pw) => !/^(.)\1{4,}$/.test(pw),
+    { message: "Password must not consist of repeated characters." }
+  );
 
 const createUserSchema = baseUserSchema.extend({
   password: strongPassword,

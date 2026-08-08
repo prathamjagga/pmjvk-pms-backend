@@ -7,21 +7,33 @@ let resNotFound = (res, errMsg) => {
 let resServerError = (res, error) => {
   console.error(error);
 
-  if (error?.errors) {
-    if (error.errors[0]?.validatorKey === "not_unique") {
-      const errMsg = String(error.errors[0].message).replace("_u1", "");
-      return res.status(409).send({
-        statusCode: "409",
-        statusMessage: errMsg,
-        error: [],
-      });
-    }
+  // Sequelize unique constraint — return generic duplicate message, not the column name
+  if (error?.errors?.[0]?.validatorKey === "not_unique") {
+    return res.status(409).send({
+      statusCode: "409",
+      statusMessage: "A record with this information already exists.",
+      error: [],
+    });
   }
 
+  // MySQL data too long
   if (error?.parent?.code === "ER_DATA_TOO_LONG") {
     return res.status(400).send({
       statusCode: "400",
-      statusMessage: "Data too long.",
+      statusMessage: "Invalid input. Please check the values provided.",
+      error: [],
+    });
+  }
+
+  // PostgreSQL invalid input format (e.g. invalid UUID sent as a primary key)
+  if (
+    error?.parent?.code === "22P02" ||
+    error?.parent?.code === "22003" ||
+    error?.original?.code === "22P02"
+  ) {
+    return res.status(400).send({
+      statusCode: "400",
+      statusMessage: "Invalid input format.",
       error: [],
     });
   }

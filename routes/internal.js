@@ -1551,6 +1551,44 @@ router.get("/mother-sanction", verifyServiceKey, async (req, res) => {
   }
 });
 
+// Route: GET /api/internal/mother-sanction/list
+// Fetches individual motherSanction rows (sanction number, release date,
+// allocated amount, remaining balance) for a state + financial year value
+// (e.g. "2025-26") — used by the SPARSH PAO letter's Mother Sanction table,
+// unlike GET /mother-sanction above which only returns the aggregate sum.
+router.get("/mother-sanction/list", verifyServiceKey, async (req, res) => {
+  try {
+    const { stateId, year } = req.query;
+    if (!stateId || !year) {
+      return res.status(400).json({ status: "error", message: "stateId and year are required" });
+    }
+
+    const fy = await db.financialYears.findOne({ where: { value: year } });
+    if (!fy) {
+      return res.status(200).json({ status: "success", data: [] });
+    }
+
+    const rows = await db.motherSanction.findAll({
+      where: { stateId, financialYear: fy.Id },
+      // Restricted to columns that actually exist — the model declares a
+      // "remarks" column the table doesn't have (pre-existing schema drift).
+      attributes: ["Id", "sanctionNumber", "releaseDate", "amountAllocated", "amountRemaining"],
+      order: [["releaseDate", "ASC"]],
+    });
+
+    return res.status(200).json({
+      status: "success",
+      data: rows.map((r) => r.get({ plain: true })),
+    });
+  } catch (error) {
+    console.error("Internal API /mother-sanction/list Error:", error.message);
+    return res.status(500).json({
+      status: "error",
+      message: "Internal server error during mother sanction list fetch",
+    });
+  }
+});
+
 // Route: GET /api/internal/stateReleaseForStateAndFy
 // Sum of stateRelease.amount for stateId + financialYearId
 router.get("/stateReleaseForStateAndFy", verifyServiceKey, async (req, res) => {

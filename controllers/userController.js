@@ -10,9 +10,11 @@ const {
 } = require("../utils/response");
 const userService = require("../services/userService");
 const db = require("../models");
-const { encryptObject } = require("../utils/crypto");
+const { encryptObject, decryptStringWithPrivateKey } = require("../utils/crypto");
 const notificationService = require("../services/notificationService");
 const { changePasswordSchema } = require("../validations/users");
+const { checkContextualPassword, isPasswordReused, buildUpdatedHistory } = require("../utils/passwordPolicy");
+const { auditLog } = require("../utils/auditLogger");
 
 
 const updateProfile = async (req, res) => {
@@ -201,9 +203,21 @@ const changePassword = async (req, res) => {
     const userId = req?.user?.userId;
     if (!userId) return resReqError(res, "User not authenticated");
 
+    const needsDecrypt = (s) => typeof s === "string" && s.startsWith("eyJ");
+    let rawCurrent = req.body?.currentPassword;
+    let rawNew = req.body?.newPassword;
+    try {
+      if (needsDecrypt(rawCurrent))
+        rawCurrent = await decryptStringWithPrivateKey(rawCurrent, process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY);
+      if (needsDecrypt(rawNew))
+        rawNew = await decryptStringWithPrivateKey(rawNew, process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY);
+    } catch {
+      return resReqError(res, "Invalid encrypted payload");
+    }
+
     let parsed;
     try {
-      parsed = changePasswordSchema.parse(req.body);
+      parsed = changePasswordSchema.parse({ currentPassword: rawCurrent, newPassword: rawNew });
     } catch (err) {
       return resReqError(
         res,
@@ -234,9 +248,26 @@ const changePassword = async (req, res) => {
       : user.passwordHash === newPassword;
     if (isSamePassword) return resReqError(res, "New password must be different from the current password");
 
-    const newHash = await bcrypt.hash(newPassword, 10);
-    await user.update({ passwordHash: newHash });
+    // Case XI: contextual string check (username in password)
+    const decryptedUsername = user.username?.startsWith("eyJ")
+      ? null
+      : user.username;
+    const contextErr = checkContextualPassword(newPassword, decryptedUsername);
+    if (contextErr) return resReqError(res, contextErr);
 
+    // Case XI: password reuse check (last 5 passwords)
+    if (await isPasswordReused(newPassword, user.passwordHistory)) {
+      return resReqError(res, "You cannot reuse any of your last 5 passwords.");
+    }
+
+    const newHash = await bcrypt.hash(newPassword, 10);
+    const updatedHistory = buildUpdatedHistory(
+      user.passwordHash,
+      user.passwordHistory
+    );
+    await user.update({ passwordHash: newHash, passwordHistory: updatedHistory });
+
+    auditLog("PASSWORD_CHANGE", { userId, ip: req.ip });
     return resFound(res, { message: "Password changed successfully" });
   } catch (error) {
     console.error(error);

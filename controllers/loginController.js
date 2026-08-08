@@ -21,6 +21,8 @@ const {
 } = require("../utils/response");
 
 const smsService = require("../utils/smsService");
+const { checkContextualPassword, isPasswordReused, buildUpdatedHistory } = require("../utils/passwordPolicy");
+const { auditLog } = require("../utils/auditLogger");
 const CAPTCHA_CHARSET = "abcdefghijklmnopqrstuvwxyz0123456789";
 
 // Max failed OTP verify attempts before phone-level lockout
@@ -138,8 +140,7 @@ const login = async (req, res) => {
     }
 
     const user = await findUserByDecryptedField("phoneNumber", phoneNumber);
-    if (!user) return resReqError(res, "User not found");
-    if (user.isActive === false) return resReqError(res, "User is inactive");
+    if (!user || user.isActive === false) return resReqError(res, "wrong credentials");
 
     const generatedOtp = generateSecureOtp(phoneNumber);
 
@@ -186,12 +187,14 @@ const verifyOtp = async (req, res) => {
       const msg = locked
         ? "Too many failed attempts. Account locked for 30 minutes."
         : "Invalid OTP";
+      auditLog("OTP_FAIL", { ip: req.ip, meta: { reason: locked ? "account_locked" : "invalid_otp", phoneNumber } });
       return locked
         ? res.status(429).json({ statusCode: "429", statusMessage: msg, error: msg })
         : resReqError(res, msg);
     }
 
     if (otpRecord.expiresAt < new Date()) {
+      auditLog("OTP_FAIL", { ip: req.ip, meta: { reason: "otp_expired", phoneNumber } });
       return resReqError(res, "OTP expired");
     }
 
@@ -202,7 +205,10 @@ const verifyOtp = async (req, res) => {
     await clearOtpAttempts(phoneNumber);
 
     const user = await findUserByDecryptedField("phoneNumber", phoneNumber);
-    if (!user) return resReqError(res, "User not found");
+    if (!user) {
+      auditLog("LOGIN_FAIL", { ip: req.ip, meta: { reason: "user_not_found_after_otp", phoneNumber } });
+      return resReqError(res, "wrong credentials");
+    }
 
     const token = jwt.sign(
       { userId: user.Id, phoneNumber },
@@ -213,6 +219,7 @@ const verifyOtp = async (req, res) => {
 
     const userData = await sanitizeUserForResponse(user);
 
+    auditLog("OTP_LOGIN_SUCCESS", { userId: user.Id, ip: req.ip });
     return resFound(res, { message: "Login successful", token, user: userData });
   } catch (error) {
     console.error(error);
@@ -299,8 +306,10 @@ const webLogin = async (req, res) => {
       user = await findUserByDecryptedField("phoneNumber", phoneNumber);
     }
 
-    if (!user) return resReqError(res, "wrong credentials");
-    if (user.isActive === false) return resReqError(res, "User is inactive");
+    if (!user || user.isActive === false) {
+      auditLog("LOGIN_FAIL", { ip: req.ip, meta: { reason: "user_not_found_or_inactive", attempted: username || phoneNumber } });
+      return resReqError(res, "wrong credentials");
+    }
 
     if (username && !password) {
       return resReqError(res, "Password is required for username login");
@@ -316,7 +325,10 @@ const webLogin = async (req, res) => {
           valid = user.passwordHash === password;
         }
       }
-      if (!valid) return resReqError(res, "wrong credentials");
+      if (!valid) {
+        auditLog("LOGIN_FAIL", { userId: user.Id, ip: req.ip, meta: { reason: "wrong_password" } });
+        return resReqError(res, "wrong credentials");
+      }
     }
 
     // Phone-number webLogin: send OTP
@@ -375,6 +387,7 @@ const webLogin = async (req, res) => {
 
     const userData = await sanitizeUserForResponse(user);
 
+    auditLog("LOGIN_SUCCESS", { userId: user.Id, ip: req.ip });
     return resFound(res, { message: "Login successful", token, user: userData });
   } catch (error) {
     console.error(error);
@@ -510,7 +523,9 @@ const seedActivityKey = async (token) => {
   } catch { /* Redis unavailable — non-fatal */ }
 };
 
-// Case VII: invalidate JWT by adding its hash to a Redis blacklist TTL-matched to the token
+// Case VII: invalidate JWT by adding its hash to a Redis blacklist TTL-matched to the token.
+// No authMiddleware here — inactivity check must not block logout so the token always gets
+// blacklisted, even if the session already timed out.
 const logout = async (req, res) => {
   try {
     const authHeader = req.headers["authorization"];
@@ -518,17 +533,21 @@ const logout = async (req, res) => {
     if (token) {
       let decoded = null;
       try {
-        decoded = jwt.decode(token);
-      } catch { /* ignore */ }
+        // Verify signature so we only blacklist tokens issued by this server
+        decoded = jwt.verify(token, process.env.JWT_SECRET, { ignoreExpiration: true });
+      } catch { /* invalid JWT — skip blacklisting, still return success */ }
 
-      const now = Math.floor(Date.now() / 1000);
-      const ttl = decoded?.exp ? decoded.exp - now : 3600;
-      const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
-      if (ttl > 0) {
-        await redisService.set(`blacklist:${tokenHash}`, 1, ttl);
+      if (decoded) {
+        const now = Math.floor(Date.now() / 1000);
+        const ttl = decoded.exp ? decoded.exp - now : 3600;
+        const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+        if (ttl > 0) {
+          await redisService.set(`blacklist:${tokenHash}`, 1, ttl);
+        }
+        await redisService.del(`session:activity:${tokenHash}`);
       }
-      await redisService.del(`session:activity:${tokenHash}`);
     }
+    auditLog("LOGOUT", { ip: req.ip });
     return resFound(res, { message: "Logged out successfully" });
   } catch (error) {
     console.error(error);
@@ -551,8 +570,7 @@ const forgotPassword = async (req, res) => {
       user = await findUserByDecryptedField("username", trimmed);
     }
 
-    if (!user) return resReqError(res, "No account found with this information");
-    if (!user.isActive) return resReqError(res, "Account is inactive");
+    if (!user || !user.isActive) return resReqError(res, "No account found with this information");
 
     const rawPhone = String(user.phoneNumber || "");
     let decryptedPhone = rawPhone;
@@ -586,10 +604,14 @@ const forgotPassword = async (req, res) => {
 
 const resetPassword = async (req, res) => {
   try {
-    const { phoneNumber, otp, newPassword } = req.body;
-    if (!phoneNumber || !otp || !newPassword) {
+    const { phoneNumber, otp, newPassword: rawNewPassword } = req.body;
+    if (!phoneNumber || !otp || !rawNewPassword) {
       return resReqError(res, "Phone number, OTP, and new password are required");
     }
+    const needsDecrypt = (s) => typeof s === "string" && s.startsWith("eyJ");
+    const newPassword = needsDecrypt(rawNewPassword)
+      ? await decryptStringWithPrivateKey(rawNewPassword, process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY)
+      : rawNewPassword;
     if (newPassword.length < 8) return resReqError(res, "Password must be at least 8 characters");
 
     const otpRecord = await db.otps.findOne({
@@ -601,20 +623,36 @@ const resetPassword = async (req, res) => {
     if (otpRecord.expiresAt < new Date()) return resReqError(res, "OTP has expired. Please request a new one.");
 
     const user = await findUserByDecryptedField("phoneNumber", phoneNumber);
-    if (!user) return resReqError(res, "User not found");
-    if (!user.isActive) return resReqError(res, "Account is inactive");
+    if (!user || !user.isActive) return resReqError(res, "Invalid OTP");
+
+    // Case XI: contextual string check
+    const contextErr = checkContextualPassword(newPassword, null);
+    if (contextErr) return resReqError(res, contextErr);
+
+    // Case XI: password reuse check (last 5 passwords)
+    if (await isPasswordReused(newPassword, user.passwordHistory)) {
+      return resReqError(res, "You cannot reuse any of your last 5 passwords.");
+    }
 
     const newHash = await bcrypt.hash(newPassword, 10);
-    await user.update({ passwordHash: newHash });
+    const updatedHistory = buildUpdatedHistory(user.passwordHash, user.passwordHistory);
+    await user.update({ passwordHash: newHash, passwordHistory: updatedHistory });
 
     otpRecord.isUsed = true;
     await otpRecord.save();
 
+    auditLog("PASSWORD_RESET", { userId: user.Id, ip: req.ip });
     return resFound(res, { message: "Password reset successfully. You can now sign in with your new password." });
   } catch (error) {
     console.error(error);
     return resServerError(res, error);
   }
+};
+
+const getPublicKey = (req, res) => {
+  const publicKey = process.env.LOGIN_CREDENTIALS_ENCRYPTION_PUBLIC_KEY;
+  if (!publicKey) return resServerError(res, new Error("Encryption key not configured"));
+  return resFound(res, { publicKey });
 };
 
 module.exports = {
@@ -627,4 +665,5 @@ module.exports = {
   logout,
   forgotPassword,
   resetPassword,
+  getPublicKey,
 };

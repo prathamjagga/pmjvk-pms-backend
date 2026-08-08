@@ -574,7 +574,7 @@ router.get("/projects/all-financials", verifyServiceKey, async (req, res) => {
         {
           model: db.projectFinancialDetails,
           as: "financialDetails",
-          attributes: ["totalProjectCost", "centralSupport", "stateSupport", "totalCentralUcReceived", "total_billed_amount"],
+          attributes: ["totalProjectCost", "centralSupport", "stateSupport", "totalCentralUcReceived", "totalStateUcReceived", "total_billed_amount", "total_billed_amount_rupees"],
         },
         {
           model: db.sharingRatios,
@@ -1342,7 +1342,7 @@ router.post("/users/by-roles", verifyServiceKey, async (req, res) => {
 // Fetches all states
 router.get("/states", verifyServiceKey, async (req, res) => {
   try {
-    const states = await db.states.findAll({ attributes: ["Id", "name"] });
+    const states = await db.states.findAll({ attributes: ["Id", "name", "pmjvkBankAccount"] });
     return res.status(200).json({ status: "success", data: states });
   } catch (error) {
     console.error("Internal API /states Error:", error.message);

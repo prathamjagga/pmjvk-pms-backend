@@ -1742,24 +1742,24 @@ const getProjectList = async (
     }
   }
 
-  // 4. Maximum eligibility amount / check with amount
-  if (amount && !isNaN(parseFloat(amount))) {
-    let amtNum = parseFloat(amount);
-    if (amtNum > 1000) {
-      amtNum = amtNum / 100000.0;
-    }
-    andConditions.push(
-      db.sequelize.literal(
-        `(("financialDetails"."centralSupport") - (COALESCE("financialDetails"."totalCentralUcReceived", 0) + COALESCE("financialDetails"."total_billed_amount", 0))) >= ${amtNum}`
-      )
-    );
-  } else if (shouldOnlyIncludeEligible) {
-    andConditions.push(
-      db.sequelize.literal(
-        `(("financialDetails"."centralSupport") - (COALESCE("financialDetails"."totalCentralUcReceived", 0) + COALESCE("financialDetails"."total_billed_amount", 0))) > 0`
-      )
-    );
-  }
+  // 4. Maximum eligibility amount / check with amount (Commented out to prevent missing project IDs in search when UC is below 100%)
+  // if (amount && !isNaN(parseFloat(amount))) {
+  //   let amtNum = parseFloat(amount);
+  //   if (amtNum > 1000) {
+  //     amtNum = amtNum / 100000.0;
+  //   }
+  //   andConditions.push(
+  //     db.sequelize.literal(
+  //       `(("financialDetails"."centralSupport") - (COALESCE("financialDetails"."totalCentralUcReceived", 0) + COALESCE("financialDetails"."total_billed_amount", 0))) >= ${amtNum}`
+  //     )
+  //   );
+  // } else if (shouldOnlyIncludeEligible) {
+  //   andConditions.push(
+  //     db.sequelize.literal(
+  //       `(("financialDetails"."centralSupport") - (COALESCE("financialDetails"."totalCentralUcReceived", 0) + COALESCE("financialDetails"."total_billed_amount", 0))) > 0`
+  //     )
+  //   );
+  // }
 
   if (stateId) {
     where.stateId = stateId;
@@ -2184,9 +2184,16 @@ const getProjectListByRole = async (
       )
     );
   } else if (shouldOnlyIncludeEligible) {
+    // Match the same "UC 100% will not come" rule as getProjectList: a
+    // project stays eligible as long as its UC receipt hasn't hit the
+    // central support cap. NULL-safe on centralSupport (unset/0 means no
+    // cap tracked yet, so don't exclude). Previously this also subtracted
+    // total_billed_amount, which double-counted in-flight SPARSH bills that
+    // UC hasn't caught up to yet and silently dropped projects whose
+    // displayed UC% was still well under 100%.
     andConditions.push(
       db.sequelize.literal(
-        `(("financialDetails"."centralSupport") - (COALESCE("financialDetails"."totalCentralUcReceived", 0) + COALESCE("financialDetails"."total_billed_amount", 0))) > 0`
+        `("financialDetails"."centralSupport" IS NULL OR "financialDetails"."centralSupport" = 0 OR COALESCE("financialDetails"."totalCentralUcReceived", 0) < "financialDetails"."centralSupport")`
       )
     );
   }
@@ -2460,6 +2467,7 @@ const getProjectListByRole = async (
     "blockTownName",
     "stateName",
     "districtName",
+    "infrastructureType",
     [
       db.sequelize.literal(
         `(COALESCE("financialDetails"."centralSupport", 0) - (COALESCE("financialDetails"."totalCentralUcReceived", 0) + COALESCE("financialDetails"."total_billed_amount", 0)))`
@@ -2773,24 +2781,33 @@ const getProjectListByRole = async (
       hasOfficer: false
     };
 
-    item.validationDetails = {
-      isNigraniPhotoUploaded: {
-        status: validationStatus.hasPhotoWithin3Months,
-        message: validationStatus.hasPhotoWithin3Months 
-          ? "Latest geo-tagged photo (within 3 months) is available from Nigrani App."
-          : (validationStatus.hasAnyPhoto 
-            ? "No photo upload from Nigrani App within 3 months is available. Please upload a latest 3 months photo."
-            : "No photo upload from Nigrani App is available. Please upload a latest photo.")
-      },
-      isFieldOfficerAssigned: {
-        status: validationStatus.hasOfficer || validationStatus.hasPhotoWithin3Months,
-        message: validationStatus.hasPhotoWithin3Months
-          ? "Latest photo is uploaded, field officer assignment is not required."
-          : (validationStatus.hasOfficer 
-            ? "Field officer is assigned to the project units."
-            : "No field officer is assigned. Please assign a field officer.")
-      }
-    };
+    const isInfra = String(project.infrastructureType || "").toLowerCase() === "infra";
+
+    item.validationDetails = !isInfra
+      ? {
+          isNigraniCheckRequired: {
+            status: true,
+            message: "Nigrani App verification is not applicable, as this project is categorized as Non-Infrastructure.",
+          },
+        }
+      : {
+          isNigraniPhotoUploaded: {
+            status: validationStatus.hasPhotoWithin3Months,
+            message: validationStatus.hasPhotoWithin3Months
+              ? "Latest geo-tagged photo (within 3 months) is available from Nigrani App."
+              : (validationStatus.hasAnyPhoto
+                ? "No photo upload from Nigrani App within 3 months is available. Please upload a latest 3 months photo."
+                : "No photo upload from Nigrani App is available. Please upload a latest photo.")
+          },
+          isFieldOfficerAssigned: {
+            status: validationStatus.hasOfficer || validationStatus.hasPhotoWithin3Months,
+            message: validationStatus.hasPhotoWithin3Months
+              ? "Latest photo is uploaded, field officer assignment is not required."
+              : (validationStatus.hasOfficer
+                ? "Field officer is assigned to the project units."
+                : "No field officer is assigned. Please assign a field officer.")
+          }
+        };
 
     return item;
   });

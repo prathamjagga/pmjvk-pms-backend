@@ -144,10 +144,10 @@ const createMotherSanction = async (req, res) => {
       financialYear,
     } = req.body || {};
 
-    if (!stateId || !sanctionNumber || !financialYear) {
+    if (!stateId || !sanctionNumber || !financialYear || amountAllocated == null || amountAllocated === "") {
       return resReqError(
         res,
-        "stateId, sanctionNumber and financialYear are required"
+        "stateId, sanctionNumber, financialYear and amountAllocated are required"
       );
     }
 
@@ -160,7 +160,6 @@ const createMotherSanction = async (req, res) => {
         remarks,
         financialYear,
       },
-      file: req.file || null,
       actorId: req.user?.userId || null,
     });
 

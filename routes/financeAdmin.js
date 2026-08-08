@@ -11,12 +11,11 @@ const documentUpload = getDocumentUpload("document");
 const FA = "financial_admin";
 const FAS = "financial_admin_state";
 
-// Mother Sanction
+// Mother Sanction — create auto-generates Word doc from template (no file upload)
 routes.post(
   "/finance-admin/motherSanction",
   authMiddleware,
   checkPermission(FA, "add_mother_sanction"),
-  documentUpload,
   financeAdminController.createMotherSanction
 );
 routes.patch(

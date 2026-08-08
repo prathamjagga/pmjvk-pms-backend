@@ -6,6 +6,10 @@ const { Op } = require("sequelize");
 const db = require("../models");
 const userService = require("./userService");
 const { generateFinanceAdminExport } = require("../utils/financeAdminExport");
+const {
+  generateMotherSanctionDoc,
+  writeMotherSanctionDocFile,
+} = require("../utils/motherSanctionDoc");
 
 const ENTITY_TYPES = {
   motherSanction: "MOTHER_SANCTION",
@@ -441,26 +445,85 @@ const listWithRelations = async ({
 
 // ─── Mother Sanction ───────────────────────────────────────────────
 
-const createMotherSanction = async ({ payload, file, actorId }) => {
+const createMotherSanction = async ({ payload, actorId }) => {
   const allocated = parseOptionalNumber(payload.amountAllocated);
-  const draftStatusId = await resolveRefStatusIdByName("DRAFT");
-  const created = await createWithDocument({
-    model: db.motherSanction,
-    entityType: ENTITY_TYPES.motherSanction,
-    data: {
-      amountAllocated: allocated,
-      releaseDate: payload.releaseDate || null,
-      stateId: payload.stateId || null,
-      sanctionNumber: payload.sanctionNumber || null,
-      remarks: payload.remarks || null,
-      financialYear: payload.financialYear || null,
-      status: draftStatusId,
-    },
-    file,
-    actorId,
+  if (allocated == null) {
+    const err = new Error("amountAllocated is required");
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const [state, financialYear, draftStatusId] = await Promise.all([
+    db.states.findByPk(payload.stateId, {
+      attributes: [
+        "Id",
+        "name",
+        "pmjvkSharingRatio",
+        "pmjvkSlsCode",
+        "pmjvkBankName",
+        "pmjvkBankAccount",
+        "pmjvkIfscCode",
+      ],
+    }),
+    db.financialYears.findByPk(payload.financialYear, {
+      attributes: ["Id", "value"],
+    }),
+    resolveRefStatusIdByName("DRAFT"),
+  ]);
+
+  if (!state) {
+    const err = new Error("Invalid stateId");
+    err.statusCode = 400;
+    throw err;
+  }
+  if (!financialYear) {
+    const err = new Error("Invalid financialYear");
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const { buffer, fileName } = generateMotherSanctionDoc({
+    amountAllocatedLakhs: allocated,
+    fyValue: financialYear.value,
+    stateName: state.name,
+    sharingRatioValue: state.pmjvkSharingRatio,
+    pmjvkSlsCode: state.pmjvkSlsCode,
+    pmjvkBankName: state.pmjvkBankName,
+    pmjvkBankAccount: state.pmjvkBankAccount,
+    pmjvkIfscCode: state.pmjvkIfscCode,
+    sanctionNumber: payload.sanctionNumber,
   });
 
-  return formatMotherSanctionResponse(created.Id, created.document);
+  const file = writeMotherSanctionDocFile(buffer, fileName);
+
+  try {
+    const created = await createWithDocument({
+      model: db.motherSanction,
+      entityType: ENTITY_TYPES.motherSanction,
+      data: {
+        amountAllocated: allocated,
+        releaseDate: payload.releaseDate || null,
+        stateId: payload.stateId || null,
+        sanctionNumber: payload.sanctionNumber || null,
+        remarks: payload.remarks || null,
+        financialYear: payload.financialYear || null,
+        status: draftStatusId,
+      },
+      file,
+      actorId,
+    });
+
+    return formatMotherSanctionResponse(created.Id, created.document);
+  } catch (error) {
+    if (file?.path && fs.existsSync(file.path)) {
+      try {
+        fs.unlinkSync(file.path);
+      } catch {
+        // ignore cleanup errors
+      }
+    }
+    throw error;
+  }
 };
 
 const updateMotherSanction = async ({ id, payload, file, actorId }) => {

@@ -29,14 +29,26 @@ routes.patch(
 routes.get(
   "/finance-admin/motherSanction/list",
   authMiddleware,
-  checkPermission(FA, "view_mother_sanction"),
+  checkPermission(FA, "listing:state"),
   financeAdminController.listMotherSanctions
 );
 routes.get(
   "/motherSanction/list",
   authMiddleware,
-  checkPermission(FA, "view_mother_sanction"),
+  checkPermission(FA, "listing:state"),
   financeAdminController.listMotherSanctions
+);
+routes.get(
+  "/finance-admin/motherSanction/list-all",
+  authMiddleware,
+  checkPermission(FA, "listing:all"),
+  financeAdminController.listAllMotherSanctions
+);
+routes.get(
+  "/motherSanction/list-all",
+  authMiddleware,
+  checkPermission(FA, "listing:all"),
+  financeAdminController.listAllMotherSanctions
 );
 
 // CFI Returns
@@ -57,14 +69,26 @@ routes.patch(
 routes.get(
   "/finance-admin/cfiReturns/list",
   authMiddleware,
-  checkPermission(FA, "view_cfi_returns"),
+  checkPermission(FA, "listing:state"),
   financeAdminController.listCfiReturns
 );
 routes.get(
   "/cfiReturns/list",
   authMiddleware,
-  checkPermission(FA, "view_cfi_returns"),
+  checkPermission(FA, "listing:state"),
   financeAdminController.listCfiReturns
+);
+routes.get(
+  "/finance-admin/cfiReturns/list-all",
+  authMiddleware,
+  checkPermission(FA, "listing:all"),
+  financeAdminController.listAllCfiReturns
+);
+routes.get(
+  "/cfiReturns/list-all",
+  authMiddleware,
+  checkPermission(FA, "listing:all"),
+  financeAdminController.listAllCfiReturns
 );
 
 // CGO Central Release
@@ -85,14 +109,26 @@ routes.patch(
 routes.get(
   "/finance-admin/cgoCentralRelease/list",
   authMiddleware,
-  checkPermission(FA, "view_cgo_central_release"),
+  checkPermission(FA, "listing:state"),
   financeAdminController.listCgoCentralReleases
 );
 routes.get(
   "/cgoCentralRelease/list",
   authMiddleware,
-  checkPermission(FA, "view_cgo_central_release"),
+  checkPermission(FA, "listing:state"),
   financeAdminController.listCgoCentralReleases
+);
+routes.get(
+  "/finance-admin/cgoCentralRelease/list-all",
+  authMiddleware,
+  checkPermission(FA, "listing:all"),
+  financeAdminController.listAllCgoCentralReleases
+);
+routes.get(
+  "/cgoCentralRelease/list-all",
+  authMiddleware,
+  checkPermission(FA, "listing:all"),
+  financeAdminController.listAllCgoCentralReleases
 );
 
 // Interest Remit
@@ -119,14 +155,26 @@ routes.post(
 routes.get(
   "/finance-admin/interestRemit/list",
   authMiddleware,
-  checkPermission(FA, "view_interest_remit"),
+  checkPermission(FA, "listing:state"),
   financeAdminController.listInterestRemits
 );
 routes.get(
   "/interestRemit/list",
   authMiddleware,
-  checkPermission(FA, "view_interest_remit"),
+  checkPermission(FA, "listing:state"),
   financeAdminController.listInterestRemits
+);
+routes.get(
+  "/finance-admin/interestRemit/list-all",
+  authMiddleware,
+  checkPermission(FA, "listing:all"),
+  financeAdminController.listAllInterestRemits
+);
+routes.get(
+  "/interestRemit/list-all",
+  authMiddleware,
+  checkPermission(FA, "listing:all"),
+  financeAdminController.listAllInterestRemits
 );
 
 // Interest Deposit To CFI

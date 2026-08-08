@@ -79,24 +79,54 @@ const sendExportResponse = (res, result) => {
 const isExcelFlag = (value) =>
   value === true || value === "true" || value === "1";
 
-const handleList = async (req, res, serviceFn, label) => {
+const handleList = async (
+  req,
+  res,
+  serviceFn,
+  label,
+  { scopeOwnState = false, includeStatus = false } = {}
+) => {
   try {
-    const { page = 1, size = 10, stateId, financialYear, search, excel } =
-      req.query || {};
-    const result = await serviceFn({
+    const {
+      page = 1,
+      size = 10,
+      stateId,
+      financialYear,
+      search,
+      status,
+      excel,
+    } = req.query || {};
+
+    let resolvedStateId = stateId || null;
+    if (scopeOwnState) {
+      resolvedStateId = await getActorStateId(req.user?.userId);
+      if (!resolvedStateId) {
+        return resReqError(res, "User state is required");
+      }
+    }
+
+    const opts = {
       page,
       size,
-      stateId: stateId || null,
+      stateId: resolvedStateId,
       financialYear: financialYear || null,
       search: search || null,
       excel: isExcelFlag(excel),
-    });
+    };
+    if (includeStatus) {
+      opts.status = status || null;
+    }
+
+    const result = await serviceFn(opts);
     if (result?.isExport) {
       return sendExportResponse(res, result);
     }
     return resPaginationDoc(res, result.data, result.pagination);
   } catch (error) {
     console.error(`${label} list error:`, error);
+    if (error.statusCode === 400) {
+      return resReqError(res, error.message);
+    }
     return resServerError(res, error);
   }
 };
@@ -158,35 +188,16 @@ const updateMotherSanction = (req, res) =>
     label: "Mother sanction",
   });
 
-const listMotherSanctions = async (req, res) => {
-  try {
-    const {
-      page = 1,
-      size = 10,
-      stateId,
-      financialYear,
-      status,
-      search,
-      excel,
-    } = req.query || {};
-    const result = await financeAdminService.listMotherSanctions({
-      page,
-      size,
-      stateId: stateId || null,
-      financialYear: financialYear || null,
-      status: status || null,
-      search: search || null,
-      excel: isExcelFlag(excel),
-    });
-    if (result?.isExport) {
-      return sendExportResponse(res, result);
-    }
-    return resPaginationDoc(res, result.data, result.pagination);
-  } catch (error) {
-    console.error("Mother sanction list error:", error);
-    return resServerError(res, error);
-  }
-};
+const listMotherSanctions = (req, res) =>
+  handleList(req, res, financeAdminService.listMotherSanctions, "Mother sanction", {
+    scopeOwnState: true,
+    includeStatus: true,
+  });
+
+const listAllMotherSanctions = (req, res) =>
+  handleList(req, res, financeAdminService.listMotherSanctions, "Mother sanction", {
+    includeStatus: true,
+  });
 
 // ─── CFI Returns ───────────────────────────────────────────────────
 
@@ -225,6 +236,11 @@ const updateCfiReturn = (req, res) =>
   });
 
 const listCfiReturns = (req, res) =>
+  handleList(req, res, financeAdminService.listCfiReturns, "CFI return", {
+    scopeOwnState: true,
+  });
+
+const listAllCfiReturns = (req, res) =>
   handleList(req, res, financeAdminService.listCfiReturns, "CFI return");
 
 // ─── CGO Central Release ───────────────────────────────────────────
@@ -280,6 +296,15 @@ const updateCgoCentralRelease = (req, res) =>
   });
 
 const listCgoCentralReleases = (req, res) =>
+  handleList(
+    req,
+    res,
+    financeAdminService.listCgoCentralReleases,
+    "CGO central release",
+    { scopeOwnState: true }
+  );
+
+const listAllCgoCentralReleases = (req, res) =>
   handleList(
     req,
     res,
@@ -371,6 +396,11 @@ const actionInterestRemit = async (req, res) => {
 };
 
 const listInterestRemits = (req, res) =>
+  handleList(req, res, financeAdminService.listInterestRemits, "Interest remit", {
+    scopeOwnState: true,
+  });
+
+const listAllInterestRemits = (req, res) =>
   handleList(req, res, financeAdminService.listInterestRemits, "Interest remit");
 
 // ─── Interest Deposit To CFI ───────────────────────────────────────
@@ -549,16 +579,20 @@ module.exports = {
   createMotherSanction,
   updateMotherSanction,
   listMotherSanctions,
+  listAllMotherSanctions,
   createCfiReturn,
   updateCfiReturn,
   listCfiReturns,
+  listAllCfiReturns,
   createCgoCentralRelease,
   updateCgoCentralRelease,
   listCgoCentralReleases,
+  listAllCgoCentralReleases,
   createInterestRemit,
   updateInterestRemit,
   actionInterestRemit,
   listInterestRemits,
+  listAllInterestRemits,
   createInterestDepositToCfi,
   updateInterestDepositToCfi,
   listInterestDepositToCfi,

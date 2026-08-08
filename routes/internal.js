@@ -108,7 +108,9 @@ async function enrichProjectsWithDynamicUc(projects, transaction) {
 }
 
 // Route: POST /api/internal/projects/batch
-// Fetches batch of projects with district, state, block, unit, and financial details
+// Fetches batch of projects with district, state, block, unit, and financial details.
+// Also attaches per-project UC share summary (lakhs), including cert vs billed splits:
+// totalUcAgainstCenter/State, totalBillAmountAgainstCenter/State.
 router.post("/projects/batch", verifyServiceKey, async (req, res) => {
   try {
     const { projectIds } = req.body;
@@ -191,9 +193,26 @@ router.post("/projects/batch", verifyServiceKey, async (req, res) => {
         totalShareAgainstState: 0,
         totalUtilizedAgainstState: 0,
         totalUcRemainingAgainstState: 0,
+        totalUcAgainstCenter: 0,
+        totalUcAgainstState: 0,
+        totalBillAmountAgainstCenter: 0,
+        totalBillAmountAgainstState: 0,
         effectiveUnits: 0,
       };
-      Object.assign(project, summary);
+      Object.assign(project, {
+        totalShareAgainstCenter: summary.totalShareAgainstCenter,
+        totalUtilizedAgainstCenter: summary.totalUtilizedAgainstCenter,
+        totalUcRemainingAgainstCenter: summary.totalUcRemainingAgainstCenter,
+        totalShareAgainstState: summary.totalShareAgainstState,
+        totalUtilizedAgainstState: summary.totalUtilizedAgainstState,
+        totalUcRemainingAgainstState: summary.totalUcRemainingAgainstState,
+        // Cert UC vs billed (PMJVK + PFMS) split — same as list-by-role (lakhs)
+        totalUcAgainstCenter: summary.totalUcAgainstCenter,
+        totalUcAgainstState: summary.totalUcAgainstState,
+        totalBillAmountAgainstCenter: summary.totalBillAmountAgainstCenter,
+        totalBillAmountAgainstState: summary.totalBillAmountAgainstState,
+        effectiveUnits: summary.effectiveUnits,
+      });
     }
 
     return res.status(200).json({

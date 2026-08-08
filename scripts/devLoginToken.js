@@ -1,7 +1,9 @@
 require("dotenv").config();
 
+const crypto = require("crypto");
 const jwt = require("jsonwebtoken");
 const db = require("../models");
+const redisService = require("../utils/redisService");
 const { decryptStringWithPrivateKey } = require("../utils/crypto");
 
 const BLOCKED_ENVS = new Set(["production", "prod"]);
@@ -90,6 +92,29 @@ const run = async () => {
     process.env.JWT_SECRET,
     { expiresIn: process.env.JWT_EXPIRES_IN || "7d" }
   );
+
+  // Mirror loginController.seedActivityKey so authMiddleware inactivity check passes.
+  try {
+    await redisService.initRedis();
+    const inactivityTtl =
+      parseInt(process.env.SESSION_INACTIVITY_MIN || "20", 10) * 60;
+    const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+    const seeded = await redisService.set(
+      `session:activity:${tokenHash}`,
+      1,
+      inactivityTtl
+    );
+    if (!seeded) {
+      console.error(
+        "Warning: Redis unavailable — token will fail auth inactivity check until Redis is up and key is seeded."
+      );
+    }
+  } catch (error) {
+    console.error(
+      "Warning: could not seed Redis session activity key:",
+      error.message
+    );
+  }
 
   const roleName = user.role?.name || null;
 

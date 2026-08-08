@@ -1589,6 +1589,115 @@ router.get("/mother-sanction/list", verifyServiceKey, async (req, res) => {
   }
 });
 
+// Route: GET /api/internal/stateReleaseForStateAndFy
+// Sum of stateRelease.amount for stateId + financialYearId
+router.get("/stateReleaseForStateAndFy", verifyServiceKey, async (req, res) => {
+  try {
+    const { stateId, financialYearId } = req.query;
+    if (!stateId || !financialYearId) {
+      return res.status(400).json({
+        status: "error",
+        message: "stateId and financialYearId are required",
+      });
+    }
+
+    const sum = await db.stateRelease.sum("amount", {
+      where: {
+        stateId,
+        financialYear: financialYearId,
+      },
+    });
+
+    return res.status(200).json({
+      status: "success",
+      sum: Number(sum) || 0,
+    });
+  } catch (error) {
+    console.error("Internal API /stateReleaseForStateAndFy Error:", error.message);
+    return res.status(500).json({
+      status: "error",
+      message: "Internal server error during state release sum fetch",
+    });
+  }
+});
+
+// Route: GET /api/internal/centralReleaseForStateAndFy
+// Sum of cgoCentralRelease.amount for stateId + financialYearId where cgoType is null/empty
+router.get("/centralReleaseForStateAndFy", verifyServiceKey, async (req, res) => {
+  try {
+    const { stateId, financialYearId } = req.query;
+    if (!stateId || !financialYearId) {
+      return res.status(400).json({
+        status: "error",
+        message: "stateId and financialYearId are required",
+      });
+    }
+
+    const sum = await db.cgoCentralRelease.sum("amount", {
+      where: {
+        stateId,
+        financialYear: financialYearId,
+        [db.Sequelize.Op.or]: [
+          { cgoType: null },
+          { cgoType: "" },
+        ],
+      },
+    });
+
+    return res.status(200).json({
+      status: "success",
+      sum: Number(sum) || 0,
+    });
+  } catch (error) {
+    console.error("Internal API /centralReleaseForStateAndFy Error:", error.message);
+    return res.status(500).json({
+      status: "error",
+      message: "Internal server error during central release sum fetch",
+    });
+  }
+});
+
+// Route: GET /api/internal/interestRemitForStateAndFy
+// Sum of interestRemit.amount for stateId + financialYearId where status is APPROVED
+router.get("/interestRemitForStateAndFy", verifyServiceKey, async (req, res) => {
+  try {
+    const { stateId, financialYearId } = req.query;
+    if (!stateId || !financialYearId) {
+      return res.status(400).json({
+        status: "error",
+        message: "stateId and financialYearId are required",
+      });
+    }
+
+    const approvedStatus = await db.refStatuses.findOne({
+      where: { name: "APPROVED" },
+      attributes: ["Id"],
+    });
+    if (!approvedStatus) {
+      return res.status(200).json({ status: "success", sum: 0 });
+    }
+
+    const sum = await db.interestRemit.sum("amount", {
+      where: {
+        stateId,
+        financialYear: financialYearId,
+        status: approvedStatus.Id,
+      },
+    });
+
+    return res.status(200).json({
+      status: "success",
+      sum: Number(sum) || 0,
+    });
+  } catch (error) {
+    console.error("Internal API /interestRemitForStateAndFy Error:", error.message);
+    return res.status(500).json({
+      status: "error",
+      message: "Internal server error during interest remit sum fetch",
+    });
+  }
+});
+
 module.exports = router;
 
 

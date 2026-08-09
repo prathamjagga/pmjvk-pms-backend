@@ -176,13 +176,19 @@ const verifyOtp = async (req, res) => {
         error: "Account locked",
       });
     }
-
+    const isMobile = req.headers["x-client"] === "mobile";
     const otpRecord = await db.otps.findOne({
-      where: { phoneNumber, otp, isUsed: false },
-      order: [["createdAt", "DESC"]],
-    });
+        where: { phoneNumber, isUsed: false },
+        order: [["createdAt", "DESC"]],
+      });
 
-    if (!otpRecord) {
+      const otpMatches =
+        otpRecord &&
+        (isMobile
+          ? otpRecord.otp.slice(-4) === String(otp)
+          : otpRecord.otp === String(otp));
+
+    if (!otpMatches) {
       const locked = await recordFailedOtpAttempt(phoneNumber);
       const msg = locked
         ? "Too many failed attempts. Account locked for 30 minutes."

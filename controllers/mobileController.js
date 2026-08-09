@@ -61,6 +61,35 @@ const getFieldOfficerDetails = async (req, res) => {
   }
 };
 
+const exportAssignedProjects = async (req, res) => {
+  try {
+    const { userId } = req.query;
+
+    console.log("Export userId:", userId);
+
+    if (!userId) {
+      return resReqError(
+        res,
+        "User ID is required"
+      );
+    }
+
+    await mobileService.exportAssignedProjects(
+      userId,
+      res
+    );
+  } catch (error) {
+    console.error(
+      "Export Assigned Projects Controller Error:",
+      error
+    );
+
+    if (!res.headersSent) {
+      return resServerError(res, error);
+    }
+  }
+};
+
 const getProjectsByStatus = async (req, res) => {
   try {
     const userId = req?.user?.userId;
@@ -199,4 +228,4 @@ const updateFunctionality = async (req, res) => {
   }
 };
 
-module.exports = { getDashboard, getStateDashboard,getProjectsByStatus,getStateProjectsByStatus,getFieldOfficerDetails, getAllAssignedProjects, uploadMilestoneFiles,updateLatLng,projectsNotVisitedFor3Months,updateFunctionality };
+module.exports = { getDashboard, getStateDashboard,getProjectsByStatus,getStateProjectsByStatus,getFieldOfficerDetails, getAllAssignedProjects, uploadMilestoneFiles,updateLatLng,projectsNotVisitedFor3Months,exportAssignedProjects,updateFunctionality };

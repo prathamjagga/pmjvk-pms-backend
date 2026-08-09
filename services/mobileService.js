@@ -1,6 +1,7 @@
 const db = require("../models");
 const { Op ,QueryTypes} = require("sequelize");
 const { resFound, resNotFound, resErrorOccured } = require("../utils/response");
+const ExcelJS = require("exceljs");
 const {
   encryptStringWithPublicKey,
   decryptStringWithPrivateKey,
@@ -10,6 +11,8 @@ const path = require("path");
 const axios = require("axios");
 const FormData = require("form-data");
 const exifr = require("exifr");
+const fs = require("fs");
+const os = require("os");
 
 const FILE_SERVER_URL = process.env.FILE_SERVER_URL;
 const { invalidateProjectCaches } = require("../utils/cacheInvalidation");
@@ -671,6 +674,296 @@ const decryptUserFieldsForResponse = async (userRecord) => {
   }
 
   return userData;
+};
+
+const exportAssignedProjects = async (userId, res) => {
+  const BATCH_SIZE = 2000;
+
+  const fileName = `Assigned_Projects_${userId}_${Date.now()}.xlsx`;
+  const filePath = path.join(os.tmpdir(), fileName);
+
+  try {
+    console.log("========================================");
+    console.log("Starting Assigned Projects Export");
+    console.log("User ID:", userId);
+    console.log("File:", filePath);
+    console.log("========================================");
+
+    // ----------------------------------------------------
+    // Create Excel workbook
+    // ----------------------------------------------------
+
+    const workbook = new ExcelJS.stream.xlsx.WorkbookWriter({
+      filename: filePath,
+      useStyles: true,
+    });
+
+    const worksheet = workbook.addWorksheet("Assigned Projects");
+
+    // ----------------------------------------------------
+    // Excel columns
+    // ----------------------------------------------------
+
+    worksheet.columns = [
+      {
+        header: "Project ID",
+        key: "unitCode",
+        width: 25,
+      },
+      {
+        header: "Project Name",
+        key: "projectName",
+        width: 40,
+      },
+      {
+        header: "Status",
+        key: "status",
+        width: 20,
+      },
+      {
+        header: "Is Functional",
+        key: "isFunctional",
+        width: 20,
+      },
+      {
+        header: "Latitude",
+        key: "lat",
+        width: 20,
+      },
+      {
+        header: "Longitude",
+        key: "lng",
+        width: 20,
+      },
+    ];
+
+    // Header styling
+    const headerRow = worksheet.getRow(1);
+
+    headerRow.font = {
+      bold: true,
+    };
+
+    headerRow.alignment = {
+      vertical: "middle",
+      horizontal: "center",
+    };
+
+    // ----------------------------------------------------
+    // Batch processing
+    // ----------------------------------------------------
+
+    let offset = 0;
+    let totalExported = 0;
+
+    while (true) {
+      console.log(
+        `Fetching records: offset=${offset}, limit=${BATCH_SIZE}`
+      );
+
+      const rows = await db.userProjects.findAll({
+        where: {
+          userId: userId,
+        },
+
+        attributes: [
+          "Id",
+          "projectId",
+          "status",
+          "isFunctional",
+        ],
+
+        include: [
+          {
+            model: db.projectUnitDetails,
+            as: "unitDetails",
+            required: true,
+
+            attributes: [
+              "Id",
+              "unitId",
+              "unitCode",
+              "lat",
+              "lng",
+            ],
+
+            include: [
+              {
+                model: db.projects,
+                as: "project",
+                required: true,
+
+                attributes: [
+                  "Id",
+                  "projectName",
+                ],
+              },
+            ],
+          },
+        ],
+
+        // ID is random alphanumeric.
+        // It is only used for deterministic ordering.
+        order: [["Id", "ASC"]],
+
+        limit: BATCH_SIZE,
+        offset: offset,
+
+        // Important for large exports
+        subQuery: false,
+      });
+
+      console.log(
+        `Fetched ${rows.length} records`
+      );
+
+      // No more records
+      if (rows.length === 0) {
+        break;
+      }
+
+      // ----------------------------------------------------
+      // Write batch to Excel
+      // ----------------------------------------------------
+
+      for (const row of rows) {
+        const unitDetails = row.unitDetails;
+        const project = unitDetails?.project;
+        worksheet.addRow({
+          unitCode: unitDetails.unitCode || "",
+
+          projectName:
+            project?.projectName || "",
+
+          status:
+            row.status || "",
+
+          isFunctional:
+            row.isFunctional === true
+              ? "Yes"
+              : row.isFunctional === false
+                ? "No"
+                : "",
+
+          lat:
+            unitDetails?.lat ?? "",
+
+          lng:
+            unitDetails?.lng ?? "",
+        }).commit();
+      }
+
+      totalExported += rows.length;
+
+      offset += rows.length;
+
+      console.log(
+        `Total records exported: ${totalExported}`
+      );
+
+      // ----------------------------------------------------
+      // Last batch
+      // ----------------------------------------------------
+
+      if (rows.length < BATCH_SIZE) {
+        break;
+      }
+    }
+
+    // ----------------------------------------------------
+    // Finish Excel
+    // ----------------------------------------------------
+
+    worksheet.commit();
+
+    await workbook.commit();
+
+    console.log(
+      "Excel generation completed"
+    );
+
+    console.log(
+      "Total records:",
+      totalExported
+    );
+
+    // ----------------------------------------------------
+    // Verify file
+    // ----------------------------------------------------
+
+    if (!fs.existsSync(filePath)) {
+      throw new Error(
+        "Excel file was not generated"
+      );
+    }
+
+    const stats = fs.statSync(filePath);
+
+    console.log(
+      "Excel file size:",
+      stats.size,
+      "bytes"
+    );
+
+    // ----------------------------------------------------
+    // Send file to browser
+    // ----------------------------------------------------
+
+    return res.download(
+      filePath,
+      `Assigned_Projects_${userId}.xlsx`,
+      (error) => {
+        // Delete temporary file after download
+        fs.unlink(filePath, (unlinkError) => {
+          if (unlinkError) {
+            console.error(
+              "Temporary file deletion error:",
+              unlinkError
+            );
+          }
+        });
+
+        if (error) {
+          console.error(
+            "Excel download error:",
+            error
+          );
+        } else {
+          console.log(
+            "Excel downloaded successfully"
+          );
+        }
+      }
+    );
+  } catch (error) {
+    console.error(
+      "========================================"
+    );
+
+    console.error(
+      "Assigned Projects Export Failed"
+    );
+
+    console.error(error);
+
+    console.error(
+      "========================================"
+    );
+
+    // Remove temporary file if generated
+    if (fs.existsSync(filePath)) {
+      try {
+        fs.unlinkSync(filePath);
+      } catch (unlinkError) {
+        console.error(
+          "Unable to remove temporary file:",
+          unlinkError
+        );
+      }
+    }
+
+    throw error;
+  }
 };
 
 const getProjectsByStatus = async (userId, query, protocol, host) => {
@@ -1426,5 +1719,6 @@ module.exports = {
     getFieldOfficerDetails,
     getStateDashboardData,
     getStateProjectsByStatus,
-    updateFunctionality
+    updateFunctionality,
+    exportAssignedProjects
 };

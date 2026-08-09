@@ -11,6 +11,7 @@ const {
 routes.get("/dashboard",authMiddleware,mobileController.getDashboard);
 routes.get("/stateDashboard",authMiddleware,mobileController.getStateDashboard);
 routes.get("/getOfficerDetails",authMiddleware,mobileController.getFieldOfficerDetails);
+routes.get("/exportAssignedProjects",mobileController.exportAssignedProjects);
 routes.get("/getProjectByStatus",authMiddleware,mobileController.getProjectsByStatus);
 routes.get("/getStateProjectByStatus",authMiddleware,mobileController.getStateProjectsByStatus);
 routes.get("/getProjectNotVisited",authMiddleware,mobileController.projectsNotVisitedFor3Months);

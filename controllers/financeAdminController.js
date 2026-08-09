@@ -255,8 +255,11 @@ const createCgoCentralRelease = async (req, res) => {
       remarks,
       financialYear,
     } = req.body || {};
-    if (!stateId || !financialYear) {
-      return resReqError(res, "stateId and financialYear are required");
+    if (!financialYear || (!stateId && !cgoType)) {
+      return resReqError(
+        res,
+        "financialYear is required, and either stateId or cgoType is required"
+      );
     }
 
     const result = await financeAdminService.createCgoCentralRelease({

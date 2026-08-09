@@ -118,6 +118,7 @@ const getProjectListByRole = async (req, res) => {
       approvalYear,
       projectPhysicalStatus,
       hideActivePostSnaUcProjects,
+      postSnaPage,
       sortKey,
       sortOrder,
       export: exportFlag,
@@ -162,7 +163,8 @@ const getProjectListByRole = async (req, res) => {
       fetchAllMatchingIds,
       exportFlag,
       exportFormat,
-      hideActivePostSnaUcProjects
+      hideActivePostSnaUcProjects,
+      postSnaPage
     );
     if (result?.isExport) {
       return sendExportResponse(res, result);

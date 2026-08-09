@@ -49,6 +49,34 @@ const UC_SEARCH_PFMS_STATE_SHARE_RUPEES = db.Sequelize.literal(`(
   WHERE pf."projectId" = "projects"."Id" AND pf.status IN (3,10) AND pf.old_approved_status IS DISTINCT FROM 3
 )`);
 
+// Post SNA eligible IDs: remaining central UC > 0 after cert only, and no approved
+// PMJVK/PFMS central bills (same bill filters as UC_SEARCH_*_CENTRAL_SHARE_RUPEES).
+// Pre-aggregates cert UC once and uses NOT EXISTS so the planner isn't forced into
+// 5 correlated SUMs per projects row.
+const POST_SNA_ELIGIBLE_PROJECT_IDS_SQL = `
+  SELECT p."Id"
+  FROM "projects" p
+  INNER JOIN "projectFinancialDetails" fd ON fd."projectId" = p."Id"
+  LEFT JOIN (
+    SELECT cert.pmjvk_uc_legacy_id AS legacy_id,
+           COALESCE(SUM(cert.total_uc_received), 0) AS cert_uc
+    FROM msdp_uc_certificate cert
+    WHERE cert.is_deleted = 0
+    GROUP BY cert.pmjvk_uc_legacy_id
+  ) cert ON cert.legacy_id = p."legacyId"
+  WHERE COALESCE(fd."centralSupport", 0) > COALESCE(cert.cert_uc, 0)
+    AND NOT EXISTS (
+      SELECT 1 FROM pmjvk_bills pb
+      WHERE pb.project_id = p."Id" AND pb.status = '3'
+    )
+    AND NOT EXISTS (
+      SELECT 1 FROM "pfmsData" pf
+      WHERE pf."projectId" = p."Id"
+        AND pf.status IN (3, 10)
+        AND pf.old_approved_status IS DISTINCT FROM 3
+    )
+`;
+
 const LAKHS_TO_RUPEES = 100000;
 
 const computeUcReceivedLakhFromAttrs = (project) => {
@@ -2106,7 +2134,8 @@ const getProjectListByRole = async (
   fetchAllMatchingIds = "false",
   exportFlag = "false",
   exportFormat = "excel",
-  hideActivePostSnaUcProjects = null
+  hideActivePostSnaUcProjects = null,
+  postSnaPage = null
 ) => {
   const isExport = String(exportFlag).toLowerCase() === "true";
   const shouldOnlySelectIds = isTruthyFlag(onlySelectIds);
@@ -2123,6 +2152,7 @@ const getProjectListByRole = async (
   const resolvedHideActivePostSnaUcProjects = parseBooleanQueryFilter(
     hideActivePostSnaUcProjects
   );
+  const resolvedPostSnaPage = parseBooleanQueryFilter(postSnaPage);
   const resolvedProjectPhysicalStatus = parseProjectPhysicalStatusFilter(projectPhysicalStatus);
   const resolvedPqProjectTypeIds = [...new Set(parseIdList(pqProjectTypeId))].sort();
 
@@ -2132,7 +2162,7 @@ const getProjectListByRole = async (
     throw error;
   }
 
-  const cacheKey = `pms:project:listbyrole:v3:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${billDate || ""}:${amount || ""}:${fieldOfficerAssigned ?? ""}:${stateOfficerAssigned ?? ""}:${districtOfficerAssigned ?? ""}:${includeProjectAssignments}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${sectorId || ""}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${hideActivePostSnaUcProjects ?? ""}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}`;
+  const cacheKey = `pms:project:listbyrole:v4:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${billDate || ""}:${amount || ""}:${fieldOfficerAssigned ?? ""}:${stateOfficerAssigned ?? ""}:${districtOfficerAssigned ?? ""}:${includeProjectAssignments}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${sectorId || ""}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${hideActivePostSnaUcProjects ?? ""}:${postSnaPage ?? ""}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}`;
   let cached = null;
   if (!isExport && bypassCache !== "true") {
     cached = await redisService.get(cacheKey);
@@ -2226,6 +2256,14 @@ const getProjectListByRole = async (
   }
   if (resolvedHideActivePostSnaUcProjects === true) {
     where.hasActivePostSnaUc = false;
+  }
+  // Post SNA page: remaining central UC > 0 and no approved PMJVK/PFMS central bills.
+  if (resolvedPostSnaPage === true) {
+    andConditions.push(
+      db.sequelize.literal(
+        `"projects"."Id" IN (${POST_SNA_ELIGIBLE_PROJECT_IDS_SQL})`
+      )
+    );
   }
   if (resolvedWhetherGirlsCentric === true) {
     where.whetherGirlsCentric = "Yes";

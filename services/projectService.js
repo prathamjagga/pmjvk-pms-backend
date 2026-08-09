@@ -1884,7 +1884,9 @@ const getProjectList = async (
         ],
         [
           db.sequelize.literal(
-            `(COALESCE("financialDetails"."centralSupport", 0) - (COALESCE("financialDetails"."totalCentralUcReceived", 0) + COALESCE("financialDetails"."total_billed_amount", 0)))`
+            // total_billed_amount is plain rupees, unlike centralSupport/
+            // totalCentralUcReceived — divide by 100000 before subtracting.
+            `(COALESCE("financialDetails"."centralSupport", 0) - (COALESCE("financialDetails"."totalCentralUcReceived", 0) + (COALESCE("financialDetails"."total_billed_amount", 0) / 100000)))`
           ),
           "maxEligibleAmt",
         ],
@@ -2180,20 +2182,32 @@ const getProjectListByRole = async (
     const amtNum = parseFloat(amount);
     andConditions.push(
       db.sequelize.literal(
-        `(("financialDetails"."centralSupport") - (COALESCE("financialDetails"."totalCentralUcReceived", 0) + COALESCE("financialDetails"."total_billed_amount", 0))) >= ${amtNum}`
+        // total_billed_amount is plain rupees, unlike centralSupport/
+        // totalCentralUcReceived — divide by 100000 before comparing.
+        `(("financialDetails"."centralSupport") - (COALESCE("financialDetails"."totalCentralUcReceived", 0) + (COALESCE("financialDetails"."total_billed_amount", 0) / 100000))) >= ${amtNum}`
       )
     );
   } else if (shouldOnlyIncludeEligible) {
-    // Match the same "UC 100% will not come" rule as getProjectList: a
-    // project stays eligible as long as its UC receipt hasn't hit the
-    // central support cap. NULL-safe on centralSupport (unset/0 means no
-    // cap tracked yet, so don't exclude). Previously this also subtracted
-    // total_billed_amount, which double-counted in-flight SPARSH bills that
-    // UC hasn't caught up to yet and silently dropped projects whose
-    // displayed UC% was still well under 100%.
+    // A project stays eligible as long as it has real remaining headroom:
+    // UC received + already-billed (via SPARSH) + currently-held (reserved
+    // for other pending bills) hasn't reached the central support cap.
+    // NULL-safe on centralSupport only for the truly-unknown case (column
+    // never populated) — a project with centralSupport explicitly 0 (no
+    // sanctioned cost recorded at all, ~1.4k projects system-wide) can never
+    // have positive headroom and is excluded just like an over-committed
+    // one. total_billed_amount is plain rupees, unlike the rest of
+    // financialDetails — divide by 100000 before adding it in.
+    //
+    // This used to check UC alone (excluding billed/held) because
+    // total_billed_amount was, at the time, being read with the wrong unit
+    // conversion elsewhere and double-subtracting it wrecked eligibility for
+    // every project with any billed amount. That unit bug is now fixed
+    // project-wide, so the full headroom check is safe again — and matches
+    // what "Max eligible" itself computes, instead of a project showing up
+    // as selectable here while Max eligible is already ₹0 or negative.
     andConditions.push(
       db.sequelize.literal(
-        `("financialDetails"."centralSupport" IS NULL OR "financialDetails"."centralSupport" = 0 OR COALESCE("financialDetails"."totalCentralUcReceived", 0) < "financialDetails"."centralSupport")`
+        `("financialDetails"."centralSupport" IS NULL OR (COALESCE("financialDetails"."totalCentralUcReceived", 0) + (COALESCE("financialDetails"."total_billed_amount", 0) / 100000) + COALESCE("financialDetails"."held_amount", 0)) < "financialDetails"."centralSupport")`
       )
     );
   }
@@ -2469,8 +2483,11 @@ const getProjectListByRole = async (
     "districtName",
     "infrastructureType",
     [
+      // total_billed_amount is stored in plain rupees (unlike centralSupport/
+      // totalCentralUcReceived, which are lakhs) — divide by 100000 to bring
+      // it into the same lakhs unit as the rest of this subtraction.
       db.sequelize.literal(
-        `(COALESCE("financialDetails"."centralSupport", 0) - (COALESCE("financialDetails"."totalCentralUcReceived", 0) + COALESCE("financialDetails"."total_billed_amount", 0)))`
+        `(COALESCE("financialDetails"."centralSupport", 0) - (COALESCE("financialDetails"."totalCentralUcReceived", 0) + (COALESCE("financialDetails"."total_billed_amount", 0) / 100000)))`
       ),
       "maxEligibleAmt",
     ],
@@ -2687,8 +2704,16 @@ const getProjectListByRole = async (
     const sharingRatioStr = formatProjectSharingRatio(sr);
 
     const totalCentralUcReceived = Number(project.financialDetails?.totalCentralUcReceived || 0);
+    // total_billed_amount is plain rupees (same as maxEligibleAmt's SQL
+    // literal above) — divide by 100000 to bring it into lakhs.
+    const totalBilledAmount = (Number(project.financialDetails?.total_billed_amount || 0)) / 100000;
+    const heldAmountForUtilization = Number(project.financialDetails?.held_amount || 0);
+    // Must match maxEligibleAmt's own deductions below (UC received + already
+    // billed + currently held) — otherwise this can show e.g. "85% utilized"
+    // while Max Eligible is already ₹0, which looks like a contradiction but
+    // was really just this percentage omitting billed/held amounts.
     const utilizationPercentage = centralShare > 0
-      ? parseFloat(Math.min(100, (totalCentralUcReceived / centralShare) * 100).toFixed(2))
+      ? parseFloat(Math.min(100, ((totalCentralUcReceived + totalBilledAmount + heldAmountForUtilization) / centralShare) * 100).toFixed(2))
       : 0;
 
     const totalUnits = Number(project.nUnits || 0);

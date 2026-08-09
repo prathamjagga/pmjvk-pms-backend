@@ -978,14 +978,15 @@ router.patch("/projects/:projectId/billed-amount", verifyServiceKey, async (req,
       });
     }
 
-    const previousRupees = Number(fin.total_billed_amount_rupees) || 0;
-    const previousLakhs = Number(fin.total_billed_amount) || 0;
-
-    const addLakhs = amountRupees / 100000;
-    const reverseLakhs = reverseRupees / 100000;
-
+    // total_billed_amount holds plain rupees (same value as
+    // total_billed_amount_rupees) — NOT lakhs like the rest of
+    // financialDetails. This used to write a ÷100000 lakhs figure into
+    // total_billed_amount here, which was wrong: it made every bill this
+    // route processed store a value ~100,000x too small in that column,
+    // while total_billed_amount_rupees stayed correct — the two columns
+    // silently diverging on every write.
+    const previousRupees = Number(fin.total_billed_amount_rupees ?? fin.total_billed_amount) || 0;
     const newRupees = Math.max(0, previousRupees + amountRupees - reverseRupees);
-    const newLakhs = Math.max(0, previousLakhs + addLakhs - reverseLakhs);
 
     const previousHeldRupees = Number(fin.held_amount_rupees) || 0;
     const previousHeldLakhs = Number(fin.held_amount) || 0;
@@ -996,7 +997,7 @@ router.patch("/projects/:projectId/billed-amount", verifyServiceKey, async (req,
     await fin.update(
       {
         total_billed_amount_rupees: newRupees,
-        total_billed_amount: newLakhs,
+        total_billed_amount: newRupees,
         held_amount_rupees: newHeldRupees,
         held_amount: newHeldLakhs,
         updatedBy: updatedBy || null,
@@ -1016,12 +1017,8 @@ router.patch("/projects/:projectId/billed-amount", verifyServiceKey, async (req,
         projectUniqueId: project.projectUniqueId || null,
         previousRupees,
         newRupees,
-        previousLakhs,
-        newLakhs,
         addedRupees: amountRupees,
-        addedLakhs: addLakhs,
         reversedRupees: reverseRupees,
-        reversedLakhs: reverseLakhs,
         previousHeldRupees,
         newHeldRupees,
         previousHeldLakhs,

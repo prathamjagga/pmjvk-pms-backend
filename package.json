@@ -4,7 +4,8 @@
   "description": "Pradhan Mantri Jan Vikas Karyakram",
   "main": "app.js",
   "scripts": {
-    "start": "nodemon --inspect app.js",
+    "start": "nodemon app.js",
+    "start:debug": "nodemon --inspect app.js",
     "migration": "npx sequelize-cli db:migrate",
     "seed:uc-reconciliation-permissions": "npx sequelize-cli db:seed --seed 20260630120000-add-uc-reconciliation-permissions.js",
     "seed:navigation-modules": "npx sequelize-cli db:seed --seed 20260725190000-seed-navigation-modules-and-permissions.js",

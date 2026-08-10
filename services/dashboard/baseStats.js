@@ -35,17 +35,17 @@ const FIELD_OFFICER_ASSIGNED_SUM = db.Sequelize.fn(
    approved PMJVK bills and PFMS SPARSH bills (the bill-based UC-reconciliation workflow that
    became the primary path for post-2018 projects). Ported from the legacy portal's
    getYearWiseCurrentPhysicalDashboardMinistry(): bill_central_share (status='3') from
-   pmjvk_bills, and center_share_bill (status IN (3,10), old_approved_status != 3) from
-   pfmsData. Both are stored in raw rupees; callers must divide by 100000 for Lakhs. */
+   pmjvk_bills, and centerShareBill (status = 3) from pmjvkfms.fmsSparshBill.
+   Both are stored in raw rupees; callers must divide by 100000 for Lakhs. */
 const BILLS_CENTRAL_SHARE_RUPEES = db.Sequelize.literal(`(
   SELECT COALESCE(SUM(pb.bill_central_share), 0)
   FROM pmjvk_bills pb
   WHERE pb.project_id = "projects"."Id" AND pb.status = '3'
 )`);
 const PFMS_CENTRAL_SHARE_RUPEES = db.Sequelize.literal(`(
-  SELECT COALESCE(SUM(pf.center_share_bill), 0)
-  FROM "pfmsData" pf
-  WHERE pf."projectId" = "projects"."Id" AND pf.status IN (3,10) AND pf.old_approved_status IS DISTINCT FROM 3
+  SELECT COALESCE(SUM(pf."centerShareBill"), 0)
+  FROM pmjvkfms."fmsSparshBill" pf
+  WHERE pf."projectId" = "projects"."projectUniqueId" AND pf.status = 3
 )`);
 /* financialDetails.totalCentralUcReceived is a cached column populated by
    refreshProjectFinancialAggregates.js, which takes only the FIRST msdp_uc_certificate row

@@ -38,8 +38,8 @@ WITH unit_totals AS (
 pfms_totals AS (
   SELECT
     pf."projectId",
-    COALESCE(SUM(pf."gross_amount"), 0) AS total_billed_amount
-  FROM "pfmsData" pf
+    COALESCE(SUM(pf."grossAmount"), 0) AS total_billed_amount
+  FROM pmjvkfms."fmsSparshBill" pf
   GROUP BY pf."projectId"
 ),
 msdp_first AS (
@@ -63,7 +63,7 @@ SET
   "updatedAt" = NOW()
 FROM projects p
 LEFT JOIN unit_totals ut ON ut."projectId" = p."Id"
-LEFT JOIN pfms_totals pt ON pt."projectId" = p."Id"
+LEFT JOIN pfms_totals pt ON pt."projectId" = p."projectUniqueId"
 LEFT JOIN msdp_first muc ON muc.pmjvk_uc_legacy_id = p."legacyId"
 WHERE p."Id" = pfd."projectId"
 `;

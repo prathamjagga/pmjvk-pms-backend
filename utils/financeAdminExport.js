@@ -163,6 +163,7 @@ const EXPORT_CONFIG = {
     columns: [
       { header: "S.No.", key: "sno", width: 8 },
       { header: "Amount", key: "amount", width: 16 },
+      { header: "Release Date", key: "releaseDate", width: 14 },
       { header: "Release No", key: "releaseNo", width: 22 },
       { header: "Sanction No", key: "sanctionNo", width: 22 },
       { header: "State", key: "stateName", width: 20 },
@@ -175,6 +176,7 @@ const EXPORT_CONFIG = {
       sno: index + 1,
       ...mapSharedFields(row),
       amount: row.amount ?? "",
+      releaseDate: row.releaseDate || "",
       releaseNo: row.releaseNo || "",
       sanctionNo: row.sanctionNo || "",
     }),

@@ -29,24 +29,16 @@ const LAKHS_TO_RUPEES = 100000;
  * services/dashboard/baseStats.js's CERT_UC_RECEIVED_LAKH /
  * BILLS_CENTRAL_SHARE_RUPEES / PFMS_CENTRAL_SHARE_RUPEES) — cert total
  * (summed, not just the first row) + approved PMJVK bills + approved
- * PFMS/SPARSH bills — plus the live fmsSparshBill contribution.
+ * SPARSH bills from pmjvkfms.fmsSparshBill.
  *
- * The old assumption that "pfmsData's bills now live in fms-ms's
- * fmsSparshBill" does NOT hold for every project: the SPARSH migration is
- * incomplete, so many projects still have their only approved-bill UC
- * sitting in pfmsData with zero rows in fmsSparshBill. Relying on
- * fmsSparshBill alone silently understated totalCentralUcReceived for those
- * projects, which broke every FMS-side check keyed off UC% (e.g. the
- * ucReconciliationService.js ₹10,000-addition cap for 98–99.9%-utilized
- * projects never triggered because FMS saw a UC% far below 98%).
+ * fmsSparshBill.projectId stores projects.projectUniqueId (not internal Id).
+ * Only rows with status = 3 are included.
  */
 async function enrichProjectsWithDynamicUc(projects, transaction) {
   if (!Array.isArray(projects) || projects.length === 0) return;
 
   const projectIds = projects.map((p) => p.Id).filter(Boolean);
   const legacyIds = projects.map((p) => p.legacyId).filter((v) => v != null);
-  // fmsSparshBill.projectId stores the human-readable projectUniqueId (e.g.
-  // "MLHL20220056"), not the internal Id — match on that.
   const projectUniqueIdsList = projects.map((p) => p.projectUniqueId).filter(Boolean);
   if (projectIds.length === 0) return;
 
@@ -68,42 +60,31 @@ async function enrichProjectsWithDynamicUc(projects, transaction) {
     { replacements: { projectIds }, type: db.sequelize.QueryTypes.SELECT, transaction }
   );
 
-  const pfmsRows = await db.sequelize.query(
-    `SELECT pf."projectId" AS project_id, COALESCE(SUM(pf.center_share_bill), 0) AS sum
-     FROM "pfmsData" pf
-     WHERE pf."projectId" IN (:projectIds) AND pf.status IN (3,10) AND pf.old_approved_status IS DISTINCT FROM 3
-     GROUP BY pf."projectId"`,
-    { replacements: { projectIds }, type: db.sequelize.QueryTypes.SELECT, transaction }
-  );
-
   const sparshRows = projectUniqueIdsList.length
-    ? await db.fmsSparshBill.findAll({
-        where: {
-          projectId: projectUniqueIdsList,
-          billStatus: "Approved",
-        },
-        attributes: [
-          "projectId",
-          [db.sequelize.fn("SUM", db.sequelize.col("centerShareBill")), "sum"],
-        ],
-        group: ["projectId"],
-        raw: true,
-        transaction,
-      })
+    ? await db.sequelize.query(
+        `SELECT pf."projectId" AS project_id, COALESCE(SUM(pf."centerShareBill"), 0) AS sum
+         FROM pmjvkfms."fmsSparshBill" pf
+         WHERE pf."projectId" IN (:projectUniqueIds)
+           AND pf.status = 3
+         GROUP BY pf."projectId"`,
+        {
+          replacements: { projectUniqueIds: projectUniqueIdsList },
+          type: db.sequelize.QueryTypes.SELECT,
+          transaction,
+        }
+      )
     : [];
 
   const certMap = new Map(certRows.map((r) => [String(r.legacy_id), Number(r.sum) || 0]));
   const billsMap = new Map(billsRows.map((r) => [r.project_id, Number(r.sum) || 0]));
-  const pfmsMap = new Map(pfmsRows.map((r) => [r.project_id, Number(r.sum) || 0]));
-  const sparshMap = new Map(sparshRows.map((r) => [r.projectId, Number(r.sum) || 0]));
+  const sparshMap = new Map(sparshRows.map((r) => [r.project_id, Number(r.sum) || 0]));
 
   for (const project of projects) {
     if (!project.financialDetails) continue;
     const certLakh = project.legacyId != null ? (certMap.get(String(project.legacyId)) || 0) : 0;
     const billsLakh = (billsMap.get(project.Id) || 0) / LAKHS_TO_RUPEES;
-    const pfmsLakh = (pfmsMap.get(project.Id) || 0) / LAKHS_TO_RUPEES;
     const sparshLakh = (sparshMap.get(project.projectUniqueId) || 0) / LAKHS_TO_RUPEES;
-    project.financialDetails.totalCentralUcReceived = certLakh + billsLakh + pfmsLakh + sparshLakh;
+    project.financialDetails.totalCentralUcReceived = certLakh + billsLakh + sparshLakh;
   }
 }
 
@@ -719,10 +700,9 @@ router.patch("/projects/:projectId/uc-reconciliation", verifyServiceKey, async (
 
     // Previous central UC in Lakhs = the already-migrated static value
     // (msdp_uc_certificate's totals are baked directly into
-    // totalCentralUcReceived) plus approved SPARSH bills recorded since
-    // migration in fms-ms's pmjvkfms."fmsSparshBill" (which is what the old
-    // pfmsData table's data now lives in). pmjvk_bills is a separate legacy
-    // source still being queried directly pending confirmation of its own
+    // totalCentralUcReceived) plus approved SPARSH bills in
+    // pmjvkfms."fmsSparshBill". pmjvk_bills is a separate legacy source
+    // still being queried directly pending confirmation of its own
     // migration status.
     const baseUcLakhs = Number(fin.totalCentralUcReceived) || 0;
 
@@ -734,13 +714,17 @@ router.patch("/projects/:projectId/uc-reconciliation", verifyServiceKey, async (
     );
     const billLakhs = (Number(billRes[0]?.sum) || 0) / 100000;
 
-    const sparshRes = await db.fmsSparshBill.findAll({
+    const sparshRes = await db.sequelize.query(
       // fmsSparshBill.projectId stores projectUniqueId, not the internal Id.
-      where: { projectId: project.projectUniqueId, billStatus: "Approved" },
-      attributes: [[db.sequelize.fn("SUM", db.sequelize.col("centerShareBill")), "sum"]],
-      raw: true,
-      transaction,
-    });
+      `SELECT COALESCE(SUM(pf."centerShareBill"), 0) AS sum
+       FROM pmjvkfms."fmsSparshBill" pf
+       WHERE pf."projectId" = :projectUniqueId AND pf.status = 3`,
+      {
+        replacements: { projectUniqueId: project.projectUniqueId },
+        type: db.sequelize.QueryTypes.SELECT,
+        transaction,
+      }
+    );
     const sparshLakhs = (Number(sparshRes[0]?.sum) || 0) / 100000;
 
     const previousCentralUc = baseUcLakhs + billLakhs + sparshLakhs;
@@ -1607,7 +1591,7 @@ router.get("/mother-sanction/list", verifyServiceKey, async (req, res) => {
 });
 
 // Route: GET /api/internal/stateReleaseForStateAndFy
-// Sum of stateRelease.amount for stateId + financialYearId
+// Sum + matching rows of stateRelease for stateId + financialYearId
 router.get("/stateReleaseForStateAndFy", verifyServiceKey, async (req, res) => {
   try {
     const { stateId, financialYearId } = req.query;
@@ -1618,16 +1602,20 @@ router.get("/stateReleaseForStateAndFy", verifyServiceKey, async (req, res) => {
       });
     }
 
-    const sum = await db.stateRelease.sum("amount", {
+    const rows = await db.stateRelease.findAll({
       where: {
         stateId,
         financialYear: financialYearId,
       },
+      order: [["releaseDate", "ASC"]],
+      raw: true,
     });
+    const sum = rows.reduce((acc, row) => acc + (Number(row.amount) || 0), 0);
 
     return res.status(200).json({
       status: "success",
-      sum: Number(sum) || 0,
+      sum,
+      rows,
     });
   } catch (error) {
     console.error("Internal API /stateReleaseForStateAndFy Error:", error.message);
@@ -1639,7 +1627,7 @@ router.get("/stateReleaseForStateAndFy", verifyServiceKey, async (req, res) => {
 });
 
 // Route: GET /api/internal/centralReleaseForStateAndFy
-// Sum of cgoCentralRelease.amount for stateId + financialYearId where cgoType is null/empty
+// Sum + matching rows of cgoCentralRelease for stateId + financialYearId where cgoType is null/empty
 router.get("/centralReleaseForStateAndFy", verifyServiceKey, async (req, res) => {
   try {
     const { stateId, financialYearId } = req.query;
@@ -1650,7 +1638,7 @@ router.get("/centralReleaseForStateAndFy", verifyServiceKey, async (req, res) =>
       });
     }
 
-    const sum = await db.cgoCentralRelease.sum("amount", {
+    const rows = await db.cgoCentralRelease.findAll({
       where: {
         stateId,
         financialYear: financialYearId,
@@ -1659,11 +1647,15 @@ router.get("/centralReleaseForStateAndFy", verifyServiceKey, async (req, res) =>
           { cgoType: "" },
         ],
       },
+      order: [["releaseDate", "ASC"]],
+      raw: true,
     });
+    const sum = rows.reduce((acc, row) => acc + (Number(row.amount) || 0), 0);
 
     return res.status(200).json({
       status: "success",
-      sum: Number(sum) || 0,
+      sum,
+      rows,
     });
   } catch (error) {
     console.error("Internal API /centralReleaseForStateAndFy Error:", error.message);
@@ -1675,7 +1667,7 @@ router.get("/centralReleaseForStateAndFy", verifyServiceKey, async (req, res) =>
 });
 
 // Route: GET /api/internal/interestRemitForStateAndFy
-// Sum of interestRemit.amount for stateId + financialYearId where status is APPROVED
+// Sum + matching rows of interestRemit for stateId + financialYearId where status is APPROVED
 router.get("/interestRemitForStateAndFy", verifyServiceKey, async (req, res) => {
   try {
     const { stateId, financialYearId } = req.query;
@@ -1691,20 +1683,24 @@ router.get("/interestRemitForStateAndFy", verifyServiceKey, async (req, res) => 
       attributes: ["Id"],
     });
     if (!approvedStatus) {
-      return res.status(200).json({ status: "success", sum: 0 });
+      return res.status(200).json({ status: "success", sum: 0, rows: [] });
     }
 
-    const sum = await db.interestRemit.sum("amount", {
+    const rows = await db.interestRemit.findAll({
       where: {
         stateId,
         financialYear: financialYearId,
         status: approvedStatus.Id,
       },
+      order: [["remittanceDate", "ASC"]],
+      raw: true,
     });
+    const sum = rows.reduce((acc, row) => acc + (Number(row.amount) || 0), 0);
 
     return res.status(200).json({
       status: "success",
-      sum: Number(sum) || 0,
+      sum,
+      rows,
     });
   } catch (error) {
     console.error("Internal API /interestRemitForStateAndFy Error:", error.message);
@@ -1716,5 +1712,6 @@ router.get("/interestRemitForStateAndFy", verifyServiceKey, async (req, res) => 
 });
 
 module.exports = router;
+
 
 

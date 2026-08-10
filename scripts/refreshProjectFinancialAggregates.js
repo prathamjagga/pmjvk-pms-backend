@@ -63,7 +63,7 @@ SET
   "updatedAt" = NOW()
 FROM projects p
 LEFT JOIN unit_totals ut ON ut."projectId" = p."Id"
-LEFT JOIN pfms_totals pt ON pt."projectId" = p."Id"
+LEFT JOIN pfms_totals pt ON pt."projectId" = p."projectUniqueId"
 LEFT JOIN msdp_first muc ON muc.pmjvk_uc_legacy_id = p."legacyId"
 WHERE p."Id" = pfd."projectId"
 `;

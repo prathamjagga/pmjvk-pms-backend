@@ -31,17 +31,15 @@ const LAKHS_TO_RUPEES = 100000;
  * (summed, not just the first row) + approved PMJVK bills + approved
  * SPARSH bills from pmjvkfms.fmsSparshBill.
  *
- * fmsSparshBill is the live home for SPARSH/PFMS bill UC (legacy pfmsData
- * was retired). Rows may also exist with billStatus='Approved' keyed by
- * projectUniqueId; both contributions are folded in below.
+ * fmsSparshBill.projectId stores projects.projectUniqueId (not internal Id).
+ * Include rows with status IN (3,10) or billStatus = 'Approved' in one pass
+ * so the same bill is never double-counted.
  */
 async function enrichProjectsWithDynamicUc(projects, transaction) {
   if (!Array.isArray(projects) || projects.length === 0) return;
 
   const projectIds = projects.map((p) => p.Id).filter(Boolean);
   const legacyIds = projects.map((p) => p.legacyId).filter((v) => v != null);
-  // Some fmsSparshBill rows key projectId by human-readable projectUniqueId
-  // (e.g. "MLHL20220056") rather than the internal Id.
   const projectUniqueIdsList = projects.map((p) => p.projectUniqueId).filter(Boolean);
   if (projectIds.length === 0) return;
 
@@ -63,42 +61,31 @@ async function enrichProjectsWithDynamicUc(projects, transaction) {
     { replacements: { projectIds }, type: db.sequelize.QueryTypes.SELECT, transaction }
   );
 
-  const pfmsRows = await db.sequelize.query(
-    `SELECT pf."projectId" AS project_id, COALESCE(SUM(pf."centerShareBill"), 0) AS sum
-     FROM pmjvkfms."fmsSparshBill" pf
-     WHERE pf."projectId" IN (:projectIds) AND pf.status IN (3,10)
-     GROUP BY pf."projectId"`,
-    { replacements: { projectIds }, type: db.sequelize.QueryTypes.SELECT, transaction }
-  );
-
   const sparshRows = projectUniqueIdsList.length
-    ? await db.fmsSparshBill.findAll({
-        where: {
-          projectId: projectUniqueIdsList,
-          billStatus: "Approved",
-        },
-        attributes: [
-          "projectId",
-          [db.sequelize.fn("SUM", db.sequelize.col("centerShareBill")), "sum"],
-        ],
-        group: ["projectId"],
-        raw: true,
-        transaction,
-      })
+    ? await db.sequelize.query(
+        `SELECT pf."projectId" AS project_id, COALESCE(SUM(pf."centerShareBill"), 0) AS sum
+         FROM pmjvkfms."fmsSparshBill" pf
+         WHERE pf."projectId" IN (:projectUniqueIds)
+           AND (pf.status IN (3, 10) OR pf."billStatus" = 'Approved')
+         GROUP BY pf."projectId"`,
+        {
+          replacements: { projectUniqueIds: projectUniqueIdsList },
+          type: db.sequelize.QueryTypes.SELECT,
+          transaction,
+        }
+      )
     : [];
 
   const certMap = new Map(certRows.map((r) => [String(r.legacy_id), Number(r.sum) || 0]));
   const billsMap = new Map(billsRows.map((r) => [r.project_id, Number(r.sum) || 0]));
-  const pfmsMap = new Map(pfmsRows.map((r) => [r.project_id, Number(r.sum) || 0]));
-  const sparshMap = new Map(sparshRows.map((r) => [r.projectId, Number(r.sum) || 0]));
+  const sparshMap = new Map(sparshRows.map((r) => [r.project_id, Number(r.sum) || 0]));
 
   for (const project of projects) {
     if (!project.financialDetails) continue;
     const certLakh = project.legacyId != null ? (certMap.get(String(project.legacyId)) || 0) : 0;
     const billsLakh = (billsMap.get(project.Id) || 0) / LAKHS_TO_RUPEES;
-    const pfmsLakh = (pfmsMap.get(project.Id) || 0) / LAKHS_TO_RUPEES;
     const sparshLakh = (sparshMap.get(project.projectUniqueId) || 0) / LAKHS_TO_RUPEES;
-    project.financialDetails.totalCentralUcReceived = certLakh + billsLakh + pfmsLakh + sparshLakh;
+    project.financialDetails.totalCentralUcReceived = certLakh + billsLakh + sparshLakh;
   }
 }
 

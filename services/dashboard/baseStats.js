@@ -45,7 +45,7 @@ const BILLS_CENTRAL_SHARE_RUPEES = db.Sequelize.literal(`(
 const PFMS_CENTRAL_SHARE_RUPEES = db.Sequelize.literal(`(
   SELECT COALESCE(SUM(pf."centerShareBill"), 0)
   FROM pmjvkfms."fmsSparshBill" pf
-  WHERE pf."projectId" = "projects"."Id" AND pf.status IN (3,10)
+  WHERE pf."projectId" = "projects"."projectUniqueId" AND pf.status IN (3,10)
 )`);
 /* financialDetails.totalCentralUcReceived is a cached column populated by
    refreshProjectFinancialAggregates.js, which takes only the FIRST msdp_uc_certificate row

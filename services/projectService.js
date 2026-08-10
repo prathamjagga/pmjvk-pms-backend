@@ -31,7 +31,7 @@ const UC_SEARCH_BILLS_CENTRAL_SHARE_RUPEES = db.Sequelize.literal(`(
 const UC_SEARCH_PFMS_CENTRAL_SHARE_RUPEES = db.Sequelize.literal(`(
   SELECT COALESCE(SUM(pf."centerShareBill"), 0)
   FROM pmjvkfms."fmsSparshBill" pf
-  WHERE pf."projectId" = "projects"."Id" AND pf.status IN (3,10)
+  WHERE pf."projectId" = "projects"."projectUniqueId" AND pf.status IN (3,10)
 )`);
 const UC_SEARCH_CERT_UC_RECEIVED_STATE_LAKH = db.Sequelize.literal(`(
   SELECT COALESCE(SUM(cert.total_uc_received_state), 0)
@@ -46,7 +46,7 @@ const UC_SEARCH_BILLS_STATE_SHARE_RUPEES = db.Sequelize.literal(`(
 const UC_SEARCH_PFMS_STATE_SHARE_RUPEES = db.Sequelize.literal(`(
   SELECT COALESCE(SUM(pf."stateShareBill"), 0)
   FROM pmjvkfms."fmsSparshBill" pf
-  WHERE pf."projectId" = "projects"."Id" AND pf.status IN (3,10)
+  WHERE pf."projectId" = "projects"."projectUniqueId" AND pf.status IN (3,10)
 )`);
 
 // Post SNA eligible IDs: remaining central UC > 0 after cert only, and no approved
@@ -71,7 +71,7 @@ const POST_SNA_ELIGIBLE_PROJECT_IDS_SQL = `
     )
     AND NOT EXISTS (
       SELECT 1 FROM pmjvkfms."fmsSparshBill" pf
-      WHERE pf."projectId" = p."Id"
+      WHERE pf."projectId" = p."projectUniqueId"
         AND pf.status IN (3, 10)
     )
 `;

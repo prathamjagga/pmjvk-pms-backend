@@ -29,24 +29,19 @@ const LAKHS_TO_RUPEES = 100000;
  * services/dashboard/baseStats.js's CERT_UC_RECEIVED_LAKH /
  * BILLS_CENTRAL_SHARE_RUPEES / PFMS_CENTRAL_SHARE_RUPEES) — cert total
  * (summed, not just the first row) + approved PMJVK bills + approved
- * PFMS/SPARSH bills — plus the live fmsSparshBill contribution.
+ * SPARSH bills from pmjvkfms.fmsSparshBill.
  *
- * The old assumption that "pfmsData's bills now live in fms-ms's
- * fmsSparshBill" does NOT hold for every project: the SPARSH migration is
- * incomplete, so many projects still have their only approved-bill UC
- * sitting in pfmsData with zero rows in fmsSparshBill. Relying on
- * fmsSparshBill alone silently understated totalCentralUcReceived for those
- * projects, which broke every FMS-side check keyed off UC% (e.g. the
- * ucReconciliationService.js ₹10,000-addition cap for 98–99.9%-utilized
- * projects never triggered because FMS saw a UC% far below 98%).
+ * fmsSparshBill is the live home for SPARSH/PFMS bill UC (legacy pfmsData
+ * was retired). Rows may also exist with billStatus='Approved' keyed by
+ * projectUniqueId; both contributions are folded in below.
  */
 async function enrichProjectsWithDynamicUc(projects, transaction) {
   if (!Array.isArray(projects) || projects.length === 0) return;
 
   const projectIds = projects.map((p) => p.Id).filter(Boolean);
   const legacyIds = projects.map((p) => p.legacyId).filter((v) => v != null);
-  // fmsSparshBill.projectId stores the human-readable projectUniqueId (e.g.
-  // "MLHL20220056"), not the internal Id — match on that.
+  // Some fmsSparshBill rows key projectId by human-readable projectUniqueId
+  // (e.g. "MLHL20220056") rather than the internal Id.
   const projectUniqueIdsList = projects.map((p) => p.projectUniqueId).filter(Boolean);
   if (projectIds.length === 0) return;
 
@@ -69,9 +64,9 @@ async function enrichProjectsWithDynamicUc(projects, transaction) {
   );
 
   const pfmsRows = await db.sequelize.query(
-    `SELECT pf."projectId" AS project_id, COALESCE(SUM(pf.center_share_bill), 0) AS sum
-     FROM "pfmsData" pf
-     WHERE pf."projectId" IN (:projectIds) AND pf.status IN (3,10) AND pf.old_approved_status IS DISTINCT FROM 3
+    `SELECT pf."projectId" AS project_id, COALESCE(SUM(pf."centerShareBill"), 0) AS sum
+     FROM pmjvkfms."fmsSparshBill" pf
+     WHERE pf."projectId" IN (:projectIds) AND pf.status IN (3,10)
      GROUP BY pf."projectId"`,
     { replacements: { projectIds }, type: db.sequelize.QueryTypes.SELECT, transaction }
   );
@@ -719,10 +714,9 @@ router.patch("/projects/:projectId/uc-reconciliation", verifyServiceKey, async (
 
     // Previous central UC in Lakhs = the already-migrated static value
     // (msdp_uc_certificate's totals are baked directly into
-    // totalCentralUcReceived) plus approved SPARSH bills recorded since
-    // migration in fms-ms's pmjvkfms."fmsSparshBill" (which is what the old
-    // pfmsData table's data now lives in). pmjvk_bills is a separate legacy
-    // source still being queried directly pending confirmation of its own
+    // totalCentralUcReceived) plus approved SPARSH bills in
+    // pmjvkfms."fmsSparshBill". pmjvk_bills is a separate legacy source
+    // still being queried directly pending confirmation of its own
     // migration status.
     const baseUcLakhs = Number(fin.totalCentralUcReceived) || 0;
 

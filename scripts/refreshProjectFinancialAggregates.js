@@ -38,8 +38,8 @@ WITH unit_totals AS (
 pfms_totals AS (
   SELECT
     pf."projectId",
-    COALESCE(SUM(pf."gross_amount"), 0) AS total_billed_amount
-  FROM "pfmsData" pf
+    COALESCE(SUM(pf."grossAmount"), 0) AS total_billed_amount
+  FROM pmjvkfms."fmsSparshBill" pf
   GROUP BY pf."projectId"
 ),
 msdp_first AS (

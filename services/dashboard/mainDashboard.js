@@ -1155,9 +1155,9 @@ const getPfmsDataAggregates = async (filters = {}) => {
   const combinedAmountSql = `
     SELECT
       pf."stateId" AS state_id,
-      pf.bill_date_pfms AS bill_date,
-      COALESCE(pf.center_share_bill, 0) AS amount_rupees
-    FROM "pfmsData" pf
+      pf."billDatePfms" AS bill_date,
+      COALESCE(pf."centerShareBill", 0) AS amount_rupees
+    FROM pmjvkfms."fmsSparshBill" pf
     WHERE pf.status = '3'
       ${pfmsStateFilter}
     UNION ALL
@@ -1210,8 +1210,8 @@ const getPfmsDataAggregates = async (filters = {}) => {
          LEFT JOIN (
            SELECT
              pf."stateId" AS state_id,
-             SUM(pf.center_share_bill) AS amount
-           FROM "pfmsData" pf
+             SUM(pf."centerShareBill") AS amount
+           FROM pmjvkfms."fmsSparshBill" pf
            WHERE pf.status = '3'
              ${pfmsStateFilter}
            GROUP BY pf."stateId"

@@ -29,9 +29,9 @@ const UC_SEARCH_BILLS_CENTRAL_SHARE_RUPEES = db.Sequelize.literal(`(
   WHERE pb.project_id = "projects"."Id" AND pb.status = '3'
 )`);
 const UC_SEARCH_PFMS_CENTRAL_SHARE_RUPEES = db.Sequelize.literal(`(
-  SELECT COALESCE(SUM(pf.center_share_bill), 0)
-  FROM "pfmsData" pf
-  WHERE pf."projectId" = "projects"."Id" AND pf.status IN (3,10) AND pf.old_approved_status IS DISTINCT FROM 3
+  SELECT COALESCE(SUM(pf."centerShareBill"), 0)
+  FROM pmjvkfms."fmsSparshBill" pf
+  WHERE pf."projectId" = "projects"."Id" AND pf.status IN (3,10)
 )`);
 const UC_SEARCH_CERT_UC_RECEIVED_STATE_LAKH = db.Sequelize.literal(`(
   SELECT COALESCE(SUM(cert.total_uc_received_state), 0)
@@ -44,9 +44,9 @@ const UC_SEARCH_BILLS_STATE_SHARE_RUPEES = db.Sequelize.literal(`(
   WHERE pb.project_id = "projects"."Id" AND pb.status = '3'
 )`);
 const UC_SEARCH_PFMS_STATE_SHARE_RUPEES = db.Sequelize.literal(`(
-  SELECT COALESCE(SUM(pf.state_share_bill), 0)
-  FROM "pfmsData" pf
-  WHERE pf."projectId" = "projects"."Id" AND pf.status IN (3,10) AND pf.old_approved_status IS DISTINCT FROM 3
+  SELECT COALESCE(SUM(pf."stateShareBill"), 0)
+  FROM pmjvkfms."fmsSparshBill" pf
+  WHERE pf."projectId" = "projects"."Id" AND pf.status IN (3,10)
 )`);
 
 // Post SNA eligible IDs: remaining central UC > 0 after cert only, and no approved
@@ -70,10 +70,9 @@ const POST_SNA_ELIGIBLE_PROJECT_IDS_SQL = `
       WHERE pb.project_id = p."Id" AND pb.status = '3'
     )
     AND NOT EXISTS (
-      SELECT 1 FROM "pfmsData" pf
+      SELECT 1 FROM pmjvkfms."fmsSparshBill" pf
       WHERE pf."projectId" = p."Id"
         AND pf.status IN (3, 10)
-        AND pf.old_approved_status IS DISTINCT FROM 3
     )
 `;
 
@@ -756,7 +755,7 @@ const searchProjects = async (options = {}) => {
   const LAKHS_TO_RUPEES = 100000;
 
   // filterProject UC totals are certificate-only (msdp_uc_certificate), for both
-  // centre and state — do not include pmjvk_bills / pfmsData amounts here.
+  // centre and state — do not include pmjvk_bills / fmsSparshBill amounts here.
   const getUcReceivedLakh = (project) =>
     Number(project.get("certUcReceivedLakh") || 0);
 

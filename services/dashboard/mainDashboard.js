@@ -24,7 +24,8 @@ const isUnfilteredGrandTotalView = (filters = {}) =>
   !hasFilterValue(filters.yearFrom) &&
   !hasFilterValue(filters.yearUpTo) &&
   !hasFilterValue(filters.status) &&
-  !hasFilterValue(filters.organization);
+  !hasFilterValue(filters.organization)&&
+  !hasFilterValue(filters.sectorId);
 
 /** UC under evaluation by project: status=4, reconcile_status null, sum(total_uc_received) */
 const getUcUnderEvalByProjectId = async (projectIds = []) => {
@@ -657,6 +658,7 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
       !hasFilterValue(filters.districtId) &&
       !hasFilterValue(filters.organization) &&
       !hasFilterValue(filters.status) &&
+      !hasFilterValue(filters.sectorId) &&
       legacyTotals.netLegacyActiveUnits > 0
     ) {
       // QPR drops approved after the May-2025 snapshot are not in legacyTotals.totalLegacyDrops.

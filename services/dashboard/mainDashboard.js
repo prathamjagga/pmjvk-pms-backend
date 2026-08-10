@@ -1158,7 +1158,7 @@ const getPfmsDataAggregates = async (filters = {}) => {
       pf."billDatePfms" AS bill_date,
       COALESCE(pf."centerShareBill", 0) AS amount_rupees
     FROM pmjvkfms."fmsSparshBill" pf
-    WHERE pf.status = '3'
+    WHERE pf.status = 3
       ${pfmsStateFilter}
     UNION ALL
     SELECT
@@ -1212,7 +1212,7 @@ const getPfmsDataAggregates = async (filters = {}) => {
              pf."stateId" AS state_id,
              SUM(pf."centerShareBill") AS amount
            FROM pmjvkfms."fmsSparshBill" pf
-           WHERE pf.status = '3'
+           WHERE pf.status = 3
              ${pfmsStateFilter}
            GROUP BY pf."stateId"
          ) pfms ON pfms.state_id = s."Id"

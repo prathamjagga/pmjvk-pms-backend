@@ -32,8 +32,7 @@ const LAKHS_TO_RUPEES = 100000;
  * SPARSH bills from pmjvkfms.fmsSparshBill.
  *
  * fmsSparshBill.projectId stores projects.projectUniqueId (not internal Id).
- * Include rows with status IN (3,10) or billStatus = 'Approved' in one pass
- * so the same bill is never double-counted.
+ * Only rows with status = 3 are included.
  */
 async function enrichProjectsWithDynamicUc(projects, transaction) {
   if (!Array.isArray(projects) || projects.length === 0) return;
@@ -66,7 +65,7 @@ async function enrichProjectsWithDynamicUc(projects, transaction) {
         `SELECT pf."projectId" AS project_id, COALESCE(SUM(pf."centerShareBill"), 0) AS sum
          FROM pmjvkfms."fmsSparshBill" pf
          WHERE pf."projectId" IN (:projectUniqueIds)
-           AND (pf.status IN (3, 10) OR pf."billStatus" = 'Approved')
+           AND pf.status = 3
          GROUP BY pf."projectId"`,
         {
           replacements: { projectUniqueIds: projectUniqueIdsList },
@@ -715,13 +714,17 @@ router.patch("/projects/:projectId/uc-reconciliation", verifyServiceKey, async (
     );
     const billLakhs = (Number(billRes[0]?.sum) || 0) / 100000;
 
-    const sparshRes = await db.fmsSparshBill.findAll({
+    const sparshRes = await db.sequelize.query(
       // fmsSparshBill.projectId stores projectUniqueId, not the internal Id.
-      where: { projectId: project.projectUniqueId, billStatus: "Approved" },
-      attributes: [[db.sequelize.fn("SUM", db.sequelize.col("centerShareBill")), "sum"]],
-      raw: true,
-      transaction,
-    });
+      `SELECT COALESCE(SUM(pf."centerShareBill"), 0) AS sum
+       FROM pmjvkfms."fmsSparshBill" pf
+       WHERE pf."projectId" = :projectUniqueId AND pf.status = 3`,
+      {
+        replacements: { projectUniqueId: project.projectUniqueId },
+        type: db.sequelize.QueryTypes.SELECT,
+        transaction,
+      }
+    );
     const sparshLakhs = (Number(sparshRes[0]?.sum) || 0) / 100000;
 
     const previousCentralUc = baseUcLakhs + billLakhs + sparshLakhs;

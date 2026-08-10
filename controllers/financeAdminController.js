@@ -488,7 +488,7 @@ const listAllInterestDepositToCfi = async (req, res) => {
 
 const createStateRelease = async (req, res) => {
   try {
-    const { financialYear, amount, releaseNo, sanctionNo, remarks } =
+    const { financialYear, amount, releaseDate, releaseNo, sanctionNo, remarks } =
       req.body || {};
     if (!financialYear) {
       return resReqError(res, "financialYear is required");
@@ -503,6 +503,7 @@ const createStateRelease = async (req, res) => {
       payload: {
         financialYear,
         amount,
+        releaseDate,
         releaseNo,
         sanctionNo,
         remarks,
@@ -523,6 +524,7 @@ const updateStateRelease = (req, res) =>
     fields: [
       "financialYear",
       "amount",
+      "releaseDate",
       "releaseNo",
       "sanctionNo",
       "remarks",

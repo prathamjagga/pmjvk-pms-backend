@@ -34,6 +34,7 @@ module.exports = (sequelize, DataTypes) => {
       },
       financialYear: DataTypes.STRING(15),
       amount: DataTypes.DECIMAL(20, 4),
+      releaseDate: DataTypes.DATEONLY,
       releaseNo: DataTypes.STRING(255),
       sanctionNo: DataTypes.STRING(25),
       remarks: DataTypes.TEXT,

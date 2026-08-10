@@ -919,6 +919,7 @@ const createStateRelease = async ({ payload, file, actorId }) =>
     data: {
       financialYear: payload.financialYear || null,
       amount: parseOptionalNumber(payload.amount),
+      releaseDate: payload.releaseDate || null,
       releaseNo: payload.releaseNo || null,
       sanctionNo: payload.sanctionNo || null,
       remarks: payload.remarks || null,
@@ -940,6 +941,7 @@ const updateStateRelease = async ({
     updates.financialYear = payload.financialYear || null;
   }
   if (payload.amount !== undefined) updates.amount = parseOptionalNumber(payload.amount);
+  if (payload.releaseDate !== undefined) updates.releaseDate = payload.releaseDate || null;
   if (payload.releaseNo !== undefined) updates.releaseNo = payload.releaseNo || null;
   if (payload.sanctionNo !== undefined) updates.sanctionNo = payload.sanctionNo || null;
   if (payload.remarks !== undefined) updates.remarks = payload.remarks || null;

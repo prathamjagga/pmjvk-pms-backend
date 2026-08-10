@@ -1590,7 +1590,7 @@ router.get("/mother-sanction/list", verifyServiceKey, async (req, res) => {
 });
 
 // Route: GET /api/internal/stateReleaseForStateAndFy
-// Sum of stateRelease.amount for stateId + financialYearId
+// Sum + matching rows of stateRelease for stateId + financialYearId
 router.get("/stateReleaseForStateAndFy", verifyServiceKey, async (req, res) => {
   try {
     const { stateId, financialYearId } = req.query;
@@ -1601,16 +1601,20 @@ router.get("/stateReleaseForStateAndFy", verifyServiceKey, async (req, res) => {
       });
     }
 
-    const sum = await db.stateRelease.sum("amount", {
+    const rows = await db.stateRelease.findAll({
       where: {
         stateId,
         financialYear: financialYearId,
       },
+      order: [["releaseDate", "ASC"]],
+      raw: true,
     });
+    const sum = rows.reduce((acc, row) => acc + (Number(row.amount) || 0), 0);
 
     return res.status(200).json({
       status: "success",
-      sum: Number(sum) || 0,
+      sum,
+      rows,
     });
   } catch (error) {
     console.error("Internal API /stateReleaseForStateAndFy Error:", error.message);
@@ -1622,7 +1626,7 @@ router.get("/stateReleaseForStateAndFy", verifyServiceKey, async (req, res) => {
 });
 
 // Route: GET /api/internal/centralReleaseForStateAndFy
-// Sum of cgoCentralRelease.amount for stateId + financialYearId where cgoType is null/empty
+// Sum + matching rows of cgoCentralRelease for stateId + financialYearId where cgoType is null/empty
 router.get("/centralReleaseForStateAndFy", verifyServiceKey, async (req, res) => {
   try {
     const { stateId, financialYearId } = req.query;
@@ -1633,7 +1637,7 @@ router.get("/centralReleaseForStateAndFy", verifyServiceKey, async (req, res) =>
       });
     }
 
-    const sum = await db.cgoCentralRelease.sum("amount", {
+    const rows = await db.cgoCentralRelease.findAll({
       where: {
         stateId,
         financialYear: financialYearId,
@@ -1642,11 +1646,15 @@ router.get("/centralReleaseForStateAndFy", verifyServiceKey, async (req, res) =>
           { cgoType: "" },
         ],
       },
+      order: [["releaseDate", "ASC"]],
+      raw: true,
     });
+    const sum = rows.reduce((acc, row) => acc + (Number(row.amount) || 0), 0);
 
     return res.status(200).json({
       status: "success",
-      sum: Number(sum) || 0,
+      sum,
+      rows,
     });
   } catch (error) {
     console.error("Internal API /centralReleaseForStateAndFy Error:", error.message);
@@ -1658,7 +1666,7 @@ router.get("/centralReleaseForStateAndFy", verifyServiceKey, async (req, res) =>
 });
 
 // Route: GET /api/internal/interestRemitForStateAndFy
-// Sum of interestRemit.amount for stateId + financialYearId where status is APPROVED
+// Sum + matching rows of interestRemit for stateId + financialYearId where status is APPROVED
 router.get("/interestRemitForStateAndFy", verifyServiceKey, async (req, res) => {
   try {
     const { stateId, financialYearId } = req.query;
@@ -1674,20 +1682,24 @@ router.get("/interestRemitForStateAndFy", verifyServiceKey, async (req, res) => 
       attributes: ["Id"],
     });
     if (!approvedStatus) {
-      return res.status(200).json({ status: "success", sum: 0 });
+      return res.status(200).json({ status: "success", sum: 0, rows: [] });
     }
 
-    const sum = await db.interestRemit.sum("amount", {
+    const rows = await db.interestRemit.findAll({
       where: {
         stateId,
         financialYear: financialYearId,
         status: approvedStatus.Id,
       },
+      order: [["remittanceDate", "ASC"]],
+      raw: true,
     });
+    const sum = rows.reduce((acc, row) => acc + (Number(row.amount) || 0), 0);
 
     return res.status(200).json({
       status: "success",
-      sum: Number(sum) || 0,
+      sum,
+      rows,
     });
   } catch (error) {
     console.error("Internal API /interestRemitForStateAndFy Error:", error.message);
@@ -1699,5 +1711,6 @@ router.get("/interestRemitForStateAndFy", verifyServiceKey, async (req, res) => 
 });
 
 module.exports = router;
+
 
 

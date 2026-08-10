@@ -49,10 +49,8 @@ const UC_SEARCH_PFMS_STATE_SHARE_RUPEES = db.Sequelize.literal(`(
   WHERE pf."projectId" = "projects"."projectUniqueId" AND pf.status = 3
 )`);
 
-// Post SNA eligible IDs: remaining central UC > 0 after cert only, and no approved
-// PMJVK/PFMS central bills (same bill filters as UC_SEARCH_*_CENTRAL_SHARE_RUPEES).
-// Pre-aggregates cert UC once and uses NOT EXISTS so the planner isn't forced into
-// 5 correlated SUMs per projects row.
+// Post SNA eligible IDs: remaining central UC > 0
+// (centralSupport − cert − approved PMJVK bills − SPARSH bills, all in lakhs).
 const POST_SNA_ELIGIBLE_PROJECT_IDS_SQL = `
   SELECT p."Id"
   FROM "projects" p
@@ -64,16 +62,24 @@ const POST_SNA_ELIGIBLE_PROJECT_IDS_SQL = `
     WHERE cert.is_deleted = 0
     GROUP BY cert.pmjvk_uc_legacy_id
   ) cert ON cert.legacy_id = p."legacyId"
-  WHERE COALESCE(fd."centralSupport", 0) > COALESCE(cert.cert_uc, 0)
-    AND NOT EXISTS (
-      SELECT 1 FROM pmjvk_bills pb
-      WHERE pb.project_id = p."Id" AND pb.status = '3'
-    )
-    AND NOT EXISTS (
-      SELECT 1 FROM pmjvkfms."fmsSparshBill" pf
-      WHERE pf."projectId" = p."projectUniqueId"
-        AND pf.status = 3
-    )
+  LEFT JOIN (
+    SELECT pb.project_id AS project_id,
+           COALESCE(SUM(pb.bill_central_share), 0) / 100000.0 AS bills_uc
+    FROM pmjvk_bills pb
+    WHERE pb.status = '3'
+    GROUP BY pb.project_id
+  ) bills ON bills.project_id = p."Id"
+  LEFT JOIN (
+    SELECT pf."projectId" AS project_unique_id,
+           COALESCE(SUM(pf."centerShareBill"), 0) / 100000.0 AS pfms_uc
+    FROM pmjvkfms."fmsSparshBill" pf
+    WHERE pf.status = 3
+    GROUP BY pf."projectId"
+  ) pfms ON pfms.project_unique_id = p."projectUniqueId"
+  WHERE COALESCE(fd."centralSupport", 0)
+      > COALESCE(cert.cert_uc, 0)
+        + COALESCE(bills.bills_uc, 0)
+        + COALESCE(pfms.pfms_uc, 0)
 `;
 
 const LAKHS_TO_RUPEES = 100000;
@@ -2270,7 +2276,7 @@ const getProjectListByRole = async (
   if (resolvedHideActivePostSnaUcProjects === true) {
     where.hasActivePostSnaUc = false;
   }
-  // Post SNA page: remaining central UC > 0 and no approved PMJVK/PFMS central bills.
+  // Post SNA page: remaining central UC > 0.
   if (resolvedPostSnaPage === true) {
     andConditions.push(
       db.sequelize.literal(

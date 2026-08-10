@@ -25,6 +25,10 @@ module.exports = (sequelize, DataTypes) => {
                 allowNull: false,
                 unique: true
             },
+            isUT: {
+            type: DataTypes.INTEGER,
+            field: "isUT",
+        },
             stateCode: DataTypes.CHAR(2),
             shortName: DataTypes.TEXT,
             isDeleted: DataTypes.BOOLEAN,

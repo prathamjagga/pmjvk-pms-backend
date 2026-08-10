@@ -1526,6 +1526,7 @@ router.post("/qpr/update-dropped-status", verifyServiceKey, async (req, res) => 
       return res.status(400).json({ status: "error", message: "unitIds (array) and droppedUnit (0 or 1) are required" });
     }
     await db.projectUnitDetails.update({ droppedUnit }, { where: { Id: unitIds } });
+    await projectService.redistributeProjectUnitCosts(unitIds);
     return res.status(200).json({ status: "success", message: "Dropped unit status updated in PMS" });
   } catch (error) {
     console.error("Internal API /qpr/update-dropped-status Error:", error.message);

@@ -8764,6 +8764,41 @@ const getQprUnits = async (query, actorId) => {
     baseWhere[db.Sequelize.Op.and].push({
       "$project.projectUniqueId$": { [db.Sequelize.Op.notILike]: "LEGACY_NULL%" }
     });
+
+    // Push the columns that resolveUnitWorkStatusKey() treats as an immediate
+    // "Completed"/"WIP" short-circuit (and the isGeotagged check the eligibility
+    // filter below applies directly) down into SQL. These are strictly necessary
+    // conditions for a unit to end up "NotStarted" and eligible, so this can only
+    // shrink the candidate set, never drop a unit that would have been eligible —
+    // it just avoids loading/joining/computing every Completed or WIP unit in the
+    // table (the vast majority of rows) before filtering in JS.
+    baseWhere[db.Sequelize.Op.and].push(
+      { [db.Sequelize.Op.or]: [{ droppedUnit: null }, { droppedUnit: 0 }] },
+      { [db.Sequelize.Op.or]: [{ noOfUnitsCompleted: null }, { noOfUnitsCompleted: 0 }] },
+      { [db.Sequelize.Op.or]: [{ noOfUnitsCompletedNotFunctional: null }, { noOfUnitsCompletedNotFunctional: 0 }] },
+      { [db.Sequelize.Op.or]: [{ noOfUnitsFunctional: null }, { noOfUnitsFunctional: 0 }] },
+      { [db.Sequelize.Op.or]: [{ noOfUnitsWorkInProgress: null }, { noOfUnitsWorkInProgress: 0 }] },
+      { [db.Sequelize.Op.or]: [{ isGeotagged: null }, { isGeotagged: 0 }] },
+      { [db.Sequelize.Op.or]: [
+          { nigraniCurrentStatus: null },
+          db.sequelize.where(
+            db.sequelize.fn("LOWER", db.sequelize.col("projectUnitDetails.nigraniCurrentStatus")),
+            { [db.Sequelize.Op.notIn]: ["completed", "wip"] }
+          )
+        ] },
+      { [db.Sequelize.Op.or]: [{ lat: null }, { lng: null }] },
+      { [db.Sequelize.Op.or]: [{ "$project.unitsCompleted$": null }, { "$project.unitsCompleted$": 0 }] },
+      { [db.Sequelize.Op.or]: [{ "$project.unitsFunctional$": null }, { "$project.unitsFunctional$": 0 }] },
+      { [db.Sequelize.Op.or]: [{ "$project.completedFunctionalUnits$": null }, { "$project.completedFunctionalUnits$": 0 }] },
+      { [db.Sequelize.Op.or]: [{ "$project.completedNotFunctionalUnits$": null }, { "$project.completedNotFunctionalUnits$": 0 }] },
+      { [db.Sequelize.Op.or]: [{ "$project.workInProgressUnits$": null }, { "$project.workInProgressUnits$": 0 }] },
+      // Mirrors workCompletedPct === 0 (Math.round(ucReceived/centralSupport*100) === 0,
+      // i.e. ucReceived is under 0.5% of centralSupport) so SQL can apply real pagination
+      // below instead of computing this for the whole candidate set in JS first.
+      db.sequelize.literal(
+        `("project->financialDetails"."centralSupport" IS NULL OR "project->financialDetails"."centralSupport" <= 0 OR "project->financialDetails"."totalCentralUcReceived" < "project->financialDetails"."centralSupport" * 0.005)`
+      )
+    );
   }
 
   const includeBlock = [
@@ -8781,12 +8816,17 @@ const getQprUnits = async (query, actorId) => {
         {
           model: db.projectFinancialDetails,
           as: "financialDetails",
-          attributes: ["centralSupport", "stateSupport", "totalProjectCost", "totalCentralUcReceived"]
+          attributes: ["centralSupport", "stateSupport", "totalProjectCost", "totalCentralUcReceived", "total_billed_amount"]
         },
         {
           model: db.sharingRatios,
           as: "sharingRatio",
           attributes: ["central_share", "state_share"]
+        },
+        {
+          model: db.financialYears,
+          as: "approvalFinancialYear",
+          attributes: ["value"]
         }
       ]
     },
@@ -8822,16 +8862,15 @@ const getQprUnits = async (query, actorId) => {
   const parsedLimit = parseInt(limit) || 100;
   const offset = (parsedPage - 1) * parsedLimit;
 
-  // Browse mode (no explicit unitIds) is the "pending drop candidates" listing —
-  // eligibility (0% UC, not geotagged, Not Started) depends on values derived
-  // after the join/mapping below, so it can't be pushed into SQL WHERE. Fetch
-  // all matches, filter, then paginate in JS. When unitIds is passed (drop
-  // validation / merging drop status for already-actioned units), skip both
-  // the eligibility filter and JS pagination — callers need those units as-is.
+  // Browse mode's "pending drop candidates" eligibility (0% UC, not geotagged,
+  // Not Started) is now expressed directly in baseWhere above, so SQL can
+  // paginate it directly. unitIds mode must NOT be limited here — callers
+  // (drop validation / merging drop status for already-actioned units) rely
+  // on getting every matching unit back regardless of page/limit query params.
   const units = await db.projectUnitDetails.findAll({
     where: baseWhere,
     include: includeBlock,
-    ...(isBrowseMode ? {} : { limit: parsedLimit, offset }),
+    ...(isBrowseMode ? { limit: parsedLimit, offset } : {}),
     order: [["createdAt", "DESC"]]
   });
 
@@ -8851,6 +8890,10 @@ const getQprUnits = async (query, actorId) => {
     const stateSupport = fin ? (parseFloat(fin.stateSupport) || 0) : 0;
     const totalProjectCost = fin ? (parseFloat(fin.totalProjectCost) || 0) : 0;
     const centralUcReceived = fin ? (parseFloat(fin.totalCentralUcReceived) || 0) : 0;
+    // total_billed_amount is in rupees; convert to Lakhs for comparison with centralSupport
+    const sparshBilledLakh = fin ? (parseFloat(fin.total_billed_amount) || 0) / 100000 : 0;
+    const combinedUtilized = centralUcReceived + sparshBilledLakh;
+    const utilizationPct = centralSupport > 0 ? Math.round((combinedUtilized / centralSupport) * 100) : 0;
 
     let centralShare = 0;
     let stateShare = 0;
@@ -8896,6 +8939,7 @@ const getQprUnits = async (query, actorId) => {
       unitName: u.titleOrProjectName || "Unnamed Unit",
       projectCode: u.project?.projectUniqueId || "N/A",
       projectName: u.project?.projectName || u.titleOrProjectName || "N/A",
+      financialYear: u.project?.approvalFinancialYear?.value || "N/A",
       block: u.block?.name || u.blockTownName || "N/A",
       sector: u.project?.sector?.name || "N/A",
       district: u.district?.districtName || "N/A",
@@ -8916,18 +8960,73 @@ const getQprUnits = async (query, actorId) => {
       centralShareFormatted: centralShareFormatted,
       stateShareFormatted: stateShareFormatted,
       workStatus: statusKey,
-      isGeotagged: u.isGeotagged > 0
+      isGeotagged: u.isGeotagged > 0,
+      utilizationPct,
+      sparshBilledLakh
     };
   });
 
   if (isBrowseMode) {
-    const eligible = mapped.filter(
+    // Safety net: baseWhere already encodes this eligibility check in SQL (and
+    // SQL already applied limit/offset above), so this should be a no-op in
+    // the common case — it only catches the rare edge the 0.5%-UC SQL
+    // approximation and JS's exact Math.round() boundary disagree on.
+    return mapped.filter(
       (u) => u.workCompletedPct === 0 && !u.isGeotagged && u.workStatus === "NotStarted"
     );
-    return eligible.slice(offset, offset + parsedLimit);
   }
 
   return mapped;
+};
+
+// Redistributes totalProjectCost equally among all active (non-dropped) units
+// of each project affected by the given unitIds. Called after droppedUnit status changes.
+const redistributeProjectUnitCosts = async (unitIds) => {
+  if (!Array.isArray(unitIds) || unitIds.length === 0) return;
+
+  const affectedUnits = await db.projectUnitDetails.findAll({
+    where: { Id: unitIds },
+    attributes: ["projectId"]
+  });
+
+  const projectIds = [...new Set(affectedUnits.map(u => u.projectId).filter(Boolean))];
+
+  for (const projectId of projectIds) {
+    const fin = await db.projectFinancialDetails.findOne({
+      where: { projectId },
+      attributes: ["totalProjectCost"]
+    });
+
+    const totalCost = parseFloat(fin?.totalProjectCost);
+    if (!fin || !totalCost || totalCost <= 0) continue;
+
+    const activeCount = await db.projectUnitDetails.count({
+      where: {
+        projectId,
+        [db.Sequelize.Op.and]: [
+          { [db.Sequelize.Op.or]: [{ droppedUnit: null }, { droppedUnit: 0 }] },
+          { [db.Sequelize.Op.or]: [{ isDeleted: null }, { isDeleted: 0 }] }
+        ]
+      }
+    });
+
+    if (activeCount === 0) continue;
+
+    const newUnitCost = (totalCost / activeCount).toFixed(4);
+
+    await db.projectUnitDetails.update(
+      { unitCost: newUnitCost },
+      {
+        where: {
+          projectId,
+          [db.Sequelize.Op.and]: [
+            { [db.Sequelize.Op.or]: [{ droppedUnit: null }, { droppedUnit: 0 }] },
+            { [db.Sequelize.Op.or]: [{ isDeleted: null }, { isDeleted: 0 }] }
+          ]
+        }
+      }
+    );
+  }
 };
 
 module.exports = {
@@ -8968,5 +9067,6 @@ module.exports = {
   getGeotaggingEligibleUnitsSummary,
   searchProjects,
   getUcShareSummariesByProjectId,
-  getQprUnits
+  getQprUnits,
+  redistributeProjectUnitCosts
 };

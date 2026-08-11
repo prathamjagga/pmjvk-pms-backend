@@ -21,6 +21,8 @@ module.exports = (sequelize, DataTypes) => {
             },
             projectId: DataTypes.STRING(50),
             centerShareBill: DataTypes.DECIMAL(15, 2),
+            stateShareBill: DataTypes.DECIMAL(15, 2),
+            status: DataTypes.SMALLINT,
             billStatus: DataTypes.STRING(50)
         },
         {

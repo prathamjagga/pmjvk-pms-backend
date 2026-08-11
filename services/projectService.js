@@ -16,38 +16,106 @@ const { Op } = db.Sequelize;
 /* UC "received" is not just financialDetails.totalCentralUcReceived (a cached column that only
    takes the FIRST msdp_uc_certificate row per project) — it also includes approved PMJVK bills
    and PFMS/SPARSH bills, the bill-based UC-reconciliation path that is primary for post-2018
-   projects. Mirrors baseStats.js's CERT_UC_RECEIVED_LAKH / BILLS_CENTRAL_SHARE_RUPEES /
-   PFMS_CENTRAL_SHARE_RUPEES so this list matches the dashboard's UC% figures. */
-const UC_SEARCH_CERT_UC_RECEIVED_LAKH = db.Sequelize.literal(`(
-  SELECT COALESCE(SUM(cert.total_uc_received), 0)
-  FROM msdp_uc_certificate cert
-  WHERE cert.pmjvk_uc_legacy_id = "projects"."legacyId" AND cert.is_deleted = 0
-)`);
-const UC_SEARCH_BILLS_CENTRAL_SHARE_RUPEES = db.Sequelize.literal(`(
-  SELECT COALESCE(SUM(pb.bill_central_share), 0)
-  FROM pmjvk_bills pb
-  WHERE pb.project_id = "projects"."Id" AND pb.status = '3'
-)`);
-const UC_SEARCH_PFMS_CENTRAL_SHARE_RUPEES = db.Sequelize.literal(`(
-  SELECT COALESCE(SUM(pf."centerShareBill"), 0)
-  FROM pmjvkfms."fmsSparshBill" pf
-  WHERE pf."projectId" = "projects"."projectUniqueId" AND pf.status = 3
-)`);
-const UC_SEARCH_CERT_UC_RECEIVED_STATE_LAKH = db.Sequelize.literal(`(
-  SELECT COALESCE(SUM(cert.total_uc_received_state), 0)
-  FROM msdp_uc_certificate cert
-  WHERE cert.pmjvk_uc_legacy_id = "projects"."legacyId" AND cert.is_deleted = 0
-)`);
-const UC_SEARCH_BILLS_STATE_SHARE_RUPEES = db.Sequelize.literal(`(
-  SELECT COALESCE(SUM(pb.bill_state_share), 0)
-  FROM pmjvk_bills pb
-  WHERE pb.project_id = "projects"."Id" AND pb.status = '3'
-)`);
-const UC_SEARCH_PFMS_STATE_SHARE_RUPEES = db.Sequelize.literal(`(
-  SELECT COALESCE(SUM(pf."stateShareBill"), 0)
-  FROM pmjvkfms."fmsSparshBill" pf
-  WHERE pf."projectId" = "projects"."projectUniqueId" AND pf.status = 3
-)`);
+   projects. Mirrors baseStats.js's dashboard formula so this matches the dashboard's UC% figures.
+   Fetched via Sequelize models/aggregate queries (fetchUcAggregatesForProjects below), not raw SQL. */
+
+/* The SPARSH migration from the old pfmsData table to fms-ms's pmjvkfms.fmsSparshBill is
+   incomplete — many projects still have their only approved-bill UC sitting in pfmsData with
+   zero rows in fmsSparshBill. Falls back to pfmsData (oldApprovedStatus guard prevents double
+   counting with bills already reconciled through the pre-migration path) whenever
+   fmsSparshBill has no rows for a project — verified no project has rows in both tables. */
+const fetchUcAggregatesForProjects = async (projectRows) => {
+  const legacyIds = [...new Set(projectRows.map((p) => p.legacyId).filter((v) => v != null))];
+  const internalIds = [...new Set(projectRows.map((p) => p.Id).filter(Boolean))];
+  const projectUniqueIds = [...new Set(projectRows.map((p) => p.projectUniqueId).filter(Boolean))];
+
+  const [certRows, billsRows, sparshRows, pfmsDataRows] = await Promise.all([
+    legacyIds.length
+      ? db.msdpUcCertificate.findAll({
+          attributes: [
+            "pmjvk_uc_legacy_id",
+            [db.Sequelize.fn("SUM", db.Sequelize.col("total_uc_received")), "sum"],
+            [db.Sequelize.fn("SUM", db.Sequelize.col("total_uc_received_state")), "sumState"],
+          ],
+          where: { pmjvk_uc_legacy_id: { [Op.in]: legacyIds }, is_deleted: 0 },
+          group: ["pmjvk_uc_legacy_id"],
+          raw: true,
+        })
+      : [],
+    internalIds.length
+      ? db.pmjvkBills.findAll({
+          attributes: [
+            "projectId",
+            [db.Sequelize.fn("SUM", db.Sequelize.col("bill_central_share")), "sum"],
+            [db.Sequelize.fn("SUM", db.Sequelize.col("bill_state_share")), "sumState"],
+          ],
+          where: { projectId: { [Op.in]: internalIds }, status: "3" },
+          group: ["projectId"],
+          raw: true,
+        })
+      : [],
+    projectUniqueIds.length
+      ? db.fmsSparshBill.findAll({
+          attributes: [
+            "projectId",
+            [db.Sequelize.fn("SUM", db.Sequelize.col("centerShareBill")), "sum"],
+            [db.Sequelize.fn("SUM", db.Sequelize.col("stateShareBill")), "sumState"],
+          ],
+          where: { projectId: { [Op.in]: projectUniqueIds }, status: 3 },
+          group: ["projectId"],
+          raw: true,
+        })
+      : [],
+    internalIds.length
+      ? db.pfmsData.findAll({
+          attributes: [
+            "projectId",
+            [db.Sequelize.fn("SUM", db.Sequelize.col("center_share_bill")), "sum"],
+            [db.Sequelize.fn("SUM", db.Sequelize.col("state_share_bill")), "sumState"],
+          ],
+          where: {
+            projectId: { [Op.in]: internalIds },
+            status: { [Op.in]: [3, 10] },
+            oldApprovedStatus: { [Op.ne]: 3 },
+          },
+          group: ["projectId"],
+          raw: true,
+        })
+      : [],
+  ]);
+
+  const certMap = new Map(certRows.map((r) => [String(r.pmjvk_uc_legacy_id), r]));
+  const billsMap = new Map(billsRows.map((r) => [r.projectId, r]));
+  const sparshMap = new Map(sparshRows.map((r) => [r.projectId, r]));
+  const pfmsDataMap = new Map(pfmsDataRows.map((r) => [r.projectId, r]));
+
+  const aggregatesById = new Map();
+  for (const p of projectRows) {
+    const cert = p.legacyId != null ? certMap.get(String(p.legacyId)) : null;
+    const bills = billsMap.get(p.Id);
+    const pfms = sparshMap.has(p.projectUniqueId)
+      ? sparshMap.get(p.projectUniqueId)
+      : pfmsDataMap.get(p.Id);
+
+    aggregatesById.set(p.Id, {
+      certLakh: Number(cert?.sum || 0),
+      certStateLakh: Number(cert?.sumState || 0),
+      billsLakh: Number(bills?.sum || 0) / LAKHS_TO_RUPEES,
+      billsStateLakh: Number(bills?.sumState || 0) / LAKHS_TO_RUPEES,
+      pfmsLakh: Number(pfms?.sum || 0) / LAKHS_TO_RUPEES,
+      pfmsStateLakh: Number(pfms?.sumState || 0) / LAKHS_TO_RUPEES,
+      // A UC reconciliation PATCH (routes/internal.js) overwrites
+      // financialDetails.totalCentralUcReceived/totalStateUcReceived directly —
+      // it doesn't create any new cert/bill/sparsh row for the sums above to pick
+      // up. Floor the totals at these cached values so an approved reconciliation
+      // is never "lost" from this project's UC%, while evidence accrued since the
+      // last reconciliation (new bills/certs/sparsh) still raises it above them.
+      cachedCentralLakh: Number(p.financialDetails?.totalCentralUcReceived) || 0,
+      cachedStateLakh: Number(p.financialDetails?.totalStateUcReceived) || 0,
+    });
+  }
+  return aggregatesById;
+};
 
 // Post SNA eligible IDs: remaining central UC > 0
 // (centralSupport − cert − approved PMJVK bills − SPARSH bills, all in lakhs).
@@ -70,11 +138,25 @@ const POST_SNA_ELIGIBLE_PROJECT_IDS_SQL = `
     GROUP BY pb.project_id
   ) bills ON bills.project_id = p."Id"
   LEFT JOIN (
-    SELECT pf."projectId" AS project_unique_id,
-           COALESCE(SUM(pf."centerShareBill"), 0) / 100000.0 AS pfms_uc
-    FROM pmjvkfms."fmsSparshBill" pf
-    WHERE pf.status = 3
-    GROUP BY pf."projectId"
+    SELECT combined.project_unique_id, SUM(combined.pfms_uc) AS pfms_uc
+    FROM (
+      SELECT pf."projectId" AS project_unique_id,
+             COALESCE(SUM(pf."centerShareBill"), 0) / 100000.0 AS pfms_uc
+      FROM pmjvkfms."fmsSparshBill" pf
+      WHERE pf.status = 3
+      GROUP BY pf."projectId"
+      UNION ALL
+      SELECT p2."projectUniqueId" AS project_unique_id,
+             COALESCE(SUM(pfd.center_share_bill), 0) / 100000.0 AS pfms_uc
+      FROM "pfmsData" pfd
+      JOIN "projects" p2 ON p2."Id" = pfd."projectId"
+      WHERE pfd.status IN (3,10) AND pfd.old_approved_status IS DISTINCT FROM 3
+        AND NOT EXISTS (
+          SELECT 1 FROM pmjvkfms."fmsSparshBill" pf2 WHERE pf2."projectId" = p2."projectUniqueId"
+        )
+      GROUP BY p2."projectUniqueId"
+    ) combined
+    GROUP BY combined.project_unique_id
   ) pfms ON pfms.project_unique_id = p."projectUniqueId"
   WHERE COALESCE(fd."centralSupport", 0)
       > COALESCE(cert.cert_uc, 0)
@@ -84,57 +166,19 @@ const POST_SNA_ELIGIBLE_PROJECT_IDS_SQL = `
 
 const LAKHS_TO_RUPEES = 100000;
 
-const computeUcReceivedLakhFromAttrs = (project) => {
-  const certLakh = Number(project.get?.("certUcReceivedLakh") ?? project.certUcReceivedLakh ?? 0);
-  const billsLakh =
-    Number(project.get?.("billsCentralShareRupees") ?? project.billsCentralShareRupees ?? 0) /
-    LAKHS_TO_RUPEES;
-  const pfmsLakh =
-    Number(project.get?.("pfmsCentralShareRupees") ?? project.pfmsCentralShareRupees ?? 0) /
-    LAKHS_TO_RUPEES;
-  return certLakh + billsLakh + pfmsLakh;
-};
+// Accessors operating on the per-project aggregate object produced by
+// fetchUcAggregatesForProjects (agg = { certLakh, certStateLakh, billsLakh,
+// billsStateLakh, pfmsLakh, pfmsStateLakh }).
+const getUcReceivedLakhFromAgg = (agg) =>
+  Math.max(agg.certLakh + agg.billsLakh + agg.pfmsLakh, agg.cachedCentralLakh);
+const getStateUcReceivedLakhFromAgg = (agg) =>
+  Math.max(agg.certStateLakh + agg.billsStateLakh + agg.pfmsStateLakh, agg.cachedStateLakh);
+const getCertUcLakhFromAgg = (agg) => agg.certLakh;
+const getCertStateUcLakhFromAgg = (agg) => agg.certStateLakh;
+const getBillAmountAgainstCenterLakhFromAgg = (agg) => agg.billsLakh + agg.pfmsLakh;
+const getBillAmountAgainstStateLakhFromAgg = (agg) => agg.billsStateLakh + agg.pfmsStateLakh;
 
-const computeStateUcReceivedLakhFromAttrs = (project) => {
-  const certLakh = Number(
-    project.get?.("certUcReceivedStateLakh") ?? project.certUcReceivedStateLakh ?? 0
-  );
-  const billsLakh =
-    Number(project.get?.("billsStateShareRupees") ?? project.billsStateShareRupees ?? 0) /
-    LAKHS_TO_RUPEES;
-  const pfmsLakh =
-    Number(project.get?.("pfmsStateShareRupees") ?? project.pfmsStateShareRupees ?? 0) /
-    LAKHS_TO_RUPEES;
-  return certLakh + billsLakh + pfmsLakh;
-};
-
-const computeCertUcLakhFromAttrs = (project) =>
-  Number(project.get?.("certUcReceivedLakh") ?? project.certUcReceivedLakh ?? 0);
-
-const computeCertStateUcLakhFromAttrs = (project) =>
-  Number(project.get?.("certUcReceivedStateLakh") ?? project.certUcReceivedStateLakh ?? 0);
-
-const computeBillAmountAgainstCenterLakhFromAttrs = (project) => {
-  const billsLakh =
-    Number(project.get?.("billsCentralShareRupees") ?? project.billsCentralShareRupees ?? 0) /
-    LAKHS_TO_RUPEES;
-  const pfmsLakh =
-    Number(project.get?.("pfmsCentralShareRupees") ?? project.pfmsCentralShareRupees ?? 0) /
-    LAKHS_TO_RUPEES;
-  return billsLakh + pfmsLakh;
-};
-
-const computeBillAmountAgainstStateLakhFromAttrs = (project) => {
-  const billsLakh =
-    Number(project.get?.("billsStateShareRupees") ?? project.billsStateShareRupees ?? 0) /
-    LAKHS_TO_RUPEES;
-  const pfmsLakh =
-    Number(project.get?.("pfmsStateShareRupees") ?? project.pfmsStateShareRupees ?? 0) /
-    LAKHS_TO_RUPEES;
-  return billsLakh + pfmsLakh;
-};
-
-const buildUcShareSummaryFromProject = (project) => {
+const buildUcShareSummaryFromProject = (project, agg) => {
   const fin = project.financialDetails;
   if (!fin) {
     return {
@@ -153,10 +197,10 @@ const buildUcShareSummaryFromProject = (project) => {
 
   const centralSupport = Number(fin.centralSupport || 0);
   const stateSupport = Number(fin.stateSupport || 0);
-  const totalUcAgainstCenter = computeCertUcLakhFromAttrs(project);
-  const totalUcAgainstState = computeCertStateUcLakhFromAttrs(project);
-  const totalBillAmountAgainstCenter = computeBillAmountAgainstCenterLakhFromAttrs(project);
-  const totalBillAmountAgainstState = computeBillAmountAgainstStateLakhFromAttrs(project);
+  const totalUcAgainstCenter = getCertUcLakhFromAgg(agg);
+  const totalUcAgainstState = getCertStateUcLakhFromAgg(agg);
+  const totalBillAmountAgainstCenter = getBillAmountAgainstCenterLakhFromAgg(agg);
+  const totalBillAmountAgainstState = getBillAmountAgainstStateLakhFromAgg(agg);
   const ucReceived = totalUcAgainstCenter + totalBillAmountAgainstCenter;
   const stateUcReceived = totalUcAgainstState + totalBillAmountAgainstState;
 
@@ -180,26 +224,19 @@ const getUcShareSummariesByProjectId = async (projectIds = []) => {
   if (!ids.length) return summaryById;
 
   const rows = await db.projects.findAll({
-    attributes: [
-      "Id",
-      "nUnits",
-      [UC_SEARCH_CERT_UC_RECEIVED_LAKH, "certUcReceivedLakh"],
-      [UC_SEARCH_BILLS_CENTRAL_SHARE_RUPEES, "billsCentralShareRupees"],
-      [UC_SEARCH_PFMS_CENTRAL_SHARE_RUPEES, "pfmsCentralShareRupees"],
-      [UC_SEARCH_CERT_UC_RECEIVED_STATE_LAKH, "certUcReceivedStateLakh"],
-      [UC_SEARCH_BILLS_STATE_SHARE_RUPEES, "billsStateShareRupees"],
-      [UC_SEARCH_PFMS_STATE_SHARE_RUPEES, "pfmsStateShareRupees"],
-    ],
+    attributes: ["Id", "nUnits", "legacyId", "projectUniqueId"],
     include: [
       {
         model: db.projectFinancialDetails,
         as: "financialDetails",
-        attributes: ["centralSupport", "stateSupport"],
+        attributes: ["centralSupport", "stateSupport", "totalCentralUcReceived", "totalStateUcReceived"],
         required: false,
       },
     ],
     where: { Id: { [Op.in]: ids } },
   });
+
+  const aggregatesById = await fetchUcAggregatesForProjects(rows);
 
   const unitRows = await db.projectUnitDetails.findAll({
     attributes: ["projectId", "droppedUnit"],
@@ -221,7 +258,7 @@ const getUcShareSummariesByProjectId = async (projectIds = []) => {
     const nUnits = Number(project.nUnits) || 0;
     const droppedUnits = droppedByProjectId.get(project.Id) || 0;
     summaryById.set(project.Id, {
-      ...buildUcShareSummaryFromProject(project),
+      ...buildUcShareSummaryFromProject(project, aggregatesById.get(project.Id)),
       effectiveUnits: Math.max(0, nUnits - droppedUnits),
     });
   }
@@ -685,7 +722,7 @@ const searchProjects = async (options = {}) => {
     model: db.projectFinancialDetails,
     as: "financialDetails",
     required: applyUcFilter,
-    attributes: ["centralSupport", "stateSupport", "totalCentralUcReceived"],
+    attributes: ["centralSupport", "stateSupport", "totalCentralUcReceived", "totalStateUcReceived"],
     ...(applyUcFilter
       ? {
           where: {
@@ -712,8 +749,7 @@ const searchProjects = async (options = {}) => {
       "stateId",
       "districtId",
       "nUnits",
-      [UC_SEARCH_CERT_UC_RECEIVED_LAKH, "certUcReceivedLakh"],
-      [UC_SEARCH_CERT_UC_RECEIVED_STATE_LAKH, "certUcReceivedStateLakh"],
+      "legacyId",
     ],
     include: [
       financialInclude,
@@ -747,6 +783,7 @@ const searchProjects = async (options = {}) => {
   };
 
   const rows = await db.projects.findAll(queryOptions);
+  const aggregatesById = await fetchUcAggregatesForProjects(rows);
   const searchLower = search ? search.toLowerCase() : null;
 
   const getMatchRank = (project) => {
@@ -760,13 +797,12 @@ const searchProjects = async (options = {}) => {
 
   const LAKHS_TO_RUPEES = 100000;
 
-  // filterProject UC totals are certificate-only (msdp_uc_certificate), for both
-  // centre and state — do not include pmjvk_bills / fmsSparshBill amounts here.
-  const getUcReceivedLakh = (project) =>
-    Number(project.get("certUcReceivedLakh") || 0);
+  // UC received = certificate total + approved PMJVK bills + approved PFMS/SPARSH
+  // bills — matches the dashboard's formula. Certificate-only undercounts post-2018
+  // projects, whose UC is primarily accounted for via the bill-based workflow.
+  const getUcReceivedLakh = (project) => getUcReceivedLakhFromAgg(aggregatesById.get(project.Id));
 
-  const getStateUcReceivedLakh = (project) =>
-    Number(project.get("certUcReceivedStateLakh") || 0);
+  const getStateUcReceivedLakh = (project) => getStateUcReceivedLakhFromAgg(aggregatesById.get(project.Id));
 
   const getUtilizationPercentage = (project) => {
     const centralShare = Number(project.financialDetails?.centralSupport || 0);

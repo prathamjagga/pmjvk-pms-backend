@@ -29,10 +29,25 @@ const LAKHS_TO_RUPEES = 100000;
  * services/dashboard/baseStats.js's CERT_UC_RECEIVED_LAKH /
  * BILLS_CENTRAL_SHARE_RUPEES / PFMS_CENTRAL_SHARE_RUPEES) — cert total
  * (summed, not just the first row) + approved PMJVK bills + approved
- * SPARSH bills from pmjvkfms.fmsSparshBill.
+ * PFMS/SPARSH bills.
  *
- * fmsSparshBill.projectId stores projects.projectUniqueId (not internal Id).
- * Only rows with status = 3 are included.
+ * The SPARSH migration from the old pfmsData table to fms-ms's
+ * pmjvkfms.fmsSparshBill is incomplete — many projects still have their only
+ * approved-bill UC sitting in pfmsData with zero rows in fmsSparshBill. Falls
+ * back to pfmsData (oldApprovedStatus guard prevents double counting with
+ * bills already reconciled through the pre-migration path) whenever
+ * fmsSparshBill has no rows for a project.
+ *
+ * The evidence-based sum (cert+bills+pfms/sparsh) can UNDERSHOOT the cached
+ * totalCentralUcReceived once a UC reconciliation has actually been approved
+ * (PATCH /projects/:id/uc-reconciliation below overwrites the cached column
+ * directly — that write doesn't create any new cert/bill/sparsh row for this
+ * recomputation to pick up). Take the max of the two so an approved
+ * reconciliation is never "lost" here, while newly-accrued bill/cert
+ * evidence between reconciliations still gets picked up.
+ *
+ * fmsSparshBill.projectId and pfmsData.projectId store different things:
+ * fmsSparshBill uses projects.projectUniqueId, pfmsData uses the internal Id.
  */
 async function enrichProjectsWithDynamicUc(projects, transaction) {
   if (!Array.isArray(projects) || projects.length === 0) return;
@@ -75,16 +90,29 @@ async function enrichProjectsWithDynamicUc(projects, transaction) {
       )
     : [];
 
+  const pfmsDataRows = await db.sequelize.query(
+    `SELECT pfd."projectId" AS project_id, COALESCE(SUM(pfd.center_share_bill), 0) AS sum
+     FROM "pfmsData" pfd
+     WHERE pfd."projectId" IN (:projectIds) AND pfd.status IN (3,10) AND pfd.old_approved_status IS DISTINCT FROM 3
+     GROUP BY pfd."projectId"`,
+    { replacements: { projectIds }, type: db.sequelize.QueryTypes.SELECT, transaction }
+  );
+
   const certMap = new Map(certRows.map((r) => [String(r.legacy_id), Number(r.sum) || 0]));
   const billsMap = new Map(billsRows.map((r) => [r.project_id, Number(r.sum) || 0]));
   const sparshMap = new Map(sparshRows.map((r) => [r.project_id, Number(r.sum) || 0]));
+  const pfmsDataMap = new Map(pfmsDataRows.map((r) => [r.project_id, Number(r.sum) || 0]));
 
   for (const project of projects) {
     if (!project.financialDetails) continue;
     const certLakh = project.legacyId != null ? (certMap.get(String(project.legacyId)) || 0) : 0;
     const billsLakh = (billsMap.get(project.Id) || 0) / LAKHS_TO_RUPEES;
-    const sparshLakh = (sparshMap.get(project.projectUniqueId) || 0) / LAKHS_TO_RUPEES;
-    project.financialDetails.totalCentralUcReceived = certLakh + billsLakh + sparshLakh;
+    const pfmsLakh = sparshMap.has(project.projectUniqueId)
+      ? (sparshMap.get(project.projectUniqueId) || 0) / LAKHS_TO_RUPEES
+      : (pfmsDataMap.get(project.Id) || 0) / LAKHS_TO_RUPEES;
+    const evidenceLakh = certLakh + billsLakh + pfmsLakh;
+    const cachedLakh = Number(project.financialDetails.totalCentralUcReceived) || 0;
+    project.financialDetails.totalCentralUcReceived = Math.max(evidenceLakh, cachedLakh);
   }
 }
 

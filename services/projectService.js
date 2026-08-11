@@ -635,6 +635,7 @@ const searchProjects = async (options = {}) => {
     minUcPercentage = null,
     maxUcPercentage = null,
     hideActivePostSnaUcProjects = false,
+    excludeCgoProjects = false,
     actorId = null,
     sectorId = null,
     districtId = null,
@@ -712,6 +713,11 @@ const searchProjects = async (options = {}) => {
   }
   if (hideActivePostSnaUcProjects) {
     andConditions.push({ hasActivePostSnaUc: false });
+  }
+  if (excludeCgoProjects) {
+    andConditions.push({
+      [Op.or]: [{ typeString: null }, { typeString: { [Op.ne]: "central" } }],
+    });
   }
 
   if (andConditions.length === 0 && !applyUcFilter) {

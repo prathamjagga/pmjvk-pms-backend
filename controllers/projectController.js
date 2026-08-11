@@ -1094,6 +1094,7 @@ const searchProjects = async (req, res) => {
       minUcPercentage,
       maxUcPercentage,
       hideActivePostSnaUcProjects,
+      excludeCgoProjects,
       page = 1,
       size = 100,
     } = req.query;
@@ -1105,6 +1106,10 @@ const searchProjects = async (req, res) => {
       hideActivePostSnaUcProjects === true ||
       hideActivePostSnaUcProjects === "true" ||
       hideActivePostSnaUcProjects === "1";
+    const shouldExcludeCgoProjects =
+      excludeCgoProjects === true ||
+      excludeCgoProjects === "true" ||
+      excludeCgoProjects === "1";
 
     if (!trimmedSearch && !hasUcFilter) {
       return resReqError(
@@ -1123,6 +1128,7 @@ const searchProjects = async (req, res) => {
       minUcPercentage,
       maxUcPercentage,
       hideActivePostSnaUcProjects: shouldHideActivePostSnaUcProjects,
+      excludeCgoProjects: shouldExcludeCgoProjects,
       page,
       size,
       actorId: req.user?.userId || null,

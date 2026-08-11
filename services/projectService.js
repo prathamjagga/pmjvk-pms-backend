@@ -8796,6 +8796,12 @@ const getQprUnits = async (query, actorId) => {
     });
   }
 
+  // The plain "list eligible candidates" browse (no search text) is the only
+  // mode where eligibility is fully determined by these columns — searching
+  // still needs ineligible matches back (to show why they're excluded), so it
+  // must see every LEGACY_NULL-excluded row, not just the eligible ones.
+  const isPaginatedEligibleListing = isBrowseMode && !search;
+
   if (isBrowseMode) {
     // Legacy-migrated projects that never received a real project code are stored
     // with a "LEGACY_NULL_<id>" placeholder projectUniqueId (unitCode/unitId are
@@ -8805,6 +8811,46 @@ const getQprUnits = async (query, actorId) => {
     baseWhere[db.Sequelize.Op.and].push({
       "$project.projectUniqueId$": { [db.Sequelize.Op.notILike]: "LEGACY_NULL%" }
     });
+  }
+
+  if (isPaginatedEligibleListing) {
+    // Push the columns that resolveUnitWorkStatusKey() treats as an immediate
+    // "Completed"/"WIP" short-circuit (and the isGeotagged/UC-ratio checks the
+    // eligibility filter below applies directly) down into SQL. These are
+    // strictly necessary conditions for a unit to end up "NotStarted" and
+    // eligible, so this can only shrink the candidate set, never drop a unit
+    // that would have been eligible — it just avoids loading/joining/computing
+    // every Completed or WIP unit in the table (the vast majority of rows)
+    // before filtering in JS. Only applied here (not for search, which needs
+    // ineligible matches too) and not for unitIds mode (validation needs those
+    // units as-is regardless of current status).
+    baseWhere[db.Sequelize.Op.and].push(
+      { [db.Sequelize.Op.or]: [{ droppedUnit: null }, { droppedUnit: 0 }] },
+      { [db.Sequelize.Op.or]: [{ noOfUnitsCompleted: null }, { noOfUnitsCompleted: 0 }] },
+      { [db.Sequelize.Op.or]: [{ noOfUnitsCompletedNotFunctional: null }, { noOfUnitsCompletedNotFunctional: 0 }] },
+      { [db.Sequelize.Op.or]: [{ noOfUnitsFunctional: null }, { noOfUnitsFunctional: 0 }] },
+      { [db.Sequelize.Op.or]: [{ noOfUnitsWorkInProgress: null }, { noOfUnitsWorkInProgress: 0 }] },
+      { [db.Sequelize.Op.or]: [{ isGeotagged: null }, { isGeotagged: 0 }] },
+      { [db.Sequelize.Op.or]: [
+          { nigraniCurrentStatus: null },
+          db.sequelize.where(
+            db.sequelize.fn("LOWER", db.sequelize.col("projectUnitDetails.nigraniCurrentStatus")),
+            { [db.Sequelize.Op.notIn]: ["completed", "wip"] }
+          )
+        ] },
+      { [db.Sequelize.Op.or]: [{ lat: null }, { lng: null }] },
+      { [db.Sequelize.Op.or]: [{ "$project.unitsCompleted$": null }, { "$project.unitsCompleted$": 0 }] },
+      { [db.Sequelize.Op.or]: [{ "$project.unitsFunctional$": null }, { "$project.unitsFunctional$": 0 }] },
+      { [db.Sequelize.Op.or]: [{ "$project.completedFunctionalUnits$": null }, { "$project.completedFunctionalUnits$": 0 }] },
+      { [db.Sequelize.Op.or]: [{ "$project.completedNotFunctionalUnits$": null }, { "$project.completedNotFunctionalUnits$": 0 }] },
+      { [db.Sequelize.Op.or]: [{ "$project.workInProgressUnits$": null }, { "$project.workInProgressUnits$": 0 }] },
+      // Mirrors workCompletedPct === 0 (Math.round(ucReceived/centralSupport*100) === 0,
+      // i.e. ucReceived is under 0.5% of centralSupport) so SQL can apply real pagination
+      // below instead of computing this for the whole candidate set in JS first.
+      db.sequelize.literal(
+        `("project->financialDetails"."centralSupport" IS NULL OR "project->financialDetails"."centralSupport" <= 0 OR "project->financialDetails"."totalCentralUcReceived" < "project->financialDetails"."centralSupport" * 0.005)`
+      )
+    );
   }
 
   const includeBlock = [
@@ -8863,16 +8909,15 @@ const getQprUnits = async (query, actorId) => {
   const parsedLimit = parseInt(limit) || 100;
   const offset = (parsedPage - 1) * parsedLimit;
 
-  // Browse mode (no explicit unitIds) is the "pending drop candidates" listing —
-  // eligibility (0% UC, not geotagged, Not Started) depends on values derived
-  // after the join/mapping below, so it can't be pushed into SQL WHERE. Fetch
-  // all matches, filter, then paginate in JS. When unitIds is passed (drop
-  // validation / merging drop status for already-actioned units), skip both
-  // the eligibility filter and JS pagination — callers need those units as-is.
+  // The no-search "pending drop candidates" listing has its eligibility fully
+  // expressed in baseWhere above, so SQL can paginate it directly. Search and
+  // unitIds mode must NOT be limited here — search needs every matching unit
+  // (eligible or not) back, and unitIds callers (drop validation / merging
+  // drop status) rely on getting every requested unit back regardless of page.
   const units = await db.projectUnitDetails.findAll({
     where: baseWhere,
     include: includeBlock,
-    ...(isBrowseMode ? {} : { limit: parsedLimit, offset }),
+    ...(isPaginatedEligibleListing ? { limit: parsedLimit, offset } : {}),
     order: [["createdAt", "DESC"]]
   });
 
@@ -8980,9 +9025,11 @@ const getQprUnits = async (query, actorId) => {
       }));
     }
 
-    // No search: return only eligible, paginated
-    const eligible = mapped.filter(isEligible);
-    return eligible.slice(offset, offset + parsedLimit);
+    // No search: baseWhere + SQL limit/offset above already scoped this to the
+    // eligible page. Filter is a safety net only (catches the rare edge where
+    // the 0.5%-UC SQL approximation and JS's exact Math.round() boundary
+    // disagree) — no re-slicing, SQL already applied the page window.
+    return mapped.filter(isEligible);
   }
 
   return mapped;

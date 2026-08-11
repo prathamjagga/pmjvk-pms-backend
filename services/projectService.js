@@ -8962,13 +8962,90 @@ const getQprUnits = async (query, actorId) => {
   });
 
   if (isBrowseMode) {
-    const eligible = mapped.filter(
-      (u) => u.workCompletedPct === 0 && !u.isGeotagged && u.workStatus === "NotStarted"
-    );
+    const isEligible = (u) => u.workCompletedPct === 0 && !u.isGeotagged && u.workStatus === "NotStarted";
+    const getIneligibleReason = (u) => {
+      if (u.isGeotagged) return "Geotagged";
+      if (u.workStatus === "Completed") return "Completed";
+      if (u.workStatus === "WIP") return "Work In Progress";
+      if (u.workCompletedPct > 0) return "Has UC";
+      return null;
+    };
+
+    // When searching: return ALL matching units (eligible + ineligible) so the
+    // frontend can show WHY a searched unit is not in the eligible list.
+    if (search) {
+      return mapped.map(u => ({
+        ...u,
+        ineligibleReason: isEligible(u) ? null : getIneligibleReason(u)
+      }));
+    }
+
+    // No search: return only eligible, paginated
+    const eligible = mapped.filter(isEligible);
     return eligible.slice(offset, offset + parsedLimit);
   }
 
   return mapped;
+};
+
+const getQprProjectStats = async (query, actorId) => {
+  let baseWhere = {
+    [db.Sequelize.Op.and]: [
+      { [db.Sequelize.Op.or]: [{ isDeleted: null }, { isDeleted: 0 }] },
+      { [db.Sequelize.Op.or]: [{ droppedUnit: null }, { droppedUnit: 0 }] }
+    ]
+  };
+
+  if (actorId) {
+    const actor = await db.users.findByPk(actorId, {
+      attributes: ["stateId"],
+      include: [{ model: db.roles, as: "role", attributes: ["name"] }],
+    });
+    if (actor?.role?.name && ROLE_BASED_LISTING_STATE_ROLES.includes(actor.role.name) && actor.stateId) {
+      baseWhere.stateId = actor.stateId;
+    }
+  }
+
+  const units = await db.projectUnitDetails.findAll({
+    where: baseWhere,
+    attributes: ["Id", "projectId", "isGeotagged", "noOfUnitsCompleted", "noOfUnitsCompletedNotFunctional",
+      "noOfUnitsFunctional", "noOfUnitsWorkInProgress", "nigraniCurrentStatus", "lat", "lng",
+      "droppedUnit", "isDeleted"],
+    include: [{
+      model: db.projects,
+      as: "project",
+      required: true,
+      attributes: ["projectUniqueId", "projectName"],
+      include: [{
+        model: db.projectFinancialDetails,
+        as: "financialDetails",
+        attributes: ["centralSupport"]
+      }]
+    }],
+    order: [["createdAt", "DESC"]]
+  });
+
+  const statsMap = {};
+  for (const u of units) {
+    const key = u.project?.projectUniqueId || u.projectId;
+    if (!statsMap[key]) {
+      statsMap[key] = {
+        projectCode: u.project?.projectUniqueId || "N/A",
+        projectName: u.project?.projectName || "N/A",
+        total: 0, completed: 0, wip: 0, notStarted: 0, geotagged: 0, eligible: 0
+      };
+    }
+    const s = statsMap[key];
+    s.total++;
+    const status = resolveUnitWorkStatusKey(u, u.project);
+    if (status === "Completed") s.completed++;
+    else if (status === "WIP") s.wip++;
+    else s.notStarted++;
+    if (u.isGeotagged > 0) s.geotagged++;
+    if (status === "NotStarted" && !(u.isGeotagged > 0)) s.eligible++;
+  }
+
+  return Object.values(statsMap);
 };
 
 module.exports = {
@@ -9009,5 +9086,6 @@ module.exports = {
   getGeotaggingEligibleUnitsSummary,
   searchProjects,
   getUcShareSummariesByProjectId,
-  getQprUnits
+  getQprUnits,
+  getQprProjectStats
 };

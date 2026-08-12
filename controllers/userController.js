@@ -15,6 +15,7 @@ const notificationService = require("../services/notificationService");
 const { changePasswordSchema } = require("../validations/users");
 const { checkContextualPassword, isPasswordReused, buildUpdatedHistory } = require("../utils/passwordPolicy");
 const { auditLog } = require("../utils/auditLogger");
+const redisService = require("../utils/redisService");
 
 
 const updateProfile = async (req, res) => {
@@ -203,7 +204,7 @@ const changePassword = async (req, res) => {
     const userId = req?.user?.userId;
     if (!userId) return resReqError(res, "User not authenticated");
 
-    const needsDecrypt = (s) => typeof s === "string" && s.startsWith("eyJ");
+    const needsDecrypt = (s) => typeof s === "string" && (s.startsWith("eyJ") || s.startsWith("forge:"));
     let rawCurrent = req.body?.currentPassword;
     let rawNew = req.body?.newPassword;
     try {
@@ -243,11 +244,6 @@ const changePassword = async (req, res) => {
     }
     if (!currentValid) return resReqError(res, "Current password is incorrect");
 
-    const isSamePassword = user.passwordHash.startsWith("$2")
-      ? await bcrypt.compare(newPassword, user.passwordHash)
-      : user.passwordHash === newPassword;
-    if (isSamePassword) return resReqError(res, "New password must be different from the current password");
-
     // Case XI: contextual string check (username in password)
     const decryptedUsername = user.username?.startsWith("eyJ")
       ? null
@@ -255,8 +251,12 @@ const changePassword = async (req, res) => {
     const contextErr = checkContextualPassword(newPassword, decryptedUsername);
     if (contextErr) return resReqError(res, contextErr);
 
-    // Case XI: password reuse check (last 5 passwords)
-    if (await isPasswordReused(newPassword, user.passwordHistory)) {
+    // Case XI: password reuse check — current hash + last 5 history hashes
+    const allHashes = [
+      user.passwordHash,
+      ...(Array.isArray(user.passwordHistory) ? user.passwordHistory : []),
+    ];
+    if (await isPasswordReused(newPassword, allHashes)) {
       return resReqError(res, "You cannot reuse any of your last 5 passwords.");
     }
 
@@ -266,6 +266,10 @@ const changePassword = async (req, res) => {
       user.passwordHistory
     );
     await user.update({ passwordHash: newHash, passwordHistory: updatedHistory });
+
+    // Invalidate all existing sessions: tokens issued before this moment will be rejected
+    const pwChangeTtl = 86400; // 24 h — covers the maximum JWT lifetime
+    await redisService.set(`user:pw_changed:${userId}`, Math.floor(Date.now() / 1000), pwChangeTtl);
 
     auditLog("PASSWORD_CHANGE", { userId, ip: req.ip });
     return resFound(res, { message: "Password changed successfully" });

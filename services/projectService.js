@@ -8860,10 +8860,11 @@ const getQprUnits = async (query, actorId) => {
             db.sequelize.fn("LOWER", db.sequelize.col("projectUnitDetails.nigraniCurrentStatus")),
             { [db.Sequelize.Op.notIn]: ["completed", "wip"] }
           )
-        ] },
-      { [db.Sequelize.Op.or]: [{ "$project.completedFunctionalUnits$": null }, { "$project.completedFunctionalUnits$": 0 }] },
-      { [db.Sequelize.Op.or]: [{ "$project.completedNotFunctionalUnits$": null }, { "$project.completedNotFunctionalUnits$": 0 }] }
+        ] }
     );
+    // NOTE: project-level completedFunctionalUnits / completedNotFunctionalUnits filters removed —
+    // they incorrectly excluded ALL units of a project that had any aggregate completions reported,
+    // even when individual units were genuinely NotStarted. Unit-level columns above are sufficient.
     // NOTE: isGeotagged and lat/lng filters removed — geotagged NotStarted units are eligible.
   }
 
@@ -8882,7 +8883,7 @@ const getQprUnits = async (query, actorId) => {
         {
           model: db.projectFinancialDetails,
           as: "financialDetails",
-          attributes: ["centralSupport", "stateSupport", "totalProjectCost", "totalCentralUcReceived"]
+          attributes: ["centralSupport", "stateSupport", "totalProjectCost", "totalCentralUcReceived", "total_billed_amount"]
         },
         {
           model: db.sharingRatios,
@@ -8951,6 +8952,11 @@ const getQprUnits = async (query, actorId) => {
     const stateSupport = fin ? (parseFloat(fin.stateSupport) || 0) : 0;
     const totalProjectCost = fin ? (parseFloat(fin.totalProjectCost) || 0) : 0;
     const centralUcReceived = fin ? (parseFloat(fin.totalCentralUcReceived) || 0) : 0;
+    // SPARSH central share: total_billed_amount is in rupees = TOTAL SPARSH (central + state)
+    const sparshTotalLakh = fin ? (parseFloat(fin.total_billed_amount) || 0) / 100000 : 0;
+    const centralRatio = (totalProjectCost > 0 && centralSupport > 0) ? centralSupport / totalProjectCost : 1;
+    const sparshCentralLakh = sparshTotalLakh * centralRatio;
+    const totalUcLakh = centralUcReceived + sparshCentralLakh;
 
     let centralShare = 0;
     let stateShare = 0;
@@ -8987,7 +8993,7 @@ const getQprUnits = async (query, actorId) => {
     const centralSupportValue = centralSupport * 100000;
     const stateSupportValue = stateSupport * 100000;
 
-    const ucPct = centralSupport > 0 ? Math.round((centralUcReceived / centralSupport) * 100) : 0;
+    const ucPct = centralSupport > 0 ? Math.round((totalUcLakh / centralSupport) * 100) : 0;
     const statusKey = resolveQprWorkStatusKey(u);
 
     return {

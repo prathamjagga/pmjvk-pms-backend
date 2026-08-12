@@ -1,4 +1,5 @@
 const jose = require('jose');
+const { privateDecrypt, constants } = require('crypto');
 
 function pemToSingleLine(pem) {
   return pem
@@ -37,12 +38,22 @@ async function encryptStringWithPublicKey(plainText, publicKeySingleLine) {
   return encrypted;
 }
 
-async function decryptStringWithPrivateKey(encryptedJwe, privateKeySingleLine) {
+async function decryptStringWithPrivateKey(encryptedStr, privateKeySingleLine) {
   const privateKeyPem = singleLineToPem(privateKeySingleLine, 'PRIVATE KEY');
+
+  if (encryptedStr.startsWith('forge:')) {
+    // RSA-OAEP-256 ciphertext produced by node-forge on HTTP clients (no SubtleCrypto)
+    const cipherBuf = Buffer.from(encryptedStr.slice(6), 'base64');
+    const plainBuf = privateDecrypt(
+      { key: privateKeyPem, oaepHash: 'sha256', padding: constants.RSA_PKCS1_OAEP_PADDING },
+      cipherBuf
+    );
+    return plainBuf.toString('utf8');
+  }
+
+  // Default: JWE compact serialization produced by jose on HTTPS clients
   const privateKey = await jose.importPKCS8(privateKeyPem, 'RSA-OAEP-256');
-
-  const { plaintext } = await jose.compactDecrypt(encryptedJwe, privateKey);
-
+  const { plaintext } = await jose.compactDecrypt(encryptedStr, privateKey);
   return new TextDecoder().decode(plaintext);
 }
 

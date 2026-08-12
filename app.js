@@ -78,36 +78,51 @@ app.use((req, res, next) => {
 app.use(morgan("combined", { stream: accessLogStream }));
 app.use(morgan("combined"));
 
-// Case XV: restrict CORS to explicitly allowed origins.
+// Case XV: restrict CORS to an explicit allowlist — never reflect arbitrary origins.
 // Set CORS_ALLOWED_ORIGINS=https://yourdomain.com,https://admin.yourdomain.com in .env
+// When the env var is absent the server falls back to localhost-only (dev safety net).
 const ALLOWED_ORIGINS = process.env.CORS_ALLOWED_ORIGINS
   ? process.env.CORS_ALLOWED_ORIGINS.split(",").map((o) => o.trim()).filter(Boolean)
-  : null;
+  : ["http://localhost:5173", "http://localhost:3000", "http://localhost:3001",
+     "http://127.0.0.1:5173", "http://127.0.0.1:3000"];
 
-if (!ALLOWED_ORIGINS) {
+if (!process.env.CORS_ALLOWED_ORIGINS) {
   console.warn(
-    "[SECURITY] CORS_ALLOWED_ORIGINS not set — all origins allowed. " +
-    "Set this env var to restrict CORS in production."
+    "[SECURITY] CORS_ALLOWED_ORIGINS not set — defaulting to localhost origins only. " +
+    "Set this env var to the deployed frontend URL(s) in non-local environments."
   );
 }
 
 app.use(
   cors({
-    origin: ALLOWED_ORIGINS
-      ? (origin, cb) => {
-          // Allow server-to-server calls (no Origin header) and listed origins
-          if (!origin || ALLOWED_ORIGINS.includes(origin)) {
-            cb(null, true);
-          } else {
-            cb(new Error("Not allowed by CORS"));
-          }
-        }
-      : true,
+    // Always use an explicit whitelist — origin:true would reflect any origin (VAPT Case III)
+    origin: (origin, cb) => {
+      // Allow server-to-server calls (no Origin header) and whitelisted origins only
+      if (!origin || ALLOWED_ORIGINS.includes(origin)) {
+        cb(null, true);
+      } else {
+        cb(new Error("Not allowed by CORS"));
+      }
+    },
     credentials: true,
-    methods: ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
+    methods: ["GET", "POST", "PUT", "PATCH", "OPTIONS"],
     allowedHeaders: ["Content-Type", "Authorization", "X-Service-Key"],
   })
 );
+
+// Case XVI: block HTTP methods that carry security risk and are unused by this API.
+// TRACE enables Cross-Site Tracing (XST) attacks; CONNECT is reserved for proxy tunneling.
+const BLOCKED_HTTP_METHODS = new Set(["TRACE", "CONNECT", "TRACK"]);
+app.use((req, res, next) => {
+  if (BLOCKED_HTTP_METHODS.has(req.method)) {
+    return res.status(405).json({
+      statusCode: "405",
+      statusMessage: "Method Not Allowed",
+      error: [],
+    });
+  }
+  next();
+});
 
 app.set("view engine", "ejs");
 app.use(express.json({ limit: "10mb" }));
@@ -149,6 +164,18 @@ if (isDevAdminEnabled()) {
     res.sendFile(adminPage);
   });
 }
+
+// Return 405 Method Not Allowed for any API request that no route handled.
+// This covers wrong methods on known paths AND completely unknown API paths.
+// Authenticated routes already reject callers without a valid JWT, so path disclosure
+// here is not a meaningful security exposure for a private REST API.
+app.use("/api", (req, res) => {
+  res.status(405).json({
+    statusCode: "405",
+    statusMessage: "Method Not Allowed",
+    error: [],
+  });
+});
 
 // Case VIII/IX: centralized error handler — catch any unhandled Express errors and
 // return a sanitized response (no stack traces or internal details to the client).

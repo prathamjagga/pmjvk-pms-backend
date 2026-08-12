@@ -260,7 +260,7 @@ const webLogin = async (req, res) => {
     let captchaId;
 
     try {
-      const needsDecryption = (str) => typeof str === "string" && str.startsWith("eyJ");
+      const needsDecryption = (str) => typeof str === "string" && (str.startsWith("eyJ") || str.startsWith("forge:"));
 
       if (encryptedUsername) {
         username = needsDecryption(encryptedUsername)
@@ -614,7 +614,7 @@ const resetPassword = async (req, res) => {
     if (!phoneNumber || !otp || !rawNewPassword) {
       return resReqError(res, "Phone number, OTP, and new password are required");
     }
-    const needsDecrypt = (s) => typeof s === "string" && s.startsWith("eyJ");
+    const needsDecrypt = (s) => typeof s === "string" && (s.startsWith("eyJ") || s.startsWith("forge:"));
     const newPassword = needsDecrypt(rawNewPassword)
       ? await decryptStringWithPrivateKey(rawNewPassword, process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY)
       : rawNewPassword;
@@ -635,8 +635,12 @@ const resetPassword = async (req, res) => {
     const contextErr = checkContextualPassword(newPassword, null);
     if (contextErr) return resReqError(res, contextErr);
 
-    // Case XI: password reuse check (last 5 passwords)
-    if (await isPasswordReused(newPassword, user.passwordHistory)) {
+    // Case XI: password reuse check — current hash + last 5 history hashes
+    const allHashes = [
+      user.passwordHash,
+      ...(Array.isArray(user.passwordHistory) ? user.passwordHistory : []),
+    ];
+    if (await isPasswordReused(newPassword, allHashes)) {
       return resReqError(res, "You cannot reuse any of your last 5 passwords.");
     }
 
@@ -646,6 +650,10 @@ const resetPassword = async (req, res) => {
 
     otpRecord.isUsed = true;
     await otpRecord.save();
+
+    // Invalidate all existing sessions for this user across all devices
+    const pwChangeTtl = 86400; // 24 h — covers the maximum JWT lifetime
+    await redisService.set(`user:pw_changed:${user.Id}`, Math.floor(Date.now() / 1000), pwChangeTtl);
 
     auditLog("PASSWORD_RESET", { userId: user.Id, ip: req.ip });
     return resFound(res, { message: "Password reset successfully. You can now sign in with your new password." });

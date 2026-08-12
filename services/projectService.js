@@ -8073,6 +8073,23 @@ const resolveUnitWorkStatusKey = (unit, project = null) => {
 const resolveUnitWorkStatus = (unit, project = null) =>
   formatUnitWorkStatusLabel(resolveUnitWorkStatusKey(unit, project));
 
+// QPR-specific variant: isGeotagged and lat/lng are intentionally NOT treated as WIP.
+// A unit that is geotagged but has no physical progress can still be dropped.
+const resolveQprWorkStatusKey = (unit) => {
+  if (Number(unit.droppedUnit || 0) > 0) return "Dropped";
+  const completed =
+    Number(unit.noOfUnitsCompleted || 0) +
+    Number(unit.noOfUnitsCompletedNotFunctional || 0) +
+    Number(unit.noOfUnitsFunctional || 0);
+  const wip = Number(unit.noOfUnitsWorkInProgress || 0);
+  if (completed > 0) return "Completed";
+  if (wip > 0) return "WIP";
+  const nigraniStatus = (unit.nigraniCurrentStatus || "").toLowerCase();
+  if (nigraniStatus === "completed") return "Completed";
+  if (nigraniStatus === "wip") return "WIP";
+  return "NotStarted";
+};
+
 const resolveProjectWorkStatusKey = (project) => {
   const completed =
     Number(project?.unitsCompleted || 0) +
@@ -8830,13 +8847,13 @@ const getQprUnits = async (query, actorId) => {
     // before filtering in JS. Only applied here (not for search, which needs
     // ineligible matches too) and not for unitIds mode (validation needs those
     // units as-is regardless of current status).
+    // Eligible = NotStarted (geotagged or not). WIP and Completed are blocked.
     baseWhere[db.Sequelize.Op.and].push(
       { [db.Sequelize.Op.or]: [{ droppedUnit: null }, { droppedUnit: 0 }] },
       { [db.Sequelize.Op.or]: [{ noOfUnitsCompleted: null }, { noOfUnitsCompleted: 0 }] },
       { [db.Sequelize.Op.or]: [{ noOfUnitsCompletedNotFunctional: null }, { noOfUnitsCompletedNotFunctional: 0 }] },
       { [db.Sequelize.Op.or]: [{ noOfUnitsFunctional: null }, { noOfUnitsFunctional: 0 }] },
       { [db.Sequelize.Op.or]: [{ noOfUnitsWorkInProgress: null }, { noOfUnitsWorkInProgress: 0 }] },
-      { [db.Sequelize.Op.or]: [{ isGeotagged: null }, { isGeotagged: 0 }] },
       { [db.Sequelize.Op.or]: [
           { nigraniCurrentStatus: null },
           db.sequelize.where(
@@ -8844,19 +8861,10 @@ const getQprUnits = async (query, actorId) => {
             { [db.Sequelize.Op.notIn]: ["completed", "wip"] }
           )
         ] },
-      { [db.Sequelize.Op.or]: [{ lat: null }, { lng: null }] },
-      { [db.Sequelize.Op.or]: [{ "$project.unitsCompleted$": null }, { "$project.unitsCompleted$": 0 }] },
-      { [db.Sequelize.Op.or]: [{ "$project.unitsFunctional$": null }, { "$project.unitsFunctional$": 0 }] },
       { [db.Sequelize.Op.or]: [{ "$project.completedFunctionalUnits$": null }, { "$project.completedFunctionalUnits$": 0 }] },
-      { [db.Sequelize.Op.or]: [{ "$project.completedNotFunctionalUnits$": null }, { "$project.completedNotFunctionalUnits$": 0 }] },
-      { [db.Sequelize.Op.or]: [{ "$project.workInProgressUnits$": null }, { "$project.workInProgressUnits$": 0 }] },
-      // Mirrors workCompletedPct === 0 (Math.round(ucReceived/centralSupport*100) === 0,
-      // i.e. ucReceived is under 0.5% of centralSupport) so SQL can apply real pagination
-      // below instead of computing this for the whole candidate set in JS first.
-      db.sequelize.literal(
-        `("project->financialDetails"."centralSupport" IS NULL OR "project->financialDetails"."centralSupport" <= 0 OR "project->financialDetails"."totalCentralUcReceived" < "project->financialDetails"."centralSupport" * 0.005)`
-      )
+      { [db.Sequelize.Op.or]: [{ "$project.completedNotFunctionalUnits$": null }, { "$project.completedNotFunctionalUnits$": 0 }] }
     );
+    // NOTE: isGeotagged and lat/lng filters removed — geotagged NotStarted units are eligible.
   }
 
   const includeBlock = [
@@ -8980,7 +8988,7 @@ const getQprUnits = async (query, actorId) => {
     const stateSupportValue = stateSupport * 100000;
 
     const ucPct = centralSupport > 0 ? Math.round((centralUcReceived / centralSupport) * 100) : 0;
-    const statusKey = resolveUnitWorkStatusKey(u, u.project);
+    const statusKey = resolveQprWorkStatusKey(u);
 
     return {
       id: u.Id,
@@ -9008,33 +9016,38 @@ const getQprUnits = async (query, actorId) => {
       centralShareFormatted: centralShareFormatted,
       stateShareFormatted: stateShareFormatted,
       workStatus: statusKey,
-      isGeotagged: u.isGeotagged > 0
+      isGeotagged: u.isGeotagged > 0,
+      ucReceivedLakh: centralUcReceived
     };
   });
 
   if (isBrowseMode) {
-    const isEligible = (u) => u.workCompletedPct === 0 && !u.isGeotagged && u.workStatus === "NotStarted";
+    // Eligible = NotStarted (geotagged allowed). WIP and Completed are not eligible.
+    const isEligible = (u) => u.workStatus === "NotStarted";
     const getIneligibleReason = (u) => {
-      if (u.isGeotagged) return "Geotagged";
       if (u.workStatus === "Completed") return "Completed";
       if (u.workStatus === "WIP") return "Work In Progress";
-      if (u.workCompletedPct > 0) return "Has UC";
       return null;
     };
 
     // When searching: return ALL matching units (eligible + ineligible) so the
-    // frontend can show WHY a searched unit is not in the eligible list.
+    // frontend can show WHY a searched unit is not draggable.
+    // Sort eligible units first so they appear on page 1 without the user needing
+    // to page through Completed/WIP rows.
     if (search) {
-      return mapped.map(u => ({
+      const withReason = mapped.map(u => ({
         ...u,
         ineligibleReason: isEligible(u) ? null : getIneligibleReason(u)
       }));
+      withReason.sort((a, b) => {
+        const aOrder = a.ineligibleReason ? 1 : 0;
+        const bOrder = b.ineligibleReason ? 1 : 0;
+        return aOrder - bOrder;
+      });
+      return withReason;
     }
 
-    // No search: baseWhere + SQL limit/offset above already scoped this to the
-    // eligible page. Filter is a safety net only (catches the rare edge where
-    // the 0.5%-UC SQL approximation and JS's exact Math.round() boundary
-    // disagree) — no re-slicing, SQL already applied the page window.
+    // No search: SQL already filtered to eligible candidates. Safety net only.
     return mapped.filter(isEligible);
   }
 
@@ -9072,7 +9085,7 @@ const getQprProjectStats = async (query, actorId) => {
       include: [{
         model: db.projectFinancialDetails,
         as: "financialDetails",
-        attributes: ["centralSupport"]
+        attributes: ["centralSupport", "totalProjectCost", "totalCentralUcReceived", "total_billed_amount"]
       }]
     }],
     order: [["createdAt", "DESC"]]
@@ -9082,23 +9095,49 @@ const getQprProjectStats = async (query, actorId) => {
   for (const u of units) {
     const key = u.project?.projectUniqueId || u.projectId;
     if (!statsMap[key]) {
+      const fin = u.project?.financialDetails;
+      const cs = fin ? (parseFloat(fin.centralSupport) || 0) : 0;
+      const totalCostLakh = fin ? (parseFloat(fin.totalProjectCost) || 0) : 0;
+      const snaUc = fin ? (parseFloat(fin.totalCentralUcReceived) || 0) : 0;
+      // total_billed_amount is in rupees = TOTAL SPARSH (central + state combined).
+      // Apply central share ratio to extract the central-only portion.
+      const sparshTotalLakh = fin ? (parseFloat(fin.total_billed_amount) || 0) / 100000 : 0;
+      const centralRatio = (totalCostLakh > 0 && cs > 0) ? cs / totalCostLakh : 1;
+      const sparshUc = sparshTotalLakh * centralRatio;
       statsMap[key] = {
         projectCode: u.project?.projectUniqueId || "N/A",
         projectName: u.project?.projectName || "N/A",
-        total: 0, completed: 0, wip: 0, notStarted: 0, geotagged: 0, eligible: 0
+        centralSupportLakh: cs,
+        snaUcReceivedLakh: snaUc,
+        sparshUcLakh: sparshUc,
+        totalUcLakh: snaUc + sparshUc,
+        total: 0, completed: 0, wip: 0, notStarted: 0, geotagged: 0, eligible: 0,
+        maxDroppable: 0
       };
     }
     const s = statsMap[key];
     s.total++;
-    const status = resolveUnitWorkStatusKey(u, u.project);
+    const status = resolveQprWorkStatusKey(u);
     if (status === "Completed") s.completed++;
     else if (status === "WIP") s.wip++;
     else s.notStarted++;
     if (u.isGeotagged > 0) s.geotagged++;
-    if (status === "NotStarted" && !(u.isGeotagged > 0)) s.eligible++;
+    if (status === "NotStarted") s.eligible++;
   }
 
-  return Object.values(statsMap);
+  const result = Object.values(statsMap);
+  for (const s of result) {
+    // maxDroppable = totalUnits − ceil((SNA UC + SPARSH central share) / avgUnitCost)
+    // avgUnitCost = centralSupport / total  (all values in lakh)
+    if (s.total > 0 && s.centralSupportLakh > 0) {
+      const avgUnitCostLakh = s.centralSupportLakh / s.total;
+      const unitsCoveredByUc = Math.ceil(s.totalUcLakh / avgUnitCostLakh);
+      s.maxDroppable = Math.max(0, s.total - unitsCoveredByUc);
+    } else {
+      s.maxDroppable = s.eligible;
+    }
+  }
+  return result;
 };
 
 module.exports = {

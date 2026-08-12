@@ -118,6 +118,8 @@ const getProjectListByRole = async (req, res) => {
       approvalYear,
       projectPhysicalStatus,
       hideActivePostSnaUcProjects,
+      hideActiveUcReconciliationProjects,
+      hideActiveTenderReconciliationProjects,
       postSnaPage,
       sortKey,
       sortOrder,
@@ -164,6 +166,8 @@ const getProjectListByRole = async (req, res) => {
       exportFlag,
       exportFormat,
       hideActivePostSnaUcProjects,
+      hideActiveUcReconciliationProjects,
+      hideActiveTenderReconciliationProjects,
       postSnaPage
     );
     if (result?.isExport) {
@@ -1094,6 +1098,8 @@ const searchProjects = async (req, res) => {
       minUcPercentage,
       maxUcPercentage,
       hideActivePostSnaUcProjects,
+      hideActiveUcReconciliationProjects,
+      hideActiveTenderReconciliationProjects,
       excludeCgoProjects,
       page = 1,
       size = 100,
@@ -1106,6 +1112,14 @@ const searchProjects = async (req, res) => {
       hideActivePostSnaUcProjects === true ||
       hideActivePostSnaUcProjects === "true" ||
       hideActivePostSnaUcProjects === "1";
+    const shouldHideActiveUcReconciliationProjects =
+      hideActiveUcReconciliationProjects === true ||
+      hideActiveUcReconciliationProjects === "true" ||
+      hideActiveUcReconciliationProjects === "1";
+    const shouldHideActiveTenderReconciliationProjects =
+      hideActiveTenderReconciliationProjects === true ||
+      hideActiveTenderReconciliationProjects === "true" ||
+      hideActiveTenderReconciliationProjects === "1";
     const shouldExcludeCgoProjects =
       excludeCgoProjects === true ||
       excludeCgoProjects === "true" ||
@@ -1128,6 +1142,10 @@ const searchProjects = async (req, res) => {
       minUcPercentage,
       maxUcPercentage,
       hideActivePostSnaUcProjects: shouldHideActivePostSnaUcProjects,
+      hideActiveUcReconciliationProjects:
+        shouldHideActiveUcReconciliationProjects,
+      hideActiveTenderReconciliationProjects:
+        shouldHideActiveTenderReconciliationProjects,
       excludeCgoProjects: shouldExcludeCgoProjects,
       page,
       size,

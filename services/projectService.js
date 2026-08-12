@@ -8789,8 +8789,9 @@ const getDefaultSharingRatioForState = (stateName) => {
 };
 
 const getQprUnits = async (query, actorId) => {
-  const { search = "", unitIds, page, limit } = query;
+  const { search = "", unitIds, page, limit, projectId } = query;
   const isBrowseMode = !unitIds;
+  const isProjectFilter = !!projectId;
 
   let baseWhere = {
     [db.Sequelize.Op.and]: [
@@ -8819,11 +8820,22 @@ const getQprUnits = async (query, actorId) => {
     });
   }
 
+  if (projectId) {
+    // Accept both numeric FK (projectId) and string project code (projectUniqueId)
+    if (isNaN(projectId)) {
+      baseWhere[db.Sequelize.Op.and].push({
+        "$project.projectUniqueId$": projectId
+      });
+    } else {
+      baseWhere[db.Sequelize.Op.and].push({ projectId });
+    }
+  }
+
   // The plain "list eligible candidates" browse (no search text) is the only
   // mode where eligibility is fully determined by these columns — searching
   // still needs ineligible matches back (to show why they're excluded), so it
   // must see every LEGACY_NULL-excluded row, not just the eligible ones.
-  const isPaginatedEligibleListing = isBrowseMode && !search;
+  const isPaginatedEligibleListing = isBrowseMode && !search && !isProjectFilter;
 
   if (isBrowseMode) {
     // Legacy-migrated projects that never received a real project code are stored
@@ -8932,7 +8944,7 @@ const getQprUnits = async (query, actorId) => {
   const units = await db.projectUnitDetails.findAll({
     where: baseWhere,
     include: includeBlock,
-    ...(isPaginatedEligibleListing ? { limit: parsedLimit, offset } : {}),
+    ...(isPaginatedEligibleListing || isProjectFilter ? { limit: parsedLimit, offset } : {}),
     order: [["createdAt", "DESC"]]
   });
 
@@ -9027,7 +9039,7 @@ const getQprUnits = async (query, actorId) => {
     };
   });
 
-  if (isBrowseMode) {
+  if (isBrowseMode && !isProjectFilter) {
     // Eligible = NotStarted (geotagged allowed). WIP and Completed are not eligible.
     const isEligible = (u) => u.workStatus === "NotStarted";
     const getIneligibleReason = (u) => {
@@ -9111,6 +9123,7 @@ const getQprProjectStats = async (query, actorId) => {
       const centralRatio = (totalCostLakh > 0 && cs > 0) ? cs / totalCostLakh : 1;
       const sparshUc = sparshTotalLakh * centralRatio;
       statsMap[key] = {
+        projectId: u.projectId,
         projectCode: u.project?.projectUniqueId || "N/A",
         projectName: u.project?.projectName || "N/A",
         centralSupportLakh: cs,
@@ -9144,6 +9157,94 @@ const getQprProjectStats = async (query, actorId) => {
     }
   }
   return result;
+};
+
+// Called by POST /api/internal/qpr/save-drop (FMS → PMS).
+// FMS stores the drop reason in its own qprUnitDrops table; this PMS-side
+// hook is reserved for any future PMS-level metadata. Currently a no-op.
+const saveQprDrop = async (_unitIds, _reasonForDrop, _actorId) => true;
+
+// Called by POST /api/internal/qpr/update-dropped-status after ministry
+// approves or reverses a QPR drop. Recomputes totalProjectCost /
+// centralSupport / stateSupport for every affected project based on the
+// number of units that remain active (not dropped), then syncs
+// droppedUnitsNumber on the projects row.
+const redistributeProjectUnitCosts = async (unitIds) => {
+  if (!Array.isArray(unitIds) || unitIds.length === 0) return;
+
+  // Resolve which projects are affected
+  const affectedUnits = await db.projectUnitDetails.findAll({
+    where: {
+      Id: { [db.Sequelize.Op.in]: unitIds },
+      [db.Sequelize.Op.or]: [{ isDeleted: 0 }, { isDeleted: null }],
+    },
+    attributes: ["projectId"],
+    raw: true,
+  });
+
+  const projectIds = [...new Set(affectedUnits.map((u) => u.projectId))];
+  if (projectIds.length === 0) return;
+
+  const { invalidateProjectCaches } = require("../utils/cacheInvalidation");
+
+  for (const projectId of projectIds) {
+    // Load project (nUnits = total sanctioned) + current financial details
+    const [project, fin] = await Promise.all([
+      db.projects.findByPk(projectId, {
+        attributes: ["Id", "nUnits"],
+        raw: true,
+      }),
+      db.projectFinancialDetails.findOne({
+        where: { projectId },
+        attributes: ["totalProjectCost", "centralSupport", "stateSupport", "topupShare"],
+        raw: true,
+      }),
+    ]);
+
+    if (!project || !fin) continue;
+
+    const totalSanctioned = parseFloat(project.nUnits) || 0;
+    const currentTotalCost = parseFloat(fin.totalProjectCost) || 0;
+    if (totalSanctioned === 0 || currentTotalCost === 0) continue;
+
+    // Per-unit cost derived from sanctioned totals (avoids unit-level data inconsistencies)
+    const perUnitCost = currentTotalCost / totalSanctioned;
+
+    // Count dropped units across ALL units of this project (not just the ones in unitIds)
+    const droppedCount = await db.projectUnitDetails.count({
+      where: {
+        projectId,
+        droppedUnit: { [db.Sequelize.Op.gt]: 0 },
+        [db.Sequelize.Op.or]: [{ isDeleted: 0 }, { isDeleted: null }],
+      },
+    });
+
+    const activeUnits = Math.max(0, totalSanctioned - droppedCount);
+    const newTotalCost = parseFloat((activeUnits * perUnitCost).toFixed(4));
+
+    // Preserve the existing central:state ratio
+    const currentCentral = parseFloat(fin.centralSupport) || 0;
+    const centralRatio = currentTotalCost > 0 ? currentCentral / currentTotalCost : 0.75;
+    const newCentralSupport = parseFloat((newTotalCost * centralRatio).toFixed(4));
+    const newStateSupport = parseFloat((newTotalCost * (1 - centralRatio)).toFixed(4));
+
+    await Promise.all([
+      db.projectFinancialDetails.update(
+        {
+          totalProjectCost: newTotalCost,
+          centralSupport: newCentralSupport,
+          stateSupport: newStateSupport,
+        },
+        { where: { projectId } }
+      ),
+      db.projects.update(
+        { droppedUnitsNumber: droppedCount },
+        { where: { Id: projectId } }
+      ),
+    ]);
+
+    await invalidateProjectCaches(projectId);
+  }
 };
 
 module.exports = {
@@ -9185,5 +9286,7 @@ module.exports = {
   searchProjects,
   getUcShareSummariesByProjectId,
   getQprUnits,
-  getQprProjectStats
+  getQprProjectStats,
+  saveQprDrop,
+  redistributeProjectUnitCosts,
 };

@@ -7562,16 +7562,20 @@ const applyProjectDisplayFallbacks = async (plainProject, { matchedUnitId = null
     plainProject.year = plainProject.approvalFinancialYear.value || null;
   }
   if (!plainProject.unitCount) {
-    plainProject.unitCount =
-      (plainProject.nUnits ? parseFloat(plainProject.nUnits) : null) ||
-      (unitDetails.length > 0 ? unitDetails.length : null);
+    if (unitDetails.length > 0) {
+      // Count only non-dropped units directly from the loaded unit rows
+      plainProject.unitCount = unitDetails.filter(
+        u => !u.droppedUnit || Number(u.droppedUnit) === 0
+      ).length;
+    } else {
+      const sanctioned = plainProject.nUnits ? parseFloat(plainProject.nUnits) : null;
+      const dropped = parseFloat(plainProject.droppedUnitsNumber) || 0;
+      plainProject.unitCount = sanctioned != null ? Math.max(0, sanctioned - dropped) : null;
+    }
   }
   if (!plainProject.howManyLocations) {
-    plainProject.howManyLocations = plainProject.nUnits
-      ? String(parseFloat(plainProject.nUnits))
-      : unitDetails.length
-        ? String(unitDetails.length)
-        : null;
+    const active = plainProject.unitCount ?? (plainProject.nUnits ? parseFloat(plainProject.nUnits) : unitDetails.length);
+    plainProject.howManyLocations = active != null ? String(active) : null;
   }
 
   plainProject.matchedUnit = matchedUnit || unitDetails[0] || null;
@@ -8955,7 +8959,7 @@ const getQprUnits = async (query, actorId) => {
   }
 
   const parsedPage = parseInt(page) || 1;
-  const parsedLimit = parseInt(limit) || 100;
+  const parsedLimit = parseInt(limit) || (isProjectFilter ? 500 : 100);
   const offset = (parsedPage - 1) * parsedLimit;
 
   // The no-search "pending drop candidates" listing has its eligibility fully
@@ -9123,18 +9127,16 @@ const getQprProjectStats = async (query, actorId) => {
         as: "project",
         required: true,
         attributes: ["projectUniqueId", "projectName"],
-        include: [
-          {
-            model: db.projectFinancialDetails,
-            as: "financialDetails",
-            attributes: ["centralSupport", "totalProjectCost", "totalCentralUcReceived", "total_billed_amount"]
-          },
-          {
-            model: db.districts,
-            as: "district",
-            attributes: ["districtName"]
-          }
-        ]
+        include: [{
+          model: db.projectFinancialDetails,
+          as: "financialDetails",
+          attributes: ["centralSupport", "totalProjectCost", "totalCentralUcReceived", "total_billed_amount"]
+        }]
+      },
+      {
+        model: db.districts,
+        as: "district",
+        attributes: ["districtName"]
       }
     ],
     order: [["createdAt", "DESC"]]
@@ -9157,7 +9159,7 @@ const getQprProjectStats = async (query, actorId) => {
         projectId: u.projectId,
         projectCode: u.project?.projectUniqueId || "N/A",
         projectName: u.project?.projectName || "N/A",
-        district: u.project?.district?.districtName || "N/A",
+        _districtSet: new Set(),
         centralSupportLakh: cs,
         snaUcReceivedLakh: snaUc,
         sparshUcLakh: sparshUc,
@@ -9167,6 +9169,7 @@ const getQprProjectStats = async (query, actorId) => {
       };
     }
     const s = statsMap[key];
+    if (u.district?.districtName) s._districtSet.add(u.district.districtName);
     s.total++;
     const status = resolveQprWorkStatusKey(u);
     if (status === "Completed") s.completed++;
@@ -9178,8 +9181,9 @@ const getQprProjectStats = async (query, actorId) => {
 
   const result = Object.values(statsMap);
   for (const s of result) {
-    // maxDroppable = totalUnits − ceil((SNA UC + SPARSH central share) / avgUnitCost)
-    // avgUnitCost = centralSupport / total  (all values in lakh)
+    s.districts = [...s._districtSet];
+    delete s._districtSet;
+
     if (s.total > 0 && s.centralSupportLakh > 0) {
       const avgUnitCostLakh = s.centralSupportLakh / s.total;
       const unitsCoveredByUc = Math.ceil(s.totalUcLakh / avgUnitCostLakh);

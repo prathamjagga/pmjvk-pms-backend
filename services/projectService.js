@@ -9095,17 +9095,26 @@ const getQprProjectStats = async (query, actorId) => {
     attributes: ["Id", "projectId", "isGeotagged", "noOfUnitsCompleted", "noOfUnitsCompletedNotFunctional",
       "noOfUnitsFunctional", "noOfUnitsWorkInProgress", "nigraniCurrentStatus", "lat", "lng",
       "droppedUnit", "isDeleted"],
-    include: [{
-      model: db.projects,
-      as: "project",
-      required: true,
-      attributes: ["projectUniqueId", "projectName"],
-      include: [{
-        model: db.projectFinancialDetails,
-        as: "financialDetails",
-        attributes: ["centralSupport", "totalProjectCost", "totalCentralUcReceived", "total_billed_amount"]
-      }]
-    }],
+    include: [
+      {
+        model: db.projects,
+        as: "project",
+        required: true,
+        attributes: ["projectUniqueId", "projectName"],
+        include: [
+          {
+            model: db.projectFinancialDetails,
+            as: "financialDetails",
+            attributes: ["centralSupport", "totalProjectCost", "totalCentralUcReceived", "total_billed_amount"]
+          },
+          {
+            model: db.districts,
+            as: "district",
+            attributes: ["districtName"]
+          }
+        ]
+      }
+    ],
     order: [["createdAt", "DESC"]]
   });
 
@@ -9126,6 +9135,7 @@ const getQprProjectStats = async (query, actorId) => {
         projectId: u.projectId,
         projectCode: u.project?.projectUniqueId || "N/A",
         projectName: u.project?.projectName || "N/A",
+        district: u.project?.district?.districtName || "N/A",
         centralSupportLakh: cs,
         snaUcReceivedLakh: snaUc,
         sparshUcLakh: sparshUc,

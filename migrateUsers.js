@@ -122,9 +122,41 @@ LIMIT 1
         [unitCode]
     );
 
-    const projectId = result.rows.length ? result.rows[0].id : null;
+    const projectId = result.rows.length ? String(result.rows[0].id) : null;
     projectUnitCache.set(key, projectId);
     return projectId;
+}
+
+async function getProjectsByState(client, stateId) {
+
+    if (!stateId) return [];
+
+    const result = await client.query(
+        `
+        SELECT "Id"
+        FROM "projectUnitDetails"
+        WHERE "stateId"=$1 AND COALESCE("isNigrani", 0) = 1
+        `,
+        [stateId]
+    );
+
+    return result.rows.map(r => String(r.Id));
+}
+
+async function getProjectsByDistrict(client, districtId) {
+
+    if (!districtId) return [];
+
+    const result = await client.query(
+        `
+        SELECT "Id"
+        FROM "projectUnitDetails"
+        WHERE "districtId"=$1 AND COALESCE("isNigrani", 0) = 1
+        `,
+        [districtId]
+    );
+
+    return result.rows.map(r => String(r.Id));
 }
 
 async function getStateId(client, stateName) {
@@ -270,9 +302,9 @@ async function findExistingUserId(client, user) {
 async function getExistingUserProjectIds(client, userId) {
     const result = await client.query(
         `SELECT "projectId" FROM "userProjects" WHERE "userId" = $1`,
-        [truncate(userId, 15)]
+        [String(userId)]
     );
-    return new Set(result.rows.map((row) => row.projectId));
+    return new Set(result.rows.map((row) => String(row.projectId)));
 }
 
 async function insertUser(client, user) {
@@ -410,8 +442,8 @@ async function insertUserProject(client, userId, projectId) {
 
     const result = await client.query(query, [
         truncate(uuidv4().replace(/-/g, ""), 15),
-        truncate(userId, 15),
-        truncate(projectId, 15),
+        String(userId),
+        String(projectId),
         "Assigned",
         null,
         true,
@@ -427,15 +459,14 @@ async function deleteUserProjectsNotIn(client, userId, keepProjectIds = new Set(
     if (keepProjectIds.size === 0) {
         await client.query(
             `DELETE FROM "userProjects" WHERE "userId" = $1`,
-            [truncate(userId, 15)]
+            [String(userId)]
         );
         return;
     }
 
-    const params = [truncate(userId, 15), ...Array.from(keepProjectIds).map((id) => truncate(id, 15))];
-    const placeholders = keepProjectIds
-        ? Array.from({ length: keepProjectIds.size }, (_, index) => `$${index + 2}::text`).join(",")
-        : "";
+    const normalizedKeepProjectIds = Array.from(keepProjectIds).map((id) => String(id));
+    const params = [String(userId), ...normalizedKeepProjectIds];
+    const placeholders = Array.from({ length: normalizedKeepProjectIds.length }, (_, index) => `$${index + 2}::text`).join(",");
 
     await client.query(
         `DELETE FROM "userProjects" WHERE "userId" = $1::text AND "projectId" NOT IN (${placeholders})`,
@@ -449,38 +480,243 @@ async function main() {
     const fileContent = fs.readFileSync(USERS_FILE, "utf8");
     const users = JSON.parse(fileContent);
 
+    // ============================================================
+    // USER DEDUPLICATION RULE - MOBILE UNIQUE + FIELD OFFICER PRIORITY
+    // ============================================================
+    // 1. MOBILE NUMBER is the ONLY unique identifier for users.
+    // 2. Same mobile + different name      -> ONE user.
+    // 3. Same mobile + different email     -> ONE user.
+    // 4. Same name + different mobile     -> DIFFERENT users.
+    // 5. Email is NOT used for deduplication.
+    //
+    // IMPORTANT:
+    // If the same mobile occurs with different designations and one of
+    // those records is "Field Officer", ONLY the Field Officer record
+    // is retained. State Officer / District Officer records with the
+    // same mobile are ignored.
+    //
+    // Example:
+    //
+    //   Rahul | 9999999999 | Field Officer
+    //   Rahul | 9999999999 | District Officer
+    //   Rahul | 9999999999 | State Officer
+    //
+    // Result:
+    //   ONE user -> Rahul | 9999999999 | Field Officer
+    //
+    // We do NOT merge the State/District jurisdiction mappings into the
+    // Field Officer. This is important because doing so could expand a
+    // Field Officer's project list to all State/District projects.
+    //
+    // If multiple records have the same mobile AND are all Field Officers,
+    // their jurisdiction mappings are merged because they represent the
+    // same retained Field Officer.
+    // ============================================================
+
     const normalizedUsers = new Map();
+
+    function normalizeMobileForDeduplication(mobile) {
+        if (mobile === null || mobile === undefined) return null;
+
+        const value = String(mobile).trim();
+
+        if (!value) return null;
+
+        // Keep only digits for comparison.
+        const digits = value.replace(/\D/g, "");
+
+        return digits || null;
+    }
+
+    function normalizeDesignationForDeduplication(designation) {
+        return String(designation || "")
+            .trim()
+            .toLowerCase()
+            .replace(/\s+/g, " ");
+    }
+
+    function isFieldOfficer(user) {
+        return normalizeDesignationForDeduplication(
+            user?.Designation
+        ) === "field officer";
+    }
+
+    function mergeMissingUserDetails(target, source) {
+
+        if (!target.Name && source.Name) {
+            target.Name = source.Name;
+        }
+
+        if (!target.Email && source.Email) {
+            target.Email = source.Email;
+        }
+
+        if (!target.Designation && source.Designation) {
+            target.Designation = source.Designation;
+        }
+
+        if (!target.State && source.State) {
+            target.State = source.State;
+        }
+
+        if (!target.District && source.District) {
+            target.District = source.District;
+        }
+
+        if (!target.Block && source.Block) {
+            target.Block = source.Block;
+        }
+    }
+
+    function mergeJurisdictionMappings(target, source) {
+
+        if (!Array.isArray(source.JurisdictionMapping)) {
+            return;
+        }
+
+        target.JurisdictionMapping =
+            target.JurisdictionMapping || [];
+
+        target.JurisdictionMapping.push(
+            ...source.JurisdictionMapping
+        );
+    }
+
     for (let index = 0; index < users.length; index++) {
 
         const user = users[index];
 
-        // const emailKey = user.Email ? String(user.Email).trim().toLowerCase() : null;
-        // const phoneKey = user.Mobile ? String(user.Mobile).trim() : null;
-        // const dedupeKey = emailKey || phoneKey || `__noid_${index}`;
+        const mobileKey =
+            normalizeMobileForDeduplication(user.Mobile);
 
-        const dedupeKey = user.Mobile
-            ? String(user.Mobile).trim()
+        // No mobile:
+        // Cannot safely deduplicate this record by mobile, so keep it
+        // as an independent user record.
+        const dedupeKey = mobileKey
+            ? `mobile:${mobileKey}`
             : `__no_mobile_${index}`;
 
+        const incomingIsFieldOfficer =
+            isFieldOfficer(user);
+
         if (!normalizedUsers.has(dedupeKey)) {
+
             normalizedUsers.set(dedupeKey, {
                 ...user,
-                JurisdictionMapping: Array.isArray(user.JurisdictionMapping)
-                    ? [...user.JurisdictionMapping]
-                    : [],
+
+                Mobile:
+                    mobileKey ||
+                    user.Mobile ||
+                    null,
+
+                JurisdictionMapping:
+                    Array.isArray(user.JurisdictionMapping)
+                        ? [...user.JurisdictionMapping]
+                        : [],
             });
-        } else {
-            const existing = normalizedUsers.get(dedupeKey);
-            if (Array.isArray(user.JurisdictionMapping)) {
-                existing.JurisdictionMapping = existing.JurisdictionMapping || [];
-                existing.JurisdictionMapping.push(...user.JurisdictionMapping);
-            }
+
+            continue;
         }
+
+        const existing =
+            normalizedUsers.get(dedupeKey);
+
+        const existingIsFieldOfficer =
+            isFieldOfficer(existing);
+
+        // ============================================================
+        // SAME MOBILE + FIELD OFFICER PRIORITY
+        // ============================================================
+
+        // Case 1:
+        // Existing = State/District Officer
+        // Incoming = Field Officer
+        //
+        // Replace the retained user with the Field Officer.
+        // DO NOT merge the old State/District mappings.
+        if (
+            incomingIsFieldOfficer &&
+            !existingIsFieldOfficer
+        ) {
+
+            normalizedUsers.set(dedupeKey, {
+                ...user,
+
+                Mobile:
+                    mobileKey ||
+                    user.Mobile ||
+                    null,
+
+                JurisdictionMapping:
+                    Array.isArray(user.JurisdictionMapping)
+                        ? [...user.JurisdictionMapping]
+                        : [],
+            });
+
+            continue;
+        }
+
+        // Case 2:
+        // Existing = Field Officer
+        // Incoming = State/District Officer
+        //
+        // Keep the Field Officer.
+        // IMPORTANT: Do NOT merge the incoming mappings.
+        if (
+            existingIsFieldOfficer &&
+            !incomingIsFieldOfficer
+        ) {
+            continue;
+        }
+
+        // Case 3:
+        // Both records are Field Officers.
+        //
+        // Same mobile means same user, so retain ONE user and merge
+        // their Field Officer jurisdiction mappings.
+        if (
+            existingIsFieldOfficer &&
+            incomingIsFieldOfficer
+        ) {
+
+            mergeJurisdictionMappings(
+                existing,
+                user
+            );
+
+            mergeMissingUserDetails(
+                existing,
+                user
+            );
+
+            continue;
+        }
+
+        // Case 4:
+        // Same mobile, but neither record is Field Officer.
+        //
+        // Mobile is still unique, so retain the first record.
+        // Merge missing profile details, but do NOT merge jurisdiction
+        // mappings from another designation because that could cause
+        // unintended State/District project expansion.
+        mergeMissingUserDetails(
+            existing,
+            user
+        );
     }
 
     const dedupedUsers = Array.from(normalizedUsers.values());
+
     console.log(`Reading ${users.length} users from users.json...`);
-    console.log(`Processing ${dedupedUsers.length} unique users after deduplication...`);
+    console.log(
+        `Processing ${dedupedUsers.length} unique users after mobile-number deduplication...`
+    );
+    console.log(
+        "USER UNIQUENESS RULE: Mobile number only"
+    );
+    console.log(
+        "DUPLICATE MOBILE RULE: Field Officer has priority over State/District Officer"
+    );
 
     const initClient = await pool.connect();
     try {
@@ -512,94 +748,163 @@ async function main() {
                     ? await getExistingUserProjectIds(client, userId)
                     : new Set();
 
-                const targetProjectIds = [];
-                const seenProjectIds = new Set();
+                const targetProjectIds = new Set();
 
+                // ============================================================
+                // FINAL PROJECT ASSIGNMENT RULE
+                // ============================================================
+                // Project     -> only ProjectName(s) present in JSON
+                // State       -> all isNigrani=1 projects for that state
+                // District    -> all isNigrani=1 projects for that district
+                // Designation -> NEVER used to assign projects
+                // Set         -> prevents duplicate project for same user
+                // ============================================================
                 if (Array.isArray(user.JurisdictionMapping)) {
-                    for (const project of user.JurisdictionMapping) {
-                        const unitCode =
-                            project.ProjectName ||
-                            project.projectName ||
-                            project.unitCode ||
-                            null;
 
-                        if (!unitCode) {
+                    for (const jurisdiction of user.JurisdictionMapping) {
+
+                        const type = String(
+                            jurisdiction.Jurisdiction_Type || ""
+                        ).trim().toLowerCase();
+
+                        // ----------------------------------------------------
+                        // PROJECT JURISDICTION
+                        // ----------------------------------------------------
+                        if (type === "project") {
+
+                            const unitCode =
+                                jurisdiction.ProjectName ||
+                                jurisdiction.projectName ||
+                                jurisdiction.unitCode;
+
+                            if (!unitCode) continue;
+
+                            const projectId = await getProjectUnitId(
+                                client,
+                                String(unitCode).trim()
+                            );
+
+                            if (projectId) {
+                                targetProjectIds.add(String(projectId));
+                            }
+
                             continue;
                         }
 
-                        const projectId = await getProjectUnitId(
-                            client,
-                            unitCode.trim()
-                        );
+                        // ----------------------------------------------------
+                        // STATE JURISDICTION
+                        // ----------------------------------------------------
+                        if (type === "state") {
 
-                        if (!projectId) {
-                            const skipMsg = `
-========================================
-PROJECT NOT FOUND
-User        : ${user.Name}
-Email       : ${user.Email}
-ProjectCode : ${unitCode}
-Reason      : unitCode not found in projectUnitDetails
-========================================
-`;
-                            console.log(skipMsg);
-                            writeLog(SKIPPED_LOG, skipMsg);
+                            const stateName =
+                                jurisdiction.State || user.State;
+
+                            const stateId = await getStateId(
+                                client,
+                                stateName
+                            );
+
+                            if (!stateId) {
+                                throw new Error(
+                                    `State not found : ${stateName}`
+                                );
+                            }
+
+                            const stateProjects =
+                                await getProjectsByState(
+                                    client,
+                                    stateId
+                                );
+
+                            for (const projectId of stateProjects) {
+                                targetProjectIds.add(String(projectId));
+                            }
+
                             continue;
                         }
 
-                        if (seenProjectIds.has(projectId)) {
-                            const duplicateMsg = `
-========================================
-DUPLICATE PROJECT
-User        : ${user.Name}
-Email       : ${user.Email}
-ProjectId   : ${projectId}
-Reason      : Duplicate project in JSON
-========================================
-`;
-                            console.log(duplicateMsg);
-                            writeLog(SKIPPED_LOG, duplicateMsg);
+                        // ----------------------------------------------------
+                        // DISTRICT JURISDICTION
+                        // ----------------------------------------------------
+                        if (type === "district") {
+
+                            const stateName =
+                                jurisdiction.State || user.State;
+
+                            const districtName =
+                                jurisdiction.District || user.District;
+
+                            const stateId = await getStateId(
+                                client,
+                                stateName
+                            );
+
+                            if (!stateId) {
+                                throw new Error(
+                                    `State not found : ${stateName}`
+                                );
+                            }
+
+                            const districtId = await getDistrictId(
+                                client,
+                                districtName,
+                                stateId
+                            );
+
+                            if (!districtId) {
+                                throw new Error(
+                                    `District not found : ${districtName}`
+                                );
+                            }
+
+                            const districtProjects =
+                                await getProjectsByDistrict(
+                                    client,
+                                    districtId
+                                );
+
+                            for (const projectId of districtProjects) {
+                                targetProjectIds.add(String(projectId));
+                            }
+
                             continue;
                         }
-
-                        seenProjectIds.add(projectId);
-                        targetProjectIds.push(projectId);
                     }
                 }
 
-                const targetProjectIdsSet = new Set(targetProjectIds);
-                const pendingProjectIds = targetProjectIds.filter(
-                    (projectId) => !existingProjectIds.has(projectId)
-                );
+                // IMPORTANT:
+                // Do NOT assign projects based on Designation.
+                // Only Jurisdiction_Type determines the target projects.
 
-                const obsoleteProjectIds = Array.from(existingProjectIds).filter(
-                    (projectId) => !targetProjectIdsSet.has(projectId)
-                );
+                const targetProjectIdsSet = targetProjectIds;
+                console.log("TARGET PROJECT IDS:", Array.from(targetProjectIdsSet).sort((a, b) => String(a).localeCompare(String(b))));
+
+                const pendingProjectIds =
+                    Array.from(targetProjectIdsSet)
+                        .map(String)
+                        .filter(projectId =>
+                            !existingProjectIds.has(String(projectId))
+                        );
+
+                const obsoleteProjectIds =
+                    Array.from(existingProjectIds)
+                        .map(String)
+                        .filter(projectId =>
+                            !targetProjectIdsSet.has(String(projectId))
+                        );
 
                 console.log("================================");
                 console.log("User :", user.Name);
-                console.log("Projects in JSON :", user.JurisdictionMapping.length);
-                console.log("Matched Projects :", targetProjectIds.length);
+                console.log("Projects/Jurisdictions in JSON :", Array.isArray(user.JurisdictionMapping) ? user.JurisdictionMapping.length : 0);
+                console.log("Matched Projects :", targetProjectIds.size);
                 console.log("Existing Projects :", existingProjectIds.size);
                 console.log("Projects To Add :", pendingProjectIds.length);
                 console.log("Projects To Delete :", obsoleteProjectIds.length);
                 console.log("================================");
 
-                if (userId && targetProjectIds.length === 0 && existingProjectIds.size > 0) {
-                    const preserveMsg = `
-========================================
-PRESERVED EXISTING USER PROJECTS
-Name        : ${user.Name}
-Email       : ${user.Email}
-Mobile      : ${user.Mobile}
-Reason      : No valid project codes found in JSON, keeping existing assignments
-Existing    : ${existingProjectIds.size}
-========================================
-`;
-                    console.log(preserveMsg);
-                    writeLog(SKIPPED_LOG, preserveMsg);
-                    continue;
-                }
+                // Exact sync against current JSON mapping.
+                // If the JSON no longer includes a project, we remove it from userProjects.
+                // If the mapping is empty, the user's project list is cleared.
 
                 //                 if (userId && pendingProjectIds.length === 0 && obsoleteProjectIds.length === 0) {
                 //                     const skipUserMsg = `
@@ -735,7 +1040,7 @@ WHERE "Id"=$9`,
 
                 let deletedCount = 0;
 
-                if (activeUserId && obsoleteProjectIds.length > 0 && targetProjectIdsSet.size > 0) {
+                if (activeUserId && obsoleteProjectIds.length > 0) {
                     await deleteUserProjectsNotIn(
                         client,
                         activeUserId,
@@ -743,6 +1048,14 @@ WHERE "Id"=$9`,
                     );
 
                     deletedCount = obsoleteProjectIds.length;
+                } else if (activeUserId && targetProjectIdsSet.size === 0 && existingProjectIds.size > 0) {
+                    await deleteUserProjectsNotIn(
+                        client,
+                        activeUserId,
+                        targetProjectIdsSet
+                    );
+
+                    deletedCount = existingProjectIds.size;
                 }
 
                 let projectCount = 0;

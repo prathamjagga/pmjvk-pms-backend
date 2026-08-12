@@ -468,17 +468,22 @@ router.put("/projects/updateUc", verifyServiceKey, async (req, res) => {
   }
 });
 
-// Route: PUT /api/internal/projects/updateActiveUcStatus
-// Body: [{ projectId, hasActivePostSnaUc }, ...]
-// Bulk-updates hasActivePostSnaUc for each project in a single SQL statement.
-router.put("/projects/updateActiveUcStatus", verifyServiceKey, async (req, res) => {
+/**
+ * Bulk-updates a boolean flag on projects.
+ * Body: [{ projectId, [flagField] }, ...]
+ * projectId may be projects.Id or projects.projectUniqueId.
+ */
+const bulkUpdateProjectBooleanFlag = async (
+  req,
+  res,
+  { flagField, routePath, errorLabel }
+) => {
   try {
     const items = Array.isArray(req.body) ? req.body : null;
     if (!items || items.length === 0) {
       return res.status(400).json({
         status: "error",
-        statusMessage:
-          "Body must be a non-empty array of { projectId, hasActivePostSnaUc } items",
+        statusMessage: `Body must be a non-empty array of { projectId, ${flagField} } items`,
       });
     }
 
@@ -487,7 +492,7 @@ router.put("/projects/updateActiveUcStatus", verifyServiceKey, async (req, res) 
       const item = items[i] || {};
       const projectId =
         item.projectId != null ? String(item.projectId).trim() : "";
-      const hasActivePostSnaUc = item.hasActivePostSnaUc;
+      const flagValue = item[flagField];
 
       if (!projectId) {
         return res.status(400).json({
@@ -495,14 +500,14 @@ router.put("/projects/updateActiveUcStatus", verifyServiceKey, async (req, res) 
           statusMessage: `Item at index ${i}: projectId is required`,
         });
       }
-      if (typeof hasActivePostSnaUc !== "boolean") {
+      if (typeof flagValue !== "boolean") {
         return res.status(400).json({
           status: "error",
-          statusMessage: `Item at index ${i}: hasActivePostSnaUc must be a boolean`,
+          statusMessage: `Item at index ${i}: ${flagField} must be a boolean`,
         });
       }
 
-      normalized.push({ projectId, hasActivePostSnaUc });
+      normalized.push({ projectId, flagValue });
     }
 
     const inputIds = [...new Set(normalized.map((n) => n.projectId))];
@@ -535,10 +540,7 @@ router.put("/projects/updateActiveUcStatus", verifyServiceKey, async (req, res) 
     // Last write wins if the same project appears more than once.
     const statusByProjectId = new Map();
     for (const item of normalized) {
-      statusByProjectId.set(
-        idByInput.get(item.projectId),
-        item.hasActivePostSnaUc
-      );
+      statusByProjectId.set(idByInput.get(item.projectId), item.flagValue);
     }
 
     const resolvedEntries = [...statusByProjectId.entries()];
@@ -546,12 +548,12 @@ router.put("/projects/updateActiveUcStatus", verifyServiceKey, async (req, res) 
     const replacements = {};
     const resolvedIds = [];
 
-    resolvedEntries.forEach(([projectId, hasActivePostSnaUc], index) => {
+    resolvedEntries.forEach(([projectId, flagValue], index) => {
       const idKey = `id${index}`;
       const flagKey = `flag${index}`;
       caseFragments.push(`WHEN :${idKey} THEN :${flagKey}`);
       replacements[idKey] = projectId;
-      replacements[flagKey] = hasActivePostSnaUc;
+      replacements[flagKey] = flagValue;
       resolvedIds.push(projectId);
     });
 
@@ -561,7 +563,7 @@ router.put("/projects/updateActiveUcStatus", verifyServiceKey, async (req, res) 
       `
       UPDATE "projects"
       SET
-        "hasActivePostSnaUc" = CASE "Id"
+        "${flagField}" = CASE "Id"
           ${caseFragments.join("\n          ")}
         END,
         "updatedAt" = NOW()
@@ -574,23 +576,56 @@ router.put("/projects/updateActiveUcStatus", verifyServiceKey, async (req, res) 
       status: "success",
       data: {
         updatedCount: meta?.rowCount ?? resolvedIds.length,
-        projects: resolvedEntries.map(([projectId, hasActivePostSnaUc]) => ({
+        projects: resolvedEntries.map(([projectId, flagValue]) => ({
           projectId,
-          hasActivePostSnaUc,
+          [flagField]: flagValue,
         })),
       },
     });
   } catch (error) {
-    console.error(
-      "Internal API /projects/updateActiveUcStatus Error:",
-      error.message
-    );
+    console.error(`Internal API ${routePath} Error:`, error.message);
     return res.status(500).json({
       status: "error",
-      statusMessage: "Internal server error during active UC status update",
+      statusMessage: `Internal server error during ${errorLabel}`,
     });
   }
-});
+};
+
+// Route: PUT /api/internal/projects/updateActiveUcStatus
+// Body: [{ projectId, hasActivePostSnaUc }, ...]
+router.put("/projects/updateActiveUcStatus", verifyServiceKey, (req, res) =>
+  bulkUpdateProjectBooleanFlag(req, res, {
+    flagField: "hasActivePostSnaUc",
+    routePath: "/projects/updateActiveUcStatus",
+    errorLabel: "active UC status update",
+  })
+);
+
+// Route: PUT /api/internal/projects/updateActiveUcReconciliationStatus
+// Body: [{ projectId, hasActiveUcReconciliation }, ...]
+router.put(
+  "/projects/updateActiveUcReconciliationStatus",
+  verifyServiceKey,
+  (req, res) =>
+    bulkUpdateProjectBooleanFlag(req, res, {
+      flagField: "hasActiveUcReconciliation",
+      routePath: "/projects/updateActiveUcReconciliationStatus",
+      errorLabel: "active UC reconciliation status update",
+    })
+);
+
+// Route: PUT /api/internal/projects/updateActiveTenderReconciliationStatus
+// Body: [{ projectId, hasActiveTenderReconciliation }, ...]
+router.put(
+  "/projects/updateActiveTenderReconciliationStatus",
+  verifyServiceKey,
+  (req, res) =>
+    bulkUpdateProjectBooleanFlag(req, res, {
+      flagField: "hasActiveTenderReconciliation",
+      routePath: "/projects/updateActiveTenderReconciliationStatus",
+      errorLabel: "active tender reconciliation status update",
+    })
+);
 
 // Route: GET /api/internal/projects/all-financials
 // Fetches all projects with their financial and sharing ratio details

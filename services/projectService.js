@@ -635,6 +635,8 @@ const searchProjects = async (options = {}) => {
     minUcPercentage = null,
     maxUcPercentage = null,
     hideActivePostSnaUcProjects = false,
+    hideActiveUcReconciliationProjects = false,
+    hideActiveTenderReconciliationProjects = false,
     excludeCgoProjects = false,
     actorId = null,
     sectorId = null,
@@ -713,6 +715,12 @@ const searchProjects = async (options = {}) => {
   }
   if (hideActivePostSnaUcProjects) {
     andConditions.push({ hasActivePostSnaUc: false });
+  }
+  if (hideActiveUcReconciliationProjects) {
+    andConditions.push({ hasActiveUcReconciliation: false });
+  }
+  if (hideActiveTenderReconciliationProjects) {
+    andConditions.push({ hasActiveTenderReconciliation: false });
   }
   if (excludeCgoProjects) {
     andConditions.push({
@@ -2184,6 +2192,8 @@ const getProjectListByRole = async (
   exportFlag = "false",
   exportFormat = "excel",
   hideActivePostSnaUcProjects = null,
+  hideActiveUcReconciliationProjects = null,
+  hideActiveTenderReconciliationProjects = null,
   postSnaPage = null
 ) => {
   const isExport = String(exportFlag).toLowerCase() === "true";
@@ -2201,6 +2211,12 @@ const getProjectListByRole = async (
   const resolvedHideActivePostSnaUcProjects = parseBooleanQueryFilter(
     hideActivePostSnaUcProjects
   );
+  const resolvedHideActiveUcReconciliationProjects = parseBooleanQueryFilter(
+    hideActiveUcReconciliationProjects
+  );
+  const resolvedHideActiveTenderReconciliationProjects = parseBooleanQueryFilter(
+    hideActiveTenderReconciliationProjects
+  );
   const resolvedPostSnaPage = parseBooleanQueryFilter(postSnaPage);
   const resolvedProjectPhysicalStatus = parseProjectPhysicalStatusFilter(projectPhysicalStatus);
   const resolvedPqProjectTypeIds = [...new Set(parseIdList(pqProjectTypeId))].sort();
@@ -2211,7 +2227,7 @@ const getProjectListByRole = async (
     throw error;
   }
 
-  const cacheKey = `pms:project:listbyrole:v4:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${billDate || ""}:${amount || ""}:${fieldOfficerAssigned ?? ""}:${stateOfficerAssigned ?? ""}:${districtOfficerAssigned ?? ""}:${includeProjectAssignments}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${sectorId || ""}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${hideActivePostSnaUcProjects ?? ""}:${postSnaPage ?? ""}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}`;
+  const cacheKey = `pms:project:listbyrole:v5:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${billDate || ""}:${amount || ""}:${fieldOfficerAssigned ?? ""}:${stateOfficerAssigned ?? ""}:${districtOfficerAssigned ?? ""}:${includeProjectAssignments}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${sectorId || ""}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${hideActivePostSnaUcProjects ?? ""}:${hideActiveUcReconciliationProjects ?? ""}:${hideActiveTenderReconciliationProjects ?? ""}:${postSnaPage ?? ""}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}`;
   let cached = null;
   if (!isExport && bypassCache !== "true") {
     cached = await redisService.get(cacheKey);
@@ -2317,6 +2333,12 @@ const getProjectListByRole = async (
   }
   if (resolvedHideActivePostSnaUcProjects === true) {
     where.hasActivePostSnaUc = false;
+  }
+  if (resolvedHideActiveUcReconciliationProjects === true) {
+    where.hasActiveUcReconciliation = false;
+  }
+  if (resolvedHideActiveTenderReconciliationProjects === true) {
+    where.hasActiveTenderReconciliation = false;
   }
   // Post SNA page: remaining central UC > 0.
   if (resolvedPostSnaPage === true) {

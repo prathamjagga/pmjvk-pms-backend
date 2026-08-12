@@ -174,6 +174,16 @@ module.exports = (sequelize, DataTypes) => {
         allowNull: false,
         defaultValue: false,
       },
+      hasActiveUcReconciliation: {
+        type: DataTypes.BOOLEAN,
+        allowNull: false,
+        defaultValue: false,
+      },
+      hasActiveTenderReconciliation: {
+        type: DataTypes.BOOLEAN,
+        allowNull: false,
+        defaultValue: false,
+      },
       isPmjvk: {
         type: DataTypes.INTEGER,
         allowNull: false,

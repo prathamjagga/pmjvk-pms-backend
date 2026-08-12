@@ -23,6 +23,21 @@ const isTokenBlacklisted = async (tokenHash) => {
   }
 };
 
+// Password-change session invalidation: reject tokens issued before the most recent
+// password change for this user. Fails open (does not block) when Redis is unavailable
+// because the JWT blacklist check already fails-closed in that scenario.
+const isInvalidatedByPasswordChange = async (decoded) => {
+  if (!redisService.isConnected()) return false;
+  if (!decoded?.userId) return false;
+  try {
+    const changedAt = await redisService.get(`user:pw_changed:${decoded.userId}`);
+    if (!changedAt) return false;
+    return decoded.iat < Number(changedAt);
+  } catch {
+    return false;
+  }
+};
+
 // Case VIII: sliding-window inactivity check.
 // On every authenticated request the TTL for the activity key is refreshed.
 // A missing key means the session timed out due to inactivity.
@@ -54,6 +69,14 @@ const authMiddleware = async (req, res, next) => {
     // Case VII: reject blacklisted (logged-out) tokens
     if (await isTokenBlacklisted(tokenHash)) {
       return unauthenticatedResponse(res, "Token has been revoked. Please log in again.");
+    }
+
+    // Invalidate sessions issued before a password change
+    if (await isInvalidatedByPasswordChange(decoded)) {
+      return unauthenticatedResponse(
+        res,
+        "Session invalidated due to password change. Please log in again."
+      );
     }
 
     // Case VIII: enforce inactivity timeout

@@ -1536,8 +1536,8 @@ router.get("/qpr/units", verifyServiceKey, async (req, res) => {
 router.get("/qpr/project-stats", verifyServiceKey, async (req, res) => {
   try {
     const actorId = req.query.actorId;
-    const result = await projectService.getQprProjectStats(req.query, actorId);
-    return res.status(200).json({ status: "success", data: result });
+    const { data, pagination } = await projectService.getQprProjectStats(req.query, actorId);
+    return res.status(200).json({ status: "success", data, pagination });
   } catch (error) {
     console.error("Internal API /qpr/project-stats Error:", error.message);
     return res.status(500).json({ status: "error", message: error.message });

@@ -9117,13 +9117,13 @@ const getQprUnits = async (query, actorId) => {
   return mapped;
 };
 
-const getQprProjectStats = async (query, actorId) => {
-  let baseWhere = {
-    [db.Sequelize.Op.and]: [
-      { [db.Sequelize.Op.or]: [{ isDeleted: null }, { isDeleted: 0 }] },
-      { [db.Sequelize.Op.or]: [{ droppedUnit: null }, { droppedUnit: 0 }] }
-    ]
-  };
+const getQprProjectStats = async (query = {}, actorId) => {
+  const parsedPage = Math.max(1, parseInt(query.page) || 1);
+  const parsedLimit = Math.min(200, Math.max(1, parseInt(query.limit) || 50));
+  const offset = (parsedPage - 1) * parsedLimit;
+
+  const replacements = { limit: parsedLimit, offset };
+  let stateFilter = "";
 
   if (actorId) {
     const actor = await db.users.findByPk(actorId, {
@@ -9131,87 +9131,113 @@ const getQprProjectStats = async (query, actorId) => {
       include: [{ model: db.roles, as: "role", attributes: ["name"] }],
     });
     if (actor?.role?.name && ROLE_BASED_LISTING_STATE_ROLES.includes(actor.role.name) && actor.stateId) {
-      baseWhere.stateId = actor.stateId;
+      stateFilter = `AND pu."stateId" = :stateId`;
+      replacements.stateId = actor.stateId;
     }
   }
 
-  const units = await db.projectUnitDetails.findAll({
-    where: baseWhere,
-    attributes: ["Id", "projectId", "isGeotagged", "noOfUnitsCompleted", "noOfUnitsCompletedNotFunctional",
-      "noOfUnitsFunctional", "noOfUnitsWorkInProgress", "nigraniCurrentStatus", "lat", "lng",
-      "droppedUnit", "isDeleted"],
-    include: [
-      {
-        model: db.projects,
-        as: "project",
-        required: true,
-        attributes: ["projectUniqueId", "projectName"],
-        include: [{
-          model: db.projectFinancialDetails,
-          as: "financialDetails",
-          attributes: ["centralSupport", "totalProjectCost", "totalCentralUcReceived", "total_billed_amount"]
-        }]
-      },
-      {
-        model: db.districts,
-        as: "district",
-        attributes: ["districtName"]
-      }
-    ],
-    order: [["createdAt", "DESC"]]
+  const baseFilter = `(pu."isDeleted" IS NULL OR pu."isDeleted" = 0)
+    AND (pu."droppedUnit" IS NULL OR pu."droppedUnit" = 0)
+    ${stateFilter}`;
+
+  // Total count of distinct projects (for pagination metadata)
+  const countRows = await db.sequelize.query(
+    `SELECT COUNT(DISTINCT pu."projectId") AS total
+     FROM "projectUnitDetails" pu
+     INNER JOIN projects p ON pu."projectId" = p."Id"
+     WHERE ${baseFilter}`,
+    { replacements, type: db.Sequelize.QueryTypes.SELECT }
+  );
+  const total = parseInt(countRows[0]?.total) || 0;
+
+  // Aggregated stats per project — fully computed in SQL
+  const rows = await db.sequelize.query(
+    `SELECT
+       pu."projectId",
+       p."projectUniqueId"                                                         AS "projectCode",
+       p."projectName",
+       pfd."centralSupport",
+       pfd."totalProjectCost",
+       pfd."totalCentralUcReceived",
+       pfd."total_billed_amount",
+       STRING_AGG(DISTINCT d."districtName", ',')                                  AS districts,
+       COUNT(pu."projectId")::int                                                   AS total,
+       COUNT(CASE WHEN
+         COALESCE(pu."noOfUnitsCompleted"::int, 0)
+         + COALESCE(pu."noOfUnitsCompletedNotFunctional"::int, 0)
+         + COALESCE(pu."noOfUnitsFunctional"::int, 0) > 0 THEN 1 END)::int         AS completed,
+       COUNT(CASE WHEN
+         COALESCE(pu."noOfUnitsCompleted"::int, 0)
+         + COALESCE(pu."noOfUnitsCompletedNotFunctional"::int, 0)
+         + COALESCE(pu."noOfUnitsFunctional"::int, 0) = 0
+         AND COALESCE(pu."noOfUnitsWorkInProgress"::int, 0) > 0 THEN 1 END)::int   AS wip,
+       COUNT(CASE WHEN
+         COALESCE(pu."noOfUnitsCompleted"::int, 0)
+         + COALESCE(pu."noOfUnitsCompletedNotFunctional"::int, 0)
+         + COALESCE(pu."noOfUnitsFunctional"::int, 0) = 0
+         AND COALESCE(pu."noOfUnitsWorkInProgress"::int, 0) = 0 THEN 1 END)::int   AS "notStarted",
+       COUNT(CASE WHEN COALESCE(pu."isGeotagged"::int, 0) > 0 THEN 1 END)::int    AS geotagged
+     FROM "projectUnitDetails" pu
+     INNER JOIN projects p ON pu."projectId" = p."Id"
+     LEFT JOIN "projectFinancialDetails" pfd ON p."Id" = pfd."projectId"
+     LEFT JOIN districts d ON pu."districtId" = d."Id"
+     WHERE ${baseFilter}
+     GROUP BY pu."projectId", p."projectUniqueId", p."projectName",
+              pfd."centralSupport", pfd."totalProjectCost",
+              pfd."totalCentralUcReceived", pfd."total_billed_amount"
+     LIMIT :limit OFFSET :offset`,
+    { replacements, type: db.Sequelize.QueryTypes.SELECT }
+  );
+
+  const data = rows.map(row => {
+    const cs = parseFloat(row.centralSupport) || 0;
+    const totalCostLakh = parseFloat(row.totalProjectCost) || 0;
+    const snaUc = parseFloat(row.totalCentralUcReceived) || 0;
+    // total_billed_amount is in rupees — divide to lakhs, then apply central ratio
+    const sparshTotalLakh = (parseFloat(row.total_billed_amount) || 0) / 100000;
+    const centralRatio = (totalCostLakh > 0 && cs > 0) ? cs / totalCostLakh : 1;
+    const sparshUc = sparshTotalLakh * centralRatio;
+    const totalUcLakh = snaUc + sparshUc;
+    const totalUnits = row.total || 0;
+    const notStarted = row.notStarted || 0;
+
+    let maxDroppable;
+    if (totalUnits > 0 && cs > 0) {
+      const avgUnitCostLakh = cs / totalUnits;
+      const unitsCoveredByUc = Math.ceil(totalUcLakh / avgUnitCostLakh);
+      maxDroppable = Math.max(0, totalUnits - unitsCoveredByUc);
+    } else {
+      maxDroppable = notStarted;
+    }
+
+    return {
+      projectId: row.projectId,
+      projectCode: row.projectCode || "N/A",
+      projectName: row.projectName || "N/A",
+      districts: row.districts ? row.districts.split(",").filter(Boolean) : [],
+      centralSupportLakh: cs,
+      snaUcReceivedLakh: snaUc,
+      sparshUcLakh: sparshUc,
+      totalUcLakh,
+      total: totalUnits,
+      completed: row.completed || 0,
+      wip: row.wip || 0,
+      notStarted,
+      geotagged: row.geotagged || 0,
+      eligible: notStarted,
+      maxDroppable,
+    };
   });
 
-  const statsMap = {};
-  for (const u of units) {
-    const key = u.project?.projectUniqueId || u.projectId;
-    if (!statsMap[key]) {
-      const fin = u.project?.financialDetails;
-      const cs = fin ? (parseFloat(fin.centralSupport) || 0) : 0;
-      const totalCostLakh = fin ? (parseFloat(fin.totalProjectCost) || 0) : 0;
-      const snaUc = fin ? (parseFloat(fin.totalCentralUcReceived) || 0) : 0;
-      // total_billed_amount is in rupees = TOTAL SPARSH (central + state combined).
-      // Apply central share ratio to extract the central-only portion.
-      const sparshTotalLakh = fin ? (parseFloat(fin.total_billed_amount) || 0) / 100000 : 0;
-      const centralRatio = (totalCostLakh > 0 && cs > 0) ? cs / totalCostLakh : 1;
-      const sparshUc = sparshTotalLakh * centralRatio;
-      statsMap[key] = {
-        projectId: u.projectId,
-        projectCode: u.project?.projectUniqueId || "N/A",
-        projectName: u.project?.projectName || "N/A",
-        _districtSet: new Set(),
-        centralSupportLakh: cs,
-        snaUcReceivedLakh: snaUc,
-        sparshUcLakh: sparshUc,
-        totalUcLakh: snaUc + sparshUc,
-        total: 0, completed: 0, wip: 0, notStarted: 0, geotagged: 0, eligible: 0,
-        maxDroppable: 0
-      };
-    }
-    const s = statsMap[key];
-    if (u.district?.districtName) s._districtSet.add(u.district.districtName);
-    s.total++;
-    const status = resolveQprWorkStatusKey(u);
-    if (status === "Completed") s.completed++;
-    else if (status === "WIP") s.wip++;
-    else s.notStarted++;
-    if (u.isGeotagged > 0) s.geotagged++;
-    if (status === "NotStarted") s.eligible++;
-  }
-
-  const result = Object.values(statsMap);
-  for (const s of result) {
-    s.districts = [...s._districtSet];
-    delete s._districtSet;
-
-    if (s.total > 0 && s.centralSupportLakh > 0) {
-      const avgUnitCostLakh = s.centralSupportLakh / s.total;
-      const unitsCoveredByUc = Math.ceil(s.totalUcLakh / avgUnitCostLakh);
-      s.maxDroppable = Math.max(0, s.total - unitsCoveredByUc);
-    } else {
-      s.maxDroppable = s.eligible;
-    }
-  }
-  return result;
+  return {
+    data,
+    pagination: {
+      page: parsedPage,
+      limit: parsedLimit,
+      total,
+      totalPages: Math.ceil(total / parsedLimit),
+    },
+  };
 };
 
 // Called by POST /api/internal/qpr/save-drop (FMS → PMS).

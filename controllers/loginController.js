@@ -217,7 +217,7 @@ const verifyOtp = async (req, res) => {
     }
 
     const token = jwt.sign(
-      { userId: user.Id, phoneNumber },
+      { userId: user.Id, phoneNumber, jti: crypto.randomUUID() },
       process.env.JWT_SECRET,
       { expiresIn: process.env.JWT_EXPIRES_IN || "8h" }
     );
@@ -385,7 +385,7 @@ const webLogin = async (req, res) => {
     }
 
     const token = jwt.sign(
-      { userId: user.Id, phoneNumber: decryptedDbPhone },
+      { userId: user.Id, phoneNumber: decryptedDbPhone, jti: crypto.randomUUID() },
       process.env.JWT_SECRET,
       { expiresIn: process.env.JWT_EXPIRES_IN || "8h" }
     );
@@ -504,7 +504,7 @@ const magicLogin = async (req, res) => {
     }
 
     const authToken = jwt.sign(
-      { userId: user.Id, phoneNumber: decryptedPhone },
+      { userId: user.Id, phoneNumber: decryptedPhone, jti: crypto.randomUUID() },
       process.env.JWT_SECRET,
       { expiresIn: process.env.JWT_EXPIRES_IN || "8h" }
     );

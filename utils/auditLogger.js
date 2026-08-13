@@ -19,7 +19,18 @@ const auditStream = fs.createWriteStream(
  * @param {object} details - { userId, ip, ...any extra fields }
  */
 const auditLog = async (action, details = {}) => {
-  const { userId = null, ip = null, ...meta } = details;
+  const {
+    userId = null,
+    username = null,
+    ip = null,
+    method = null,
+    url = null,
+    statusCode = null,
+    module: mod = null,
+    userAgent = null,
+    referrer = null,
+    ...meta
+  } = details;
   const timestamp = new Date().toISOString();
 
   // Primary: write to DB (persistent across container restarts)
@@ -28,13 +39,20 @@ const auditLog = async (action, details = {}) => {
     await db.auditLog.create({
       action,
       userId,
+      username,
       ip,
+      method,
+      url,
+      statusCode,
+      module: mod,
+      userAgent,
+      referrer,
       meta: Object.keys(meta).length ? meta : null,
     });
   } catch (dbErr) {
     // DB unavailable — fall back to file log so nothing is lost
     console.error("[AUDIT] DB write failed, falling back to file:", dbErr.message);
-    const entry = JSON.stringify({ timestamp, action, userId, ip, ...meta });
+    const entry = JSON.stringify({ timestamp, action, userId, username, ip, method, url, statusCode, module: mod, userAgent, referrer, ...meta });
     auditStream.write(entry + "\n");
   }
 };

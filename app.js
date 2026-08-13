@@ -133,6 +133,10 @@ app.use(sanitizeBody);
 app.use("/uploads", express.static(path.join(__dirname, "uploads")));
 app.use("/api/v1/pms/uploads", express.static(path.join(__dirname, "uploads")));
 
+// Case XIX: automatic audit logging for all authenticated requests
+const auditMiddleware = require("./middlewares/auditMiddleware");
+app.use(auditMiddleware);
+
 app.use("/api/internal", require("./routes/internal"));
 app.use("/api/v1/pms/project", routes.projects);
 app.use("/api/v1/pms/files", routes.files);
@@ -148,6 +152,7 @@ app.use("/api/v1/pms/roles", routes.roles);
 app.use("/api/v1/pms/contractor", routes.contractors);
 app.use("/api/v1/pms/notification", routes.notifications);
 app.use("/api/v1/pms/gatishakti", routes.gatishakti);
+app.use("/api/v1/pms/audit-logs", routes.auditLogs);
 app.use("/api/v1/pms", routes.financeAdmin);
 
 const roleMappingPage = path.join(__dirname, "public/admin/role-to-role-mapping.html");

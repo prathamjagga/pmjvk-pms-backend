@@ -9142,8 +9142,8 @@ const getQprProjectStats = async (query = {}, actorId) => {
     replacements.search = `%${query.search.trim()}%`;
   }
 
+  // Base filter: exclude soft-deleted units only; droppedUnit handled via CASE inside SQL
   const baseFilter = `(pu."isDeleted" IS NULL OR pu."isDeleted" = 0)
-    AND (pu."droppedUnit" IS NULL OR pu."droppedUnit" = 0)
     ${stateFilter}
     ${searchFilter}`;
 
@@ -9157,33 +9157,46 @@ const getQprProjectStats = async (query = {}, actorId) => {
   );
   const total = parseInt(countRows[0]?.total) || 0;
 
-  // Aggregated stats per project — fully computed in SQL
+  // Aggregated stats per project — fully computed in SQL.
+  // grandTotal = ALL units (including dropped); used to compute per-unit cost.
+  // total (non-dropped) drives status counts and adjusted financials.
   const rows = await db.sequelize.query(
     `SELECT
        pu."projectId",
-       p."projectUniqueId"                                                         AS "projectCode",
+       p."projectUniqueId"                                                                    AS "projectCode",
        p."projectName",
        pfd."centralSupport",
        pfd."totalProjectCost",
        pfd."totalCentralUcReceived",
        pfd."total_billed_amount",
-       STRING_AGG(DISTINCT d."districtName", ',')                                  AS districts,
-       COUNT(pu."projectId")::int                                                   AS total,
+       STRING_AGG(DISTINCT d."districtName", ',')                                             AS districts,
+       COUNT(*)::int                                                                           AS "grandTotal",
+       COUNT(CASE WHEN (pu."droppedUnit" IS NULL OR pu."droppedUnit" = 0) THEN 1 END)::int    AS total,
+       COUNT(CASE WHEN (pu."droppedUnit" IS NOT NULL AND pu."droppedUnit" != 0) THEN 1 END)::int AS dropped,
        COUNT(CASE WHEN
-         COALESCE(pu."noOfUnitsCompleted"::int, 0)
-         + COALESCE(pu."noOfUnitsCompletedNotFunctional"::int, 0)
-         + COALESCE(pu."noOfUnitsFunctional"::int, 0) > 0 THEN 1 END)::int         AS completed,
+         (pu."droppedUnit" IS NULL OR pu."droppedUnit" = 0) AND (
+           COALESCE(pu."noOfUnitsCompleted"::int, 0)
+           + COALESCE(pu."noOfUnitsCompletedNotFunctional"::int, 0)
+           + COALESCE(pu."noOfUnitsFunctional"::int, 0) > 0)
+         THEN 1 END)::int                                                                      AS completed,
        COUNT(CASE WHEN
-         COALESCE(pu."noOfUnitsCompleted"::int, 0)
-         + COALESCE(pu."noOfUnitsCompletedNotFunctional"::int, 0)
-         + COALESCE(pu."noOfUnitsFunctional"::int, 0) = 0
-         AND COALESCE(pu."noOfUnitsWorkInProgress"::int, 0) > 0 THEN 1 END)::int   AS wip,
+         (pu."droppedUnit" IS NULL OR pu."droppedUnit" = 0) AND (
+           COALESCE(pu."noOfUnitsCompleted"::int, 0)
+           + COALESCE(pu."noOfUnitsCompletedNotFunctional"::int, 0)
+           + COALESCE(pu."noOfUnitsFunctional"::int, 0) = 0)
+           AND COALESCE(pu."noOfUnitsWorkInProgress"::int, 0) > 0
+         THEN 1 END)::int                                                                      AS wip,
        COUNT(CASE WHEN
-         COALESCE(pu."noOfUnitsCompleted"::int, 0)
-         + COALESCE(pu."noOfUnitsCompletedNotFunctional"::int, 0)
-         + COALESCE(pu."noOfUnitsFunctional"::int, 0) = 0
-         AND COALESCE(pu."noOfUnitsWorkInProgress"::int, 0) = 0 THEN 1 END)::int   AS "notStarted",
-       COUNT(CASE WHEN COALESCE(pu."isGeotagged"::int, 0) > 0 THEN 1 END)::int    AS geotagged
+         (pu."droppedUnit" IS NULL OR pu."droppedUnit" = 0) AND (
+           COALESCE(pu."noOfUnitsCompleted"::int, 0)
+           + COALESCE(pu."noOfUnitsCompletedNotFunctional"::int, 0)
+           + COALESCE(pu."noOfUnitsFunctional"::int, 0) = 0)
+           AND COALESCE(pu."noOfUnitsWorkInProgress"::int, 0) = 0
+         THEN 1 END)::int                                                                      AS "notStarted",
+       COUNT(CASE WHEN
+         (pu."droppedUnit" IS NULL OR pu."droppedUnit" = 0)
+         AND COALESCE(pu."isGeotagged"::int, 0) > 0
+         THEN 1 END)::int                                                                      AS geotagged
      FROM "projectUnitDetails" pu
      INNER JOIN projects p ON pu."projectId" = p."Id"
      LEFT JOIN "projectFinancialDetails" pfd ON p."Id" = pfd."projectId"
@@ -9198,22 +9211,30 @@ const getQprProjectStats = async (query = {}, actorId) => {
   );
 
   const data = rows.map(row => {
-    const cs = parseFloat(row.centralSupport) || 0;
-    const totalCostLakh = parseFloat(row.totalProjectCost) || 0;
+    const originalCs = parseFloat(row.centralSupport) || 0;
+    const originalTotalCost = parseFloat(row.totalProjectCost) || 0;
+    const grandTotal = row.grandTotal || 0;
+    const nonDropped = row.total || 0;
+
+    // Per-unit cost stays fixed; adjust financials proportionally for dropped units
+    const dropRatio = grandTotal > 0 ? nonDropped / grandTotal : 1;
+    const cs = originalCs * dropRatio;
+    const totalCostLakh = originalTotalCost * dropRatio;
+
     const snaUc = parseFloat(row.totalCentralUcReceived) || 0;
     // total_billed_amount is in rupees — divide to lakhs, then apply central ratio
     const sparshTotalLakh = (parseFloat(row.total_billed_amount) || 0) / 100000;
-    const centralRatio = (totalCostLakh > 0 && cs > 0) ? cs / totalCostLakh : 1;
+    const centralRatio = (originalTotalCost > 0 && originalCs > 0) ? originalCs / originalTotalCost : 1;
     const sparshUc = sparshTotalLakh * centralRatio;
     const totalUcLakh = snaUc + sparshUc;
-    const totalUnits = row.total || 0;
     const notStarted = row.notStarted || 0;
 
+    // maxDroppable: per-unit cost = originalCs / grandTotal (fixed); UC covers this many units
     let maxDroppable;
-    if (totalUnits > 0 && cs > 0) {
-      const avgUnitCostLakh = cs / totalUnits;
-      const unitsCoveredByUc = Math.ceil(totalUcLakh / avgUnitCostLakh);
-      maxDroppable = Math.max(0, totalUnits - unitsCoveredByUc);
+    if (grandTotal > 0 && originalCs > 0) {
+      const perUnitCostLakh = originalCs / grandTotal;
+      const unitsCoveredByUc = Math.ceil(totalUcLakh / perUnitCostLakh);
+      maxDroppable = Math.max(0, nonDropped - unitsCoveredByUc);
     } else {
       maxDroppable = notStarted;
     }
@@ -9224,10 +9245,14 @@ const getQprProjectStats = async (query = {}, actorId) => {
       projectName: row.projectName || "N/A",
       districts: row.districts ? row.districts.split(",").filter(Boolean) : [],
       centralSupportLakh: cs,
+      stateSupportLakh: totalCostLakh - cs,
+      totalProjectCostLakh: totalCostLakh,
       snaUcReceivedLakh: snaUc,
       sparshUcLakh: sparshUc,
       totalUcLakh,
-      total: totalUnits,
+      grandTotal,
+      total: nonDropped,
+      dropped: row.dropped || 0,
       completed: row.completed || 0,
       wip: row.wip || 0,
       notStarted,

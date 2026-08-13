@@ -627,6 +627,32 @@ router.put(
     })
 );
 
+// Route: PUT /api/internal/projects/updateActiveQprDropStatus
+// Body: [{ projectId, hasActiveQprDrops }, ...]
+router.put(
+  "/projects/updateActiveQprDropStatus",
+  verifyServiceKey,
+  (req, res) =>
+    bulkUpdateProjectBooleanFlag(req, res, {
+      flagField: "hasActiveQprDrops",
+      routePath: "/projects/updateActiveQprDropStatus",
+      errorLabel: "active QPR drop status update",
+    })
+);
+
+// Route: PUT /api/internal/projects/updateActiveSparshBillStatus
+// Body: [{ projectId, hasActiveSparshBills }, ...]
+router.put(
+  "/projects/updateActiveSparshBillStatus",
+  verifyServiceKey,
+  (req, res) =>
+    bulkUpdateProjectBooleanFlag(req, res, {
+      flagField: "hasActiveSparshBills",
+      routePath: "/projects/updateActiveSparshBillStatus",
+      errorLabel: "active SPARSH bill status update",
+    })
+);
+
 // Route: GET /api/internal/projects/all-financials
 // Fetches all projects with their financial and sharing ratio details
 router.get("/projects/all-financials", verifyServiceKey, async (req, res) => {

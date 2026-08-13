@@ -184,6 +184,16 @@ module.exports = (sequelize, DataTypes) => {
         allowNull: false,
         defaultValue: false,
       },
+      hasActiveQprDrops: {
+        type: DataTypes.BOOLEAN,
+        allowNull: false,
+        defaultValue: false,
+      },
+      hasActiveSparshBills: {
+        type: DataTypes.BOOLEAN,
+        allowNull: false,
+        defaultValue: false,
+      },
       isPmjvk: {
         type: DataTypes.INTEGER,
         allowNull: false,

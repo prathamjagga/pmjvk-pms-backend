@@ -9124,6 +9124,7 @@ const getQprProjectStats = async (query = {}, actorId) => {
 
   const replacements = { limit: parsedLimit, offset };
   let stateFilter = "";
+  let searchFilter = "";
 
   if (actorId) {
     const actor = await db.users.findByPk(actorId, {
@@ -9136,9 +9137,15 @@ const getQprProjectStats = async (query = {}, actorId) => {
     }
   }
 
+  if (query.search && query.search.trim()) {
+    searchFilter = `AND (p."projectUniqueId" ILIKE :search OR p."projectName" ILIKE :search)`;
+    replacements.search = `%${query.search.trim()}%`;
+  }
+
   const baseFilter = `(pu."isDeleted" IS NULL OR pu."isDeleted" = 0)
     AND (pu."droppedUnit" IS NULL OR pu."droppedUnit" = 0)
-    ${stateFilter}`;
+    ${stateFilter}
+    ${searchFilter}`;
 
   // Total count of distinct projects (for pagination metadata)
   const countRows = await db.sequelize.query(

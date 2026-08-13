@@ -914,6 +914,21 @@ const searchProjects = async (options = {}) => {
     };
     const nUnits = Number(project.nUnits) || 0;
     const effectiveUnits = Math.max(0, nUnits - unitStats.droppedUnits);
+    // Same breakdown as list-by-role (getUcShareSummariesByProjectId /
+    // buildUcShareSummaryFromProject): cert UC vs bill/SPARSH/PFMS amounts.
+    const ucShare = buildUcShareSummaryFromProject(
+      project,
+      aggregatesById.get(project.Id) || {
+        certLakh: 0,
+        certStateLakh: 0,
+        billsLakh: 0,
+        billsStateLakh: 0,
+        pfmsLakh: 0,
+        pfmsStateLakh: 0,
+        cachedCentralLakh: 0,
+        cachedStateLakh: 0,
+      }
+    );
 
     return {
       Id: project.Id,
@@ -937,6 +952,10 @@ const searchProjects = async (options = {}) => {
       totalSanctionedAgainstState: financialSummary.totalSanctionedAgainstState,
       totalUtilizedAgainstState: financialSummary.totalUtilizedAgainstState,
       totalUcAmountAgainstState: financialSummary.totalUcAmountAgainstState,
+      totalUcAgainstCenter: ucShare.totalUcAgainstCenter,
+      totalUcAgainstState: ucShare.totalUcAgainstState,
+      totalBillAmountAgainstCenter: ucShare.totalBillAmountAgainstCenter,
+      totalBillAmountAgainstState: ucShare.totalBillAmountAgainstState,
       completedAt: financialSummary.completedAt,
     };
   });

@@ -120,6 +120,8 @@ const getProjectListByRole = async (req, res) => {
       hideActivePostSnaUcProjects,
       hideActiveUcReconciliationProjects,
       hideActiveTenderReconciliationProjects,
+      hideActiveQprDropsProjects,
+      hideActiveSparshBillsProjects,
       postSnaPage,
       sortKey,
       sortOrder,
@@ -168,6 +170,8 @@ const getProjectListByRole = async (req, res) => {
       hideActivePostSnaUcProjects,
       hideActiveUcReconciliationProjects,
       hideActiveTenderReconciliationProjects,
+      hideActiveQprDropsProjects,
+      hideActiveSparshBillsProjects,
       postSnaPage
     );
     if (result?.isExport) {
@@ -1100,6 +1104,8 @@ const searchProjects = async (req, res) => {
       hideActivePostSnaUcProjects,
       hideActiveUcReconciliationProjects,
       hideActiveTenderReconciliationProjects,
+      hideActiveQprDropsProjects,
+      hideActiveSparshBillsProjects,
       excludeCgoProjects,
       page = 1,
       size = 100,
@@ -1120,6 +1126,14 @@ const searchProjects = async (req, res) => {
       hideActiveTenderReconciliationProjects === true ||
       hideActiveTenderReconciliationProjects === "true" ||
       hideActiveTenderReconciliationProjects === "1";
+    const shouldHideActiveQprDropsProjects =
+      hideActiveQprDropsProjects === true ||
+      hideActiveQprDropsProjects === "true" ||
+      hideActiveQprDropsProjects === "1";
+    const shouldHideActiveSparshBillsProjects =
+      hideActiveSparshBillsProjects === true ||
+      hideActiveSparshBillsProjects === "true" ||
+      hideActiveSparshBillsProjects === "1";
     const shouldExcludeCgoProjects =
       excludeCgoProjects === true ||
       excludeCgoProjects === "true" ||
@@ -1146,6 +1160,8 @@ const searchProjects = async (req, res) => {
         shouldHideActiveUcReconciliationProjects,
       hideActiveTenderReconciliationProjects:
         shouldHideActiveTenderReconciliationProjects,
+      hideActiveQprDropsProjects: shouldHideActiveQprDropsProjects,
+      hideActiveSparshBillsProjects: shouldHideActiveSparshBillsProjects,
       excludeCgoProjects: shouldExcludeCgoProjects,
       page,
       size,

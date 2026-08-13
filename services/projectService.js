@@ -637,6 +637,8 @@ const searchProjects = async (options = {}) => {
     hideActivePostSnaUcProjects = false,
     hideActiveUcReconciliationProjects = false,
     hideActiveTenderReconciliationProjects = false,
+    hideActiveQprDropsProjects = false,
+    hideActiveSparshBillsProjects = false,
     excludeCgoProjects = false,
     actorId = null,
     sectorId = null,
@@ -721,6 +723,12 @@ const searchProjects = async (options = {}) => {
   }
   if (hideActiveTenderReconciliationProjects) {
     andConditions.push({ hasActiveTenderReconciliation: false });
+  }
+  if (hideActiveQprDropsProjects) {
+    andConditions.push({ hasActiveQprDrops: false });
+  }
+  if (hideActiveSparshBillsProjects) {
+    andConditions.push({ hasActiveSparshBills: false });
   }
   if (excludeCgoProjects) {
     andConditions.push({
@@ -2213,6 +2221,8 @@ const getProjectListByRole = async (
   hideActivePostSnaUcProjects = null,
   hideActiveUcReconciliationProjects = null,
   hideActiveTenderReconciliationProjects = null,
+  hideActiveQprDropsProjects = null,
+  hideActiveSparshBillsProjects = null,
   postSnaPage = null
 ) => {
   const isExport = String(exportFlag).toLowerCase() === "true";
@@ -2236,6 +2246,12 @@ const getProjectListByRole = async (
   const resolvedHideActiveTenderReconciliationProjects = parseBooleanQueryFilter(
     hideActiveTenderReconciliationProjects
   );
+  const resolvedHideActiveQprDropsProjects = parseBooleanQueryFilter(
+    hideActiveQprDropsProjects
+  );
+  const resolvedHideActiveSparshBillsProjects = parseBooleanQueryFilter(
+    hideActiveSparshBillsProjects
+  );
   const resolvedPostSnaPage = parseBooleanQueryFilter(postSnaPage);
   const resolvedProjectPhysicalStatus = parseProjectPhysicalStatusFilter(projectPhysicalStatus);
   const resolvedPqProjectTypeIds = [...new Set(parseIdList(pqProjectTypeId))].sort();
@@ -2246,7 +2262,7 @@ const getProjectListByRole = async (
     throw error;
   }
 
-  const cacheKey = `pms:project:listbyrole:v5:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${billDate || ""}:${amount || ""}:${fieldOfficerAssigned ?? ""}:${stateOfficerAssigned ?? ""}:${districtOfficerAssigned ?? ""}:${includeProjectAssignments}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${sectorId || ""}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${hideActivePostSnaUcProjects ?? ""}:${hideActiveUcReconciliationProjects ?? ""}:${hideActiveTenderReconciliationProjects ?? ""}:${postSnaPage ?? ""}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}`;
+  const cacheKey = `pms:project:listbyrole:v6:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${billDate || ""}:${amount || ""}:${fieldOfficerAssigned ?? ""}:${stateOfficerAssigned ?? ""}:${districtOfficerAssigned ?? ""}:${includeProjectAssignments}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${sectorId || ""}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${hideActivePostSnaUcProjects ?? ""}:${hideActiveUcReconciliationProjects ?? ""}:${hideActiveTenderReconciliationProjects ?? ""}:${hideActiveQprDropsProjects ?? ""}:${hideActiveSparshBillsProjects ?? ""}:${postSnaPage ?? ""}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}`;
   let cached = null;
   if (!isExport && bypassCache !== "true") {
     cached = await redisService.get(cacheKey);
@@ -2358,6 +2374,12 @@ const getProjectListByRole = async (
   }
   if (resolvedHideActiveTenderReconciliationProjects === true) {
     where.hasActiveTenderReconciliation = false;
+  }
+  if (resolvedHideActiveQprDropsProjects === true) {
+    where.hasActiveQprDrops = false;
+  }
+  if (resolvedHideActiveSparshBillsProjects === true) {
+    where.hasActiveSparshBills = false;
   }
   // Post SNA page: remaining central UC > 0.
   if (resolvedPostSnaPage === true) {
@@ -9057,6 +9079,7 @@ const getQprUnits = async (query, actorId) => {
       id: u.Id,
       unitId: u.unitCode || u.unitId || `U-${u.Id.substring(0, 6)}`,
       unitName: u.titleOrProjectName || "Unnamed Unit",
+      projectId: u.projectId || null,
       projectCode: u.project?.projectUniqueId || "N/A",
       projectName: u.project?.projectName || u.titleOrProjectName || "N/A",
       block: u.block?.name || u.blockTownName || "N/A",
@@ -9125,6 +9148,7 @@ const getQprProjectStats = async (query = {}, actorId) => {
   const replacements = { limit: parsedLimit, offset };
   let stateFilter = "";
   let searchFilter = "";
+  let hideFlagsFilter = "";
 
   if (actorId) {
     const actor = await db.users.findByPk(actorId, {
@@ -9142,10 +9166,25 @@ const getQprProjectStats = async (query = {}, actorId) => {
     replacements.search = `%${query.search.trim()}%`;
   }
 
+  // Same hide flags as list-by-role / filterProjects.
+  const hideFlagColumnMap = [
+    ["hideActivePostSnaUcProjects", "hasActivePostSnaUc"],
+    ["hideActiveUcReconciliationProjects", "hasActiveUcReconciliation"],
+    ["hideActiveTenderReconciliationProjects", "hasActiveTenderReconciliation"],
+    ["hideActiveQprDropsProjects", "hasActiveQprDrops"],
+    ["hideActiveSparshBillsProjects", "hasActiveSparshBills"],
+  ];
+  for (const [queryKey, column] of hideFlagColumnMap) {
+    if (parseBooleanQueryFilter(query[queryKey]) === true) {
+      hideFlagsFilter += ` AND p."${column}" = false`;
+    }
+  }
+
   // Base filter: exclude soft-deleted units only; droppedUnit handled via CASE inside SQL
   const baseFilter = `(pu."isDeleted" IS NULL OR pu."isDeleted" = 0)
     ${stateFilter}
-    ${searchFilter}`;
+    ${searchFilter}
+    ${hideFlagsFilter}`;
 
   // Total count of distinct projects (for pagination metadata)
   const countRows = await db.sequelize.query(

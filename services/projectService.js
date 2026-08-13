@@ -9119,7 +9119,7 @@ const getQprUnits = async (query, actorId) => {
 
 const getQprProjectStats = async (query = {}, actorId) => {
   const parsedPage = Math.max(1, parseInt(query.page) || 1);
-  const parsedLimit = Math.min(200, Math.max(1, parseInt(query.limit) || 50));
+  const parsedLimit = Math.min(200, Math.max(1, parseInt(query.limit) || 100));
   const offset = (parsedPage - 1) * parsedLimit;
 
   const replacements = { limit: parsedLimit, offset };

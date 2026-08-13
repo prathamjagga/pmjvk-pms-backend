@@ -8634,3 +8634,21 @@ Stack       : Error: District not found : NALBARI
     at process.processTicksAndRejections (node:internal/process/task_queues:105:5)
 ========================================
 
+
+========================================
+FAILED USER
+Index       : 750
+Name        : Dr. Swapnajit Saha, WBCS (Executive)
+Mobile      : 7479010583
+Email       : minority.mid.east@gmail.com
+State       : WEST BENGAL
+District    : BALANGIR
+Block       : null
+Designation : District Officer
+Projects     : 1
+Reason      : District not found : BALANGIR
+Stack       : Error: District not found : BALANGIR
+    at main (/home/sadmin/pmjvk-pms-backend/migrateUsers.js:897:39)
+    at process.processTicksAndRejections (node:internal/process/task_queues:105:5)
+========================================
+

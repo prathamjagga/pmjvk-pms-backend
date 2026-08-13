@@ -9231,6 +9231,7 @@ const getQprProjectStats = async (query = {}, actorId) => {
      GROUP BY pu."projectId", p."projectUniqueId", p."projectName",
               pfd."centralSupport", pfd."totalProjectCost",
               pfd."totalCentralUcReceived", pfd."total_billed_amount"
+     ORDER BY p."projectUniqueId" ASC
      LIMIT :limit OFFSET :offset`,
     { replacements, type: db.Sequelize.QueryTypes.SELECT }
   );

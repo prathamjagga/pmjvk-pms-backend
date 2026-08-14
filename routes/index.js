@@ -1,5 +1,6 @@
 let router = {};
 
+router.public = require("./public");
 router.projects = require("./projects");
 router.login = require("./login");
 router.mobile = require("./mobile");

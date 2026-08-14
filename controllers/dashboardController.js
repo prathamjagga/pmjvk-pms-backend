@@ -1,5 +1,5 @@
 const dashboardService = require("../services/dashboardService");
-const { startNigraniGeotagSync, getNigraniGeotagSyncStatus } = require("../services/nigraniGeotagSyncService");
+const { startNigraniGeotagSync, getNigraniGeotagSyncStatus, startNigraniAttachmentBackfill, getBackfillStatus } = require("../services/nigraniGeotagSyncService");
 const { resFound, resServerError, resReqError } = require("../utils/response");
 
 const getPmjvkQueryFilters = (query) => {
@@ -298,4 +298,20 @@ module.exports = {
   getPfmsDataAggregates,
   syncNigraniGeotag,
   getNigraniGeotagSyncStatusHandler,
+  startBackfillNigraniAttachments: async (req, res) => {
+    try {
+      const data = startNigraniAttachmentBackfill();
+      return resFound(res, data);
+    } catch (error) {
+      if (error.statusCode === 409) return resReqError(res, error.message);
+      return resServerError(res, error);
+    }
+  },
+  getBackfillNigraniAttachmentsStatus: async (req, res) => {
+    try {
+      return resFound(res, getBackfillStatus());
+    } catch (error) {
+      return resServerError(res, error);
+    }
+  },
 };

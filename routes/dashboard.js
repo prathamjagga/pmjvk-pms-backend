@@ -87,4 +87,16 @@ routes.get(
   checkPermission("nigrani-dashboard", "view_dashboard_nigrani"),
   dashboardController.getNigraniGeotagSyncStatusHandler
 );
+routes.post(
+  "/backfill-nigrani-attachments",
+  authMiddleware,
+  checkPermission("nigrani-dashboard", "view_dashboard_nigrani"),
+  dashboardController.startBackfillNigraniAttachments
+);
+routes.get(
+  "/backfill-nigrani-attachments/status",
+  authMiddleware,
+  checkPermission("nigrani-dashboard", "view_dashboard_nigrani"),
+  dashboardController.getBackfillNigraniAttachmentsStatus
+);
 module.exports = routes;

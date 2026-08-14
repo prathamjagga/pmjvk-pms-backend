@@ -1467,6 +1467,125 @@ const startNigraniGeotagSync = () => {
   };
 };
 
+// -----------------------------
+// Attachment Backfill — download all remote-URL attachments via file server
+// -----------------------------
+const BACKFILL_CONCURRENCY = Number(process.env.NIGRANI_BACKFILL_CONCURRENCY || 10);
+
+let backfillStatus = {
+  inProgress: false,
+  startedAt: null,
+  finishedAt: null,
+  total: 0,
+  downloaded: 0,
+  failed: 0,
+  skipped: 0,
+  lastError: null,
+};
+
+const getBackfillStatus = () => ({ ...backfillStatus });
+
+const runBackfill = async () => {
+  const { Op } = db.Sequelize;
+
+  const rows = await db.attachments.findAll({
+    where: {
+      entityType: { [Op.in]: [IMAGE_ENTITY_TYPE, VIDEO_ENTITY_TYPE, AUDIO_ENTITY_TYPE] },
+      [Op.or]: [
+        { path: { [Op.like]: "http://%" } },
+        { path: { [Op.like]: "https://%" } },
+      ],
+    },
+    attributes: ["Id", "entityId", "attachmentType", "path", "sourceUrl"],
+    raw: true,
+  });
+
+  backfillStatus.total = rows.length;
+
+  if (rows.length === 0) return;
+
+  const unitIds = [...new Set(rows.map((r) => r.entityId))];
+  const units = await db.projectUnitDetails.findAll({
+    where: { Id: { [Op.in]: unitIds } },
+    attributes: ["Id", "projectId"],
+    raw: true,
+  });
+  const projectIds = [...new Set(units.map((u) => u.projectId))];
+  const projects = await db.projects.findAll({
+    where: { Id: { [Op.in]: projectIds } },
+    attributes: ["Id", "projectUniqueId"],
+    raw: true,
+  });
+
+  const uniqueIdByProjectId = new Map(projects.map((p) => [p.Id, p.projectUniqueId]));
+  const uniqueIdByUnitId = new Map(
+    units.map((u) => [u.Id, uniqueIdByProjectId.get(u.projectId)])
+  );
+
+  await runWithConcurrency(rows, BACKFILL_CONCURRENCY, async (row) => {
+    const projectUniqueId = uniqueIdByUnitId.get(row.entityId);
+    if (!projectUniqueId) {
+      backfillStatus.skipped += 1;
+      return;
+    }
+
+    const remoteUrl = row.sourceUrl || row.path;
+    const localPath = await downloadAndStoreAttachment({
+      url: remoteUrl,
+      projectUniqueId,
+      attachmentType: row.attachmentType,
+    });
+
+    if (localPath) {
+      await db.attachments.update(
+        { path: localPath, sourceUrl: remoteUrl },
+        { where: { Id: row.Id } }
+      );
+      backfillStatus.downloaded += 1;
+    } else {
+      backfillStatus.failed += 1;
+    }
+  });
+};
+
+const startNigraniAttachmentBackfill = () => {
+  if (backfillStatus.inProgress) {
+    const error = new Error("Backfill is already in progress");
+    error.statusCode = 409;
+    throw error;
+  }
+
+  backfillStatus = {
+    inProgress: true,
+    startedAt: new Date().toISOString(),
+    finishedAt: null,
+    total: 0,
+    downloaded: 0,
+    failed: 0,
+    skipped: 0,
+    lastError: null,
+  };
+
+  runBackfill()
+    .then(() => {
+      backfillStatus.lastError = null;
+    })
+    .catch((err) => {
+      backfillStatus.lastError = err?.message || String(err);
+      console.error("Nigrani attachment backfill failed:", err);
+    })
+    .finally(() => {
+      backfillStatus.inProgress = false;
+      backfillStatus.finishedAt = new Date().toISOString();
+    });
+
+  return {
+    started: true,
+    startedAt: backfillStatus.startedAt,
+    inProgress: true,
+  };
+};
+
 module.exports = {
   SOAP_URL,
   PROJECT_ID_FIELD,
@@ -1491,4 +1610,6 @@ module.exports = {
   startNigraniGeotagSync,
   getNigraniGeotagSyncStatus,
   getNigraniDashboardMeta,
+  startNigraniAttachmentBackfill,
+  getBackfillStatus,
 };

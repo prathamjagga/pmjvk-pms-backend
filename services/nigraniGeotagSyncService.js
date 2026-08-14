@@ -3,6 +3,8 @@
 const fs = require("fs");
 const path = require("path");
 const bcrypt = require("bcryptjs");
+const axios = require("axios");
+const FormData = require("form-data");
 const { parseStringPromise } = require("xml2js");
 const db = require("../models");
 const { invalidateDashboardCache } = require("../utils/cacheInvalidation");
@@ -345,20 +347,12 @@ const NIGRANI_SYNC_DOWNLOAD_TIMEOUT_MS = Number(
 const NIGRANI_SYNC_MAX_FILE_SIZE_BYTES = Number(
   process.env.NIGRANI_SYNC_MAX_FILE_SIZE_BYTES || 50 * 1024 * 1024
 );
-const UPLOADS_ROOT = path.join(__dirname, "..", "uploads");
+const FILE_SERVER_URL = process.env.FILE_SERVER_URL;
 
 const DEFAULT_EXTENSION_BY_TYPE = {
   [IMAGE_ATTACHMENT_TYPE]: ".jpg",
   [AUDIO_ATTACHMENT_TYPE]: ".mp3",
   [VIDEO_ATTACHMENT_TYPE]: ".mp4",
-};
-
-/** Maps an attachment type to the same subfolder names used by the mobile upload flow. */
-const folderForAttachmentType = (attachmentType) => {
-  if (attachmentType === IMAGE_ATTACHMENT_TYPE) return "Image";
-  if (attachmentType === AUDIO_ATTACHMENT_TYPE) return "Audio";
-  if (attachmentType === VIDEO_ATTACHMENT_TYPE) return "Video";
-  return "Others";
 };
 
 const guessExtension = (url, attachmentType) => {
@@ -372,14 +366,14 @@ const guessExtension = (url, attachmentType) => {
 };
 
 /**
- * Downloads a Nigrani-sourced file and stores it under
- * uploads/{projectUniqueId}/{Image|Audio|Video}/, matching the mobile upload
- * convention in middlewares/uploadFiles.js. Returns the local relative path
- * (as served by express.static in app.js) or null on any failure, in which
- * case the caller keeps the remote URL as a fallback.
+ * Downloads a Nigrani-sourced file from `url` and forwards it to the
+ * file-server microservice (FILE_SERVER_URL/uploadFiles), which stores it
+ * under uploads/{projectUniqueId}/{Image|Audio|Video}/ — the same convention
+ * used by the mobile upload flow. Returns the local relative path returned by
+ * the file server, or null on any failure (caller keeps the remote URL).
  */
 const downloadAndStoreAttachment = async ({ url, projectUniqueId, attachmentType }) => {
-  if (!url || !projectUniqueId) return null;
+  if (!url || !projectUniqueId || !FILE_SERVER_URL) return null;
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), NIGRANI_SYNC_DOWNLOAD_TIMEOUT_MS);
@@ -394,15 +388,24 @@ const downloadAndStoreAttachment = async ({ url, projectUniqueId, attachmentType
     const buffer = Buffer.from(await response.arrayBuffer());
     if (buffer.length > NIGRANI_SYNC_MAX_FILE_SIZE_BYTES) return null;
 
-    const folder = folderForAttachmentType(attachmentType);
-    const dir = path.join(UPLOADS_ROOT, projectUniqueId, folder);
-    fs.mkdirSync(dir, { recursive: true });
-
     const ext = guessExtension(url, attachmentType);
     const filename = `${Date.now()}-${Math.round(Math.random() * 1e9)}${ext}`;
-    fs.writeFileSync(path.join(dir, filename), buffer);
+    const contentType = response.headers.get("content-type") || undefined;
 
-    return `/uploads/${projectUniqueId}/${folder}/${filename}`;
+    const form = new FormData();
+    form.append("location", projectUniqueId);
+    form.append(attachmentType, buffer, { filename, contentType });
+
+    const uploadResponse = await axios.post(
+      `${FILE_SERVER_URL}/uploadFiles`,
+      form,
+      { headers: form.getHeaders(), maxBodyLength: Infinity, maxContentLength: Infinity }
+    );
+
+    const files = uploadResponse.data?.files;
+    if (!files || files.length === 0) return null;
+
+    return files[0].path; // e.g. /uploads/{projectUniqueId}/Image/filename.jpg
   } catch (_) {
     return null;
   } finally {
@@ -1207,33 +1210,29 @@ const syncRecords = async (records, { dryRun = false } = {}) => {
     return stats;
   }
 
-  // Downloading Nigrani-sourced attachments to local storage is temporarily
-  // disabled due to server storage constraints. Rows keep their remote
-  // sourceUrl as `path` instead of a locally downloaded copy.
-  // // Download each newly-discovered Nigrani photo/audio/video and store it under
-  // // uploads/{projectUniqueId}/{Image|Audio|Video}/, same as mobile app uploads.
-  // // Runs with bounded concurrency since these are real network calls to an
-  // // external server. On failure, the row keeps its remote URL as `path` (set
-  // // above) so the reference is never lost — only sourceUrl is authoritative
-  // // for dedup on the next sync run.
-  // const downloadableRows = attachmentRows.filter((row) => row._projectUniqueId);
-  // await runWithConcurrency(
-  //   downloadableRows,
-  //   NIGRANI_SYNC_DOWNLOAD_CONCURRENCY,
-  //   async (row) => {
-  //     const localPath = await downloadAndStoreAttachment({
-  //       url: row.sourceUrl,
-  //       projectUniqueId: row._projectUniqueId,
-  //       attachmentType: row.attachmentType,
-  //     });
-  //     if (localPath) {
-  //       row.path = localPath;
-  //       stats.attachmentsDownloaded += 1;
-  //     } else {
-  //       stats.attachmentsDownloadFailed += 1;
-  //     }
-  //   }
-  // );
+  // Download each newly-discovered Nigrani photo/audio/video via the file-server
+  // microservice and store under uploads/{projectUniqueId}/{Image|Audio|Video}/,
+  // same as mobile app uploads. On failure the row keeps its remote sourceUrl
+  // as `path` so the reference is never lost — sourceUrl remains authoritative
+  // for dedup on the next sync run.
+  const downloadableRows = attachmentRows.filter((row) => row._projectUniqueId);
+  await runWithConcurrency(
+    downloadableRows,
+    NIGRANI_SYNC_DOWNLOAD_CONCURRENCY,
+    async (row) => {
+      const localPath = await downloadAndStoreAttachment({
+        url: row.sourceUrl,
+        projectUniqueId: row._projectUniqueId,
+        attachmentType: row.attachmentType,
+      });
+      if (localPath) {
+        row.path = localPath;
+        stats.attachmentsDownloaded += 1;
+      } else {
+        stats.attachmentsDownloadFailed += 1;
+      }
+    }
+  );
 
   for (const row of attachmentRows) {
     delete row._projectUniqueId;

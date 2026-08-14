@@ -1,4 +1,3 @@
-const { QueryTypes } = require("sequelize");
 const db = require("../models");
 
 const BASE_URL =
@@ -11,65 +10,103 @@ function buildImageUrl(path, sourceUrl) {
   return `${BASE_URL}${path.startsWith("/") ? "" : "/"}${path}`;
 }
 
-// Returns up to 50 geotagged project images distributed across states.
-// Uses a two-step random shuffle so we get geographic variety:
-//   1. Shuffle all candidate rows randomly (ORDER BY RANDOM() in CTE)
-//   2. Keep at most 5 per state via ROW_NUMBER window
-//   3. Pick 50 from those and shuffle again for the response
-const getPublicGallery = async () => {
-  const rows = await db.sequelize.query(
-    `
-    WITH shuffled AS (
-      SELECT
-        a."Id",
-        a."path",
-        a."sourceUrl",
-        a."lat",
-        a."lng",
-        a."name",
-        a."entityType",
-        a."attachmentType",
-        a."createdAt",
-        pud."titleOrProjectName",
-        pud."stateId",
-        s."name"  AS "stateName",
-        d."name"  AS "districtName"
-      FROM attachments a
-      JOIN "projectUnitDetails" pud ON pud."Id" = a."entityId"
-      JOIN states s ON s."Id" = pud."stateId"
-      JOIN districts d ON d."Id" = pud."districtId"
-      WHERE a."entityType" IN ('PROJECT_UNIT_IMAGE', 'PROJECT_UNIT')
-        AND COALESCE(a."attachmentType", '') NOT IN ('audio', 'video')
-        AND (a."path" IS NOT NULL OR a."sourceUrl" IS NOT NULL)
-      ORDER BY RANDOM()
-    ),
-    ranked AS (
-      SELECT *,
-        ROW_NUMBER() OVER (PARTITION BY "stateId") AS rn
-      FROM shuffled
-    )
-    SELECT
-      "Id", "path", "sourceUrl", "lat", "lng", "name",
-      "entityType", "attachmentType", "createdAt",
-      "titleOrProjectName", "stateName", "districtName"
-    FROM ranked
-    WHERE rn <= 5
-    ORDER BY RANDOM()
-    LIMIT 50
-    `,
-    { type: QueryTypes.SELECT }
-  );
+// Fisher-Yates shuffle (in-place)
+function shuffle(arr) {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
 
-  return rows.map((row) => ({
-    id: row.Id,
-    imageUrl: buildImageUrl(row.path, row.sourceUrl),
-    title: row.titleOrProjectName || row.name || null,
-    stateName: row.stateName,
-    districtName: row.districtName,
-    capturedAt: row.createdAt,
-    lat: row.lat !== null ? parseFloat(row.lat) : null,
-    lng: row.lng !== null ? parseFloat(row.lng) : null,
-  }));
+const getPublicGallery = async () => {
+  const { Op } = db.Sequelize;
+
+  // Query 1 — all Nigrani units with state, district, and sector context
+  const units = await db.projectUnitDetails.findAll({
+    where: {
+      isNigrani: 1,
+      stateId: { [Op.ne]: null },
+      districtId: { [Op.ne]: null },
+    },
+    attributes: ["Id", "stateId", "districtId", "titleOrProjectName"],
+    include: [
+      {
+        model: db.states,
+        as: "state",
+        required: true,
+        attributes: ["name"],
+      },
+      {
+        model: db.districts,
+        as: "district",
+        required: true,
+        attributes: ["name"],
+      },
+      {
+        model: db.projects,
+        as: "project",
+        required: false,
+        attributes: ["sectorId"],
+        include: [
+          {
+            model: db.sectors,
+            as: "sector",
+            required: false,
+            attributes: ["name"],
+          },
+        ],
+      },
+    ],
+  });
+
+  if (!units.length) return [];
+
+  const unitIds = units.map((u) => u.Id);
+  const unitMap = new Map(units.map((u) => [u.Id, u]));
+
+  // Query 2 — qualifying Nigrani images for those units, newest first
+  const attachments = await db.attachments.findAll({
+    where: {
+      entityId: { [Op.in]: unitIds },
+      entityType: "PROJECT_UNIT_IMAGE",
+      attachmentType: "image",
+      sourceUrl: { [Op.ne]: null },
+      lat: { [Op.ne]: null },
+      lng: { [Op.ne]: null },
+    },
+    attributes: ["Id", "entityId", "path", "sourceUrl", "lat", "lng", "name", "createdAt"],
+    order: [["createdAt", "DESC"]],
+  });
+
+  // Group by state; attachments are already sorted newest-first so .slice(0,5) gives the latest
+  const byState = new Map();
+  for (const att of attachments) {
+    const unit = unitMap.get(att.entityId);
+    if (!unit) continue;
+
+    const { stateId } = unit;
+    if (!byState.has(stateId)) byState.set(stateId, []);
+    byState.get(stateId).push({
+      id: att.Id,
+      imageUrl: buildImageUrl(att.path, att.sourceUrl),
+      title: unit.titleOrProjectName || null,
+      stateName: unit.state?.name || null,
+      districtName: unit.district?.name || null,
+      sectorName: unit.project?.sector?.name || null,
+      capturedAt: att.createdAt,
+      lat: parseFloat(att.lat),
+      lng: parseFloat(att.lng),
+    });
+  }
+
+  // Pick 5 most recent per state → shuffle → return 50
+  const candidates = [];
+  for (const images of byState.values()) {
+    candidates.push(...images.slice(0, 5));
+  }
+
+  return shuffle(candidates).slice(0, 50);
 };
 
 module.exports = { getPublicGallery };

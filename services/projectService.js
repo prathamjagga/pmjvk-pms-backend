@@ -8974,12 +8974,18 @@ const getQprUnits = async (query, actorId) => {
     {
       model: db.districts,
       as: "district",
-      attributes: ["districtName"]
+      attributes: ["name", "districtName"]
     },
     {
       model: db.blocks,
       as: "block",
-      attributes: ["name"]
+      attributes: ["name"],
+      include: [{
+        model: db.districts,
+        as: "district",
+        attributes: ["name", "districtName"],
+        required: false
+      }]
     },
     {
       model: db.states,
@@ -9084,7 +9090,7 @@ const getQprUnits = async (query, actorId) => {
       projectName: u.project?.projectName || u.titleOrProjectName || "N/A",
       block: u.block?.name || u.blockTownName || "N/A",
       sector: u.project?.sector?.name || "N/A",
-      district: u.district?.districtName || "N/A",
+      district: u.district?.districtName || u.district?.name || u.block?.district?.districtName || u.block?.district?.name || "N/A",
       stateName: u.state?.name || "N/A",
       executingAgency: u.nameOfTheExecutingDepartment || "N/A",
       workCompletedPct: ucPct,
@@ -9149,6 +9155,7 @@ const getQprProjectStats = async (query = {}, actorId) => {
   let stateFilter = "";
   let searchFilter = "";
   let hideFlagsFilter = "";
+  let cgosFilter = "";
 
   if (actorId) {
     const actor = await db.users.findByPk(actorId, {
@@ -9158,6 +9165,8 @@ const getQprProjectStats = async (query = {}, actorId) => {
     if (actor?.role?.name && ROLE_BASED_LISTING_STATE_ROLES.includes(actor.role.name) && actor.stateId) {
       stateFilter = `AND pu."stateId" = :stateId`;
       replacements.stateId = actor.stateId;
+      // CGOS projects are central-only — state users should not see them
+      cgosFilter = `AND p."projectUniqueId" NOT ILIKE 'CGOS%'`;
     }
   }
 
@@ -9180,18 +9189,31 @@ const getQprProjectStats = async (query = {}, actorId) => {
     }
   }
 
-  // Base filter: exclude soft-deleted units only; droppedUnit handled via CASE inside SQL
+  // Base filter: exclude soft-deleted units, LEGACY_NULL projects, and CGOS for state roles.
+  // droppedUnit is NOT filtered here — handled via CASE + HAVING so fully-dropped projects
+  // are excluded while partially-dropped projects still appear.
   const baseFilter = `(pu."isDeleted" IS NULL OR pu."isDeleted" = 0)
+    AND p."projectUniqueId" NOT ILIKE 'LEGACY_NULL%'
+    ${cgosFilter}
     ${stateFilter}
     ${searchFilter}
     ${hideFlagsFilter}`;
 
-  // Total count of distinct projects (for pagination metadata)
+  // HAVING: only show projects that still have at least 1 non-dropped unit.
+  // When ministry approves a drop → droppedUnit=1 in PMS → project disappears here.
+  // When rejected → droppedUnit=0 restored → project reappears automatically.
+  const havingClause = `HAVING COUNT(CASE WHEN (pu."droppedUnit" IS NULL OR pu."droppedUnit" = 0) THEN 1 END) > 0`;
+
+  // Total count — subquery with HAVING to match the same visibility rules as the data query
   const countRows = await db.sequelize.query(
-    `SELECT COUNT(DISTINCT pu."projectId") AS total
-     FROM "projectUnitDetails" pu
-     INNER JOIN projects p ON pu."projectId" = p."Id"
-     WHERE ${baseFilter}`,
+    `SELECT COUNT(*) AS total FROM (
+       SELECT pu."projectId"
+       FROM "projectUnitDetails" pu
+       INNER JOIN projects p ON pu."projectId" = p."Id"
+       WHERE ${baseFilter}
+       GROUP BY pu."projectId"
+       ${havingClause}
+     ) sub`,
     { replacements, type: db.Sequelize.QueryTypes.SELECT }
   );
   const total = parseInt(countRows[0]?.total) || 0;
@@ -9208,7 +9230,10 @@ const getQprProjectStats = async (query = {}, actorId) => {
        pfd."totalProjectCost",
        pfd."totalCentralUcReceived",
        pfd."total_billed_amount",
-       STRING_AGG(DISTINCT d."districtName", ',')                                             AS districts,
+       STRING_AGG(DISTINCT COALESCE(
+         NULLIF(TRIM(d."districtName"), ''), d."name",
+         NULLIF(TRIM(bd."districtName"), ''), bd."name"
+       ), ',')                                                                                AS districts,
        COUNT(*)::int                                                                           AS "grandTotal",
        COUNT(CASE WHEN (pu."droppedUnit" IS NULL OR pu."droppedUnit" = 0) THEN 1 END)::int    AS total,
        COUNT(CASE WHEN (pu."droppedUnit" IS NOT NULL AND pu."droppedUnit" != 0) THEN 1 END)::int AS dropped,
@@ -9240,10 +9265,13 @@ const getQprProjectStats = async (query = {}, actorId) => {
      INNER JOIN projects p ON pu."projectId" = p."Id"
      LEFT JOIN "projectFinancialDetails" pfd ON p."Id" = pfd."projectId"
      LEFT JOIN districts d ON pu."districtId" = d."Id"
+     LEFT JOIN blocks b ON pu."blockId" = b."Id"
+     LEFT JOIN districts bd ON b."districtId" = bd."Id"
      WHERE ${baseFilter}
      GROUP BY pu."projectId", p."projectUniqueId", p."projectName",
               pfd."centralSupport", pfd."totalProjectCost",
               pfd."totalCentralUcReceived", pfd."total_billed_amount"
+     ${havingClause}
      ORDER BY p."projectUniqueId" ASC
      LIMIT :limit OFFSET :offset`,
     { replacements, type: db.Sequelize.QueryTypes.SELECT }

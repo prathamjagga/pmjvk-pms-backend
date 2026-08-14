@@ -138,6 +138,7 @@ const auditMiddleware = require("./middlewares/auditMiddleware");
 app.use(auditMiddleware);
 
 app.use("/api/internal", require("./routes/internal"));
+app.use("/api/v1/pms/public", routes.public);
 app.use("/api/v1/pms/project", routes.projects);
 app.use("/api/v1/pms/files", routes.files);
 app.use("/api/v1/pms/login", routes.login);

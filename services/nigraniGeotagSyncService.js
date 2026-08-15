@@ -1,11 +1,16 @@
 "use strict";
 
 const fs = require("fs");
+const http = require("http");
 const path = require("path");
 const bcrypt = require("bcryptjs");
 const axios = require("axios");
 const FormData = require("form-data");
 const { parseStringPromise } = require("xml2js");
+
+// Force IPv4 — Nigrani server (103.39.134.234) only supports IPv4; Node 18/20+
+// Happy Eyeballs tries IPv6 simultaneously which gets ECONNREFUSED → AggregateError.
+const nigraniHttpAgent = new http.Agent({ family: 4, keepAlive: false });
 const db = require("../models");
 const { invalidateDashboardCache } = require("../utils/cacheInvalidation");
 const {
@@ -375,23 +380,26 @@ const guessExtension = (url, attachmentType) => {
 const downloadAndStoreAttachment = async ({ url, projectUniqueId, attachmentType }) => {
   if (!url || !projectUniqueId || !FILE_SERVER_URL) return { path: null, error: "missing params or FILE_SERVER_URL" };
 
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), NIGRANI_SYNC_DOWNLOAD_TIMEOUT_MS);
-
   try {
-    const response = await fetch(url, { signal: controller.signal });
-    if (!response.ok) return { path: null, error: `fetch ${response.status} ${response.statusText} — ${url}` };
+    const downloadRes = await axios.get(url, {
+      httpAgent: nigraniHttpAgent,
+      responseType: "arraybuffer",
+      timeout: NIGRANI_SYNC_DOWNLOAD_TIMEOUT_MS,
+      maxContentLength: NIGRANI_SYNC_MAX_FILE_SIZE_BYTES,
+      maxBodyLength: NIGRANI_SYNC_MAX_FILE_SIZE_BYTES,
+      headers: {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+        "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+      },
+    });
 
-    const contentLength = Number(response.headers.get("content-length") || 0);
-    if (contentLength > NIGRANI_SYNC_MAX_FILE_SIZE_BYTES) return { path: null, error: `content-length ${contentLength} exceeds limit` };
-
-    const buffer = Buffer.from(await response.arrayBuffer());
+    const buffer = Buffer.from(downloadRes.data);
     if (buffer.length > NIGRANI_SYNC_MAX_FILE_SIZE_BYTES) return { path: null, error: `buffer ${buffer.length} exceeds limit` };
 
     const fieldName = attachmentType.toLowerCase(); // file server typeFolderMap expects lowercase
     const ext = guessExtension(url, attachmentType);
     const filename = `${Date.now()}-${Math.round(Math.random() * 1e9)}${ext}`;
-    const contentType = response.headers.get("content-type") || undefined;
+    const contentType = downloadRes.headers["content-type"] || undefined;
 
     const form = new FormData();
     form.append("location", projectUniqueId);
@@ -406,12 +414,10 @@ const downloadAndStoreAttachment = async ({ url, projectUniqueId, attachmentType
     const files = uploadResponse.data?.files;
     if (!files || files.length === 0) return { path: null, error: "file server returned no files" };
 
-    return { path: files[0].path, error: null }; // e.g. /uploads/{projectUniqueId}/Image/filename.jpg
+    return { path: files[0].path, error: null };
   } catch (err) {
-    const msg = err?.name === "AbortError" ? `timeout after ${NIGRANI_SYNC_DOWNLOAD_TIMEOUT_MS}ms — ${url}` : (err?.message || String(err));
+    const msg = `${err?.code || err?.name || "Error"}: ${err?.message || String(err)} — ${url}`;
     return { path: null, error: msg };
-  } finally {
-    clearTimeout(timeout);
   }
 };
 
@@ -1534,6 +1540,8 @@ const runBackfill = async () => {
     }
 
     const remoteUrl = row.sourceUrl || row.path;
+    // small delay so we don't hammer the Nigrani server
+    await new Promise((r) => setTimeout(r, 300));
     const { path: localPath, error: dlErr } = await downloadAndStoreAttachment({
       url: remoteUrl,
       projectUniqueId,

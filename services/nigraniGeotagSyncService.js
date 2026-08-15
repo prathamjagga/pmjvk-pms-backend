@@ -1540,8 +1540,6 @@ const runBackfill = async () => {
     }
 
     const remoteUrl = row.sourceUrl || row.path;
-    // small delay so we don't hammer the Nigrani server
-    await new Promise((r) => setTimeout(r, 300));
     const { path: localPath, error: dlErr } = await downloadAndStoreAttachment({
       url: remoteUrl,
       projectUniqueId,

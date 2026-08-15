@@ -373,28 +373,29 @@ const guessExtension = (url, attachmentType) => {
  * the file server, or null on any failure (caller keeps the remote URL).
  */
 const downloadAndStoreAttachment = async ({ url, projectUniqueId, attachmentType }) => {
-  if (!url || !projectUniqueId || !FILE_SERVER_URL) return null;
+  if (!url || !projectUniqueId || !FILE_SERVER_URL) return { path: null, error: "missing params or FILE_SERVER_URL" };
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), NIGRANI_SYNC_DOWNLOAD_TIMEOUT_MS);
 
   try {
     const response = await fetch(url, { signal: controller.signal });
-    if (!response.ok) return null;
+    if (!response.ok) return { path: null, error: `fetch ${response.status} ${response.statusText} — ${url}` };
 
     const contentLength = Number(response.headers.get("content-length") || 0);
-    if (contentLength > NIGRANI_SYNC_MAX_FILE_SIZE_BYTES) return null;
+    if (contentLength > NIGRANI_SYNC_MAX_FILE_SIZE_BYTES) return { path: null, error: `content-length ${contentLength} exceeds limit` };
 
     const buffer = Buffer.from(await response.arrayBuffer());
-    if (buffer.length > NIGRANI_SYNC_MAX_FILE_SIZE_BYTES) return null;
+    if (buffer.length > NIGRANI_SYNC_MAX_FILE_SIZE_BYTES) return { path: null, error: `buffer ${buffer.length} exceeds limit` };
 
+    const fieldName = attachmentType.toLowerCase(); // file server typeFolderMap expects lowercase
     const ext = guessExtension(url, attachmentType);
     const filename = `${Date.now()}-${Math.round(Math.random() * 1e9)}${ext}`;
     const contentType = response.headers.get("content-type") || undefined;
 
     const form = new FormData();
     form.append("location", projectUniqueId);
-    form.append(attachmentType, buffer, { filename, contentType });
+    form.append(fieldName, buffer, { filename, contentType });
 
     const uploadResponse = await axios.post(
       `${FILE_SERVER_URL}/uploadFiles`,
@@ -403,11 +404,12 @@ const downloadAndStoreAttachment = async ({ url, projectUniqueId, attachmentType
     );
 
     const files = uploadResponse.data?.files;
-    if (!files || files.length === 0) return null;
+    if (!files || files.length === 0) return { path: null, error: "file server returned no files" };
 
-    return files[0].path; // e.g. /uploads/{projectUniqueId}/Image/filename.jpg
-  } catch (_) {
-    return null;
+    return { path: files[0].path, error: null }; // e.g. /uploads/{projectUniqueId}/Image/filename.jpg
+  } catch (err) {
+    const msg = err?.name === "AbortError" ? `timeout after ${NIGRANI_SYNC_DOWNLOAD_TIMEOUT_MS}ms — ${url}` : (err?.message || String(err));
+    return { path: null, error: msg };
   } finally {
     clearTimeout(timeout);
   }
@@ -1220,7 +1222,7 @@ const syncRecords = async (records, { dryRun = false } = {}) => {
     downloadableRows,
     NIGRANI_SYNC_DOWNLOAD_CONCURRENCY,
     async (row) => {
-      const localPath = await downloadAndStoreAttachment({
+      const { path: localPath, error: dlErr } = await downloadAndStoreAttachment({
         url: row.sourceUrl,
         projectUniqueId: row._projectUniqueId,
         attachmentType: row.attachmentType,
@@ -1229,6 +1231,7 @@ const syncRecords = async (records, { dryRun = false } = {}) => {
         row.path = localPath;
         stats.attachmentsDownloaded += 1;
       } else {
+        if (dlErr) console.error("[NigraniSync] download failed:", dlErr);
         stats.attachmentsDownloadFailed += 1;
       }
     }
@@ -1481,6 +1484,7 @@ let backfillStatus = {
   failed: 0,
   skipped: 0,
   lastError: null,
+  sampleErrors: [], // first 10 distinct failure reasons
 };
 
 const getBackfillStatus = () => ({ ...backfillStatus });
@@ -1530,7 +1534,7 @@ const runBackfill = async () => {
     }
 
     const remoteUrl = row.sourceUrl || row.path;
-    const localPath = await downloadAndStoreAttachment({
+    const { path: localPath, error: dlErr } = await downloadAndStoreAttachment({
       url: remoteUrl,
       projectUniqueId,
       attachmentType: row.attachmentType,
@@ -1544,6 +1548,13 @@ const runBackfill = async () => {
       backfillStatus.downloaded += 1;
     } else {
       backfillStatus.failed += 1;
+      if (dlErr && backfillStatus.sampleErrors.length < 10) {
+        // normalize error to a pattern (strip unique parts like IDs/timestamps from URL)
+        const normalized = dlErr.replace(/\/\d+\.jpg/g, "/<id>.jpg").replace(/\d{5,}/g, "<n>");
+        if (!backfillStatus.sampleErrors.includes(normalized)) {
+          backfillStatus.sampleErrors.push(normalized);
+        }
+      }
     }
   });
 };
@@ -1564,6 +1575,7 @@ const startNigraniAttachmentBackfill = () => {
     failed: 0,
     skipped: 0,
     lastError: null,
+    sampleErrors: [],
   };
 
   runBackfill()

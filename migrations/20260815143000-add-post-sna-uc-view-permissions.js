@@ -1,13 +1,12 @@
 "use strict";
 
-const randomId = (prefix = "") => {
-  const chars = "abcdefghijklmnopqrstuvwxyz0123456789";
-  let result = prefix;
-  for (let i = 0; i < 15 - prefix.length; i++) {
-    result += chars.charAt(Math.floor(Math.random() * chars.length));
-  }
-  return result;
-};
+const { Op } = require("sequelize");
+const {
+  sequelize,
+  appModules,
+  appPermissions,
+  rolePermissions,
+} = require("../models");
 
 const MODULE_SLUG = "post_sna_uc";
 
@@ -18,96 +17,59 @@ const PERMISSIONS = [
 ];
 
 module.exports = {
-  async up(queryInterface) {
-    const transaction = await queryInterface.sequelize.transaction();
-    try {
-      const [modules] = await queryInterface.sequelize.query(
-        `SELECT "Id" FROM "appModules" WHERE slug = :slug LIMIT 1`,
-        { replacements: { slug: MODULE_SLUG }, transaction }
-      );
+  async up() {
+    await sequelize.transaction(async (transaction) => {
+      const module = await appModules.findOne({
+        where: { slug: MODULE_SLUG },
+        transaction,
+      });
 
-      if (modules.length === 0) {
+      if (!module) {
         throw new Error(
           `Module "${MODULE_SLUG}" not found. Run Post SNA UC permissions seed first.`
         );
       }
 
-      const moduleId = modules[0].Id;
-
-      for (const perm of PERMISSIONS) {
-        const [existing] = await queryInterface.sequelize.query(
-          `SELECT "Id" FROM "appPermissions"
-           WHERE "moduleId" = :moduleId AND slug = :slug
-           LIMIT 1`,
-          {
-            replacements: { moduleId, slug: perm.slug },
-            transaction,
-          }
-        );
-        if (existing.length > 0) continue;
-
-        await queryInterface.sequelize.query(
-          `INSERT INTO "appPermissions" ("Id", "moduleId", name, slug, "isActive", "createdAt", "updatedAt")
-           VALUES (:id, :moduleId, :name, :slug, true, NOW(), NOW())`,
-          {
-            replacements: {
-              id: randomId("p_"),
-              moduleId,
+      await Promise.all(
+        PERMISSIONS.map((perm) =>
+          appPermissions.findOrCreate({
+            where: { moduleId: module.Id, slug: perm.slug },
+            defaults: {
               name: perm.name,
-              slug: perm.slug,
+              isActive: true,
             },
             transaction,
-          }
-        );
-      }
-
-      await transaction.commit();
-      console.log(
-        "Added Post SNA UC permissions: view_pre_sparsh, view_pre_sparsh_approval, view_uc_report"
+          })
+        )
       );
-    } catch (error) {
-      await transaction.rollback();
-      throw error;
-    }
+    });
   },
 
-  async down(queryInterface) {
-    const transaction = await queryInterface.sequelize.transaction();
-    try {
-      const [modules] = await queryInterface.sequelize.query(
-        `SELECT "Id" FROM "appModules" WHERE slug = :slug LIMIT 1`,
-        { replacements: { slug: MODULE_SLUG }, transaction }
-      );
-      if (modules.length === 0) {
-        await transaction.commit();
-        return;
-      }
+  async down() {
+    await sequelize.transaction(async (transaction) => {
+      const module = await appModules.findOne({
+        where: { slug: MODULE_SLUG },
+        transaction,
+      });
+      if (!module) return;
 
-      const moduleId = modules[0].Id;
       const slugs = PERMISSIONS.map((p) => p.slug);
+      const permissions = await appPermissions.findAll({
+        where: { moduleId: module.Id, slug: { [Op.in]: slugs } },
+        attributes: ["Id"],
+        transaction,
+      });
+      const permissionIds = permissions.map((p) => p.Id);
+      if (!permissionIds.length) return;
 
-      const [perms] = await queryInterface.sequelize.query(
-        `SELECT "Id" FROM "appPermissions"
-         WHERE "moduleId" = :moduleId AND slug IN (:slugs)`,
-        { replacements: { moduleId, slugs }, transaction }
-      );
-      const permIds = perms.map((p) => p.Id);
-
-      if (permIds.length > 0) {
-        await queryInterface.sequelize.query(
-          `DELETE FROM "rolePermissions" WHERE "permissionId" IN (:permIds)`,
-          { replacements: { permIds }, transaction }
-        );
-        await queryInterface.sequelize.query(
-          `DELETE FROM "appPermissions" WHERE "Id" IN (:permIds)`,
-          { replacements: { permIds }, transaction }
-        );
-      }
-
-      await transaction.commit();
-    } catch (error) {
-      await transaction.rollback();
-      throw error;
-    }
+      await rolePermissions.destroy({
+        where: { permissionId: { [Op.in]: permissionIds } },
+        transaction,
+      });
+      await appPermissions.destroy({
+        where: { Id: { [Op.in]: permissionIds } },
+        transaction,
+      });
+    });
   },
 };

@@ -72,8 +72,8 @@ const getDashboardData = async (req, userId) => {
         as:"unitDetails",
         required: true,
         where: {
-          lat: { [Op.ne]: null },
-          lng: { [Op.ne]: null },
+          // lat: { [Op.ne]: null },
+          // lng: { [Op.ne]: null },
           isGeotagged:1
         },
       },
@@ -88,7 +88,7 @@ const getDashboardData = async (req, userId) => {
         as:"unitDetails",
         required: true,
         where: {
-          [Op.or]: [{ lat: null }, { lng: null }],
+          // [Op.or]: [{ lat: null }, { lng: null }],
           isGeotagged:0
         },
       },
@@ -291,8 +291,8 @@ const getStateDashboardData = async (req, userId) => {
         as: "unitDetails",
         required: true,
         where: {
-          lat: { [Op.ne]: null },
-          lng: { [Op.ne]: null },
+          // lat: { [Op.ne]: null },
+          // lng: { [Op.ne]: null },
           isGeotagged:1
         },
       },
@@ -307,7 +307,7 @@ const getStateDashboardData = async (req, userId) => {
         as: "unitDetails",
         required: true,
         where: {
-          [Op.or]: [{ lat: null }, { lng: null }],
+          // [Op.or]: [{ lat: null }, { lng: null }],
           isGeotagged:0
         },
       },

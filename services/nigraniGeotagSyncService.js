@@ -1496,20 +1496,46 @@ let backfillStatus = {
 
 const getBackfillStatus = () => ({ ...backfillStatus });
 
+const FILE_SERVER_UPLOADS_ROOT = process.env.FILE_SERVER_UPLOADS_ROOT || "";
+
+const fileExistsOnServer = (dbPath) => {
+  if (!FILE_SERVER_UPLOADS_ROOT || !dbPath) return false;
+  // dbPath looks like /uploads/PROJID/Image/file.jpg
+  // Strip leading /uploads/ and join with UPLOADS_ROOT
+  const relative = dbPath.replace(/^[/\\]uploads[/\\]?/, "");
+  const fullPath = path.join(FILE_SERVER_UPLOADS_ROOT, relative);
+  return fs.existsSync(fullPath);
+};
+
 const runBackfill = async () => {
   const { Op } = db.Sequelize;
 
-  // Step 1: load already-downloaded sourceUrls into a Set for O(1) skip check
+  // Step 1: load already-downloaded records, verify physical file exists on disk
   const downloadedRows = await db.attachments.findAll({
     where: {
       sourceUrl: { [Op.ne]: null },
       path: { [Op.notLike]: "http://%" , [Op.notLike]: "https://%" },
     },
-    attributes: ["sourceUrl"],
+    attributes: ["sourceUrl", "path"],
     raw: true,
   });
-  const downloadedUrls = new Set(downloadedRows.map((r) => r.sourceUrl).filter(Boolean));
-  console.log(`[Backfill] Already downloaded: ${downloadedUrls.size}`);
+
+  const downloadedUrls = new Set();
+  let physicallyMissing = 0;
+  for (const row of downloadedRows) {
+    if (!row.sourceUrl) continue;
+    if (FILE_SERVER_UPLOADS_ROOT) {
+      // Only skip if file physically exists in uploads folder
+      if (fileExistsOnServer(row.path)) {
+        downloadedUrls.add(row.sourceUrl);
+      } else {
+        physicallyMissing += 1; // DB says downloaded but file not on disk — re-download
+      }
+    } else {
+      downloadedUrls.add(row.sourceUrl); // no uploads root set, trust DB
+    }
+  }
+  console.log(`[Backfill] Already downloaded (verified on disk): ${downloadedUrls.size}, missing on disk: ${physicallyMissing}`);
 
   // Step 2: fetch SOAP pages one by one and download missing attachments immediately
   const seenUrls = new Set(); // dedup across pages

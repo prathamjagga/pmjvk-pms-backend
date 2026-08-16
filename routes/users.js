@@ -20,8 +20,12 @@ routes.post(
   userController.createUser
 );
 
-// Must be BEFORE /:id so Express doesn't treat "changePassword" as an id param
+// Must be BEFORE /:id so Express doesn't treat these as id params
 routes.put("/changePassword", authMiddleware, userController.changePassword);
+
+// First-time profile completion for migrated legacy users (no permission check — any
+// authenticated legacy user whose firstName is still null may call this once)
+routes.put("/completeProfile", authMiddleware, userController.completeProfile);
 
 routes.put(
   "/:id",

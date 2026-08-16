@@ -260,7 +260,7 @@ const makeForbiddenError = (message) => {
 };
 
 const USER_MANAGEMENT_MODULE_SLUG = "user-management";
-const ADMIN_ROLE_NAME = "Admin";
+const ADMIN_ROLE_NAMES = ["Admin", "Ministry Admin"];
 
 const SCOPE_ALL = "all";
 const SCOPE_SAME_STATE = "same_state";
@@ -302,7 +302,7 @@ const getActorRoleName = async (roleId) => {
  * (including roles added later) for create/edit/view/activate.
  */
 const isAdminActor = async (actorRoleId) =>
-  (await getActorRoleName(actorRoleId)) === ADMIN_ROLE_NAME;
+  ADMIN_ROLE_NAMES.includes(await getActorRoleName(actorRoleId));
 
 const assertUserManagementPermissionMapping = async (
   actorId,
@@ -965,11 +965,16 @@ class UserService {
 
     if (search) {
       const like = `%${search.trim()}%`;
+      const esc = db.sequelize.escape(like);
       andConditions.push({
         [Op.or]: [
           db.sequelize.literal(
-            `TRIM(CONCAT(COALESCE("users"."firstName", ''), ' ', COALESCE("users"."lastName", ''))) ILIKE ${db.sequelize.escape(like)}`
+            `TRIM(CONCAT(COALESCE("users"."firstName", ''), ' ', COALESCE("users"."lastName", ''))) ILIKE ${esc}`
           ),
+          db.sequelize.literal(`COALESCE("users"."email", '')        ILIKE ${esc}`),
+          db.sequelize.literal(`COALESCE("users"."username", '')      ILIKE ${esc}`),
+          db.sequelize.literal(`COALESCE("users"."phoneNumber", '')   ILIKE ${esc}`),
+          db.sequelize.literal(`COALESCE("users"."nodelOfficerName", '') ILIKE ${esc}`),
         ],
       });
     }

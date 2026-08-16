@@ -224,9 +224,10 @@ const verifyOtp = async (req, res) => {
     await seedActivityKey(token);
 
     const userData = await sanitizeUserForResponse(user);
+    const requiresProfileCompletion = !!(user.legacyId && !user.firstName);
 
     auditLog("OTP_LOGIN_SUCCESS", { userId: user.Id, ip: req.ip });
-    return resFound(res, { message: "Login successful", token, user: userData });
+    return resFound(res, { message: "Login successful", token, user: userData, requiresProfileCompletion });
   } catch (error) {
     console.error(error);
     return resServerError(res, error);
@@ -392,9 +393,10 @@ const webLogin = async (req, res) => {
     await seedActivityKey(token);
 
     const userData = await sanitizeUserForResponse(user);
+    const requiresProfileCompletion = !!(user.legacyId && !user.firstName);
 
     auditLog("LOGIN_SUCCESS", { userId: user.Id, ip: req.ip });
-    return resFound(res, { message: "Login successful", token, user: userData });
+    return resFound(res, { message: "Login successful", token, user: userData, requiresProfileCompletion });
   } catch (error) {
     console.error(error);
     return resServerError(res, error);
@@ -511,8 +513,9 @@ const magicLogin = async (req, res) => {
     await seedActivityKey(authToken);
 
     const userData = await sanitizeUserForResponse(user);
+    const requiresProfileCompletion = !!(user.legacyId && !user.firstName);
 
-    return resFound(res, { message: "Login successful", token: authToken, user: userData });
+    return resFound(res, { message: "Login successful", token: authToken, user: userData, requiresProfileCompletion });
   } catch (error) {
     console.error(error);
     return resServerError(res, error);

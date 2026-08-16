@@ -10,7 +10,7 @@ const getDashboard = async (req, res) => {
   try {
     const userId = req?.user?.userId;
     if (!userId) return resReqError(res, "User not authenticated");
-    const data = await mobileService.getDashboardData(req,userId);
+    const data = await mobileService.getDashboardData(req,userId,res);
     return resFound(res, data);
 
   } catch (error) {
@@ -24,7 +24,7 @@ const getStateDashboard = async (req, res) => {
     const userId = req?.user?.userId;
     if (!userId) return resReqError(res, "User not authenticated");
 
-    const data = await mobileService.getStateDashboardData(req,userId);
+    const data = await mobileService.getStateDashboardData(req,userId,res);
     return resFound(res, data);
 
   } catch (error) {

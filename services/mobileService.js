@@ -17,7 +17,7 @@ const os = require("os");
 const FILE_SERVER_URL = process.env.FILE_SERVER_URL;
 const { invalidateProjectCaches } = require("../utils/cacheInvalidation");
 
-const getDashboardData = async (req, userId) => {
+const getDashboardData = async (req, userId,res) => {
   const baseUrl = `${req.protocol}://${req.get("host")}`;
 
   const totalAssigned = await db.userProjects.count({
@@ -161,6 +161,7 @@ if(userData?.role?.name == 'State Officer'){
 });
 }
 if(userData?.role?.name == 'District Officer'){
+  if(!userData?.district?.Id) return resNotFound(res,"Distrct is Missing")
  totalAssignedFieldOfficers = await db.users.count({
   where: {
     districtId: userData?.district?.Id
@@ -258,7 +259,7 @@ if (userData?.role?.name === 'State Officer') {
   };
 };
 
-const getStateDashboardData = async (req, userId) => {
+const getStateDashboardData = async (req, userId,res) => {
   const baseUrl = `${req.protocol}://${req.get("host")}`;
 
   const totalAssigned = await db.userProjects.count({
@@ -352,6 +353,7 @@ const getStateDashboardData = async (req, userId) => {
     });
   }
 if(userData?.role?.name == 'District Officer'){
+  if(!userData?.district?.Id) return resNotFound(res,"Distrct is Missing")
  totalAssignedFieldOfficers = await db.users.count({
   where: {
     districtId: userData?.district?.Id

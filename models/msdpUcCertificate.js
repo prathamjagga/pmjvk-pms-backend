@@ -42,6 +42,7 @@ module.exports = (sequelize, DataTypes) => {
       is_deleted: DataTypes.SMALLINT,
       status: DataTypes.SMALLINT,
       reconcile_status: DataTypes.SMALLINT,
+      legacyId: DataTypes.INTEGER,
     },
     {
       sequelize,

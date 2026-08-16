@@ -43,6 +43,7 @@ module.exports = (sequelize, DataTypes) => {
       is_deleted: { type: DataTypes.SMALLINT, defaultValue: 0 },
       status: { type: DataTypes.SMALLINT, defaultValue: -1 },
       remarks: DataTypes.TEXT,
+      legacyId: DataTypes.INTEGER,
     },
     {
       sequelize,

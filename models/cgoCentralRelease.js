@@ -43,6 +43,7 @@ module.exports = (sequelize, DataTypes) => {
       sanction_document: DataTypes.TEXT,
       createdBy: DataTypes.STRING(15),
       updatedBy: DataTypes.STRING(15),
+      legacyId: DataTypes.INTEGER,
     },
     {
       sequelize,

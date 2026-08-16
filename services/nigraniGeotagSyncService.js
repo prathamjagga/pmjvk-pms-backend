@@ -1485,12 +1485,13 @@ let backfillStatus = {
   inProgress: false,
   startedAt: null,
   finishedAt: null,
+  currentPage: 0,
   total: 0,
   downloaded: 0,
   failed: 0,
   skipped: 0,
   lastError: null,
-  sampleErrors: [], // first 10 distinct failure reasons
+  sampleErrors: [],
 };
 
 const getBackfillStatus = () => ({ ...backfillStatus });
@@ -1498,71 +1499,99 @@ const getBackfillStatus = () => ({ ...backfillStatus });
 const runBackfill = async () => {
   const { Op } = db.Sequelize;
 
-  const rows = await db.attachments.findAll({
+  // Step 1: load already-downloaded sourceUrls into a Set for O(1) skip check
+  const downloadedRows = await db.attachments.findAll({
     where: {
-      entityType: { [Op.in]: [IMAGE_ENTITY_TYPE, VIDEO_ENTITY_TYPE, AUDIO_ENTITY_TYPE] },
-      [Op.or]: [
-        { path: { [Op.like]: "http://%" } },
-        { path: { [Op.like]: "https://%" } },
-      ],
+      sourceUrl: { [Op.ne]: null },
+      path: { [Op.notLike]: "http://%" , [Op.notLike]: "https://%" },
     },
-    attributes: ["Id", "entityId", "attachmentType", "path", "sourceUrl"],
+    attributes: ["sourceUrl"],
     raw: true,
   });
+  const downloadedUrls = new Set(downloadedRows.map((r) => r.sourceUrl).filter(Boolean));
+  console.log(`[Backfill] Already downloaded: ${downloadedUrls.size}`);
 
-  backfillStatus.total = rows.length;
+  // Step 2: fetch SOAP pages one by one and download missing attachments immediately
+  const seenUrls = new Set(); // dedup across pages
 
-  if (rows.length === 0) return;
-
-  const unitIds = [...new Set(rows.map((r) => r.entityId))];
-  const units = await db.projectUnitDetails.findAll({
-    where: { Id: { [Op.in]: unitIds } },
-    attributes: ["Id", "projectId"],
-    raw: true,
-  });
-  const projectIds = [...new Set(units.map((u) => u.projectId))];
-  const projects = await db.projects.findAll({
-    where: { Id: { [Op.in]: projectIds } },
-    attributes: ["Id", "projectUniqueId"],
-    raw: true,
-  });
-
-  const uniqueIdByProjectId = new Map(projects.map((p) => [p.Id, p.projectUniqueId]));
-  const uniqueIdByUnitId = new Map(
-    units.map((u) => [u.Id, uniqueIdByProjectId.get(u.projectId)])
-  );
-
-  await runWithConcurrency(rows, BACKFILL_CONCURRENCY, async (row) => {
-    const projectUniqueId = uniqueIdByUnitId.get(row.entityId);
-    if (!projectUniqueId) {
+  const downloadItem = async (item) => {
+    if (seenUrls.has(item.url) || downloadedUrls.has(item.url)) {
       backfillStatus.skipped += 1;
       return;
     }
+    seenUrls.add(item.url);
+    backfillStatus.total += 1;
 
-    const remoteUrl = row.sourceUrl || row.path;
     const { path: localPath, error: dlErr } = await downloadAndStoreAttachment({
-      url: remoteUrl,
-      projectUniqueId,
-      attachmentType: row.attachmentType,
+      url: item.url,
+      projectUniqueId: item.projectUniqueId,
+      attachmentType: item.attachmentType,
     });
 
     if (localPath) {
       await db.attachments.update(
-        { path: localPath, sourceUrl: remoteUrl },
-        { where: { Id: row.Id } }
+        { path: localPath, sourceUrl: item.url },
+        {
+          where: {
+            [Op.or]: [
+              { sourceUrl: item.url },
+              { path: item.url },
+            ],
+          },
+        }
       );
+      downloadedUrls.add(item.url);
       backfillStatus.downloaded += 1;
     } else {
       backfillStatus.failed += 1;
       if (dlErr && backfillStatus.sampleErrors.length < 10) {
-        // normalize error to a pattern (strip unique parts like IDs/timestamps from URL)
         const normalized = dlErr.replace(/\/\d+\.jpg/g, "/<id>.jpg").replace(/\d{5,}/g, "<n>");
         if (!backfillStatus.sampleErrors.includes(normalized)) {
           backfillStatus.sampleErrors.push(normalized);
         }
       }
     }
-  });
+  };
+
+  for (let page = 1; page <= MAX_PAGES; page++) {
+    if (!backfillStatus.inProgress) break; // allow external stop via server restart
+
+    let records;
+    try {
+      const rawText = await fetchSoapPage(page);
+      records = await parsePageRecords(rawText);
+    } catch (err) {
+      console.error(`[Backfill] SOAP page ${page} fetch failed:`, err.message);
+      break;
+    }
+
+    if (!records || records.length === 0) {
+      console.log(`[Backfill] No more records at page ${page}, done.`);
+      break;
+    }
+
+    console.log(`[Backfill] Page ${page}: ${records.length} records`);
+    backfillStatus.currentPage = page;
+
+    // Extract all attachment items from this page
+    const pageItems = [];
+    for (const record of records) {
+      const projectUniqueId = record[PROJECT_ID_FIELD];
+      if (!projectUniqueId) continue;
+      const attachments = extractApiAttachments(record);
+      for (const att of attachments) {
+        if (!att.path || !att.attachmentType) continue;
+        pageItems.push({
+          url: att.path,
+          attachmentType: att.attachmentType,
+          projectUniqueId,
+        });
+      }
+    }
+
+    // Download this page's attachments concurrently before moving to next page
+    await runWithConcurrency(pageItems, BACKFILL_CONCURRENCY, downloadItem);
+  }
 };
 
 const startNigraniAttachmentBackfill = () => {
@@ -1576,6 +1605,7 @@ const startNigraniAttachmentBackfill = () => {
     inProgress: true,
     startedAt: new Date().toISOString(),
     finishedAt: null,
+    currentPage: 0,
     total: 0,
     downloaded: 0,
     failed: 0,

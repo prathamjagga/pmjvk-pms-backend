@@ -1715,6 +1715,111 @@ return {
 };
 };
 
+const saveUnitQuestionnaire = async (unitId, body) => {
+  const unit = await db.projectUnitDetails.findByPk(unitId, {
+    attributes: ["Id"],
+  });
+  if (!unit) {
+    throw new Error("Unit not found");
+  }
+
+  const payload = body === undefined ? {} : body;
+  await db.projectUnitDetails.update(
+    { submittedQuestionnaire: payload },
+    { where: { Id: unitId } }
+  );
+  return payload;
+};
+
+const getUnitQuestionnaire = async (unitId) => {
+  const unitDetails = await db.projectUnitDetails.findOne({
+    where: { Id: unitId },
+    include: [
+      {
+        model: db.states,
+        as: "state",
+        attributes: ["name"],
+        required: false,
+      },
+      {
+        model: db.districts,
+        as: "district",
+        attributes: ["name"],
+        required: false,
+      },
+      {
+        model: db.blocks,
+        as: "block",
+        attributes: ["name"],
+        required: false,
+      },
+      {
+        model: db.projects,
+        as: "project",
+        attributes: ["projectUniqueId", "projectName"],
+        required: false,
+        include: [
+          {
+            model: db.sectors,
+            as: "sector",
+            attributes: ["name"],
+            required: false,
+          },
+          {
+            model: db.projectTypes,
+            as: "projectType",
+            attributes: ["name"],
+            required: false,
+          },
+        ],
+      },
+    ],
+  });
+
+  if (!unitDetails) {
+    throw new Error("Unit not found");
+  }
+
+  const stored =
+    unitDetails.submittedQuestionnaire &&
+    typeof unitDetails.submittedQuestionnaire === "object" &&
+    !Array.isArray(unitDetails.submittedQuestionnaire)
+      ? unitDetails.submittedQuestionnaire
+      : {};
+
+  const [
+    state,
+    district,
+    blockTown,
+    sector,
+    projectType,
+  ] = await Promise.all([
+    userService.decryptFieldIfEncrypted(unitDetails?.state?.name || null),
+    userService.decryptFieldIfEncrypted(unitDetails?.district?.name || null),
+    userService.decryptFieldIfEncrypted(unitDetails?.block?.name || null),
+    userService.decryptFieldIfEncrypted(unitDetails?.project?.sector?.name || null),
+    userService.decryptFieldIfEncrypted(unitDetails?.project?.projectType?.name || null),
+  ]);
+
+  return {
+    ...stored,
+    state: state || null,
+    district: district || null,
+    "block/town": blockTown || null,
+    projectUniqueId: unitDetails?.project?.projectUniqueId || null,
+    unitCode: unitDetails?.unitCode || null,
+    projectName: unitDetails?.project?.projectName || null,
+    sector: sector || null,
+    projectType: projectType || null,
+    dateOfCompletion: null,
+    responsibleDepartment: null,
+    coordinates: {
+      lat: unitDetails?.lat ?? null,
+      lng: unitDetails?.lng ?? null,
+    },
+  };
+};
+
 module.exports = {
     getDashboardData,
     getProjectsByStatus,
@@ -1726,5 +1831,7 @@ module.exports = {
     getStateDashboardData,
     getStateProjectsByStatus,
     updateFunctionality,
-    exportAssignedProjects
+    exportAssignedProjects,
+    saveUnitQuestionnaire,
+    getUnitQuestionnaire,
 };

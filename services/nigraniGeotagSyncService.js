@@ -862,9 +862,18 @@ const buildLookupMaps = async () => {
 };
 
 const buildExistingAttachmentsMap = async () => {
+  const { Op } = db.Sequelize;
+  // Only load Nigrani-sourced attachments (path = Nigrani URL or sourceUrl set).
+  // Mobile-app uploads (path = hash.pdf, /uploads/... with sourceUrl null) are
+  // irrelevant to the sync and loading all 600K+ rows causes OOM on low-RAM machines.
   const rows = await db.attachments.findAll({
     where: {
-      entityType: { [db.Sequelize.Op.in]: ATTACHMENT_ENTITY_TYPES },
+      entityType: { [Op.in]: ATTACHMENT_ENTITY_TYPES },
+      [Op.or]: [
+        { sourceUrl: { [Op.ne]: null } },
+        { path: { [Op.like]: "http://%" } },
+        { path: { [Op.like]: "https://%" } },
+      ],
     },
     attributes: [
       "Id",

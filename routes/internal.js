@@ -108,6 +108,7 @@ async function enrichProjectsWithDynamicUc(projects, transaction) {
 // Fetches batch of projects with district, state, block, unit, and financial details.
 // Also attaches per-project UC share summary (lakhs), including cert vs billed splits:
 // totalUcAgainstCenter/State, totalBillAmountAgainstCenter/State.
+// unitCost is MAX(projectUnitDetails.unitCost) for that project.
 router.post("/projects/batch", verifyServiceKey, async (req, res) => {
   try {
     const { projectIds } = req.body;
@@ -177,9 +178,28 @@ router.post("/projects/batch", verifyServiceKey, async (req, res) => {
     const projectsJson = projects.map((p) => p.get({ plain: true }));
     await enrichProjectsWithDynamicUc(projectsJson);
 
+    const resolvedProjectIds = projectsJson.map((p) => p.Id);
     const projectService = require("../services/projectService");
-    const ucShareByProjectId = await projectService.getUcShareSummariesByProjectId(
-      projectsJson.map((p) => p.Id)
+    const [ucShareByProjectId, maxUnitCostRows] = await Promise.all([
+      projectService.getUcShareSummariesByProjectId(resolvedProjectIds),
+      resolvedProjectIds.length
+        ? db.projectUnitDetails.findAll({
+            attributes: [
+              "projectId",
+              [db.sequelize.fn("MAX", db.sequelize.col("unitCost")), "unitCost"],
+            ],
+            where: { projectId: resolvedProjectIds },
+            group: ["projectId"],
+            raw: true,
+          })
+        : [],
+    ]);
+
+    const maxUnitCostByProjectId = new Map(
+      maxUnitCostRows.map((row) => {
+        const value = row.unitCost != null ? Number(row.unitCost) : null;
+        return [row.projectId, Number.isNaN(value) ? null : value];
+      })
     );
 
     for (const project of projectsJson) {
@@ -209,6 +229,7 @@ router.post("/projects/batch", verifyServiceKey, async (req, res) => {
         totalBillAmountAgainstCenter: summary.totalBillAmountAgainstCenter,
         totalBillAmountAgainstState: summary.totalBillAmountAgainstState,
         effectiveUnits: summary.effectiveUnits,
+        unitCost: maxUnitCostByProjectId.get(project.Id) ?? null,
       });
     }
 

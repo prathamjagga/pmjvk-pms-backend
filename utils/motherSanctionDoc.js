@@ -12,7 +12,7 @@ const TEMPLATE_PATH = path.join(
   "Mother sanction.docx"
 );
 
-const LAKHS_TO_RUPEES = 1e5;
+const { lakhsToRupees, toNumber, LAKHS_TO_RUPEES } = require("./decimalMath");
 
 const ONES = [
   "",
@@ -131,7 +131,7 @@ function buildTemplateData({
   sanctionNumber,
   sanctionNo,
 }) {
-  const rupees = Number(amountAllocatedLakhs || 0) * LAKHS_TO_RUPEES;
+  const rupees = toNumber(lakhsToRupees(amountAllocatedLakhs));
 
   return {
     amountCommaSeperatedLocal: formatIndianCommaSeparated(rupees),

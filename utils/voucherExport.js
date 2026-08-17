@@ -1,4 +1,4 @@
-const ExcelJS = require('exceljs');
+const { toNumber } = require("./decimalMath");
 const PDFDocument = require('pdfkit-table');
 const path = require('path');
 const fs = require('fs');
@@ -10,8 +10,7 @@ const fs = require('fs');
  * @returns {string} Formatted Indian Rupee string.
  */
 function formatINR(amountInCrore, forPdf = false) {
-  const amount = parseFloat(amountInCrore) || 0;
-  const inRupees = amount * 1; // 1 Crore = 10^7
+  const inRupees = toNumber(amountInCrore);
   if (forPdf) {
     return "Rs. " + new Intl.NumberFormat("en-IN", {
       minimumFractionDigits: 2,

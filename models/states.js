@@ -40,6 +40,7 @@ module.exports = (sequelize, DataTypes) => {
             pmjvkBankName: DataTypes.STRING(200),
             pmjvkBankAccount: DataTypes.STRING(50),
             pmjvkIfscCode: DataTypes.STRING(20),
+            legacyId: DataTypes.INTEGER,
         },
         {
             sequelize,

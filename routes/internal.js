@@ -25,11 +25,9 @@ router.use("/master", verifyServiceKey, masterRoutes);
 const LAKHS_TO_RUPEES = 100000;
 
 /**
- * Recomputes totalCentralUcReceived the same way the dashboard does (see
- * services/dashboard/baseStats.js's CERT_UC_RECEIVED_LAKH /
- * BILLS_CENTRAL_SHARE_RUPEES / PFMS_CENTRAL_SHARE_RUPEES) — cert total
- * (summed, not just the first row) + approved PMJVK bills + approved
- * PFMS/SPARSH bills.
+ * Recomputes totalCentralUcReceived from cert total (summed, not just the first
+ * row) + approved PFMS/SPARSH bills. pmjvk_bills is not summed here — those
+ * rows now live in fmsSparshBill / pfmsData.
  *
  * The SPARSH migration from the old pfmsData table to fms-ms's
  * pmjvkfms.fmsSparshBill is incomplete — many projects still have their only
@@ -38,7 +36,7 @@ const LAKHS_TO_RUPEES = 100000;
  * bills already reconciled through the pre-migration path) whenever
  * fmsSparshBill has no rows for a project.
  *
- * The evidence-based sum (cert+bills+pfms/sparsh) can UNDERSHOOT the cached
+ * The evidence-based sum (cert+pfms/sparsh) can UNDERSHOOT the cached
  * totalCentralUcReceived once a UC reconciliation has actually been approved
  * (PATCH /projects/:id/uc-reconciliation below overwrites the cached column
  * directly — that write doesn't create any new cert/bill/sparsh row for this
@@ -67,14 +65,6 @@ async function enrichProjectsWithDynamicUc(projects, transaction) {
       )
     : [];
 
-  const billsRows = await db.sequelize.query(
-    `SELECT pb.project_id AS project_id, COALESCE(SUM(pb.bill_central_share), 0) AS sum
-     FROM pmjvk_bills pb
-     WHERE pb.project_id IN (:projectIds) AND pb.status = '3'
-     GROUP BY pb.project_id`,
-    { replacements: { projectIds }, type: db.sequelize.QueryTypes.SELECT, transaction }
-  );
-
   const sparshRows = projectUniqueIdsList.length
     ? await db.sequelize.query(
         `SELECT pf."projectId" AS project_id, COALESCE(SUM(pf."centerShareBill"), 0) AS sum
@@ -99,18 +89,16 @@ async function enrichProjectsWithDynamicUc(projects, transaction) {
   );
 
   const certMap = new Map(certRows.map((r) => [String(r.legacy_id), Number(r.sum) || 0]));
-  const billsMap = new Map(billsRows.map((r) => [r.project_id, Number(r.sum) || 0]));
   const sparshMap = new Map(sparshRows.map((r) => [r.project_id, Number(r.sum) || 0]));
   const pfmsDataMap = new Map(pfmsDataRows.map((r) => [r.project_id, Number(r.sum) || 0]));
 
   for (const project of projects) {
     if (!project.financialDetails) continue;
     const certLakh = project.legacyId != null ? (certMap.get(String(project.legacyId)) || 0) : 0;
-    const billsLakh = (billsMap.get(project.Id) || 0) / LAKHS_TO_RUPEES;
     const pfmsLakh = sparshMap.has(project.projectUniqueId)
       ? (sparshMap.get(project.projectUniqueId) || 0) / LAKHS_TO_RUPEES
       : (pfmsDataMap.get(project.Id) || 0) / LAKHS_TO_RUPEES;
-    const evidenceLakh = certLakh + billsLakh + pfmsLakh;
+    const evidenceLakh = certLakh + pfmsLakh;
     const cachedLakh = Number(project.financialDetails.totalCentralUcReceived) || 0;
     project.financialDetails.totalCentralUcReceived = Math.max(evidenceLakh, cachedLakh);
   }
@@ -537,10 +525,16 @@ const bulkUpdateProjectBooleanFlag = async (
       });
     }
 
-    // Last write wins if the same project appears more than once.
+    // Last write would clobber Id vs projectUniqueId aliases in one payload
+    // (SPARSH sends both; uniqueId often has no bill row so it was false).
+    // OR is correct: a project is active if any alias says active.
     const statusByProjectId = new Map();
     for (const item of normalized) {
-      statusByProjectId.set(idByInput.get(item.projectId), item.flagValue);
+      const resolvedId = idByInput.get(item.projectId);
+      statusByProjectId.set(
+        resolvedId,
+        Boolean(statusByProjectId.get(resolvedId)) || Boolean(item.flagValue)
+      );
     }
 
     const resolvedEntries = [...statusByProjectId.entries()];
@@ -790,18 +784,9 @@ router.patch("/projects/:projectId/uc-reconciliation", verifyServiceKey, async (
     // Previous central UC in Lakhs = the already-migrated static value
     // (msdp_uc_certificate's totals are baked directly into
     // totalCentralUcReceived) plus approved SPARSH bills in
-    // pmjvkfms."fmsSparshBill". pmjvk_bills is a separate legacy source
-    // still being queried directly pending confirmation of its own
-    // migration status.
+    // pmjvkfms."fmsSparshBill". pmjvk_bills is not added here — those
+    // rows now live in fmsSparshBill / pfmsData.
     const baseUcLakhs = Number(fin.totalCentralUcReceived) || 0;
-
-    const billRes = await db.sequelize.query(
-      `SELECT COALESCE(SUM(pb.bill_central_share), 0) as sum
-       FROM pmjvk_bills pb
-       WHERE pb.project_id = :projectId AND pb.status = '3'`,
-      { replacements: { projectId: project.Id }, type: db.sequelize.QueryTypes.SELECT, transaction }
-    );
-    const billLakhs = (Number(billRes[0]?.sum) || 0) / 100000;
 
     const sparshRes = await db.sequelize.query(
       // fmsSparshBill.projectId stores projectUniqueId, not the internal Id.
@@ -816,7 +801,7 @@ router.patch("/projects/:projectId/uc-reconciliation", verifyServiceKey, async (
     );
     const sparshLakhs = (Number(sparshRes[0]?.sum) || 0) / 100000;
 
-    const previousCentralUc = baseUcLakhs + billLakhs + sparshLakhs;
+    const previousCentralUc = baseUcLakhs + sparshLakhs;
     const previousStateUc = Number(fin.totalStateUcReceived) || 0;
     const centralSupport = Number(fin.centralSupport) || 0;
     const stateSupport = Number(fin.stateSupport) || 0;

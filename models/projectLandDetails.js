@@ -49,6 +49,7 @@ module.exports = (sequelize, DataTypes) => {
       landOwnedBy: DataTypes.STRING(100),
       isFreeFromEncumrance: DataTypes.BOOLEAN,
       isDisputedLand: DataTypes.BOOLEAN,
+      legacyId: DataTypes.INTEGER,
 
       // Audit
       createdBy: DataTypes.STRING(15),

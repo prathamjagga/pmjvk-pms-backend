@@ -14,9 +14,10 @@ const userService = require("./userService");
 const { Op } = db.Sequelize;
 
 /* UC "received" is not just financialDetails.totalCentralUcReceived (a cached column that only
-   takes the FIRST msdp_uc_certificate row per project) — it also includes approved PMJVK bills
-   and PFMS/SPARSH bills, the bill-based UC-reconciliation path that is primary for post-2018
-   projects. Mirrors baseStats.js's dashboard formula so this matches the dashboard's UC% figures.
+   takes the FIRST msdp_uc_certificate row per project) — it also includes approved
+   PFMS/SPARSH bills, the bill-based UC-reconciliation path that is primary for post-2018
+   projects. pmjvk_bills is no longer summed here: those rows now live in fmsSparshBill /
+   pfmsData. Dashboard still reads pmjvk_bills separately.
    Fetched via Sequelize models/aggregate queries (fetchUcAggregatesForProjects below), not raw SQL. */
 
 /* The SPARSH migration from the old pfmsData table to fms-ms's pmjvkfms.fmsSparshBill is
@@ -29,7 +30,7 @@ const fetchUcAggregatesForProjects = async (projectRows) => {
   const internalIds = [...new Set(projectRows.map((p) => p.Id).filter(Boolean))];
   const projectUniqueIds = [...new Set(projectRows.map((p) => p.projectUniqueId).filter(Boolean))];
 
-  const [certRows, billsRows, sparshRows, pfmsDataRows] = await Promise.all([
+  const [certRows, sparshRows, pfmsDataRows] = await Promise.all([
     legacyIds.length
       ? db.msdpUcCertificate.findAll({
           attributes: [
@@ -39,18 +40,6 @@ const fetchUcAggregatesForProjects = async (projectRows) => {
           ],
           where: { pmjvk_uc_legacy_id: { [Op.in]: legacyIds }, is_deleted: 0 },
           group: ["pmjvk_uc_legacy_id"],
-          raw: true,
-        })
-      : [],
-    internalIds.length
-      ? db.pmjvkBills.findAll({
-          attributes: [
-            "projectId",
-            [db.Sequelize.fn("SUM", db.Sequelize.col("bill_central_share")), "sum"],
-            [db.Sequelize.fn("SUM", db.Sequelize.col("bill_state_share")), "sumState"],
-          ],
-          where: { projectId: { [Op.in]: internalIds }, status: "3" },
-          group: ["projectId"],
           raw: true,
         })
       : [],
@@ -85,14 +74,12 @@ const fetchUcAggregatesForProjects = async (projectRows) => {
   ]);
 
   const certMap = new Map(certRows.map((r) => [String(r.pmjvk_uc_legacy_id), r]));
-  const billsMap = new Map(billsRows.map((r) => [r.projectId, r]));
   const sparshMap = new Map(sparshRows.map((r) => [r.projectId, r]));
   const pfmsDataMap = new Map(pfmsDataRows.map((r) => [r.projectId, r]));
 
   const aggregatesById = new Map();
   for (const p of projectRows) {
     const cert = p.legacyId != null ? certMap.get(String(p.legacyId)) : null;
-    const bills = billsMap.get(p.Id);
     const pfms = sparshMap.has(p.projectUniqueId)
       ? sparshMap.get(p.projectUniqueId)
       : pfmsDataMap.get(p.Id);
@@ -100,8 +87,8 @@ const fetchUcAggregatesForProjects = async (projectRows) => {
     aggregatesById.set(p.Id, {
       certLakh: Number(cert?.sum || 0),
       certStateLakh: Number(cert?.sumState || 0),
-      billsLakh: Number(bills?.sum || 0) / LAKHS_TO_RUPEES,
-      billsStateLakh: Number(bills?.sumState || 0) / LAKHS_TO_RUPEES,
+      billsLakh: 0,
+      billsStateLakh: 0,
       pfmsLakh: Number(pfms?.sum || 0) / LAKHS_TO_RUPEES,
       pfmsStateLakh: Number(pfms?.sumState || 0) / LAKHS_TO_RUPEES,
       // A UC reconciliation PATCH (routes/internal.js) overwrites
@@ -118,7 +105,7 @@ const fetchUcAggregatesForProjects = async (projectRows) => {
 };
 
 // Post SNA eligible IDs: remaining central UC > 0
-// (centralSupport − cert − approved PMJVK bills − SPARSH bills, all in lakhs).
+// (centralSupport − cert − SPARSH/PFMS bills, all in lakhs).
 const POST_SNA_ELIGIBLE_PROJECT_IDS_SQL = `
   SELECT p."Id"
   FROM "projects" p
@@ -130,13 +117,6 @@ const POST_SNA_ELIGIBLE_PROJECT_IDS_SQL = `
     WHERE cert.is_deleted = 0
     GROUP BY cert.pmjvk_uc_legacy_id
   ) cert ON cert.legacy_id = p."legacyId"
-  LEFT JOIN (
-    SELECT pb.project_id AS project_id,
-           COALESCE(SUM(pb.bill_central_share), 0) / 100000.0 AS bills_uc
-    FROM pmjvk_bills pb
-    WHERE pb.status = '3'
-    GROUP BY pb.project_id
-  ) bills ON bills.project_id = p."Id"
   LEFT JOIN (
     SELECT combined.project_unique_id, SUM(combined.pfms_uc) AS pfms_uc
     FROM (
@@ -160,7 +140,6 @@ const POST_SNA_ELIGIBLE_PROJECT_IDS_SQL = `
   ) pfms ON pfms.project_unique_id = p."projectUniqueId"
   WHERE COALESCE(fd."centralSupport", 0)
       > COALESCE(cert.cert_uc, 0)
-        + COALESCE(bills.bills_uc, 0)
         + COALESCE(pfms.pfms_uc, 0)
 `;
 

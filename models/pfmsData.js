@@ -22,6 +22,7 @@ module.exports = (sequelize, DataTypes) => {
       stateShareBill: { type: DataTypes.DECIMAL, field: "state_share_bill" },
       status: DataTypes.SMALLINT,
       oldApprovedStatus: { type: DataTypes.SMALLINT, field: "old_approved_status" },
+      legacyId: DataTypes.INTEGER,
     },
     {
       sequelize,

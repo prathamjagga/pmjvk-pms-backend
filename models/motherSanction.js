@@ -76,6 +76,7 @@ module.exports = (sequelize, DataTypes) => {
         type: DataTypes.STRING(15),
         allowNull: true,
       },
+      legacyId: DataTypes.INTEGER,
     },
     {
       sequelize,

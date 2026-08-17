@@ -40,6 +40,7 @@ module.exports = (sequelize, DataTypes) => {
             },
             createdBy: DataTypes.TEXT,
             isDeleted: DataTypes.BOOLEAN,
+            legacyId: DataTypes.INTEGER,
         },
         {
             sequelize,

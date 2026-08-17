@@ -37,6 +37,7 @@ module.exports = (sequelize, DataTypes) => {
       sectorCode: DataTypes.TEXT,
       status: DataTypes.TEXT,
       isDeleted: DataTypes.BOOLEAN,
+      legacyId: DataTypes.INTEGER,
     },
     {
       sequelize,

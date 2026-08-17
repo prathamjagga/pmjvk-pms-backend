@@ -83,6 +83,7 @@ module.exports = (sequelize, DataTypes) => {
       totalCost: DataTypes.DECIMAL(20, 4),
       financialPlanning: DataTypes.JSON,
       total_uc_pending: DataTypes.NUMERIC,
+      legacyId: DataTypes.INTEGER,
 
       // Audit
       createdBy: DataTypes.STRING(15),

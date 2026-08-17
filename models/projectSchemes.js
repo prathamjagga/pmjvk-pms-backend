@@ -27,6 +27,7 @@ module.exports = (sequelize, DataTypes) => {
                 allowNull: false,
                 unique: true,
             },
+            legacyId: DataTypes.INTEGER,
         },
         {
             sequelize,

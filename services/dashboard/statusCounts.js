@@ -4,6 +4,7 @@ const { filter } = require("pdfkit");
 const db = require("../../models");
 const { getPmjvkBaseStatsData, getNigraniBaseStatsData, getStatusAndScale, resolveYearApprovalIds, scaleWholeNumbersToSum, getLegacyTotalsByState } = require("./baseStats");
 const { hasFilterValue, nigraniGeotaggedUnitWhere, nigraniSourcedUnitWhere, isNigraniStateOrganization, splitNigraniProjectsByOrganization, buildNigraniProjectUnitTotals, getNigraniFinancialScale } = require("./filterUtils");
+const { D, toNumber, add, div, lt, rupeesToLakhs, accum, percent, pendingAmount, toFixedNumber } = require("../../utils/decimalMath");
 
 // Non-infra sub-item classification, ported from the legacy portal's hardcoded
 // ref_sub_items_id list (pmjvk_uc_legacy.ref_sub_items_id). Migrated projects carry this
@@ -594,62 +595,61 @@ const getPmjvkLegacyDashboardSectorWise = async (filters = {}) => {
     const completedUnits = parseFloat(p.unitsCompleted || 0);
 
     const isNonInfra = isNonInfraProject(p);
-    const totalCost = parseFloat(p.totalProjectCost || 0);
 
     const acc = aggregatedMap.get(key);
     acc.totalProjects += effectiveUnits;
-    acc.totalGeoTaggedUnits += parseFloat(p.geotaggedUnits || 0) * scale;
-    acc.totalNonGeoTaggedUnits += parseFloat(p.nonGeoTaggedUnits || 0) * scale;
-    acc.centralSupportSum += parseFloat(p.centralSupport || 0) * scale;
-    acc.totalUnitsCompleted += completedUnits * scale;
-    acc.totalEffectiveUnits += effectiveUnits * scale;
-    acc.totalProjectCost += totalCost * scale;
-    acc.centralShareBill += parseFloat(p.centralShareBill || 0) * scale;
-    acc.stateShareBill += parseFloat(p.stateShareBill || 0) * scale;
-    acc.totalBilledAmount += parseFloat(p.totalBilledAmount || 0) * scale;
-    acc.totalProjectCostForUnits += totalCost * scale;
+    accum(acc, "totalGeoTaggedUnits", p.geotaggedUnits || 0, scale);
+    accum(acc, "totalNonGeoTaggedUnits", p.nonGeoTaggedUnits || 0, scale);
+    accum(acc, "centralSupportSum", p.centralSupport || 0, scale);
+    accum(acc, "totalUnitsCompleted", completedUnits, scale);
+    accum(acc, "totalEffectiveUnits", effectiveUnits, scale);
+    accum(acc, "totalProjectCost", p.totalProjectCost || 0, scale);
+    accum(acc, "centralShareBill", p.centralShareBill || 0, scale);
+    accum(acc, "stateShareBill", p.stateShareBill || 0, scale);
+    accum(acc, "totalBilledAmount", p.totalBilledAmount || 0, scale);
+    accum(acc, "totalProjectCostForUnits", p.totalProjectCost || 0, scale);
     if (isNonInfra) {
-      acc.totalNonInfraProjectCostSumForUnits += totalCost * scale;
+      accum(acc, "totalNonInfraProjectCostSumForUnits", p.totalProjectCost || 0, scale);
     } else {
-      acc.totalInfraProjectCostSumForUnits += totalCost * scale;
+      accum(acc, "totalInfraProjectCostSumForUnits", p.totalProjectCost || 0, scale);
     }
-    acc.totalCentralSupport += parseFloat(p.centralSupport || 0) * scale;
-    acc.totalCentralSupportForUnits += parseFloat(p.centralSupport || 0) * scale;
-    acc.totalStateSupport += parseFloat(p.stateSupport || 0) * scale;
-    acc.totalStateSupportForUnits += parseFloat(p.stateSupport || 0) * scale;
-    acc.totalCentralUcReceivedSum += parseFloat(p.totalCentralUcReceived || 0) * scale;
+    accum(acc, "totalCentralSupport", p.centralSupport || 0, scale);
+    accum(acc, "totalCentralSupportForUnits", p.centralSupport || 0, scale);
+    accum(acc, "totalStateSupport", p.stateSupport || 0, scale);
+    accum(acc, "totalStateSupportForUnits", p.stateSupport || 0, scale);
+    accum(acc, "totalCentralUcReceivedSum", p.totalCentralUcReceived || 0, scale);
   }
 
   const allProjectsCount = Array.from(aggregatedMap.values()).reduce((sum, r) => sum + r.totalProjects, 0);
 
   const sectorWiseProgress = Array.from(aggregatedMap.values()).map((acc) => {
-    const totalProjectsPercentage = allProjectsCount > 0 ? (acc.totalProjects / allProjectsCount) * 100 : 0;
-    const physicalProgressPercent = acc.totalEffectiveUnits > 0 ? (acc.totalUnitsCompleted / acc.totalEffectiveUnits) * 100 : 0;
-    const financialProgressPercent = acc.totalCentralSupport > 0 ? (acc.totalCentralUcReceivedSum / acc.totalCentralSupport) * 100 : 0;
+    const totalProjectsPercentage = toNumber(percent(acc.totalProjects, allProjectsCount));
+    const physicalProgressPercent = toNumber(percent(acc.totalUnitsCompleted, acc.totalEffectiveUnits));
+    const financialProgressPercent = toNumber(percent(acc.totalCentralUcReceivedSum, acc.totalCentralSupport));
 
     return {
       sectorId: acc.sectorId,
       sectorName: acc.sectorName,
       totalProjects: acc.totalProjects,
-      totalGeoTaggedUnits: acc.totalGeoTaggedUnits,
-      totalNonGeoTaggedUnits: acc.totalNonGeoTaggedUnits,
+      totalGeoTaggedUnits: toNumber(acc.totalGeoTaggedUnits),
+      totalNonGeoTaggedUnits: toNumber(acc.totalNonGeoTaggedUnits),
       totalProjectsPercentage,
-      centralSupportSum: acc.centralSupportSum,
-      totalUnitsCompleted: acc.totalUnitsCompleted,
-      totalEffectiveUnits: acc.totalEffectiveUnits,
+      centralSupportSum: toNumber(acc.centralSupportSum),
+      totalUnitsCompleted: toNumber(acc.totalUnitsCompleted),
+      totalEffectiveUnits: toNumber(acc.totalEffectiveUnits),
       financialProgressPercent,
       physicalProgressPercent,
-      totalProjectCost: acc.totalProjectCost,
-      centralShareBill: acc.centralShareBill,
-      stateShareBill: acc.stateShareBill,
-      totalBilledAmount: acc.totalBilledAmount,
-      totalProjectCostForUnits: acc.totalProjectCostForUnits,
-      totalInfraProjectCostSumForUnits: acc.totalInfraProjectCostSumForUnits,
-      totalNonInfraProjectCostSumForUnits: acc.totalNonInfraProjectCostSumForUnits,
-      totalCentralSupport: acc.totalCentralSupport,
-      totalCentralSupportForUnits: acc.totalCentralSupportForUnits,
-      totalStateSupport: acc.totalStateSupport,
-      totalStateSupportForUnits: acc.totalStateSupportForUnits,
+      totalProjectCost: toNumber(acc.totalProjectCost),
+      centralShareBill: toNumber(acc.centralShareBill),
+      stateShareBill: toNumber(acc.stateShareBill),
+      totalBilledAmount: toNumber(acc.totalBilledAmount),
+      totalProjectCostForUnits: toNumber(acc.totalProjectCostForUnits),
+      totalInfraProjectCostSumForUnits: toNumber(acc.totalInfraProjectCostSumForUnits),
+      totalNonInfraProjectCostSumForUnits: toNumber(acc.totalNonInfraProjectCostSumForUnits),
+      totalCentralSupport: toNumber(acc.totalCentralSupport),
+      totalCentralSupportForUnits: toNumber(acc.totalCentralSupportForUnits),
+      totalStateSupport: toNumber(acc.totalStateSupport),
+      totalStateSupportForUnits: toNumber(acc.totalStateSupportForUnits),
     };
   });
 
@@ -743,30 +743,29 @@ const getNigraniLegacyDashboardSectorWise = async (filters = {}) => {
     const nonGeotagged = parseInt(p.nonGeotaggedUnits || 0, 10);
 
     const isNonInfra = isNonInfraProject(p);
-    const totalCost = parseFloat(p.totalProjectCost || 0) * financialScale;
 
     const acc = aggregatedMap.get(key);
     acc.totalProjects += totalNigUnits;
     acc.totalGeoTaggedUnits += geotagged;
     acc.totalNonGeoTaggedUnits += nonGeotagged;
-    acc.centralSupportSum += parseFloat(p.centralSupport || 0) * financialScale;
+    accum(acc, "centralSupportSum", p.centralSupport || 0, financialScale);
     acc.totalUnitsCompleted += completedNigUnits;
     acc.totalEffectiveUnits += totalNigUnits;
-    acc.totalProjectCost += totalCost;
-    acc.centralShareBill += parseFloat(p.centralShareBill || 0) * financialScale;
-    acc.stateShareBill += parseFloat(p.stateShareBill || 0) * financialScale;
-    acc.totalBilledAmount += parseFloat(p.totalBilledAmount || 0) * financialScale;
-    acc.totalProjectCostForUnits += totalCost;
+    accum(acc, "totalProjectCost", p.totalProjectCost || 0, financialScale);
+    accum(acc, "centralShareBill", p.centralShareBill || 0, financialScale);
+    accum(acc, "stateShareBill", p.stateShareBill || 0, financialScale);
+    accum(acc, "totalBilledAmount", p.totalBilledAmount || 0, financialScale);
+    accum(acc, "totalProjectCostForUnits", p.totalProjectCost || 0, financialScale);
     if (isNonInfra) {
-      acc.totalNonInfraProjectCostSumForUnits += totalCost;
+      accum(acc, "totalNonInfraProjectCostSumForUnits", p.totalProjectCost || 0, financialScale);
     } else {
-      acc.totalInfraProjectCostSumForUnits += totalCost;
+      accum(acc, "totalInfraProjectCostSumForUnits", p.totalProjectCost || 0, financialScale);
     }
-    acc.totalCentralSupport += parseFloat(p.centralSupport || 0) * financialScale;
-    acc.totalCentralSupportForUnits += parseFloat(p.centralSupport || 0) * financialScale;
-    acc.totalStateSupport += parseFloat(p.stateSupport || 0) * financialScale;
-    acc.totalStateSupportForUnits += parseFloat(p.stateSupport || 0) * financialScale;
-    acc.totalCentralUcReceivedSum += parseFloat(p.totalCentralUcReceived || 0) * financialScale;
+    accum(acc, "totalCentralSupport", p.centralSupport || 0, financialScale);
+    accum(acc, "totalCentralSupportForUnits", p.centralSupport || 0, financialScale);
+    accum(acc, "totalStateSupport", p.stateSupport || 0, financialScale);
+    accum(acc, "totalStateSupportForUnits", p.stateSupport || 0, financialScale);
+    accum(acc, "totalCentralUcReceivedSum", p.totalCentralUcReceived || 0, financialScale);
     addNigraniUnitStatusCounts(acc.unitStatusCounts, readNigraniUnitStatusCountsFromProject(p));
   }
 
@@ -774,33 +773,33 @@ const getNigraniLegacyDashboardSectorWise = async (filters = {}) => {
   const overallStatusCounts = createEmptyNigraniUnitStatusCounts();
 
   const sectorWiseProgress = Array.from(aggregatedMap.values()).map((acc) => {
-    const totalProjectsPercentage = allProjectsCount > 0 ? (acc.totalProjects / allProjectsCount) * 100 : 0;
-    const physicalProgressPercent = acc.totalEffectiveUnits > 0 ? (acc.totalUnitsCompleted / acc.totalEffectiveUnits) * 100 : 0;
-    const financialProgressPercent = acc.totalCentralSupport > 0 ? (acc.totalCentralUcReceivedSum / acc.totalCentralSupport) * 100 : 0;
+    const totalProjectsPercentage = toNumber(percent(acc.totalProjects, allProjectsCount));
+    const physicalProgressPercent = toNumber(percent(acc.totalUnitsCompleted, acc.totalEffectiveUnits));
+    const financialProgressPercent = toNumber(percent(acc.totalCentralUcReceivedSum, acc.totalCentralSupport));
 
     return {
       sectorId: acc.sectorId,
       sectorName: acc.sectorName,
       totalProjects: acc.totalProjects,
-      totalGeoTaggedUnits: acc.totalGeoTaggedUnits,
-      totalNonGeoTaggedUnits: acc.totalNonGeoTaggedUnits,
+      totalGeoTaggedUnits: toNumber(acc.totalGeoTaggedUnits),
+      totalNonGeoTaggedUnits: toNumber(acc.totalNonGeoTaggedUnits),
       totalProjectsPercentage,
-      centralSupportSum: acc.centralSupportSum,
-      totalUnitsCompleted: acc.totalUnitsCompleted,
-      totalEffectiveUnits: acc.totalEffectiveUnits,
+      centralSupportSum: toNumber(acc.centralSupportSum),
+      totalUnitsCompleted: toNumber(acc.totalUnitsCompleted),
+      totalEffectiveUnits: toNumber(acc.totalEffectiveUnits),
       financialProgressPercent,
       physicalProgressPercent,
-      totalProjectCost: acc.totalProjectCost,
-      centralShareBill: acc.centralShareBill,
-      stateShareBill: acc.stateShareBill,
-      totalBilledAmount: acc.totalBilledAmount,
-      totalProjectCostForUnits: acc.totalProjectCostForUnits,
-      totalInfraProjectCostSumForUnits: acc.totalInfraProjectCostSumForUnits,
-      totalNonInfraProjectCostSumForUnits: acc.totalNonInfraProjectCostSumForUnits,
-      totalCentralSupport: acc.totalCentralSupport,
-      totalCentralSupportForUnits: acc.totalCentralSupportForUnits,
-      totalStateSupport: acc.totalStateSupport,
-      totalStateSupportForUnits: acc.totalStateSupportForUnits,
+      totalProjectCost: toNumber(acc.totalProjectCost),
+      centralShareBill: toNumber(acc.centralShareBill),
+      stateShareBill: toNumber(acc.stateShareBill),
+      totalBilledAmount: toNumber(acc.totalBilledAmount),
+      totalProjectCostForUnits: toNumber(acc.totalProjectCostForUnits),
+      totalInfraProjectCostSumForUnits: toNumber(acc.totalInfraProjectCostSumForUnits),
+      totalNonInfraProjectCostSumForUnits: toNumber(acc.totalNonInfraProjectCostSumForUnits),
+      totalCentralSupport: toNumber(acc.totalCentralSupport),
+      totalCentralSupportForUnits: toNumber(acc.totalCentralSupportForUnits),
+      totalStateSupport: toNumber(acc.totalStateSupport),
+      totalStateSupportForUnits: toNumber(acc.totalStateSupportForUnits),
       statusCounts: buildNigraniStatusCountsPayload(acc.unitStatusCounts),
       _unitStatusCounts: acc.unitStatusCounts,
     };
@@ -970,18 +969,18 @@ const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
     }
     acc.wipProjects += wipUnits;
     acc.notStartedProjects += notStartedUnits;
-    acc.totalGeoTaggedUnits += parseFloat(p.geotaggedUnits || 0) * scale;
-    acc.totalNonGeoTaggedUnits += parseFloat(p.nonGeoTaggedUnits || 0) * scale;
+    accum(acc, "totalGeoTaggedUnits", p.geotaggedUnits || 0, scale);
+    accum(acc, "totalNonGeoTaggedUnits", p.nonGeoTaggedUnits || 0, scale);
     acc.totalDroppedUnits += actualDroppedUnits;
-    acc.totalCentralRelease += parseFloat(p.totalCentralRelease || 0) * scale;
-    acc.totalProjectCost += parseFloat(p.totalProjectCost || 0) * scale;
-    acc.centralShareBill += parseFloat(p.centralShareBill || 0) * scale;
-    acc.stateShareBill += parseFloat(p.stateShareBill || 0) * scale;
-    acc.totalBilledAmount += parseFloat(p.totalBilledAmount || 0) * scale;
-    acc.totalCentralSupport += parseFloat(p.centralSupport || 0) * scale;
-    acc.totalStateSupport += parseFloat(p.stateSupport || 0) * scale;
-    acc.totalCentralUcReceived += parseFloat(p.totalCentralUcReceived || 0) * scale;
-    acc.totalStateUcReceived += parseFloat(p.totalStateUcReceived || 0) * scale;
+    accum(acc, "totalCentralRelease", p.totalCentralRelease || 0, scale);
+    accum(acc, "totalProjectCost", p.totalProjectCost || 0, scale);
+    accum(acc, "centralShareBill", p.centralShareBill || 0, scale);
+    accum(acc, "stateShareBill", p.stateShareBill || 0, scale);
+    accum(acc, "totalBilledAmount", p.totalBilledAmount || 0, scale);
+    accum(acc, "totalCentralSupport", p.centralSupport || 0, scale);
+    accum(acc, "totalStateSupport", p.stateSupport || 0, scale);
+    accum(acc, "totalCentralUcReceived", p.totalCentralUcReceived || 0, scale);
+    accum(acc, "totalStateUcReceived", p.totalStateUcReceived || 0, scale);
   }
 
   // A state can have pre-migration legacy data but zero matching current PMS projects
@@ -1002,11 +1001,11 @@ const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
   }
 
   const stateWise = Array.from(stateMap.values()).map((acc) => {
-    const totalCentralUcPending = Number(Math.max(0, acc.totalCentralSupport - acc.totalCentralUcReceived).toFixed(2));
-    const totalStateUcPending = Number(Math.max(0, acc.totalStateSupport - acc.totalStateUcReceived).toFixed(2));
+    const totalCentralUcPending = toFixedNumber(pendingAmount(acc.totalCentralSupport, acc.totalCentralUcReceived));
+    const totalStateUcPending = toFixedNumber(pendingAmount(acc.totalStateSupport, acc.totalStateUcReceived));
 
-    const central_share_utilization_percentage = acc.totalCentralSupport > 0 ? (acc.totalCentralUcReceived / acc.totalCentralSupport) * 100 : 0;
-    const state_share_utilization_percentage = acc.totalStateSupport > 0 ? (acc.totalStateUcReceived / acc.totalStateSupport) * 100 : 0;
+    const central_share_utilization_percentage = toNumber(percent(acc.totalCentralUcReceived, acc.totalCentralSupport));
+    const state_share_utilization_percentage = toNumber(percent(acc.totalStateUcReceived, acc.totalStateSupport));
 
     const legacy = legacyTotalsByState[acc.stateId] || {
       totalLegacyUnits: 0,
@@ -1050,8 +1049,8 @@ const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
       wipProjects: finalWipProjects,
       notStartedProjects: finalNotStartedProjects,
       overdueProjects: 0,
-      totalGeoTaggedUnits: acc.totalGeoTaggedUnits,
-      totalNonGeoTaggedUnits: acc.totalNonGeoTaggedUnits,
+      totalGeoTaggedUnits: toNumber(acc.totalGeoTaggedUnits),
+      totalNonGeoTaggedUnits: toNumber(acc.totalNonGeoTaggedUnits),
       totalDroppedUnits: finalTotalDroppedUnits,
       totalCentralRelease: Number(acc.totalCentralRelease.toFixed(2)),
       totalProjectCost: Number(acc.totalProjectCost.toFixed(2)),
@@ -1120,10 +1119,10 @@ const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
     }
   );
 
-  overall.total_central_uc_pending = Number(Math.max(0, overall.totalCentralSupport - overall.total_central_uc_received).toFixed(2));
-  overall.total_state_uc_pending = Number(Math.max(0, overall.totalStateSupport - overall.total_state_uc_received).toFixed(2));
-  overall.central_share_utilization_percentage = overall.totalCentralSupport > 0 ? (overall.total_central_uc_received / overall.totalCentralSupport) * 100 : 0;
-  overall.state_share_utilization_percentage = overall.totalStateSupport > 0 ? (overall.total_state_uc_received / overall.totalStateSupport) * 100 : 0;
+  overall.total_central_uc_pending = toFixedNumber(pendingAmount(overall.totalCentralSupport, overall.total_central_uc_received));
+  overall.total_state_uc_pending = toFixedNumber(pendingAmount(overall.totalStateSupport, overall.total_state_uc_received));
+  overall.central_share_utilization_percentage = toNumber(percent(overall.total_central_uc_received, overall.totalCentralSupport));
+  overall.state_share_utilization_percentage = toNumber(percent(overall.total_state_uc_received, overall.totalStateSupport));
   overall.net_legacy_active_units = overall.total_legacy_units - overall.total_legacy_drops;
 
   return {
@@ -1164,33 +1163,23 @@ const accumulateNigraniStatusRow = (acc, p, financialScale = 1) => {
   acc.totalGeoTaggedUnits += parseInt(p.geotaggedUnits || 0, 10);
   acc.totalNonGeoTaggedUnits += parseInt(p.nonGeotaggedUnits || 0, 10);
   acc.totalDroppedUnits += parseInt(p.droppedUnits || 0, 10);
-  acc.totalCentralRelease += parseFloat(p.totalCentralRelease || 0) * financialScale;
-  acc.totalProjectCost += parseFloat(p.totalProjectCost || 0) * financialScale;
-  acc.centralShareBill += parseFloat(p.centralShareBill || 0) * financialScale;
-  acc.stateShareBill += parseFloat(p.stateShareBill || 0) * financialScale;
-  acc.totalBilledAmount += parseFloat(p.totalBilledAmount || 0) * financialScale;
-  acc.totalCentralSupport += parseFloat(p.centralSupport || 0) * financialScale;
-  acc.totalStateSupport += parseFloat(p.stateSupport || 0) * financialScale;
-  acc.totalCentralUcReceived += parseFloat(p.totalCentralUcReceived || 0) * financialScale;
-  acc.totalStateUcReceived += parseFloat(p.totalStateUcReceived || 0) * financialScale;
+  accum(acc, "totalCentralRelease", p.totalCentralRelease || 0, financialScale);
+  accum(acc, "totalProjectCost", p.totalProjectCost || 0, financialScale);
+  accum(acc, "centralShareBill", p.centralShareBill || 0, financialScale);
+  accum(acc, "stateShareBill", p.stateShareBill || 0, financialScale);
+  accum(acc, "totalBilledAmount", p.totalBilledAmount || 0, financialScale);
+  accum(acc, "totalCentralSupport", p.centralSupport || 0, financialScale);
+  accum(acc, "totalStateSupport", p.stateSupport || 0, financialScale);
+  accum(acc, "totalCentralUcReceived", p.totalCentralUcReceived || 0, financialScale);
+  accum(acc, "totalStateUcReceived", p.totalStateUcReceived || 0, financialScale);
   addNigraniUnitStatusCounts(acc.unitStatusCounts, readNigraniUnitStatusCountsFromProject(p));
 };
 
 const mapNigraniStatusAccToRow = (acc, identityFields = {}) => {
-  const totalCentralUcPending = Number(
-    Math.max(0, acc.totalCentralSupport - acc.totalCentralUcReceived).toFixed(2)
-  );
-  const totalStateUcPending = Number(
-    Math.max(0, acc.totalStateSupport - acc.totalStateUcReceived).toFixed(2)
-  );
-  const central_share_utilization_percentage =
-    acc.totalCentralSupport > 0
-      ? (acc.totalCentralUcReceived / acc.totalCentralSupport) * 100
-      : 0;
-  const state_share_utilization_percentage =
-    acc.totalStateSupport > 0
-      ? (acc.totalStateUcReceived / acc.totalStateSupport) * 100
-      : 0;
+  const totalCentralUcPending = toFixedNumber(pendingAmount(acc.totalCentralSupport, acc.totalCentralUcReceived));
+  const totalStateUcPending = toFixedNumber(pendingAmount(acc.totalStateSupport, acc.totalStateUcReceived));
+  const central_share_utilization_percentage = toNumber(percent(acc.totalCentralUcReceived, acc.totalCentralSupport));
+  const state_share_utilization_percentage = toNumber(percent(acc.totalStateUcReceived, acc.totalStateSupport));
 
   return {
     ...identityFields,
@@ -1295,20 +1284,18 @@ const reduceNigraniStatusOverall = (rows = []) => {
     }
   );
 
-  overall.total_central_uc_pending = Number(
-    Math.max(0, overall.totalCentralSupport - overall.total_central_uc_received).toFixed(2)
+  overall.total_central_uc_pending = toFixedNumber(
+    pendingAmount(overall.totalCentralSupport, overall.total_central_uc_received)
   );
-  overall.total_state_uc_pending = Number(
-    Math.max(0, overall.totalStateSupport - overall.total_state_uc_received).toFixed(2)
+  overall.total_state_uc_pending = toFixedNumber(
+    pendingAmount(overall.totalStateSupport, overall.total_state_uc_received)
   );
-  overall.central_share_utilization_percentage =
-    overall.totalCentralSupport > 0
-      ? (overall.total_central_uc_received / overall.totalCentralSupport) * 100
-      : 0;
-  overall.state_share_utilization_percentage =
-    overall.totalStateSupport > 0
-      ? (overall.total_state_uc_received / overall.totalStateSupport) * 100
-      : 0;
+  overall.central_share_utilization_percentage = toNumber(
+    percent(overall.total_central_uc_received, overall.totalCentralSupport)
+  );
+  overall.state_share_utilization_percentage = toNumber(
+    percent(overall.total_state_uc_received, overall.totalStateSupport)
+  );
   overall.statusCounts = buildNigraniStatusCountsPayload(statusCountsAcc);
 
   return overall;
@@ -1511,24 +1498,24 @@ const getPmjvkLegacyDistrictwiseStatusCounts = async (filters = {}) => {
     }
     acc.wipProjects += wipUnits;
     acc.notStartedProjects += notStartedUnits;
-    acc.totalGeoTaggedUnits += parseFloat(p.geotaggedUnits || 0) * scale;
-    acc.totalNonGeoTaggedUnits += parseFloat(p.nonGeoTaggedUnits || 0) * scale;
-    acc.totalProjectCost += parseFloat(p.totalProjectCost || 0) * scale;
-    acc.centralShareBill += parseFloat(p.centralShareBill || 0) * scale;
-    acc.stateShareBill += parseFloat(p.stateShareBill || 0) * scale;
-    acc.totalBilledAmount += parseFloat(p.totalBilledAmount || 0) * scale;
-    acc.totalCentralSupport += parseFloat(p.centralSupport || 0) * scale;
-    acc.totalStateSupport += parseFloat(p.stateSupport || 0) * scale;
-    acc.totalCentralUcReceived += parseFloat(p.totalCentralUcReceived || 0) * scale;
-    acc.totalStateUcReceived += parseFloat(p.totalStateUcReceived || 0) * scale;
+    accum(acc, "totalGeoTaggedUnits", p.geotaggedUnits || 0, scale);
+    accum(acc, "totalNonGeoTaggedUnits", p.nonGeoTaggedUnits || 0, scale);
+    accum(acc, "totalProjectCost", p.totalProjectCost || 0, scale);
+    accum(acc, "centralShareBill", p.centralShareBill || 0, scale);
+    accum(acc, "stateShareBill", p.stateShareBill || 0, scale);
+    accum(acc, "totalBilledAmount", p.totalBilledAmount || 0, scale);
+    accum(acc, "totalCentralSupport", p.centralSupport || 0, scale);
+    accum(acc, "totalStateSupport", p.stateSupport || 0, scale);
+    accum(acc, "totalCentralUcReceived", p.totalCentralUcReceived || 0, scale);
+    accum(acc, "totalStateUcReceived", p.totalStateUcReceived || 0, scale);
   }
 
   const districtWise = Array.from(districtMap.values()).map((acc) => {
-    const totalCentralUcPending = Number(Math.max(0, acc.totalCentralSupport - acc.totalCentralUcReceived).toFixed(2));
-    const totalStateUcPending = Number(Math.max(0, acc.totalStateSupport - acc.totalStateUcReceived).toFixed(2));
+    const totalCentralUcPending = toFixedNumber(pendingAmount(acc.totalCentralSupport, acc.totalCentralUcReceived));
+    const totalStateUcPending = toFixedNumber(pendingAmount(acc.totalStateSupport, acc.totalStateUcReceived));
 
-    const central_share_utilization_percentage = acc.totalCentralSupport > 0 ? (acc.totalCentralUcReceived / acc.totalCentralSupport) * 100 : 0;
-    const state_share_utilization_percentage = acc.totalStateSupport > 0 ? (acc.totalStateUcReceived / acc.totalStateSupport) * 100 : 0;
+    const central_share_utilization_percentage = toNumber(percent(acc.totalCentralUcReceived, acc.totalCentralSupport));
+    const state_share_utilization_percentage = toNumber(percent(acc.totalStateUcReceived, acc.totalStateSupport));
 
     return {
       districtName: acc.districtName,
@@ -1538,8 +1525,8 @@ const getPmjvkLegacyDistrictwiseStatusCounts = async (filters = {}) => {
       wipProjects: acc.wipProjects,
       notStartedProjects: acc.notStartedProjects,
       overdueProjects: 0,
-      totalGeoTaggedUnits: acc.totalGeoTaggedUnits,
-      totalNonGeoTaggedUnits: acc.totalNonGeoTaggedUnits,
+      totalGeoTaggedUnits: toNumber(acc.totalGeoTaggedUnits),
+      totalNonGeoTaggedUnits: toNumber(acc.totalNonGeoTaggedUnits),
       totalProjectCost: Number(acc.totalProjectCost.toFixed(2)),
       centralShareBill: Number(acc.centralShareBill.toFixed(2)),
       stateShareBill: Number(acc.stateShareBill.toFixed(2)),
@@ -1598,10 +1585,10 @@ const getPmjvkLegacyDistrictwiseStatusCounts = async (filters = {}) => {
     }
   );
 
-  overall.total_central_uc_pending = Number(Math.max(0, overall.totalCentralSupport - overall.total_central_uc_received).toFixed(2));
-  overall.total_state_uc_pending = Number(Math.max(0, overall.totalStateSupport - overall.total_state_uc_received).toFixed(2));
-  overall.central_share_utilization_percentage = overall.totalCentralSupport > 0 ? (overall.total_central_uc_received / overall.totalCentralSupport) * 100 : 0;
-  overall.state_share_utilization_percentage = overall.totalStateSupport > 0 ? (overall.total_state_uc_received / overall.totalStateSupport) * 100 : 0;
+  overall.total_central_uc_pending = toFixedNumber(pendingAmount(overall.totalCentralSupport, overall.total_central_uc_received));
+  overall.total_state_uc_pending = toFixedNumber(pendingAmount(overall.totalStateSupport, overall.total_state_uc_received));
+  overall.central_share_utilization_percentage = toNumber(percent(overall.total_central_uc_received, overall.totalCentralSupport));
+  overall.state_share_utilization_percentage = toNumber(percent(overall.total_state_uc_received, overall.totalStateSupport));
 
   return {
     overall,
@@ -1712,16 +1699,16 @@ const getPmjvkLegacyYearwiseStatusCounts = async (filters = {}) => {
     const notStartedUnits = parseFloat(p.notStartedUnits || 0);
 
     const acc = yearMap.get(yearVal);
-    acc.totalProjects += nUnits * scale;
-    acc.totalDroppedUnits += droppedUnits * scale;
-    acc.totalGeoTaggedUnits += parseFloat(p.geotaggedUnits || 0) * scale;
-    acc.totalNonGeoTaggedUnits += parseFloat(p.nonGeoTaggedUnits || 0) * scale;
+    accum(acc, "totalProjects", nUnits, scale);
+    accum(acc, "totalDroppedUnits", droppedUnits, scale);
+    accum(acc, "totalGeoTaggedUnits", p.geotaggedUnits || 0, scale);
+    accum(acc, "totalNonGeoTaggedUnits", p.nonGeoTaggedUnits || 0, scale);
     // completedUnits can be stale/inconsistent for a dropped project — never let it exceed
     // this project's own gross unit count (this function tracks totalProjects as gross
     // nUnits, not net of drops), or completedProjects can end up exceeding totalProjects.
-    acc.completedProjects += Math.min(completedUnits, Math.max(0, nUnits)) * scale;
-    acc.wipProjects += wipUnits * scale;
-    acc.notStartedProjects += notStartedUnits * scale;
+    accum(acc, "completedProjects", Math.min(completedUnits, Math.max(0, nUnits)), scale);
+    accum(acc, "wipProjects", wipUnits, scale);
+    accum(acc, "notStartedProjects", notStartedUnits, scale);
   }
 
   const yearWise = Array.from(yearMap.values()).map((acc) => {
@@ -1733,8 +1720,8 @@ const getPmjvkLegacyYearwiseStatusCounts = async (filters = {}) => {
       wipProjects: acc.wipProjects,
       notStartedProjects: acc.notStartedProjects,
       overdueProjects: 0,
-      totalGeoTaggedUnits: acc.totalGeoTaggedUnits,
-      totalNonGeoTaggedUnits: acc.totalNonGeoTaggedUnits,
+      totalGeoTaggedUnits: toNumber(acc.totalGeoTaggedUnits),
+      totalNonGeoTaggedUnits: toNumber(acc.totalNonGeoTaggedUnits),
     };
   });
 
@@ -1827,8 +1814,8 @@ const getNigraniLegacyYearwiseStatusCounts = async (filters = {}) => {
       notStartedProjects: acc.notStartedProjects,
       newProjects: acc.newProjects,
       overdueProjects: 0,
-      totalGeoTaggedUnits: acc.totalGeoTaggedUnits,
-      totalNonGeoTaggedUnits: acc.totalNonGeoTaggedUnits,
+      totalGeoTaggedUnits: toNumber(acc.totalGeoTaggedUnits),
+      totalNonGeoTaggedUnits: toNumber(acc.totalNonGeoTaggedUnits),
       statusCounts: buildNigraniStatusCountsPayload(acc.unitStatusCounts),
     };
   });
@@ -1991,9 +1978,9 @@ const getPmjvkLegacyYearwiseUcStatus = async (filters = {}) => {
     const tbdUnits = parseFloat(p.tbdUnits || 0);
 
     const acc = yearMap.get(yearVal);
-    acc.sanctioned += nUnits * scale;
-    acc.dropped += droppedUnits * scale;
-    acc.net += effectiveUnits * scale;
+    accum(acc, "sanctioned", nUnits, scale);
+    accum(acc, "dropped", droppedUnits, scale);
+    accum(acc, "net", effectiveUnits, scale);
     // Unconditional per-unit sums (matches the legacy portal's own aggregation and
     // getPmjvkLegacyDashboard's totals) — a single project can carry WIP, Not-Started, and
     // TBD units simultaneously across its different units, so gating on "project has zero
@@ -2003,24 +1990,27 @@ const getPmjvkLegacyYearwiseUcStatus = async (filters = {}) => {
     acc.notStarted += notStartedUnits;
     acc.tbd += tbdUnits;
 
-    acc.totalProjectCost += parseFloat(p.totalProjectCost || 0) * scale;
-    acc.centralShareBill += parseFloat(p.centralShareBill || 0) * scale;
-    acc.stateShareBill += parseFloat(p.stateShareBill || 0) * scale;
-    acc.totalBilledAmount += parseFloat(p.totalBilledAmount || 0) * scale;
-    acc.totalCentralSupport += parseFloat(p.centralSupport || 0) * scale;
-    acc.totalStateSupport += parseFloat(p.stateSupport || 0) * scale;
+    accum(acc, "totalProjectCost", p.totalProjectCost || 0, scale);
+    accum(acc, "centralShareBill", p.centralShareBill || 0, scale);
+    accum(acc, "stateShareBill", p.stateShareBill || 0, scale);
+    accum(acc, "totalBilledAmount", p.totalBilledAmount || 0, scale);
+    accum(acc, "totalCentralSupport", p.centralSupport || 0, scale);
+    accum(acc, "totalStateSupport", p.stateSupport || 0, scale);
     // UC "received" = certificate total + approved PMJVK bills + approved PFMS SPARSH bills
     // (see BILLS_CENTRAL_SHARE_RUPEES / PFMS_CENTRAL_SHARE_RUPEES in baseStats.js) — the bill
     // workflow is the primary UC-reconciliation path for post-2018 projects.
-    const billsUcLakh = parseFloat(p.billsCentralShareRupees || 0) / 100000;
-    const pfmsUcLakh = parseFloat(p.pfmsCentralShareRupees || 0) / 100000;
-    acc.totalCentralUcReceived += (parseFloat(p.certUcReceivedLakh || 0) + billsUcLakh + pfmsUcLakh) * scale;
+    accum(
+      acc,
+      "totalCentralUcReceived",
+      add(p.certUcReceivedLakh, rupeesToLakhs(p.billsCentralShareRupees), rupeesToLakhs(p.pfmsCentralShareRupees)),
+      scale
+    );
     // The legacy portal's grand-total card was never updated to the bills+PFMS "FIXED"
     // formula the way its year-wise rows were — it still reflects certificate-only receipts.
     // Track that separately so the overall total can reproduce that (buggy but authoritative)
     // legacy behavior while each year row keeps the more complete, correct figure.
-    acc.totalCentralUcReceivedCertOnly += parseFloat(p.certUcReceivedLakh || 0) * scale;
-    acc.totalStateUcReceived += parseFloat(p.totalStateUcReceived || 0) * scale;
+    accum(acc, "totalCentralUcReceivedCertOnly", p.certUcReceivedLakh || 0, scale);
+    accum(acc, "totalStateUcReceived", p.totalStateUcReceived || 0, scale);
   }
 
   const yearWise = Array.from(yearMap.values()).map((acc) => {
@@ -2033,19 +2023,13 @@ const getPmjvkLegacyYearwiseUcStatus = async (filters = {}) => {
     const totalCentralUcReceivedCertOnly = acc.totalCentralUcReceivedCertOnly;
     const totalStateUcReceived = acc.totalStateUcReceived;
 
-    const totalCentralUcPending = Number(Math.max(0, totalCentralSupport - totalCentralUcReceived).toFixed(2));
-    const totalStateUcPending = Number(Math.max(0, totalStateSupport - totalStateUcReceived).toFixed(2));
+    const totalCentralUcPending = toFixedNumber(pendingAmount(totalCentralSupport, totalCentralUcReceived));
+    const totalStateUcPending = toFixedNumber(pendingAmount(totalStateSupport, totalStateUcReceived));
 
-    const central_share_utilization_percentage = totalCentralSupport > 0
-      ? Number(((totalCentralUcReceived / totalCentralSupport) * 100).toFixed(2))
-      : 0;
-    const state_share_utilization_percentage = totalStateSupport > 0
-      ? Number(((totalStateUcReceived / totalStateSupport) * 100).toFixed(2))
-      : 0;
-    const overall_uc_percentage = totalCentralSupport > 0
-      ? Number(((totalCentralUcReceived / totalCentralSupport) * 100).toFixed(2))
-      : 0;
-    const pendingUcCr = Number((totalCentralUcPending / 100).toFixed(2));
+    const central_share_utilization_percentage = toFixedNumber(percent(totalCentralUcReceived, totalCentralSupport));
+    const state_share_utilization_percentage = toFixedNumber(percent(totalStateUcReceived, totalStateSupport));
+    const overall_uc_percentage = toFixedNumber(percent(totalCentralUcReceived, totalCentralSupport));
+    const pendingUcCr = toFixedNumber(div(totalCentralUcPending, 100));
 
     return {
       year: acc.year || "Unknown",
@@ -2056,15 +2040,15 @@ const getPmjvkLegacyYearwiseUcStatus = async (filters = {}) => {
       wip: acc.wip,
       notStarted: acc.notStarted,
       tbd: acc.tbd,
-      totalProjectCost: Number(acc.totalProjectCost || 0),
-      centralShareBill: Number(acc.centralShareBill || 0),
-      stateShareBill: Number(acc.stateShareBill || 0),
-      totalBilledAmount: Number(acc.totalBilledAmount || 0),
-      totalCentralSupport,
-      totalStateSupport,
-      totalCentralUcReceived,
-      totalCentralUcReceivedCertOnly,
-      totalStateUcReceived,
+      totalProjectCost: toNumber(acc.totalProjectCost),
+      centralShareBill: toNumber(acc.centralShareBill),
+      stateShareBill: toNumber(acc.stateShareBill),
+      totalBilledAmount: toNumber(acc.totalBilledAmount),
+      totalCentralSupport: toNumber(totalCentralSupport),
+      totalStateSupport: toNumber(totalStateSupport),
+      totalCentralUcReceived: toNumber(totalCentralUcReceived),
+      totalCentralUcReceivedCertOnly: toNumber(totalCentralUcReceivedCertOnly),
+      totalStateUcReceived: toNumber(totalStateUcReceived),
       totalCentralUcPending,
       totalStateUcPending,
       central_share_utilization_percentage,
@@ -2113,18 +2097,12 @@ const getPmjvkLegacyYearwiseUcStatus = async (filters = {}) => {
   // formula its year-wise rows use — it still reflects certificate-only UC receipts. Match
   // that (buggy but authoritative) legacy behavior for the overall total; each year row above
   // keeps the more complete, correct certificate+bills+PFMS figure.
-  overall.totalCentralUcPending = Number(Math.max(0, overall.totalCentralSupport - overall.totalCentralUcReceivedCertOnly).toFixed(2));
-  overall.totalStateUcPending = Number(Math.max(0, overall.totalStateSupport - overall.totalStateUcReceived).toFixed(2));
-  overall.pendingUcCr = Number((overall.totalCentralUcPending / 100).toFixed(2));
-  overall.central_share_utilization_percentage = overall.totalCentralSupport > 0
-    ? Number(((overall.totalCentralUcReceivedCertOnly / overall.totalCentralSupport) * 100).toFixed(2))
-    : 0;
-  overall.state_share_utilization_percentage = overall.totalStateSupport > 0
-    ? Number(((overall.totalStateUcReceived / overall.totalStateSupport) * 100).toFixed(2))
-    : 0;
-  overall.overall_uc_percentage = overall.totalCentralSupport > 0
-    ? Number(((overall.totalCentralUcReceivedCertOnly / overall.totalCentralSupport) * 100).toFixed(2))
-    : 0;
+  overall.totalCentralUcPending = toFixedNumber(pendingAmount(overall.totalCentralSupport, overall.totalCentralUcReceivedCertOnly));
+  overall.totalStateUcPending = toFixedNumber(pendingAmount(overall.totalStateSupport, overall.totalStateUcReceived));
+  overall.pendingUcCr = toFixedNumber(div(overall.totalCentralUcPending, 100));
+  overall.central_share_utilization_percentage = toFixedNumber(percent(overall.totalCentralUcReceivedCertOnly, overall.totalCentralSupport));
+  overall.state_share_utilization_percentage = toFixedNumber(percent(overall.totalStateUcReceived, overall.totalStateSupport));
+  overall.overall_uc_percentage = toFixedNumber(percent(overall.totalCentralUcReceivedCertOnly, overall.totalCentralSupport));
 
   // 1. ucUnderEvalCr
   const activeLegacyIds = projects.map(p => p.legacyId).filter(Boolean);
@@ -2138,25 +2116,23 @@ const getPmjvkLegacyYearwiseUcStatus = async (filters = {}) => {
       },
       raw: true
     });
-    const totalUnderEval = underEvalCertificates.reduce((sum, c) => sum + parseFloat(c.central_share || 0), 0);
-    overall.ucUnderEvalCr = Number((totalUnderEval / 1000.0).toFixed(3));
+    const totalUnderEval = underEvalCertificates.reduce((sum, c) => add(sum, c.central_share), D(0));
+    overall.ucUnderEvalCr = Number(div(totalUnderEval, 1000).toFixed(3));
   } catch (_) {
     overall.ucUnderEvalCr = 0;
   }
 
   // 2. msdpPendingUcCr
   try {
-    let msdpPendingSum = 0;
+    let msdpPendingSum = D(0);
     for (const p of projects) {
       const fyYear = parseInt(p.approvalFyStartYear || 0, 10);
       if (!filters.stateId && fyYear > 2017) {
         continue;
       }
-      const centralShare = parseFloat(p.centralSupport || 0);
-      const ucReceivedCentral = parseFloat(p.totalCentralUcReceived || 0);
-      msdpPendingSum += Math.max(0, centralShare - ucReceivedCentral);
+      msdpPendingSum = add(msdpPendingSum, pendingAmount(p.centralSupport, p.totalCentralUcReceived));
     }
-    overall.msdpPendingUcCr = Number((msdpPendingSum / 100.0).toFixed(2));
+    overall.msdpPendingUcCr = toFixedNumber(div(msdpPendingSum, 100));
   } catch (_) {
     overall.msdpPendingUcCr = null;
   }
@@ -2220,14 +2196,14 @@ const getNigraniLegacyYearwiseUcStatus = async (filters = {}) => {
     acc.notStarted += notStartedNigUnits;
     acc.new += newNigUnits;
     acc.tbd += 0;
-    acc.totalProjectCost += parseFloat(p.totalProjectCost || 0) * financialScale;
-    acc.centralShareBill += parseFloat(p.centralShareBill || 0) * financialScale;
-    acc.stateShareBill += parseFloat(p.stateShareBill || 0) * financialScale;
-    acc.totalBilledAmount += parseFloat(p.totalBilledAmount || 0) * financialScale;
-    acc.totalCentralSupport += parseFloat(p.centralSupport || 0) * financialScale;
-    acc.totalStateSupport += parseFloat(p.stateSupport || 0) * financialScale;
-    acc.totalCentralUcReceived += parseFloat(p.totalCentralUcReceived || 0) * financialScale;
-    acc.totalStateUcReceived += parseFloat(p.totalStateUcReceived || 0) * financialScale;
+    accum(acc, "totalProjectCost", p.totalProjectCost || 0, financialScale);
+    accum(acc, "centralShareBill", p.centralShareBill || 0, financialScale);
+    accum(acc, "stateShareBill", p.stateShareBill || 0, financialScale);
+    accum(acc, "totalBilledAmount", p.totalBilledAmount || 0, financialScale);
+    accum(acc, "totalCentralSupport", p.centralSupport || 0, financialScale);
+    accum(acc, "totalStateSupport", p.stateSupport || 0, financialScale);
+    accum(acc, "totalCentralUcReceived", p.totalCentralUcReceived || 0, financialScale);
+    accum(acc, "totalStateUcReceived", p.totalStateUcReceived || 0, financialScale);
     addNigraniUnitStatusCounts(acc.unitStatusCounts, readNigraniUnitStatusCountsFromProject(p));
   }
 
@@ -2237,19 +2213,13 @@ const getNigraniLegacyYearwiseUcStatus = async (filters = {}) => {
     const totalCentralUcReceived = acc.totalCentralUcReceived;
     const totalStateUcReceived = acc.totalStateUcReceived;
 
-    const totalCentralUcPending = Number(Math.max(0, totalCentralSupport - totalCentralUcReceived).toFixed(2));
-    const totalStateUcPending = Number(Math.max(0, totalStateSupport - totalStateUcReceived).toFixed(2));
+    const totalCentralUcPending = toFixedNumber(pendingAmount(totalCentralSupport, totalCentralUcReceived));
+    const totalStateUcPending = toFixedNumber(pendingAmount(totalStateSupport, totalStateUcReceived));
 
-    const central_share_utilization_percentage = totalCentralSupport > 0
-      ? Number(((totalCentralUcReceived / totalCentralSupport) * 100).toFixed(2))
-      : 0;
-    const state_share_utilization_percentage = totalStateSupport > 0
-      ? Number(((totalStateUcReceived / totalStateSupport) * 100).toFixed(2))
-      : 0;
-    const overall_uc_percentage = totalCentralSupport > 0
-      ? Number(((totalCentralUcReceived / totalCentralSupport) * 100).toFixed(2))
-      : 0;
-    const pendingUcCr = Number((totalCentralUcPending / 100).toFixed(2));
+    const central_share_utilization_percentage = toFixedNumber(percent(totalCentralUcReceived, totalCentralSupport));
+    const state_share_utilization_percentage = toFixedNumber(percent(totalStateUcReceived, totalStateSupport));
+    const overall_uc_percentage = toFixedNumber(percent(totalCentralUcReceived, totalCentralSupport));
+    const pendingUcCr = toFixedNumber(div(totalCentralUcPending, 100));
 
     return {
       year: acc.year || "Unknown",
@@ -2261,14 +2231,14 @@ const getNigraniLegacyYearwiseUcStatus = async (filters = {}) => {
       notStarted: acc.notStarted,
       new: acc.new,
       tbd: acc.tbd,
-      totalProjectCost: Number(acc.totalProjectCost || 0),
-      centralShareBill: Number(acc.centralShareBill || 0),
-      stateShareBill: Number(acc.stateShareBill || 0),
-      totalBilledAmount: Number(acc.totalBilledAmount || 0),
-      totalCentralSupport,
-      totalStateSupport,
-      totalCentralUcReceived,
-      totalStateUcReceived,
+      totalProjectCost: toNumber(acc.totalProjectCost),
+      centralShareBill: toNumber(acc.centralShareBill),
+      stateShareBill: toNumber(acc.stateShareBill),
+      totalBilledAmount: toNumber(acc.totalBilledAmount),
+      totalCentralSupport: toNumber(totalCentralSupport),
+      totalStateSupport: toNumber(totalStateSupport),
+      totalCentralUcReceived: toNumber(totalCentralUcReceived),
+      totalStateUcReceived: toNumber(totalStateUcReceived),
       totalCentralUcPending,
       totalStateUcPending,
       central_share_utilization_percentage,
@@ -2286,43 +2256,24 @@ const getNigraniLegacyYearwiseUcStatus = async (filters = {}) => {
   });
 
   const finalizeUcOverall = (acc) => {
-    const totalCentralSupport = Number(acc.totalCentralSupport || 0);
-    const totalStateSupport = Number(acc.totalStateSupport || 0);
-    const totalCentralUcReceived = Number(acc.totalCentralUcReceived || 0);
-    const totalStateUcReceived = Number(acc.totalStateUcReceived || 0);
-    const totalCentralUcPending = Number(
-      Math.max(0, totalCentralSupport - totalCentralUcReceived).toFixed(2)
-    );
-    const totalStateUcPending = Number(
-      Math.max(0, totalStateSupport - totalStateUcReceived).toFixed(2)
-    );
+    const totalCentralSupport = acc.totalCentralSupport;
+    const totalStateSupport = acc.totalStateSupport;
+    const totalCentralUcReceived = acc.totalCentralUcReceived;
+    const totalStateUcReceived = acc.totalStateUcReceived;
+    const totalCentralUcPending = toFixedNumber(pendingAmount(totalCentralSupport, totalCentralUcReceived));
+    const totalStateUcPending = toFixedNumber(pendingAmount(totalStateSupport, totalStateUcReceived));
     return {
       ...acc,
-      totalCentralSupport,
-      totalStateSupport,
-      totalCentralUcReceived,
-      totalStateUcReceived,
+      totalCentralSupport: toFixedNumber(totalCentralSupport),
+      totalStateSupport: toFixedNumber(totalStateSupport),
+      totalCentralUcReceived: toFixedNumber(totalCentralUcReceived),
+      totalStateUcReceived: toFixedNumber(totalStateUcReceived),
       totalCentralUcPending,
       totalStateUcPending,
-      pendingUcCr: Number((totalCentralUcPending / 100).toFixed(2)),
-      central_share_utilization_percentage:
-        totalCentralSupport > 0
-          ? Number(
-              ((totalCentralUcReceived / totalCentralSupport) * 100).toFixed(2)
-            )
-          : 0,
-      state_share_utilization_percentage:
-        totalStateSupport > 0
-          ? Number(
-              ((totalStateUcReceived / totalStateSupport) * 100).toFixed(2)
-            )
-          : 0,
-      overall_uc_percentage:
-        totalCentralSupport > 0
-          ? Number(
-              ((totalCentralUcReceived / totalCentralSupport) * 100).toFixed(2)
-            )
-          : 0,
+      pendingUcCr: toFixedNumber(div(totalCentralUcPending, 100)),
+      central_share_utilization_percentage: toFixedNumber(percent(totalCentralUcReceived, totalCentralSupport)),
+      state_share_utilization_percentage: toFixedNumber(percent(totalStateUcReceived, totalStateSupport)),
+      overall_uc_percentage: toFixedNumber(percent(totalCentralUcReceived, totalCentralSupport)),
       statusCounts: buildNigraniStatusCountsPayload(acc.unitStatusCounts),
     };
   };
@@ -2358,16 +2309,14 @@ const getNigraniLegacyYearwiseUcStatus = async (filters = {}) => {
       acc.wip += parseInt(p.wipNigraniUnits || 0, 10);
       acc.notStarted += parseInt(p.notStartedNigraniUnits || 0, 10);
       acc.new += parseInt(p.newNigraniUnits || 0, 10);
-      acc.totalProjectCost += parseFloat(p.totalProjectCost || 0) * financialScale;
-      acc.centralShareBill += parseFloat(p.centralShareBill || 0) * financialScale;
-      acc.stateShareBill += parseFloat(p.stateShareBill || 0) * financialScale;
-      acc.totalBilledAmount += parseFloat(p.totalBilledAmount || 0) * financialScale;
-      acc.totalCentralSupport += parseFloat(p.centralSupport || 0) * financialScale;
-      acc.totalStateSupport += parseFloat(p.stateSupport || 0) * financialScale;
-      acc.totalCentralUcReceived +=
-        parseFloat(p.totalCentralUcReceived || 0) * financialScale;
-      acc.totalStateUcReceived +=
-        parseFloat(p.totalStateUcReceived || 0) * financialScale;
+      accum(acc, "totalProjectCost", p.totalProjectCost || 0, financialScale);
+      accum(acc, "centralShareBill", p.centralShareBill || 0, financialScale);
+      accum(acc, "stateShareBill", p.stateShareBill || 0, financialScale);
+      accum(acc, "totalBilledAmount", p.totalBilledAmount || 0, financialScale);
+      accum(acc, "totalCentralSupport", p.centralSupport || 0, financialScale);
+      accum(acc, "totalStateSupport", p.stateSupport || 0, financialScale);
+      accum(acc, "totalCentralUcReceived", p.totalCentralUcReceived || 0, financialScale);
+      accum(acc, "totalStateUcReceived", p.totalStateUcReceived || 0, financialScale);
       addNigraniUnitStatusCounts(
         acc.unitStatusCounts,
         readNigraniUnitStatusCountsFromProject(p)
@@ -2662,8 +2611,7 @@ const getPmjvkLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
     const { matchesFilter } = getStatusAndScale(p, filters.status, { wipActivityProjectIds });
     if (!matchesFilter) continue;
 
-    const totalCost = parseFloat(p.totalProjectCost || 0);
-    if (totalCost < minProjectCostLakhs) continue;
+    if (lt(p.totalProjectCost, minProjectCostLakhs)) continue;
 
     // Filter 1 & 3: excludeIay / excludeCybergram
     const msdpItemsName = p.msdpItemsName || "";

@@ -10,25 +10,25 @@ WITH unit_totals AS (
     pud."projectId",
     COALESCE(
       SUM(
-        COALESCE(pud."centralRel1", 0)
-        + COALESCE(pud."centralRel2", 0)
-        + COALESCE(pud."centralRel3", 0)
+        CAST(COALESCE(pud."centralRel1", 0) AS NUMERIC)
+        + CAST(COALESCE(pud."centralRel2", 0) AS NUMERIC)
+        + CAST(COALESCE(pud."centralRel3", 0) AS NUMERIC)
       ),
       0
     ) AS total_central_release,
     COALESCE(
       SUM(
-        COALESCE(pud."stateRel1", 0)
-        + COALESCE(pud."stateRel2", 0)
-        + COALESCE(pud."stateRel3", 0)
+        CAST(COALESCE(pud."stateRel1", 0) AS NUMERIC)
+        + CAST(COALESCE(pud."stateRel2", 0) AS NUMERIC)
+        + CAST(COALESCE(pud."stateRel3", 0) AS NUMERIC)
       ),
       0
     ) AS total_state_release,
     COALESCE(
       SUM(
-        COALESCE(pud."expCentralShare1", 0)
-        + COALESCE(pud."expCentralShare2", 0)
-        + COALESCE(pud."expCentralShare3", 0)
+        CAST(COALESCE(pud."expCentralShare1", 0) AS NUMERIC)
+        + CAST(COALESCE(pud."expCentralShare2", 0) AS NUMERIC)
+        + CAST(COALESCE(pud."expCentralShare3", 0) AS NUMERIC)
       ),
       0
     ) AS total_central_expenditure
@@ -38,7 +38,7 @@ WITH unit_totals AS (
 pfms_totals AS (
   SELECT
     pf."projectId",
-    COALESCE(SUM(pf."grossAmount"), 0) AS total_billed_amount
+    COALESCE(SUM(CAST(pf."grossAmount" AS NUMERIC)), 0) AS total_billed_amount
   FROM pmjvkfms."fmsSparshBill" pf
   GROUP BY pf."projectId"
 ),

@@ -2,7 +2,13 @@
 
 const db = require("../../models");
 const { buildPmjvkOrmFilters, applyNigraniApprovalYearRangeFilter, getApprovedRefStatusInclude, buildNigraniGeotaggedUnitSql, buildNigraniNonGeotaggedUnitSql, buildUnitDetailsInclude, buildNigraniUnitDetailsInclude, buildPmjvkProjectExclusionHaving } = require("./filterUtils");
+const { D, toNumber, div, gt } = require("../../utils/decimalMath");
 const toInt = (value) => Math.round(Number(value) || 0);
+
+const financialNumeric = (field, alias) => [
+  db.Sequelize.literal(`CAST("financialDetails"."${field}" AS NUMERIC)`),
+  alias,
+];
 
 /** Dedupe identical in-flight base-stats loads (dashboard fires many endpoints at once). */
 const pmjvkBaseStatsInflight = new Map();
@@ -38,22 +44,17 @@ const FIELD_OFFICER_ASSIGNED_SUM = db.Sequelize.fn(
    pmjvk_bills, and centerShareBill (status = 3) from pmjvkfms.fmsSparshBill.
    Both are stored in raw rupees; callers must divide by 100000 for Lakhs. */
 const BILLS_CENTRAL_SHARE_RUPEES = db.Sequelize.literal(`(
-  SELECT COALESCE(SUM(pb.bill_central_share), 0)
+  SELECT COALESCE(SUM(CAST(pb.bill_central_share AS NUMERIC)), 0)
   FROM pmjvk_bills pb
   WHERE pb.project_id = "projects"."Id" AND pb.status = '3'
 )`);
 const PFMS_CENTRAL_SHARE_RUPEES = db.Sequelize.literal(`(
-  SELECT COALESCE(SUM(pf."centerShareBill"), 0)
+  SELECT COALESCE(SUM(CAST(pf."centerShareBill" AS NUMERIC)), 0)
   FROM pmjvkfms."fmsSparshBill" pf
   WHERE pf."projectId" = "projects"."projectUniqueId" AND pf.status = 3
 )`);
-/* financialDetails.totalCentralUcReceived is a cached column populated by
-   refreshProjectFinancialAggregates.js, which takes only the FIRST msdp_uc_certificate row
-   per project (DISTINCT ON ... ORDER BY id ASC) instead of summing every certificate — for
-   projects with more than one certificate (re-submissions, multi-tranche UCs) this undercounts.
-   Compute it fresh here instead, matching the legacy portal's own SUM(total_uc_received). */
 const CERT_UC_RECEIVED_LAKH = db.Sequelize.literal(`(
-  SELECT COALESCE(SUM(cert.total_uc_received), 0)
+  SELECT COALESCE(SUM(CAST(cert.total_uc_received AS NUMERIC)), 0)
   FROM msdp_uc_certificate cert
   WHERE cert.pmjvk_uc_legacy_id = "projects"."legacyId" AND cert.is_deleted = 0
 )`);
@@ -81,21 +82,21 @@ const loadPmjvkBaseStatsData = async (filters = {}, options = {}) => {
     "blockTownName",
     "districtName",
     "stateName",
-    [db.Sequelize.col("financialDetails.totalProjectCost"), "totalProjectCost"],
-    [db.Sequelize.col("financialDetails.central_share_bill"), "centralShareBill"],
-    [db.Sequelize.col("financialDetails.state_share_bill"), "stateShareBill"],
-    [db.Sequelize.col("financialDetails.total_billed_amount"), "totalBilledAmount"],
-    [db.Sequelize.col("financialDetails.centralSupport"), "centralSupport"],
-    [db.Sequelize.col("financialDetails.stateSupport"), "stateSupport"],
-    [db.Sequelize.col("financialDetails.totalCentralUcReceived"), "totalCentralUcReceived"],
-    [db.Sequelize.col("financialDetails.totalStateUcReceived"), "totalStateUcReceived"],
-    [db.Sequelize.col("financialDetails.total_uc_pending"), "totalUcPending"],
+    financialNumeric("totalProjectCost", "totalProjectCost"),
+    financialNumeric("central_share_bill", "centralShareBill"),
+    financialNumeric("state_share_bill", "stateShareBill"),
+    financialNumeric("total_billed_amount", "totalBilledAmount"),
+    financialNumeric("centralSupport", "centralSupport"),
+    financialNumeric("stateSupport", "stateSupport"),
+    financialNumeric("totalCentralUcReceived", "totalCentralUcReceived"),
+    financialNumeric("totalStateUcReceived", "totalStateUcReceived"),
+    financialNumeric("total_uc_pending", "totalUcPending"),
     [CERT_UC_RECEIVED_LAKH, "certUcReceivedLakh"],
     [BILLS_CENTRAL_SHARE_RUPEES, "billsCentralShareRupees"],
     [PFMS_CENTRAL_SHARE_RUPEES, "pfmsCentralShareRupees"],
-    [db.Sequelize.col("financialDetails.total_central_release"), "totalCentralRelease"],
-    [db.Sequelize.col("financialDetails.total_state_release"), "totalStateRelease"],
-    [db.Sequelize.col("financialDetails.total_central_expenditure"), "totalCentralExpenditure"],
+    financialNumeric("total_central_release", "totalCentralRelease"),
+    financialNumeric("total_state_release", "totalStateRelease"),
+    financialNumeric("total_central_expenditure", "totalCentralExpenditure"),
     [db.Sequelize.col("pqProjectType.name"), "pqProjectTypeName"],
     [db.Sequelize.col("projectSubType.legacyId"), "refSubItemsLegacyId"],
     [db.Sequelize.col("sector.name"), "sectorName"],
@@ -259,18 +260,18 @@ const getNigraniBaseStatsData = async (filters = {}, options = {}) => {
         "blockTownName",
         "districtName",
         "stateName",
-        [db.Sequelize.col("financialDetails.totalProjectCost"), "totalProjectCost"],
-        [db.Sequelize.col("financialDetails.central_share_bill"), "centralShareBill"],
-        [db.Sequelize.col("financialDetails.state_share_bill"), "stateShareBill"],
-        [db.Sequelize.col("financialDetails.total_billed_amount"), "totalBilledAmount"],
-        [db.Sequelize.col("financialDetails.centralSupport"), "centralSupport"],
-        [db.Sequelize.col("financialDetails.stateSupport"), "stateSupport"],
-        [db.Sequelize.col("financialDetails.totalCentralUcReceived"), "totalCentralUcReceived"],
-        [db.Sequelize.col("financialDetails.totalStateUcReceived"), "totalStateUcReceived"],
-        [db.Sequelize.col("financialDetails.total_uc_pending"), "totalUcPending"],
-        [db.Sequelize.col("financialDetails.total_central_release"), "totalCentralRelease"],
-        [db.Sequelize.col("financialDetails.total_state_release"), "totalStateRelease"],
-        [db.Sequelize.col("financialDetails.total_central_expenditure"), "totalCentralExpenditure"],
+        financialNumeric("totalProjectCost", "totalProjectCost"),
+        financialNumeric("central_share_bill", "centralShareBill"),
+        financialNumeric("state_share_bill", "stateShareBill"),
+        financialNumeric("total_billed_amount", "totalBilledAmount"),
+        financialNumeric("centralSupport", "centralSupport"),
+        financialNumeric("stateSupport", "stateSupport"),
+        financialNumeric("totalCentralUcReceived", "totalCentralUcReceived"),
+        financialNumeric("totalStateUcReceived", "totalStateUcReceived"),
+        financialNumeric("total_uc_pending", "totalUcPending"),
+        financialNumeric("total_central_release", "totalCentralRelease"),
+        financialNumeric("total_state_release", "totalStateRelease"),
+        financialNumeric("total_central_expenditure", "totalCentralExpenditure"),
         [db.Sequelize.col("pqProjectType.name"), "pqProjectTypeName"],
         [db.Sequelize.col("projectSubType.legacyId"), "refSubItemsLegacyId"],
         [db.Sequelize.col("sector.name"), "sectorName"],
@@ -697,12 +698,12 @@ const getLegacyDropsIndiaWideTotal = async () => {
 };
 
 const getStatusAndScale = (p, statusFilter, { wipActivityProjectIds = null } = {}) => {
-  const nUnits = parseFloat(p.nUnits || 0);
-  const unitsCompleted = parseFloat(p.unitsCompleted || 0);
-  const droppedUnits = parseFloat(p.droppedUnits || 0);
-  const wipUnits = parseFloat(p.wipUnits || 0);
-  const notStartedUnits = parseFloat(p.notStartedUnits || 0);
-  const tbdUnits = parseFloat(p.tbdUnits || 0);
+  const nUnits = toNumber(p.nUnits);
+  const unitsCompleted = toNumber(p.unitsCompleted);
+  const droppedUnits = toNumber(p.droppedUnits);
+  const wipUnits = toNumber(p.wipUnits);
+  const notStartedUnits = toNumber(p.notStartedUnits);
+  const tbdUnits = toNumber(p.tbdUnits);
 
   const isComplete = (nUnits === (unitsCompleted + droppedUnits));
   const physicalStatus = isComplete ? 'Complete' : 'Not Complete';
@@ -734,37 +735,37 @@ const getStatusAndScale = (p, statusFilter, { wipActivityProjectIds = null } = {
   // committed amount for a project regardless of later drop status — money already
   // allocated doesn't retroactively vanish when a unit is dropped. Only unit-count totals
   // (statusUnits/effectiveUnits above) are net of drops.
-  let scale = 1.0;
+  let scale = D(1);
 
-  const geotaggedUnits = parseFloat(p.geotaggedUnits || 0);
+  const geotaggedUnits = toNumber(p.geotaggedUnits);
 
   if (statusFilter && statusFilter !== 'All') {
     if (statusFilter === 'Completed') {
       matchesFilter = (projectCompletedUnits > 0);
       statusUnits = projectCompletedUnits;
-      scale = effectiveUnits > 0 ? (projectCompletedUnits / effectiveUnits) : 0;
+      scale = gt(effectiveUnits, 0) ? div(projectCompletedUnits, effectiveUnits) : D(0);
     } else if (statusFilter === 'WIP') {
       // Include projects with formal WIP units, lat/lng geotagged, or any extended WIP signal
       // (isGeotagged flag, nigraniCurrentStatus wip/completed, or Bhuvan photos)
       const hasWipActivity = wipActivityProjectIds != null && wipActivityProjectIds.has(p.Id);
       matchesFilter = (physicalStatus === 'Not Complete' && (wipUnits > 0 || geotaggedUnits > 0 || hasWipActivity));
       statusUnits = wipUnits > 0 ? wipUnits : (geotaggedUnits > 0 ? geotaggedUnits : 1);
-      scale = effectiveUnits > 0 ? (statusUnits / effectiveUnits) : 0;
+      scale = gt(effectiveUnits, 0) ? div(statusUnits, effectiveUnits) : D(0);
     } else if (statusFilter === 'Not Started') {
       // A project is Not Started only if NO unit has any WIP signal:
       // formal counts, lat/lng geotagging, isGeotagged flag, nigraniCurrentStatus, or Bhuvan photos
       const hasWipActivity = wipActivityProjectIds != null && wipActivityProjectIds.has(p.Id);
       matchesFilter = (physicalStatus === 'Not Complete' && unitsCompleted === 0 && wipUnits === 0 && notStartedUnits > 0 && geotaggedUnits === 0 && !hasWipActivity);
       statusUnits = notStartedUnits;
-      scale = effectiveUnits > 0 ? notStartedUnits / effectiveUnits : 0;
+      scale = gt(effectiveUnits, 0) ? div(notStartedUnits, effectiveUnits) : D(0);
     } else if (statusFilter === 'TBD') {
       matchesFilter = (physicalStatus === 'Not Complete' && unitsCompleted === 0 && wipUnits === 0 && tbdUnits > 0);
       statusUnits = tbdUnits;
-      scale = effectiveUnits > 0 ? (tbdUnits / effectiveUnits) : 0;
+      scale = gt(effectiveUnits, 0) ? div(tbdUnits, effectiveUnits) : D(0);
     } else if (statusFilter === 'Overdue') {
       matchesFilter = false;
       statusUnits = 0;
-      scale = 0;
+      scale = D(0);
     }
   }
   // else if (statusFilter === 'Not Started') {

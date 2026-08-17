@@ -8,15 +8,31 @@ const { encryptStringWithPublicKey, decryptStringWithPrivateKey } = require("./u
 const { normalizeName } = require("./utils/normalize");
 
 // Logging setup
+
 const LOG_DIR = path.join(__dirname, "migration_logs");
 if (!fs.existsSync(LOG_DIR)) fs.mkdirSync(LOG_DIR, { recursive: true });
 const SKIPPED_LOG = path.join(LOG_DIR, "skipped.log");
 const SUCCESS_LOG = path.join(LOG_DIR, "success.log");
 const FAILED_LOG = path.join(LOG_DIR, "failed.log");
-
 function writeLog(filePath, content) {
     try {
-        fs.appendFileSync(filePath, content + "\n");
+        const timestamp = new Date().toLocaleString("en-IN", {
+            timeZone: "Asia/Kolkata",
+            year: "numeric",
+            month: "2-digit",
+            day: "2-digit",
+            hour: "2-digit",
+            minute: "2-digit",
+            second: "2-digit",
+            hour12: false
+        });
+
+        fs.appendFileSync(
+            filePath,
+            `[${timestamp}]
+                ${content}`
+        );
+
     } catch (err) {
         console.error("Failed to write log:", err.message || err);
     }
@@ -30,7 +46,6 @@ const roleCache = new Map();
 const projectUnitCache = new Map();
 
 async function initDecryptedPhoneMap(client) {
-
     const result = await client.query(
         `SELECT "Id", "phoneNumber"
          FROM "users"
@@ -38,7 +53,6 @@ async function initDecryptedPhoneMap(client) {
     );
 
     const privateKey = process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY;
-
     if (!privateKey) {
         console.warn("Private key not found. Existing encrypted users cannot be matched.");
         return;
@@ -48,41 +62,30 @@ async function initDecryptedPhoneMap(client) {
     let failed = 0;
 
     for (const row of result.rows) {
-
         try {
-
             const decrypted = await decryptStringWithPrivateKey(
                 row.phoneNumber,
                 privateKey
             );
 
             const mobile = String(decrypted).trim();
-
             decryptedPhoneMap.set(mobile, row.Id);
-
             success++;
-
         } catch (err) {
-
             failed++;
-
             console.log(
                 "Unable to decrypt phone for UserId:",
                 row.Id
             );
-
             console.log(
                 "Stored Value:",
                 row.phoneNumber
             );
-
             console.log(
                 "Reason:",
                 err.message
             );
-
         }
-
     }
 
     console.log("--------------------------------");
@@ -90,35 +93,26 @@ async function initDecryptedPhoneMap(client) {
     console.log("Decrypted :", success);
     console.log("Failed :", failed);
     console.log("--------------------------------");
-
 }
-
 const USERS_FILE = path.join(__dirname, "users.json");
 const PASSWORD_SALT_ROUNDS = 10;
-
 async function findScalar(client, query, params = []) {
     const result = await client.query(query, params);
     return result.rows[0] ? result.rows[0].id : null;
 }
-
 async function getProjectUnitId(client, unitCode) {
-
     if (!unitCode) return null;
     const key = String(unitCode).trim().toLowerCase();
     if (projectUnitCache.has(key)) {
         return projectUnitCache.get(key);
     }
-
-    const result = await client.query(
-        `
-        SELECT "Id" AS id
+    const result = await client.query(`SELECT "Id" AS id
         FROM "projectUnitDetails"
         WHERE
-LOWER(REPLACE(TRIM("unitCode"), ' ', ''))
+        LOWER(REPLACE(TRIM("unitCode"), ' ', ''))
 =
 LOWER(REPLACE(TRIM($1), ' ', ''))
-LIMIT 1        
-        `,
+LIMIT 1`,
         [unitCode]
     );
 
@@ -126,17 +120,12 @@ LIMIT 1
     projectUnitCache.set(key, projectId);
     return projectId;
 }
-
 async function getProjectsByState(client, stateId) {
-
     if (!stateId) return [];
-
     const result = await client.query(
-        `
-        SELECT "Id"
+        `SELECT "Id"
         FROM "projectUnitDetails"
-        WHERE "stateId"=$1 AND COALESCE("isNigrani", 0) = 1
-        `,
+        WHERE "stateId"=$1 AND COALESCE("isNigrani", 0) = 1`,
         [stateId]
     );
 
@@ -144,23 +133,17 @@ async function getProjectsByState(client, stateId) {
 }
 
 async function getProjectsByDistrict(client, districtId) {
-
     if (!districtId) return [];
-
     const result = await client.query(
-        `
-        SELECT "Id"
+        `SELECT "Id"
         FROM "projectUnitDetails"
         WHERE "districtId"=$1 AND COALESCE("isNigrani", 0) = 1
         `,
         [districtId]
     );
-
     return result.rows.map(r => String(r.Id));
 }
-
 async function getStateId(client, stateName) {
-
     if (!stateName) return null;
     const normalized = normalizeName(stateName);
     if (stateCache.has(normalized)) {
@@ -185,22 +168,19 @@ LIKE '%' || LOWER(REGEXP_REPLACE($1,'[^a-zA-Z0-9]','','g')) || '%'
 }
 
 async function getDistrictId(client, districtName, stateId) {
-
     if (!districtName) return null;
-
     const normalized = normalizeName(districtName);
     const key = `${stateId || 'null'}|${normalized}`;
     if (districtCache.has(key)) {
         return districtCache.get(key);
     }
-
     const result = await client.query(
-        `
-        SELECT "Id" AS id
+        `SELECT "Id" AS id
         FROM "districts"
         WHERE
          LOWER(REGEXP_REPLACE("name",'[^a-zA-Z0-9]','','g'))
-LIKE '%' || LOWER(REGEXP_REPLACE($1,'[^a-zA-Z0-9]','','g')) || '%'
+=
+         LOWER(REGEXP_REPLACE($1,'[^a-zA-Z0-9]','','g'))
             ${stateId ? 'AND "stateId" = $2' : ''}
         LIMIT 1
         `,
@@ -213,9 +193,7 @@ LIKE '%' || LOWER(REGEXP_REPLACE($1,'[^a-zA-Z0-9]','','g')) || '%'
 }
 
 async function getBlockId(client, blockName, districtId) {
-
     if (!blockName) return null;
-
     const normalized = normalizeName(blockName);
     const key = `${districtId || 'null'}|${normalized}`;
     if (blockCache.has(key)) {
@@ -235,10 +213,12 @@ LIKE '%' || LOWER(REGEXP_REPLACE($1,'[^a-zA-Z0-9]','','g')) || '%'
         districtId ? [normalized, districtId] : [normalized]
     );
 
+
     const blockIdResult = result.rows.length ? result.rows[0].id : null;
     blockCache.set(key, blockIdResult);
     return blockIdResult;
 }
+
 
 async function getRoleId(client, roleLabel) {
     if (!roleLabel) return null;
@@ -248,10 +228,12 @@ async function getRoleId(client, roleLabel) {
     }
 
     const query = `SELECT "Id" AS id FROM "roles" WHERE LOWER("label") = LOWER($1) OR LOWER("name") = LOWER($1) LIMIT 1`;
+
     const roleId = await findScalar(client, query, [roleLabel]);
     roleCache.set(normalized, roleId);
     return roleId;
 }
+
 
 function truncate(value, maxLength) {
     if (value == null) return null;
@@ -259,18 +241,14 @@ function truncate(value, maxLength) {
 }
 
 async function findExistingUserId(client, user) {
-
     if (!user.Mobile) {
         return null;
     }
-
     const normalized = String(user.Mobile).trim();
-
     // First check in memory
     if (decryptedPhoneMap.has(normalized)) {
         return decryptedPhoneMap.get(normalized);
     }
-
     // Fallback: check database
     const result = await client.query(
         `SELECT "Id", "phoneNumber"
@@ -279,11 +257,8 @@ async function findExistingUserId(client, user) {
     );
 
     const privateKey = process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY;
-
     for (const row of result.rows) {
-
         let phone = row.phoneNumber;
-
         try {
             phone = await decryptStringWithPrivateKey(phone, privateKey);
         } catch {
@@ -299,6 +274,113 @@ async function findExistingUserId(client, user) {
     return null;
 }
 
+async function validateUserLocation(client, user) {
+    // Validate the user's location BEFORE ANY INSERT, UPDATE,
+    // project assignment, or project deletion.
+    //
+    // Final location rules:
+    // - State: validate when supplied.
+    // - District: validate when supplied.
+    // - Block: OPTIONAL for all designations, including Field Officer.
+    // - District/State/Field Officers may have a NULL Block.
+    //
+    // If a Block is supplied, it must belong to the matched District.
+    // Therefore, State + District matching is required before a supplied
+
+    // Block can be accepted.
+    //
+    // IMPORTANT:
+    // This function is called AFTER mobile/designation deduplication,
+    // so validation is applied to the FINAL retained designation:
+    //
+    // State Officer > District Officer > Field Officer.
+
+    let stateId = null;
+    let districtId = null;
+    let blockId = null;
+    // ============================================================
+
+    // STATE VALIDATION
+    // ============================================================
+    if (user.State) {
+        stateId = await getStateId(
+            client,
+            user.State
+        );
+        if (!stateId) {
+            throw new Error(
+                `State not found : ${user.State}`
+            );
+        }
+    }
+
+    // ============================================================
+    // DISTRICT VALIDATION
+    // ============================================================
+
+    // District must exactly match the selected State after normalization.
+
+    // This prevents a District from another State from being accepted.
+
+    // A District must always be validated against its State.
+    // Therefore, when District is supplied, State is also required.
+
+    if (user.District && !stateId) {
+        throw new Error(
+            `State is required to validate District : ${user.District}`
+        );
+    }
+
+    if (user.District) {
+        districtId = await getDistrictId(
+            client,
+            user.District,
+            stateId
+        );
+        if (!districtId) {
+            throw new Error(
+                stateId
+                    ? `District not found : ${user.District} for State : ${user.State}`
+                    : `District not found : ${user.District}`
+            );
+        }
+    }
+
+    // ============================================================
+    // BLOCK VALIDATION
+    // BLOCK IS OPTIONAL FOR ALL DESIGNATIONS
+    // ============================================================
+    // Field Officer is allowed to have Block = NULL/empty.
+    // If Block is supplied, it must belong to the matched District.
+    // State/District mismatch is rejected before any DB change.
+    if (user.Block) {
+        if (!districtId) {
+            throw new Error(
+                `District is required to validate Block : ${user.Block}`
+            );
+        }
+        blockId = await getBlockId(
+            client,
+            user.Block,
+            districtId
+        );
+
+        if (!blockId) {
+            throw new Error(
+                `Block not found : ${user.Block} for District : ${user.District}`
+            );
+        }
+    } else {
+        // Block is optional, including for Field Officer.
+        blockId = null;
+    }
+    return {
+        stateId,
+        districtId,
+        blockId
+    };
+}
+
 async function getExistingUserProjectIds(client, userId) {
     const result = await client.query(
         `SELECT "projectId" FROM "userProjects" WHERE "userId" = $1`,
@@ -308,20 +390,14 @@ async function getExistingUserProjectIds(client, userId) {
 }
 
 async function insertUser(client, user) {
-
     const id = truncate(uuidv4().replace(/-/g, ""), 15);
-
     const mobile = user.Mobile ? user.Mobile.trim() : "";
-
     const password =
         mobile.length >= 4
             ? mobile.slice(-4)
             : "1234";
-
     const passwordHash = await bcrypt.hash(password, PASSWORD_SALT_ROUNDS);
-
     const publicKey = process.env.LOGIN_CREDENTIALS_ENCRYPTION_PUBLIC_KEY;
-
     const normalizedMobile = user.Mobile ? String(user.Mobile).trim() : null;
     const username = user.Name && normalizedMobile
         ? `${user.Name.trim()}_${normalizedMobile}`
@@ -403,6 +479,7 @@ async function cleanupDuplicateUserProjects(client) {
             GROUP BY "userId", "projectId"
             HAVING COUNT(*) > 1
         ),
+
         to_delete AS (
             SELECT unnest(ids[2:]) AS id
             FROM duplicates
@@ -420,7 +497,6 @@ async function ensureUserProjectUniqueIndex(client) {
 }
 
 async function insertUserProject(client, userId, projectId) {
-
     const query = `
         INSERT INTO "userProjects" (
             "Id",
@@ -444,10 +520,10 @@ async function insertUserProject(client, userId, projectId) {
             $6,
             $7
         )
+
         ON CONFLICT ("userId", "projectId")
         DO NOTHING
     `;
-
     const result = await client.query(query, [
         truncate(uuidv4().replace(/-/g, ""), 15),
         String(userId),
@@ -461,43 +537,8 @@ async function insertUserProject(client, userId, projectId) {
     return result.rowCount === 1;
 }
 
-// async function insertUserProject(client, userId, projectId) {
-//     const query = `
-//     INSERT INTO "userProjects" (
-//         "Id",
-//         "userId",
-//         "projectId",
-//         "status",
-//         "createdAt",
-//         "updatedAt",
-//         "remarks",
-//         "isActive",
-//         "isManu"
-//     )
-//     SELECT $1, $2::text, $3::text, $4, now(), now(), $5, $6, $7
-//     WHERE NOT EXISTS (
-//         SELECT 1
-//         FROM "userProjects"
-//         WHERE "userId" = $2::text AND "projectId" = $3::text
-//     )
-//     `;
-
-//     const result = await client.query(query, [
-//         truncate(uuidv4().replace(/-/g, ""), 15),
-//         String(userId),
-//         String(projectId),
-//         "Assigned",
-//         null,
-//         true,
-//         1,
-//     ]);
-
-//     return result.rowCount === 1;
-// }
-
 async function deleteUserProjectsNotIn(client, userId, keepProjectIds = new Set()) {
     if (!userId) return;
-
     if (keepProjectIds.size === 0) {
         await client.query(
             `DELETE FROM "userProjects" WHERE "userId" = $1`,
@@ -505,11 +546,9 @@ async function deleteUserProjectsNotIn(client, userId, keepProjectIds = new Set(
         );
         return;
     }
-
     const normalizedKeepProjectIds = Array.from(keepProjectIds).map((id) => String(id));
     const params = [String(userId), ...normalizedKeepProjectIds];
     const placeholders = Array.from({ length: normalizedKeepProjectIds.length }, (_, index) => `$${index + 2}::text`).join(",");
-
     await client.query(
         `DELETE FROM "userProjects" WHERE "userId" = $1::text AND "projectId" NOT IN (${placeholders})`,
         params
@@ -518,10 +557,8 @@ async function deleteUserProjectsNotIn(client, userId, keepProjectIds = new Set(
 
 async function main() {
     console.log("Connecting Database...");
-
     const fileContent = fs.readFileSync(USERS_FILE, "utf8");
     const users = JSON.parse(fileContent);
-
     // ============================================================
     // USER DEDUPLICATION RULE - MOBILE UNIQUE + JURISDICTION PRIORITY
     // ============================================================
@@ -536,15 +573,11 @@ async function main() {
     // their jurisdiction mappings merged.
     // Existing DB users are updated later using the retained designation.
     // ============================================================
-
     const normalizedUsers = new Map();
-
     function normalizeMobileForDeduplication(mobile) {
         if (mobile === null || mobile === undefined) return null;
-
         const value = String(mobile).trim();
         if (!value) return null;
-
         return value.replace(/\D/g, '') || null;
     }
 
@@ -557,11 +590,9 @@ async function main() {
 
     function getDesignationPriority(designation) {
         const normalized = normalizeDesignationForDeduplication(designation);
-
         if (normalized === 'state officer') return 3;
         if (normalized === 'district officer') return 2;
         if (normalized === 'field officer') return 1;
-
         return 0;
     }
 
@@ -570,30 +601,23 @@ async function main() {
         if (!target.Email && source.Email) target.Email = source.Email;
         if (!target.Designation && source.Designation) target.Designation = source.Designation;
         if (!target.State && source.State) target.State = source.State;
-        if (!target.District && source.District) target.District = source.District;
-        if (!target.Block && source.Block) target.Block = source.Block;
+        if (!target.District && source.District) target.District = source.District; if (!target.Block && source.Block) target.Block = source.Block;
     }
 
     function mergeJurisdictionMappings(target, source) {
         if (!Array.isArray(source.JurisdictionMapping)) return;
-
         target.JurisdictionMapping = target.JurisdictionMapping || [];
         target.JurisdictionMapping.push(...source.JurisdictionMapping);
     }
 
     for (let index = 0; index < users.length; index++) {
-
         const user = users[index];
-
         const mobileKey = normalizeMobileForDeduplication(user.Mobile);
-
         // No mobile: cannot safely deduplicate by mobile.
         const dedupeKey = mobileKey
             ? `mobile:${mobileKey}`
             : `__no_mobile_${index}`;
-
         const incomingPriority = getDesignationPriority(user.Designation);
-
         if (!normalizedUsers.has(dedupeKey)) {
             normalizedUsers.set(dedupeKey, {
                 ...user,
@@ -607,7 +631,6 @@ async function main() {
 
         const existing = normalizedUsers.get(dedupeKey);
         const existingPriority = getDesignationPriority(existing.Designation);
-
         // Incoming designation has higher priority. Replace the retained
         // record completely and DO NOT inherit lower-priority mappings.
         if (incomingPriority > existingPriority) {
@@ -620,21 +643,21 @@ async function main() {
             });
             continue;
         }
-
         // Existing designation has higher priority. Ignore the incoming
         // lower-priority record and its mappings.
+
         if (existingPriority > incomingPriority) {
             continue;
         }
 
         // Same designation priority: merge mappings/details because they
         // represent the same mobile/user at the same priority level.
+
         mergeJurisdictionMappings(existing, user);
         mergeMissingUserDetails(existing, user);
     }
 
     const dedupedUsers = Array.from(normalizedUsers.values());
-
     console.log(`Reading ${users.length} users from users.json...`);
     console.log(
         `Processing ${dedupedUsers.length} unique users after mobile-number deduplication...`
@@ -645,7 +668,9 @@ async function main() {
     console.log(
         "DUPLICATE MOBILE RULE: State Officer > District Officer > Field Officer"
     );
-
+    console.log(
+        "LOCATION RULE: Block is optional for all designations; supplied Block must match District"
+    );
     const initClient = await pool.connect();
     try {
         await initDecryptedPhoneMap(initClient);
@@ -655,29 +680,88 @@ async function main() {
 
     let inserted = 0;
     let failed = 0;
-
     const client = await pool.connect();
-
     try {
         await cleanupDuplicateUserProjects(client);
         await ensureUserProjectUniqueIndex(client);
-
         for (let index = 0; index < dedupedUsers.length; index++) {
-
             const user = dedupedUsers[index];
-
             console.log(
                 `Processing User ${index + 1} (${user.Name})...`
             );
-
             try {
                 const userId = await findExistingUserId(client, user);
+                let validatedLocation;
+                try {
+                    validatedLocation = await validateUserLocation(
+                        client,
+                        user
+                    );
+                } catch (locationError) {
+                    // If user already exists but location is invalid,
+                    // remove the existing user and its project assignments.
+                    if (userId) {
+
+                        console.log(
+                            `INVALID LOCATION - Removing existing user: ${user.Name} (${user.Mobile})`
+                        );
+
+                        await client.query("BEGIN");
+
+                        try {
+
+                            // First remove project assignments
+                            await client.query(
+                                `DELETE FROM "userProjects" WHERE "userId" = $1`,
+                                [String(userId)]
+                            );
+
+                            // Then remove the user
+                            await client.query(
+                                `DELETE FROM "users" WHERE "Id" = $1`,
+                                [String(userId)]
+                            );
+
+                            await client.query("COMMIT");
+
+                            const removedMsg = `
+                                    ========================================
+                                    USER REMOVED - INVALID LOCATION
+                                    Name        : ${user.Name}
+                                    Mobile      : ${user.Mobile}
+                                    State       : ${user.State}
+                                    District    : ${user.District}
+                                    Block       : ${user.Block}
+                                    Designation : ${user.Designation}
+                                    Reason      : ${locationError.message}
+                                    ========================================
+                                    `;
+
+                            console.log(removedMsg);
+                            writeLog(FAILED_LOG, removedMsg);
+
+                            failed++;
+
+                            // Do not continue normal migration for this user
+                            continue;
+
+                        } catch (deleteError) {
+
+                            await client.query("ROLLBACK");
+
+                            throw deleteError;
+                        }
+                    }
+
+                    // New user with invalid location:
+                    // don't insert anything.
+                    throw locationError;
+                }
+
                 const existingProjectIds = userId
                     ? await getExistingUserProjectIds(client, userId)
                     : new Set();
-
                 const targetProjectIds = new Set();
-
                 // ============================================================
                 // FINAL PROJECT ASSIGNMENT RULE
                 // ============================================================
@@ -687,35 +771,29 @@ async function main() {
                 // Designation -> NEVER used to assign projects
                 // Set         -> prevents duplicate project for same user
                 // ============================================================
+
                 if (Array.isArray(user.JurisdictionMapping)) {
-
                     for (const jurisdiction of user.JurisdictionMapping) {
-
                         const type = String(
                             jurisdiction.Jurisdiction_Type || ""
                         ).trim().toLowerCase();
-
                         // ----------------------------------------------------
                         // PROJECT JURISDICTION
                         // ----------------------------------------------------
-                        if (type === "project") {
 
+                        if (type === "project") {
                             const unitCode =
                                 jurisdiction.ProjectName ||
                                 jurisdiction.projectName ||
                                 jurisdiction.unitCode;
-
                             if (!unitCode) continue;
-
                             const projectId = await getProjectUnitId(
                                 client,
                                 String(unitCode).trim()
                             );
-
                             if (projectId) {
                                 targetProjectIds.add(String(projectId));
                             }
-
                             continue;
                         }
 
@@ -723,31 +801,25 @@ async function main() {
                         // STATE JURISDICTION
                         // ----------------------------------------------------
                         if (type === "state") {
-
                             const stateName =
                                 jurisdiction.State || user.State;
-
                             const stateId = await getStateId(
                                 client,
                                 stateName
                             );
-
                             if (!stateId) {
                                 throw new Error(
                                     `State not found : ${stateName}`
                                 );
                             }
-
                             const stateProjects =
                                 await getProjectsByState(
                                     client,
                                     stateId
                                 );
-
                             for (const projectId of stateProjects) {
                                 targetProjectIds.add(String(projectId));
                             }
-
                             continue;
                         }
 
@@ -755,72 +827,59 @@ async function main() {
                         // DISTRICT JURISDICTION
                         // ----------------------------------------------------
                         if (type === "district") {
-
                             const stateName =
                                 jurisdiction.State || user.State;
-
                             const districtName =
                                 jurisdiction.District || user.District;
-
                             const stateId = await getStateId(
                                 client,
                                 stateName
                             );
-
                             if (!stateId) {
                                 throw new Error(
                                     `State not found : ${stateName}`
                                 );
                             }
-
                             const districtId = await getDistrictId(
                                 client,
                                 districtName,
                                 stateId
                             );
-
                             if (!districtId) {
                                 throw new Error(
                                     `District not found : ${districtName}`
                                 );
                             }
-
                             const districtProjects =
                                 await getProjectsByDistrict(
                                     client,
                                     districtId
                                 );
-
                             for (const projectId of districtProjects) {
                                 targetProjectIds.add(String(projectId));
                             }
-
                             continue;
                         }
                     }
                 }
-
                 // IMPORTANT:
                 // Do NOT assign projects based on Designation.
                 // Only Jurisdiction_Type determines the target projects.
 
                 const targetProjectIdsSet = targetProjectIds;
                 console.log("TARGET PROJECT IDS:", Array.from(targetProjectIdsSet).sort((a, b) => String(a).localeCompare(String(b))));
-
                 const pendingProjectIds =
                     Array.from(targetProjectIdsSet)
                         .map(String)
                         .filter(projectId =>
                             !existingProjectIds.has(String(projectId))
                         );
-
                 const obsoleteProjectIds =
                     Array.from(existingProjectIds)
                         .map(String)
                         .filter(projectId =>
                             !targetProjectIdsSet.has(String(projectId))
                         );
-
                 console.log("================================");
                 console.log("User :", user.Name);
                 console.log("Projects/Jurisdictions in JSON :", Array.isArray(user.JurisdictionMapping) ? user.JurisdictionMapping.length : 0);
@@ -829,15 +888,20 @@ async function main() {
                 console.log("Projects To Add :", pendingProjectIds.length);
                 console.log("Projects To Delete :", obsoleteProjectIds.length);
                 console.log("================================");
-
                 // Exact sync against current JSON mapping.
+
                 // If the JSON no longer includes a project, we remove it from userProjects.
+
                 // If the mapping is empty, the user's project list is cleared.
 
                 //                 if (userId && pendingProjectIds.length === 0 && obsoleteProjectIds.length === 0) {
+
                 //                     const skipUserMsg = `
+
                 // ========================================
+
                 // SKIPPED USER
+
                 // Name        : ${user.Name}
                 // Email       : ${user.Email}
                 // Mobile      : ${user.Mobile}
@@ -848,109 +912,100 @@ async function main() {
                 //                     writeLog(SKIPPED_LOG, skipUserMsg);
                 //                     continue;
                 //                 }
-
                 if (userId && pendingProjectIds.length === 0 && obsoleteProjectIds.length === 0) {
-
                     console.log(`No changes for ${user.Name}`);
-
                 }
 
                 await client.query("BEGIN");
-
                 let activeUserId = userId;
-
                 if (!activeUserId) {
-
                     // ===== NEW USER =====
-
-                    const stateId = user.State
-                        ? await getStateId(client, user.State)
-                        : null;
-
-                    if (user.State && !stateId) {
-                        throw new Error(`State not found : ${user.State}`);
-                    }
-
-                    const districtId = user.District
-                        ? await getDistrictId(client, user.District, stateId)
-                        : null;
-
-                    if (user.District && !districtId) {
-                        throw new Error(`District not found : ${user.District}`);
-                    }
-
-                    const blockId = user.Block
-                        ? await getBlockId(client, user.Block, districtId)
-                        : null;
-
-                    if (user.Block && !blockId) {
-                        throw new Error(`Block not found : ${user.Block}`);
-                    }
-
+                    const stateId = validatedLocation.stateId;
+                    const districtId = validatedLocation.districtId;
+                    const blockId = validatedLocation.blockId;
                     const roleId = await getRoleId(
                         client,
                         user.Designation || "Field Officer"
                     );
-
                     if (!roleId) {
                         throw new Error(`Role not found : ${user.Designation}`);
                     }
-
                     user.stateId = stateId;
                     user.districtId = districtId;
                     user.blockId = blockId;
                     user.roleId = roleId;
-
                     activeUserId = await insertUser(client, user);
-
                     if (user.Mobile) {
                         decryptedPhoneMap.set(String(user.Mobile).trim(), activeUserId);
                     }
-
                 }
                 else {
-
                     // ===== EXISTING USER =====
-
-                    const stateId = user.State
-                        ? await getStateId(client, user.State)
-                        : null;
-
-                    const districtId = user.District
-                        ? await getDistrictId(client, user.District, stateId)
-                        : null;
-
-                    const blockId = user.Block
-                        ? await getBlockId(client, user.Block, districtId)
-                        : null;
-
+                    const stateId = validatedLocation.stateId;
+                    const districtId = validatedLocation.districtId;
+                    const blockId = validatedLocation.blockId;
                     const roleId = await getRoleId(
                         client,
                         user.Designation || "Field Officer"
                     );
+
                     const normalizedMobile = user.Mobile
                         ? String(user.Mobile).trim()
                         : null;
 
-                    const username = user.Name && normalizedMobile
+                    let username = user.Name && normalizedMobile
                         ? `${user.Name.trim()}_${normalizedMobile}`
                             .replace(/\s+/g, "_")
                             .replace(/[^a-zA-Z0-9_]/g, "")
                         : normalizedMobile;
 
+                    // Check username collision with another user
+                    const usernameCheck = await client.query(
+                        `
+                            SELECT "Id"
+                            FROM "users"
+                            WHERE "username" = $1
+                            AND "Id" <> $2
+                            LIMIT 1
+                            `,
+                        [
+                            username,
+                            String(activeUserId)
+                        ]
+                    );
+
+                    // Username belongs to another user.
+                    // Keep current user's existing username.
+                    if (usernameCheck.rows.length > 0) {
+
+                        const currentUsernameResult = await client.query(
+                            `
+                            SELECT "username"
+                            FROM "users"
+                            WHERE "Id" = $1
+                            LIMIT 1
+                            `,
+                            [String(activeUserId)]
+                        );
+
+                        if (currentUsernameResult.rows.length > 0) {
+                            username = currentUsernameResult.rows[0].username;
+                        }
+                    }
+
                     await client.query(
                         `UPDATE "users"
-SET
-    "name"=$1,
-    "username"=$2,
-    "email"=$3,
-    "stateId"=$4,
-    "districtId"=$5,
-    "blockId"=$6,
-    "roleId"=$7,
-    "designation"=$8,
-    "updatedAt"=now()
-WHERE "Id"=$9`,
+                            SET
+                        "name"=$1,
+                        "username"=$2,
+                        "email"=$3,
+                        "stateId"=$4,
+                        "districtId"=$5,
+                        "blockId"=$6,
+                        "roleId"=$7,
+                        "designation"=$8,
+                        "updatedAt"=now()           
+                            WHERE "Id"=$9`,
                         [
                             user.Name || null,
                             username,
@@ -963,18 +1018,14 @@ WHERE "Id"=$9`,
                             activeUserId
                         ]
                     );
-
                 }   // <<< ELSE CLOSES HERE
-
                 let deletedCount = 0;
-
                 if (activeUserId && obsoleteProjectIds.length > 0) {
                     await deleteUserProjectsNotIn(
                         client,
                         activeUserId,
                         targetProjectIdsSet
                     );
-
                     deletedCount = obsoleteProjectIds.length;
                 } else if (activeUserId && targetProjectIdsSet.size === 0 && existingProjectIds.size > 0) {
                     await deleteUserProjectsNotIn(
@@ -982,29 +1033,26 @@ WHERE "Id"=$9`,
                         activeUserId,
                         targetProjectIdsSet
                     );
-
                     deletedCount = existingProjectIds.size;
                 }
-
                 let projectCount = 0;
                 const insertedProjects = new Set(existingProjectIds);
-
                 for (const projectId of pendingProjectIds) {
                     if (insertedProjects.has(projectId)) {
                         const duplicateMsg = `
-========================================
-DUPLICATE PROJECT
-User        : ${user.Name}
-Email       : ${user.Email}
-ProjectId   : ${projectId}
-Reason      : Duplicate project already assigned
-========================================
-`;
+                        ========================================
+                        DUPLICATE PROJECT           
+                        User        : ${user.Name}
+                        Email       : ${user.Email}
+                        ProjectId   : ${projectId}
+                        Reason      : Duplicate project already assigned         
+
+                        ========================================
+                        `;
                         console.log(duplicateMsg);
                         writeLog(SKIPPED_LOG, duplicateMsg);
                         continue;
                     }
-
                     const insertedRow = await insertUserProject(
                         client,
                         activeUserId,
@@ -1016,125 +1064,100 @@ Reason      : Duplicate project already assigned
                         projectCount++;
                     } else {
                         const duplicateMsg = `
-========================================
-DUPLICATE PROJECT
-User        : ${user.Name}
-Email       : ${user.Email}
-ProjectId   : ${projectId}
-Reason      : Duplicate project already exists in userProjects
-========================================
-`;
+
+                        ========================================
+                        DUPLICATE PROJECT
+                        User        : ${user.Name}
+                        Email       : ${user.Email}
+                        ProjectId   : ${projectId}
+                        Reason      : Duplicate project already exists in userProjects
+                        ========================================
+                        `;
                         console.log(duplicateMsg);
                         writeLog(SKIPPED_LOG, duplicateMsg);
                     }
                 }
-
                 console.log(
                     `Assigned ${projectCount} project(s)`
                 );
                 if (projectCount === 0) {
-
                     const zeroProjectMsg = `
-========================================
-NO PROJECT ASSIGNED
-Name        : ${user.Name}
-Email       : ${user.Email}
-Mobile      : ${user.Mobile}
-Reason      : No valid ProjectCode matched
-========================================
-`;
-
+                        ========================================
+                    NO PROJECT ASSIGNED
+                    Name        : ${user.Name}
+                    Email       : ${user.Email}
+                    Mobile      : ${user.Mobile}
+                    Reason      : No valid ProjectCode matched
+                    ========================================
+                    `;
                     writeLog(SKIPPED_LOG, zeroProjectMsg);
                 }
-                const finalCheck = await client.query(`
-    SELECT
-        COUNT(*) AS cnt
-    FROM "userProjects"
-    WHERE "userId" = $1
-`, [activeUserId]);
 
+                const finalCheck = await client.query(`
+                    SELECT
+                    COUNT(*) AS cnt
+                    FROM "userProjects"
+                    WHERE "userId" = $1
+                    `, [activeUserId]);
                 console.log(
                     `Final Count for ${user.Name}:`,
                     finalCheck.rows[0].cnt
                 );
                 await client.query("COMMIT");
-
                 inserted++;
-
                 const successMsg = `
-========================================
-SUCCESS
-Name        : ${user.Name}
-Mobile      : ${user.Mobile}
-Email       : ${user.Email}
-UserId      : ${activeUserId}
-Projects : ${finalCheck.rows[0].cnt}
-========================================
-`;
-
+                    ========================================
+                    SUCCESS
+                    Name        : ${user.Name}
+                    Mobile      : ${user.Mobile}
+                    Email       : ${user.Email}
+                    UserId      : ${activeUserId}
+                    Projects : ${finalCheck.rows[0].cnt}
+                    ========================================
+                    `;
                 console.log(successMsg);
-
                 writeLog(SUCCESS_LOG, successMsg);
-
             } catch (error) {
-
                 failed++;
-
                 try {
-
                     await client.query("ROLLBACK");
-
                 } catch (rollbackError) {
-
                     console.error(
                         "Rollback Failed :",
                         rollbackError.message
                     );
-
                 }
-
                 const failedMsg = `
-========================================
-FAILED USER
-Index       : ${index + 1}
-Name        : ${user.Name}
-Mobile      : ${user.Mobile}
-Email       : ${user.Email}
-State       : ${user.State}
-District    : ${user.District}
-Block       : ${user.Block}
-Designation : ${user.Designation}
-Projects     : ${Array.isArray(user.JurisdictionMapping)
+                    ========================================
+                    FAILED USER
+                    Index       : ${index + 1}
+                    Name        : ${user.Name}
+                    Mobile      : ${user.Mobile}
+                    Email       : ${user.Email}
+                    State       : ${user.State}
+                    District    : ${user.District}
+                    Block       : ${user.Block}
+                    Designation : ${user.Designation}
+                    Projects     : ${Array.isArray(user.JurisdictionMapping)
                         ? user.JurisdictionMapping.length
                         : 0
                     }
-Reason      : ${error.message}
-Stack       : ${error.stack}
-========================================
-`;
-
+                    Reason      : ${error.message}
+                    Stack       : ${error.stack}
+                    ========================================
+                    `;
                 console.error(failedMsg);
-
                 writeLog(FAILED_LOG, failedMsg);
-
             }
-
         }
-
     } finally {
-
         client.release();
-
     }
-
-
-
     console.log("Migration Completed");
     console.log(`Total Users : ${users.length}`);
     console.log(`Inserted : ${inserted}`);
     console.log(`Failed : ${failed}`);
 }
-
 main().catch((error) => {
     console.error("Migration script failed:", error.message || error);
     process.exit(1);

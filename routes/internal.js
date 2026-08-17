@@ -592,6 +592,9 @@ const bulkUpdateProjectBooleanFlag = async (
       { replacements }
     );
 
+    const { invalidateProjectCaches } = require("../utils/cacheInvalidation");
+    await invalidateProjectCaches(resolvedIds);
+
     return res.status(200).json({
       status: "success",
       data: {

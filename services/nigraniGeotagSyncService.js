@@ -1583,12 +1583,23 @@ const runBackfill = async () => {
     if (!backfillStatus.inProgress) break; // allow external stop via server restart
 
     let records;
-    try {
-      const rawText = await fetchSoapPage(page);
-      records = await parsePageRecords(rawText);
-    } catch (err) {
-      console.error(`[Backfill] SOAP page ${page} fetch failed:`, err.message);
-      break;
+    let pageFetched = false;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      try {
+        if (attempt > 0) await new Promise((r) => setTimeout(r, 3000 * attempt));
+        const rawText = await fetchSoapPage(page);
+        records = await parsePageRecords(rawText);
+        pageFetched = true;
+        break;
+      } catch (err) {
+        const msg = `Page ${page} attempt ${attempt + 1}/4: ${err.message}`;
+        console.error(`[Backfill] ${msg}`);
+        if (attempt === 3) backfillStatus.lastError = msg;
+      }
+    }
+    if (!pageFetched) {
+      console.error(`[Backfill] Skipping page ${page} after all retries.`);
+      continue; // skip this page, don't stop the whole backfill
     }
 
     if (!records || records.length === 0) {

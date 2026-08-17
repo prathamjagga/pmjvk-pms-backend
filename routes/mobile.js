@@ -20,5 +20,7 @@ routes.get("/getProjectNotVisited",authMiddleware,mobileController.projectsNotVi
 routes.post("/uploadMilestoneFiles", getMulterUpload(), authMiddleware,mobileController.uploadMilestoneFiles);
 routes.post("/updateLatLng", authMiddleware, mobileController.updateLatLng);
 routes.post("/updateFunctionality", getMulterUpload(),authMiddleware, mobileController.updateFunctionality);
+routes.post("/questionnaire/:unitId", authMiddleware, mobileController.saveUnitQuestionnaire);
+routes.get("/questionnaire/:unitId", authMiddleware, mobileController.getUnitQuestionnaire);
 
 module.exports = routes;

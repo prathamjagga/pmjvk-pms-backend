@@ -1,0 +1,7 @@
+
+> pmjvk@1.0.0 dev:token
+> node scripts/devLoginToken.js pmjvk_ministry
+
+DB connected
+Redis connected successfully
+eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiJmNTJsOHR3Z3ZqNnVydG4iLCJwaG9uZU51bWJlciI6Ijk5OTk0NDQ0NTQiLCJpYXQiOjE3ODY5NjQ3NzgsImV4cCI6MTgxODUyMjM3OH0.JOowBtCAnQOAOUgL47N3W50HPGzb6xQ3GHqWIXM52ME

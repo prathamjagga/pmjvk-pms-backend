@@ -231,9 +231,8 @@ const getSectorDistribution = async () => {
   }
 
   const sectorRows = Array.from(sectorMap.values());
-  const totalProjectCostAll = sectorRows.reduce(
-    (sum, row) => sum + row.totalProjectCost,
-    0
+  const totalProjectCostAll = toNumber(
+    sectorRows.reduce((sum, row) => add(sum, row.totalProjectCost), D(0))
   );
 
   const mapped = sectorRows.map((row) => {
@@ -243,17 +242,17 @@ const getSectorDistribution = async () => {
         : 0;
     const costPercentage =
       totalProjectCostAll > 0
-        ? Math.round((row.totalProjectCost / totalProjectCostAll) * 10000) / 100
+        ? Math.round((toNumber(row.totalProjectCost) / totalProjectCostAll) * 10000) / 100
         : 0;
     return {
       sectorId: row.sectorId,
       name: row.sectorName,
       count: row.count,
       percentage,
-      totalProjectCost: row.totalProjectCost,
-      centralShareBill: row.centralShareBill,
-      stateShareBill: row.stateShareBill,
-      totalBilledAmount: row.totalBilledAmount,
+      totalProjectCost: toNumber(row.totalProjectCost),
+      centralShareBill: toNumber(row.centralShareBill),
+      stateShareBill: toNumber(row.stateShareBill),
+      totalBilledAmount: toNumber(row.totalBilledAmount),
       costPercentage,
     };
   });

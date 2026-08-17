@@ -1714,11 +1714,11 @@ const getPmjvkLegacyYearwiseStatusCounts = async (filters = {}) => {
   const yearWise = Array.from(yearMap.values()).map((acc) => {
     return {
       year: acc.year,
-      totalProjects: acc.totalProjects,
-      totalDroppedUnits: acc.totalDroppedUnits,
-      completedProjects: acc.completedProjects,
-      wipProjects: acc.wipProjects,
-      notStartedProjects: acc.notStartedProjects,
+      totalProjects: toNumber(acc.totalProjects),
+      totalDroppedUnits: toNumber(acc.totalDroppedUnits),
+      completedProjects: toNumber(acc.completedProjects),
+      wipProjects: toNumber(acc.wipProjects),
+      notStartedProjects: toNumber(acc.notStartedProjects),
       overdueProjects: 0,
       totalGeoTaggedUnits: toNumber(acc.totalGeoTaggedUnits),
       totalNonGeoTaggedUnits: toNumber(acc.totalNonGeoTaggedUnits),
@@ -2033,13 +2033,13 @@ const getPmjvkLegacyYearwiseUcStatus = async (filters = {}) => {
 
     return {
       year: acc.year || "Unknown",
-      sanctioned: acc.sanctioned,
-      dropped: acc.dropped,
-      net,
-      completed,
-      wip: acc.wip,
-      notStarted: acc.notStarted,
-      tbd: acc.tbd,
+      sanctioned: toNumber(acc.sanctioned),
+      dropped: toNumber(acc.dropped),
+      net: toNumber(net),
+      completed: toNumber(completed),
+      wip: toNumber(acc.wip),
+      notStarted: toNumber(acc.notStarted),
+      tbd: toNumber(acc.tbd),
       totalProjectCost: toNumber(acc.totalProjectCost),
       centralShareBill: toNumber(acc.centralShareBill),
       stateShareBill: toNumber(acc.stateShareBill),
@@ -2336,36 +2336,22 @@ const getNigraniLegacyYearwiseUcStatus = async (filters = {}) => {
       readNigraniUnitStatusCountsFromPayload(b.statusCounts)
     );
     return finalizeUcOverall({
-      sanctioned: a.sanctioned + b.sanctioned,
-      dropped: a.dropped + b.dropped,
-      net: a.net + b.net,
-      completed: a.completed + b.completed,
-      wip: a.wip + b.wip,
-      notStarted: a.notStarted + b.notStarted,
-      new: (a.new || 0) + (b.new || 0),
-      tbd: a.tbd + b.tbd,
-      totalProjectCost: Number(
-        (a.totalProjectCost + b.totalProjectCost).toFixed(2)
-      ),
-      centralShareBill: Number(
-        (a.centralShareBill + b.centralShareBill).toFixed(2)
-      ),
-      stateShareBill: Number((a.stateShareBill + b.stateShareBill).toFixed(2)),
-      totalBilledAmount: Number(
-        (a.totalBilledAmount + b.totalBilledAmount).toFixed(2)
-      ),
-      totalCentralSupport: Number(
-        (a.totalCentralSupport + b.totalCentralSupport).toFixed(2)
-      ),
-      totalStateSupport: Number(
-        (a.totalStateSupport + b.totalStateSupport).toFixed(2)
-      ),
-      totalCentralUcReceived: Number(
-        (a.totalCentralUcReceived + b.totalCentralUcReceived).toFixed(2)
-      ),
-      totalStateUcReceived: Number(
-        (a.totalStateUcReceived + b.totalStateUcReceived).toFixed(2)
-      ),
+      sanctioned: toNumber(add(a.sanctioned, b.sanctioned)),
+      dropped: toNumber(add(a.dropped, b.dropped)),
+      net: toNumber(add(a.net, b.net)),
+      completed: toNumber(add(a.completed, b.completed)),
+      wip: toNumber(add(a.wip, b.wip)),
+      notStarted: toNumber(add(a.notStarted, b.notStarted)),
+      new: toNumber(add(a.new || 0, b.new || 0)),
+      tbd: toNumber(add(a.tbd, b.tbd)),
+      totalProjectCost: toFixedNumber(add(a.totalProjectCost, b.totalProjectCost)),
+      centralShareBill: toFixedNumber(add(a.centralShareBill, b.centralShareBill)),
+      stateShareBill: toFixedNumber(add(a.stateShareBill, b.stateShareBill)),
+      totalBilledAmount: toFixedNumber(add(a.totalBilledAmount, b.totalBilledAmount)),
+      totalCentralSupport: toFixedNumber(add(a.totalCentralSupport, b.totalCentralSupport)),
+      totalStateSupport: toFixedNumber(add(a.totalStateSupport, b.totalStateSupport)),
+      totalCentralUcReceived: toFixedNumber(add(a.totalCentralUcReceived, b.totalCentralUcReceived)),
+      totalStateUcReceived: toFixedNumber(add(a.totalStateUcReceived, b.totalStateUcReceived)),
       unitStatusCounts,
     });
   };

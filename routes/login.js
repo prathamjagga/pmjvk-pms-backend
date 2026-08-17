@@ -7,6 +7,9 @@ const { webLoginLimiter, otpRequestIpLimiter } = require("../middlewares/rateLim
 // Case IV: expose public key so the client can encrypt credentials before sending
 routes.get("/getPublicKey", loginController.getPublicKey);
 
+// Case XXII: one-time nonce to bind encrypted payload — prevents replay/pass-the-hash
+routes.get("/nonce", loginController.getLoginNonce);
+
 // Case II: IP-based rate limiting applied to all unauthenticated login/OTP endpoints
 routes.post("/login", otpRequestIpLimiter, loginController.login);
 routes.post("/webLogin", webLoginLimiter, loginController.webLogin);

@@ -38,39 +38,46 @@ const { sanitizeBody } = require("./middlewares/sanitize");
 app.disable("x-powered-by");
 
 // Case XIII: security headers via Helmet
-// ContentSecurityPolicy is kept minimal here since this is primarily a REST API;
-// tune it further if the app serves HTML pages with inline scripts.
 app.use(
   helmet({
     contentSecurityPolicy: {
       directives: {
-        defaultSrc: ["'self'"],
-        scriptSrc: ["'self'"],
-        styleSrc: ["'self'", "'unsafe-inline'"],
-        imgSrc: ["'self'", "data:"],
-        connectSrc: ["'self'"],
-        fontSrc: ["'self'"],
-        objectSrc: ["'none'"],
-        frameSrc: ["'none'"],
+        defaultSrc:     ["'self'"],
+        baseUri:        ["'self'"],
+        formAction:     ["'self'"],
+        frameAncestors: ["'none'"],
+        scriptSrc:      ["'self'"],
+        scriptSrcAttr:  ["'none'"],
+        styleSrc:       ["'self'", "'unsafe-inline'"],
+        imgSrc:         ["'self'", "data:"],
+        connectSrc:     ["'self'"],
+        fontSrc:        ["'self'", "https:", "data:"],
+        objectSrc:      ["'none'"],
+        frameSrc:       ["'none'"],
         upgradeInsecureRequests: [],
       },
     },
-    // Case IV: enforce HTTPS via HSTS (2-year max-age)
+    // Case IV: HSTS — 2-year max-age with preload
     hsts: {
       maxAge: 63072000,
       includeSubDomains: true,
       preload: true,
     },
-    referrerPolicy: { policy: "strict-origin-when-cross-origin" },
+    referrerPolicy:           { policy: "strict-origin-when-cross-origin" },
     permittedCrossDomainPolicies: false,
-    xContentTypeOptions: true,
-    xFrameOptions: { action: "deny" },
+    xContentTypeOptions:      true,
+    xFrameOptions:            { action: "deny" },
+    crossOriginOpenerPolicy:  { policy: "same-origin" },
+    crossOriginResourcePolicy:{ policy: "same-origin" },
   })
 );
 
-// Add Permissions-Policy header manually (not yet in Helmet v7 by default)
+// Security headers not covered by Helmet
 app.use((req, res, next) => {
-  res.setHeader("Permissions-Policy", "geolocation=(), camera=(), microphone=(), payment=()");
+  // VAPT Case III: X-XSS-Protection — legacy browsers XSS filter
+  res.setHeader("X-XSS-Protection", "1; mode=block");
+  // Permissions-Policy — restrict browser features
+  res.setHeader("Permissions-Policy", "geolocation=(), camera=(), microphone=(), payment=(), usb=(), magnetometer=(), gyroscope=(), accelerometer=()");
   next();
 });
 
@@ -105,7 +112,7 @@ app.use(
       }
     },
     credentials: true,
-    methods: ["GET", "POST", "PUT", "PATCH", "OPTIONS"],
+    methods: ["GET", "POST", "PUT", "PATCH"],
     allowedHeaders: ["Content-Type", "Authorization", "X-Service-Key"],
   })
 );

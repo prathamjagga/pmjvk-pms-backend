@@ -43,10 +43,23 @@ const updateProfile = async (req, res) => {
   }
 };
 
+const needsDecrypt = (s) =>
+  typeof s === "string" && (s.startsWith("eyJ") || s.startsWith("forge:"));
+
+const decryptPasswordField = async (raw) => {
+  if (!raw || !needsDecrypt(raw)) return raw;
+  try {
+    return await decryptStringWithPrivateKey(raw, process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY);
+  } catch {
+    throw Object.assign(new Error("Invalid encrypted password payload"), { isValidation: true });
+  }
+};
+
 const createUser = async (req, res) => {
   try {
     const actorId = req?.user?.userId || req?.user?.id || null;
-    const payload = req.validatedBody || req.body;
+    const payload = { ...(req.validatedBody || req.body) };
+    if (payload.password) payload.password = await decryptPasswordField(payload.password);
     const user = await userService.createUser(payload, actorId);
     try {
       await notificationService.notifyUsers({
@@ -83,7 +96,8 @@ const updateUser = async (req, res) => {
   try {
     const actorId = req?.user?.userId || req?.user?.id || null;
     const { id } = req.params;
-    const payload = req.validatedBody || req.body;
+    const payload = { ...(req.validatedBody || req.body) };
+    if (payload.password) payload.password = await decryptPasswordField(payload.password);
     const user = await userService.updateUser(id, payload, actorId);
     try {
       await notificationService.notifyUsers({
@@ -240,7 +254,11 @@ const changePassword = async (req, res) => {
     if (user.passwordHash.startsWith("$2")) {
       currentValid = await bcrypt.compare(currentPassword, user.passwordHash);
     } else {
+      // Legacy plaintext hash — compare and immediately rehash with bcrypt
       currentValid = user.passwordHash === currentPassword;
+      if (currentValid) {
+        await user.update({ passwordHash: await bcrypt.hash(currentPassword, 10) });
+      }
     }
     if (!currentValid) return resReqError(res, "Current password is incorrect");
 

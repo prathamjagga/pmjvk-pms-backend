@@ -274,9 +274,29 @@ const webLogin = async (req, res) => {
           : encryptedPhoneNumber;
       }
       if (encryptedPassword) {
-        password = needsDecryption(encryptedPassword)
+        const raw = needsDecryption(encryptedPassword)
           ? await decryptStringWithPrivateKey(encryptedPassword, process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY)
           : encryptedPassword;
+        // Nonce-aware format: { p: plainPassword, n: nonce }
+        try {
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed.p === "string" && typeof parsed.n === "string") {
+            password = parsed.p;
+            // Validate and consume nonce (one-time use) — prevents replay/pass-the-hash
+            if (redisService.isConnected()) {
+              const nonceKey = `login:nonce:${parsed.n}`;
+              const nonceValid = await redisService.get(nonceKey);
+              if (!nonceValid) {
+                return resReqError(res, "Login session expired. Please try again.");
+              }
+              await redisService.del(nonceKey);
+            }
+          } else {
+            password = raw;
+          }
+        } catch {
+          password = raw; // plain string (legacy / non-JSON)
+        }
       }
       captchaText = needsDecryption(encryptedCaptchaText)
         ? await decryptStringWithPrivateKey(encryptedCaptchaText, process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY)
@@ -328,8 +348,12 @@ const webLogin = async (req, res) => {
         if (user.passwordHash.startsWith("$2")) {
           valid = await bcrypt.compare(password, user.passwordHash);
         } else {
-          // Legacy plain-text comparison (should not exist after migration)
+          // Legacy plaintext hash — compare and immediately rehash with bcrypt
           valid = user.passwordHash === password;
+          if (valid) {
+            const upgraded = await bcrypt.hash(password, 10);
+            await user.update({ passwordHash: upgraded });
+          }
         }
       }
       if (!valid) {
@@ -672,6 +696,22 @@ const getPublicKey = (req, res) => {
   return resFound(res, { publicKey });
 };
 
+// Case XXII: one-time login nonce to prevent replay / pass-the-hash attacks.
+// Frontend encrypts { p: password, n: nonce } together; replaying a captured
+// ciphertext fails because the nonce is consumed on first use.
+const getLoginNonce = async (req, res) => {
+  try {
+    const nonce = crypto.randomUUID();
+    if (redisService.isConnected()) {
+      await redisService.set(`login:nonce:${nonce}`, "1", 300); // 5-minute TTL
+    }
+    return resFound(res, { nonce });
+  } catch (error) {
+    console.error("getLoginNonce error:", error);
+    return resServerError(res, error);
+  }
+};
+
 module.exports = {
   login,
   verifyOtp,
@@ -683,4 +723,5 @@ module.exports = {
   forgotPassword,
   resetPassword,
   getPublicKey,
+  getLoginNonce,
 };

@@ -1813,10 +1813,8 @@ const getUnitQuestionnaire = async (unitId) => {
     projectType: projectType || null,
     dateOfCompletion: null,
     responsibleDepartment: null,
-    coordinates: {
-      lat: unitDetails?.lat ?? null,
-      lng: unitDetails?.lng ?? null,
-    },
+    latitude: unitDetails?.lat ?? null,
+    longitude: unitDetails?.lng ?? null
   };
 };
 

@@ -74,9 +74,10 @@ app.use(
 
 // Security headers not covered by Helmet
 app.use((req, res, next) => {
-  // VAPT Case III: X-XSS-Protection — legacy browsers XSS filter
-  res.setHeader("X-XSS-Protection", "1; mode=block");
-  // Permissions-Policy — restrict browser features
+  // X-XSS-Protection: 0 disables the broken legacy IE/Chrome XSS auditor
+  // (which could itself be exploited). Modern browsers rely on CSP instead.
+  res.setHeader("X-XSS-Protection", "0");
+  // Permissions-Policy — restrict browser features not needed by this API
   res.setHeader("Permissions-Policy", "geolocation=(), camera=(), microphone=(), payment=(), usb=(), magnetometer=(), gyroscope=(), accelerometer=()");
   next();
 });

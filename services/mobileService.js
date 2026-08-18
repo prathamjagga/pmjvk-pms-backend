@@ -1801,7 +1801,7 @@ const getUnitQuestionnaire = async (unitId) => {
     userService.decryptFieldIfEncrypted(unitDetails?.project?.projectType?.name || null),
   ]);
 
-  return {
+  const payload = {
     ...stored,
     state: state || null,
     district: district || null,
@@ -1814,8 +1814,17 @@ const getUnitQuestionnaire = async (unitId) => {
     dateOfCompletion: null,
     responsibleDepartment: null,
     latitude: unitDetails?.lat ?? null,
-    longitude: unitDetails?.lng ?? null
+    longitude: unitDetails?.lng ?? null,
   };
+
+  if (unitDetails?.project?.sector?.name === "Health") {
+    payload.bedOccupancyPercentage = null;
+  }
+  if (unitDetails?.project?.sector?.name === "Education") {
+    payload.occupancyPercentage = null;
+  }
+
+  return payload;
 };
 
 module.exports = {

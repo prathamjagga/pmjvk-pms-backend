@@ -125,43 +125,45 @@ const fetchUcAggregatesForProjects = async (projectRows) => {
   return aggregatesById;
 };
 
-// Post SNA eligible IDs: remaining central UC > 0
+// Post SNA page: remaining central UC > 0
 // (centralSupport − cert − SPARSH/PFMS bills, all in lakhs).
-const POST_SNA_ELIGIBLE_PROJECT_IDS_SQL = `
-  SELECT p."Id"
-  FROM "projects" p
-  INNER JOIN "projectFinancialDetails" fd ON fd."projectId" = p."Id"
-  LEFT JOIN (
-    SELECT cert.pmjvk_uc_legacy_id AS legacy_id,
-           COALESCE(SUM(CAST(cert.total_uc_received AS NUMERIC)), 0) AS cert_uc
-    FROM msdp_uc_certificate cert
-    WHERE cert.is_deleted = 0
-    GROUP BY cert.pmjvk_uc_legacy_id
-  ) cert ON cert.legacy_id = p."legacyId"
-  LEFT JOIN (
-    SELECT combined.project_unique_id, SUM(CAST(combined.pfms_uc AS NUMERIC)) AS pfms_uc
-    FROM (
-      SELECT pf."projectId" AS project_unique_id,
-             COALESCE(SUM(CAST(pf."centerShareBill" AS NUMERIC)), 0) / 100000 AS pfms_uc
-      FROM pmjvkfms."fmsSparshBill" pf
-      WHERE pf.status = 3
-      GROUP BY pf."projectId"
-      UNION ALL
-      SELECT p2."projectUniqueId" AS project_unique_id,
-             COALESCE(SUM(CAST(pfd.center_share_bill AS NUMERIC)), 0) / 100000 AS pfms_uc
-      FROM "pfmsData" pfd
-      JOIN "projects" p2 ON p2."Id" = pfd."projectId"
-      WHERE pfd.status IN (3,10) AND pfd.old_approved_status IS DISTINCT FROM 3
-        AND NOT EXISTS (
-          SELECT 1 FROM pmjvkfms."fmsSparshBill" pf2 WHERE pf2."projectId" = p2."projectUniqueId"
-        )
-      GROUP BY p2."projectUniqueId"
-    ) combined
-    GROUP BY combined.project_unique_id
-  ) pfms ON pfms.project_unique_id = p."projectUniqueId"
-  WHERE CAST(COALESCE(fd."centralSupport", 0) AS NUMERIC)
-      > CAST(COALESCE(cert.cert_uc, 0) AS NUMERIC)
-        + CAST(COALESCE(pfms.pfms_uc, 0) AS NUMERIC)
+// Correlated per candidate project so Postgres can use indexes instead of
+// aggregating every cert/bill row in an IN-subquery (that version made
+// list-by-role unusable once postSnaPage=true). Same SPARSH-vs-legacy-PFMS
+// fallback as fetchUcAggregatesForProjects.
+const POST_SNA_HAS_REMAINING_CENTRAL_UC_SQL = `
+  CAST(COALESCE((
+      SELECT fd."centralSupport"
+      FROM "projectFinancialDetails" fd
+      WHERE fd."projectId" = "projects"."Id"
+      LIMIT 1
+    ), 0) AS NUMERIC)
+  > COALESCE((
+      SELECT SUM(CAST(cert.total_uc_received AS NUMERIC))
+      FROM msdp_uc_certificate cert
+      WHERE cert.is_deleted = 0
+        AND cert.pmjvk_uc_legacy_id = "projects"."legacyId"
+    ), 0)
+  + CASE
+      WHEN EXISTS (
+        SELECT 1
+        FROM pmjvkfms."fmsSparshBill" pf_any
+        WHERE pf_any."projectId" = "projects"."projectUniqueId"
+      )
+      THEN COALESCE((
+        SELECT SUM(CAST(pf."centerShareBill" AS NUMERIC)) / 100000
+        FROM pmjvkfms."fmsSparshBill" pf
+        WHERE pf.status = 3
+          AND pf."projectId" = "projects"."projectUniqueId"
+      ), 0)
+      ELSE COALESCE((
+        SELECT SUM(CAST(pfd.center_share_bill AS NUMERIC)) / 100000
+        FROM "pfmsData" pfd
+        WHERE pfd."projectId" = "projects"."Id"
+          AND pfd.status IN (3, 10)
+          AND pfd.old_approved_status IS DISTINCT FROM 3
+      ), 0)
+    END
 `;
 
 // Accessors operating on the per-project aggregate object produced by
@@ -2373,9 +2375,7 @@ const getProjectListByRole = async (
   // Post SNA page: remaining central UC > 0.
   if (resolvedPostSnaPage === true) {
     andConditions.push(
-      db.sequelize.literal(
-        `"projects"."Id" IN (${POST_SNA_ELIGIBLE_PROJECT_IDS_SQL})`
-      )
+      db.sequelize.literal(`(${POST_SNA_HAS_REMAINING_CENTRAL_UC_SQL})`)
     );
   }
   if (resolvedWhetherGirlsCentric === true) {
@@ -2500,7 +2500,9 @@ const getProjectListByRole = async (
     resolvedCentralUcPending !== null ||
     resolvedStateUcPending !== null;
   const requiresFinancialDetailsJoin =
-    hasFinancialFilters || String(sortKey || "").trim() === "totalProjectCost";
+    hasFinancialFilters ||
+    resolvedPostSnaPage === true ||
+    String(sortKey || "").trim() === "totalProjectCost";
 
   const listOrder = buildListByRoleOrderClause(sortKey, sortOrder);
 

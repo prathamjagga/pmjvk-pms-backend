@@ -827,11 +827,18 @@ const actionInterestRemit = async ({ id, type, actorId }) => {
   return formatInterestRemitResponse(record.Id);
 };
 
-const listInterestRemits = async (opts) =>
-  listWithRelations({
+const listInterestRemits = async (opts = {}) => {
+  const { status, ...rest } = opts;
+  let statusId = null;
+  if (status && String(status).trim()) {
+    statusId = await resolveRefStatusIdByName(String(status).trim());
+  }
+
+  return listWithRelations({
     model: db.interestRemit,
     entityType: ENTITY_TYPES.interestRemit,
-    ...opts,
+    ...rest,
+    status: statusId,
     searchColumn: "sanctionNo",
     extraIncludes: [
       {
@@ -848,6 +855,7 @@ const listInterestRemits = async (opts) =>
       },
     ],
   });
+};
 
 // ─── Interest Deposit To CFI ───────────────────────────────────────
 

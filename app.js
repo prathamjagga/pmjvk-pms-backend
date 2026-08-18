@@ -113,14 +113,33 @@ app.use(
       }
     },
     credentials: true,
-    methods: ["GET", "POST", "PUT", "PATCH"],
+    // DELETE is included because the frontend calls soft-delete and role-delete
+    // endpoints cross-origin from allowed origins. PUT and PATCH are required by
+    // contractors, finance, roles, notifications, and user management flows.
+    // OPTIONS is handled internally by the cors() middleware (CORS preflight).
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
     allowedHeaders: ["Content-Type", "Authorization", "X-Service-Key"],
   })
 );
 
-// Case XVI: block HTTP methods that carry security risk and are unused by this API.
-// TRACE enables Cross-Site Tracing (XST) attacks; CONNECT is reserved for proxy tunneling.
-const BLOCKED_HTTP_METHODS = new Set(["TRACE", "CONNECT", "TRACK"]);
+// Strip CORS method/header enumeration from non-preflight responses.
+// Access-Control-Allow-Methods and Access-Control-Allow-Headers are only
+// meaningful in OPTIONS preflight replies. Sending them on every response
+// lets scanners enumerate which HTTP methods the API supports.
+app.use((req, res, next) => {
+  if (req.method !== "OPTIONS") {
+    res.removeHeader("Access-Control-Allow-Methods");
+    res.removeHeader("Access-Control-Allow-Headers");
+  }
+  next();
+});
+
+// Block methods that carry security risk and are unused by this API.
+// TRACE: Cross-Site Tracing (XST) attack vector
+// DEBUG: Microsoft IIS extension that can leak server state
+// CONNECT: reserved for proxy tunneling — not used here
+// TRACK: non-standard Microsoft IIS method, same risk profile as TRACE
+const BLOCKED_HTTP_METHODS = new Set(["TRACE", "DEBUG", "CONNECT", "TRACK"]);
 app.use((req, res, next) => {
   if (BLOCKED_HTTP_METHODS.has(req.method)) {
     return res.status(405).json({

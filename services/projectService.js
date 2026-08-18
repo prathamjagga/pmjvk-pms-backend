@@ -9168,10 +9168,12 @@ const getQprProjectStats = async (query = {}, actorId) => {
     }
   }
 
-  // Base filter: exclude soft-deleted units, LEGACY_NULL projects, and CGOS for state roles.
+  // Base filter: exclude soft-deleted units, LEGACY_NULL/null-coded projects, and CGOS for state roles.
   // droppedUnit is NOT filtered here — handled via CASE + HAVING so fully-dropped projects
   // are excluded while partially-dropped projects still appear.
   const baseFilter = `(pu."isDeleted" IS NULL OR pu."isDeleted" = 0)
+    AND p."projectUniqueId" IS NOT NULL
+    AND TRIM(p."projectUniqueId") != ''
     AND p."projectUniqueId" NOT ILIKE 'LEGACY_NULL%'
     ${cgosFilter}
     ${stateFilter}
@@ -9220,21 +9222,25 @@ const getQprProjectStats = async (query = {}, actorId) => {
          (pu."droppedUnit" IS NULL OR pu."droppedUnit" = 0) AND (
            COALESCE(pu."noOfUnitsCompleted"::int, 0)
            + COALESCE(pu."noOfUnitsCompletedNotFunctional"::int, 0)
-           + COALESCE(pu."noOfUnitsFunctional"::int, 0) > 0)
+           + COALESCE(pu."noOfUnitsFunctional"::int, 0) > 0
+           OR LOWER(COALESCE(pu."nigraniCurrentStatus", '')) = 'completed')
          THEN 1 END)::int                                                                      AS completed,
        COUNT(CASE WHEN
          (pu."droppedUnit" IS NULL OR pu."droppedUnit" = 0) AND (
            COALESCE(pu."noOfUnitsCompleted"::int, 0)
            + COALESCE(pu."noOfUnitsCompletedNotFunctional"::int, 0)
-           + COALESCE(pu."noOfUnitsFunctional"::int, 0) = 0)
-           AND COALESCE(pu."noOfUnitsWorkInProgress"::int, 0) > 0
+           + COALESCE(pu."noOfUnitsFunctional"::int, 0) = 0
+           AND LOWER(COALESCE(pu."nigraniCurrentStatus", '')) != 'completed') AND (
+           COALESCE(pu."noOfUnitsWorkInProgress"::int, 0) > 0
+           OR LOWER(COALESCE(pu."nigraniCurrentStatus", '')) = 'wip')
          THEN 1 END)::int                                                                      AS wip,
        COUNT(CASE WHEN
          (pu."droppedUnit" IS NULL OR pu."droppedUnit" = 0) AND (
            COALESCE(pu."noOfUnitsCompleted"::int, 0)
            + COALESCE(pu."noOfUnitsCompletedNotFunctional"::int, 0)
-           + COALESCE(pu."noOfUnitsFunctional"::int, 0) = 0)
+           + COALESCE(pu."noOfUnitsFunctional"::int, 0) = 0
            AND COALESCE(pu."noOfUnitsWorkInProgress"::int, 0) = 0
+           AND LOWER(COALESCE(pu."nigraniCurrentStatus", '')) NOT IN ('completed', 'wip'))
          THEN 1 END)::int                                                                      AS "notStarted",
        COUNT(CASE WHEN
          (pu."droppedUnit" IS NULL OR pu."droppedUnit" = 0)

@@ -48,7 +48,9 @@ app.use(
         frameAncestors: ["'none'"],
         scriptSrc:      ["'self'"],
         scriptSrcAttr:  ["'none'"],
-        styleSrc:       ["'self'", "'unsafe-inline'"],
+        // 'unsafe-inline' removed — API responses are JSON, not HTML pages.
+        // No inline styles are ever rendered from this server's responses.
+        styleSrc:       ["'self'"],
         imgSrc:         ["'self'", "data:"],
         connectSrc:     ["'self'"],
         fontSrc:        ["'self'", "https:", "data:"],

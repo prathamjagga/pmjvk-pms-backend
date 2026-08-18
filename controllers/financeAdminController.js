@@ -400,10 +400,13 @@ const actionInterestRemit = async (req, res) => {
 const listInterestRemits = (req, res) =>
   handleList(req, res, financeAdminService.listInterestRemits, "Interest remit", {
     scopeOwnState: true,
+    includeStatus: true,
   });
 
 const listAllInterestRemits = (req, res) =>
-  handleList(req, res, financeAdminService.listInterestRemits, "Interest remit");
+  handleList(req, res, financeAdminService.listInterestRemits, "Interest remit", {
+    includeStatus: true,
+  });
 
 // ─── Interest Deposit To CFI ───────────────────────────────────────
 

@@ -84,15 +84,25 @@ app.use((req, res, next) => {
   next();
 });
 
-// Block unsafe HTTP methods BEFORE cors() so OPTIONS/TRACE/etc never trigger
+// Block unsafe HTTP methods BEFORE cors() so blocked methods never trigger
 // CORS preflight logic and never expose Access-Control-Allow-Methods in responses.
-// OPTIONS: disabled — React frontend and backend are same-origin in production
-//          (both behind nginx), so CORS preflight is never needed from the SPA.
+//
+// OPTIONS: blocked in production only.
+//   In K8s, the React SPA and the API are both served by nginx on the same
+//   origin, so the browser never sends CORS preflight. Blocking OPTIONS there
+//   prevents scanners from enumerating supported methods via preflight.
+//   In development the Vite dev server is a different origin from the backend
+//   (e.g. localhost:8080 vs localhost:3000), so OPTIONS preflight IS required —
+//   blocking it here would break every non-simple request (login, captcha, etc.).
+//
 // TRACE:   Cross-Site Tracing (XST) attack vector
 // DEBUG:   Microsoft IIS extension that can leak server state
 // CONNECT: reserved for proxy tunneling — not used here
 // TRACK:   non-standard Microsoft IIS method, same risk profile as TRACE
-const BLOCKED_HTTP_METHODS = new Set(["OPTIONS", "TRACE", "DEBUG", "CONNECT", "TRACK"]);
+const BLOCKED_HTTP_METHODS = new Set([
+  ...(process.env.NODE_ENV === "production" ? ["OPTIONS"] : []),
+  "TRACE", "DEBUG", "CONNECT", "TRACK",
+]);
 app.use((req, res, next) => {
   if (BLOCKED_HTTP_METHODS.has(req.method)) {
     return res.status(405).json({
@@ -142,12 +152,16 @@ app.use(
   })
 );
 
-// Always strip Access-Control-Allow-Methods and Access-Control-Allow-Headers —
-// OPTIONS is blocked above so there are no preflight responses to carry them.
-// Sending them on regular responses lets scanners enumerate supported methods.
+// Strip Access-Control-Allow-Methods and Access-Control-Allow-Headers from
+// non-OPTIONS responses so scanners can't enumerate supported methods.
+// In production OPTIONS is already blocked above, so this runs for all requests.
+// In development OPTIONS is allowed (needed for Vite dev server CORS preflight),
+// so we skip stripping on OPTIONS to let the preflight response carry them.
 app.use((req, res, next) => {
-  res.removeHeader("Access-Control-Allow-Methods");
-  res.removeHeader("Access-Control-Allow-Headers");
+  if (req.method !== "OPTIONS") {
+    res.removeHeader("Access-Control-Allow-Methods");
+    res.removeHeader("Access-Control-Allow-Headers");
+  }
   next();
 });
 

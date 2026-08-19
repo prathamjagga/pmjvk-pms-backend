@@ -87,20 +87,22 @@ app.use((req, res, next) => {
 // Block unsafe HTTP methods BEFORE cors() so blocked methods never trigger
 // CORS preflight logic and never expose Access-Control-Allow-Methods in responses.
 //
-// OPTIONS: blocked in production only.
-//   In K8s, the React SPA and the API are both served by nginx on the same
-//   origin, so the browser never sends CORS preflight. Blocking OPTIONS there
-//   prevents scanners from enumerating supported methods via preflight.
-//   In development the Vite dev server is a different origin from the backend
-//   (e.g. localhost:8080 vs localhost:3000), so OPTIONS preflight IS required —
-//   blocking it here would break every non-simple request (login, captcha, etc.).
+// OPTIONS: blocked in every environment except local dev (NODE_ENV=local).
+//   In K8s (UAT, production, staging), the React SPA and the API are served by
+//   nginx on the same origin, so the browser never sends CORS preflight.
+//   Blocking OPTIONS prevents scanners from enumerating supported methods.
+//   In local dev the Vite dev server runs on a different port (localhost:8080 vs
+//   localhost:3000), so OPTIONS preflight IS required — blocking it would break
+//   every non-simple request (login, captcha, etc.).
+//   Local .env sets NODE_ENV=local; all other environments (uat, production,
+//   staging, development) will have OPTIONS blocked.
 //
 // TRACE:   Cross-Site Tracing (XST) attack vector
 // DEBUG:   Microsoft IIS extension that can leak server state
 // CONNECT: reserved for proxy tunneling — not used here
 // TRACK:   non-standard Microsoft IIS method, same risk profile as TRACE
 const BLOCKED_HTTP_METHODS = new Set([
-  ...(process.env.NODE_ENV === "production" ? ["OPTIONS"] : []),
+  ...(process.env.NODE_ENV !== "local" ? ["OPTIONS"] : []),
   "TRACE", "DEBUG", "CONNECT", "TRACK",
 ]);
 app.use((req, res, next) => {
@@ -154,8 +156,9 @@ app.use(
 
 // Strip Access-Control-Allow-Methods and Access-Control-Allow-Headers from
 // non-OPTIONS responses so scanners can't enumerate supported methods.
-// In production OPTIONS is already blocked above, so this runs for all requests.
-// In development OPTIONS is allowed (needed for Vite dev server CORS preflight),
+// In all non-local environments OPTIONS is already blocked above (→ 405),
+// so this middleware effectively runs for all requests there.
+// In local dev OPTIONS is allowed (needed for Vite CORS preflight),
 // so we skip stripping on OPTIONS to let the preflight response carry them.
 app.use((req, res, next) => {
   if (req.method !== "OPTIONS") {

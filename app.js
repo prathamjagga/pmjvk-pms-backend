@@ -84,6 +84,26 @@ app.use((req, res, next) => {
   next();
 });
 
+// Block unsafe HTTP methods BEFORE cors() so OPTIONS/TRACE/etc never trigger
+// CORS preflight logic and never expose Access-Control-Allow-Methods in responses.
+// OPTIONS: disabled — React frontend and backend are same-origin in production
+//          (both behind nginx), so CORS preflight is never needed from the SPA.
+// TRACE:   Cross-Site Tracing (XST) attack vector
+// DEBUG:   Microsoft IIS extension that can leak server state
+// CONNECT: reserved for proxy tunneling — not used here
+// TRACK:   non-standard Microsoft IIS method, same risk profile as TRACE
+const BLOCKED_HTTP_METHODS = new Set(["OPTIONS", "TRACE", "DEBUG", "CONNECT", "TRACK"]);
+app.use((req, res, next) => {
+  if (BLOCKED_HTTP_METHODS.has(req.method)) {
+    return res.status(405).json({
+      statusCode: "405",
+      statusMessage: "Method Not Allowed",
+      error: [],
+    });
+  }
+  next();
+});
+
 // Case XIX: request logging — write to both console and persistent access.log file
 app.use(morgan("combined", { stream: accessLogStream }));
 app.use(morgan("combined"));
@@ -115,41 +135,19 @@ app.use(
       }
     },
     credentials: true,
-    // DELETE is included because the frontend calls soft-delete and role-delete
-    // endpoints cross-origin from allowed origins. PUT and PATCH are required by
-    // contractors, finance, roles, notifications, and user management flows.
-    // OPTIONS is handled internally by the cors() middleware (CORS preflight).
+    // DELETE is used by contractors/soft-delete and role management.
+    // PUT and PATCH are used by contractors, finance, roles, notifications, users.
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
     allowedHeaders: ["Content-Type", "Authorization", "X-Service-Key"],
   })
 );
 
-// Strip CORS method/header enumeration from non-preflight responses.
-// Access-Control-Allow-Methods and Access-Control-Allow-Headers are only
-// meaningful in OPTIONS preflight replies. Sending them on every response
-// lets scanners enumerate which HTTP methods the API supports.
+// Always strip Access-Control-Allow-Methods and Access-Control-Allow-Headers —
+// OPTIONS is blocked above so there are no preflight responses to carry them.
+// Sending them on regular responses lets scanners enumerate supported methods.
 app.use((req, res, next) => {
-  if (req.method !== "OPTIONS") {
-    res.removeHeader("Access-Control-Allow-Methods");
-    res.removeHeader("Access-Control-Allow-Headers");
-  }
-  next();
-});
-
-// Block methods that carry security risk and are unused by this API.
-// TRACE: Cross-Site Tracing (XST) attack vector
-// DEBUG: Microsoft IIS extension that can leak server state
-// CONNECT: reserved for proxy tunneling — not used here
-// TRACK: non-standard Microsoft IIS method, same risk profile as TRACE
-const BLOCKED_HTTP_METHODS = new Set(["TRACE", "DEBUG", "CONNECT", "TRACK"]);
-app.use((req, res, next) => {
-  if (BLOCKED_HTTP_METHODS.has(req.method)) {
-    return res.status(405).json({
-      statusCode: "405",
-      statusMessage: "Method Not Allowed",
-      error: [],
-    });
-  }
+  res.removeHeader("Access-Control-Allow-Methods");
+  res.removeHeader("Access-Control-Allow-Headers");
   next();
 });
 

@@ -4,6 +4,11 @@ const { z } = require("zod");
 const { validate } = require("./index")
 const { resReqError } = require("../utils/response");
 const db = require("../models");
+const { decryptStringWithPrivateKey } = require("../utils/crypto");
+
+// Detect RSA/JWE-encrypted fields sent by the frontend
+const needsDecrypt = (s) =>
+  typeof s === "string" && (s.startsWith("eyJ") || s.startsWith("forge:"));
 
 
 // Case IX/X: whitelisted character sets prevent HTML injection and reject unexpected
@@ -109,17 +114,29 @@ const validateUserCreateOrUpdate = (schema) => async (req, res, next) => {
   try {
     if(!req?.body?.roleId) return resReqError(res, "Validation Error: roleId is required to create or update users.");
     const role = await db.roles.findByPk(req.body.roleId, {
-      attributes: [
-        "name"
-      ]
+      attributes: ["name"]
     });
     if(!role) return resReqError(res, "Validation Error: Invalid role.");
+
+    // Decrypt password before Zod validation so the schema evaluates the actual
+    // plain-text password, not the RSA ciphertext (~350 chars) sent by the frontend.
+    const body = { ...req.body };
+    if (body.password && needsDecrypt(body.password)) {
+      try {
+        body.password = await decryptStringWithPrivateKey(
+          body.password,
+          process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
+        );
+      } catch {
+        return resReqError(res, "Validation Error: Invalid encrypted password payload");
+      }
+    }
+
     let parsed = null;
     if(OFFICER_ROLE_NAMES.includes(role.name)) {
-      parsed = officerUserSchema.parse(req.body);
-    }
-    else {
-      parsed = schema.parse(req.body)
+      parsed = officerUserSchema.parse(body);
+    } else {
+      parsed = schema.parse(body);
     }
     req.validatedBody = parsed;
     return next();

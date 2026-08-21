@@ -1,5 +1,11 @@
 const masterController = require("../controllers/masterDataController");
+const authMiddleware = require("../middlewares/authMiddleware");
 const routes = require("express").Router();
+
+// All master data endpoints require authentication.
+// None of these are called from public/pre-login pages — they are only used in
+// post-login components (project forms, user management, dashboards behind ProtectedRoute).
+routes.use(authMiddleware);
 
 routes.get("/getAllSectors", masterController.getAllSectors);
 routes.get("/getAllProjectSchemes", masterController.getAllProjectSchemes);

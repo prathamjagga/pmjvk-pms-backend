@@ -30,4 +30,9 @@ routes.get("/magicLogin", loginController.magicLogin);
 // blacklisted. JWT signature is verified inside the controller instead.
 routes.post("/logout", loginController.logout);
 
+// Case I Part 2: returns the current user from DB using the JWT's userId.
+// Frontend calls this immediately after login and on every page load to populate
+// pmjvk_user from a server-authenticated source (not the manipulable response body).
+routes.get("/me", authMiddleware, loginController.getMe);
+
 module.exports = routes;

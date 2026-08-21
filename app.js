@@ -6,6 +6,7 @@ const express = require("express");
 const cors = require("cors");
 const helmet = require("helmet");
 const morgan = require("morgan");
+const cookieParser = require("cookie-parser");
 const { initRedis } = require("./utils/redisService");
 const { startDbCacheListener } = require("./utils/dbCacheListener");
 
@@ -168,6 +169,9 @@ app.use((req, res, next) => {
   next();
 });
 
+// Case I: parse cookies so authMiddleware can read the httpOnly auth_token cookie
+app.use(cookieParser());
+
 app.set("view engine", "ejs");
 app.use(express.json({ limit: "10mb" }));
 app.use(express.urlencoded({ limit: "10mb", extended: true }));
@@ -238,6 +242,17 @@ app.use((err, req, res, next) => {
     return res.status(400).json({
       statusCode: "400",
       statusMessage: "Invalid request format.",
+      error: [],
+    });
+  }
+
+  // CWE-434: multer upload validation errors (bad extension, MIME, filename, size)
+  const multer = require("multer");
+  if (err instanceof multer.MulterError || err?.code?.startsWith?.("UPLOAD_") ||
+      /not allowed|not permitted|Invalid filename|File type|MIME type|file size/i.test(err?.message || "")) {
+    return res.status(400).json({
+      statusCode: "400",
+      statusMessage: err.message || "File upload validation failed.",
       error: [],
     });
   }

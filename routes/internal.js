@@ -729,6 +729,11 @@ router.get("/projects/:projectId", verifyServiceKey, async (req, res) => {
           model: db.sharingRatios,
           as: "sharingRatio",
         },
+        {
+          model: db.districts,
+          as: "district",
+          attributes: ["Id", "name", "districtCode", "stateId"],
+        },
       ],
     });
 
@@ -1448,7 +1453,7 @@ router.post("/users/by-roles", verifyServiceKey, async (req, res) => {
 // Fetches all states
 router.get("/states", verifyServiceKey, async (req, res) => {
   try {
-    const states = await db.states.findAll({ attributes: ["Id", "name", "pmjvkBankAccount"] });
+    const states = await db.states.findAll({ attributes: ["Id", "name", "shortName", "stateCode", "pmjvkBankAccount"] });
     return res.status(200).json({ status: "success", data: states });
   } catch (error) {
     console.error("Internal API /states Error:", error.message);
@@ -1824,6 +1829,75 @@ router.get("/interestRemitForStateAndFy", verifyServiceKey, async (req, res) => 
     return res.status(500).json({
       status: "error",
       message: "Internal server error during interest remit sum fetch",
+    });
+  }
+});
+
+// Route: GET /api/internal/projects/:projectId/administrative-sanctions
+// Returns all administrative sanctions for a project (used by FMS voucher validation)
+router.get("/projects/:projectId/administrative-sanctions", verifyServiceKey, async (req, res) => {
+  try {
+    const { projectId } = req.params;
+    const sanctions = await db.administrativeSanctions.findAll({
+      where: { projectId },
+      attributes: ["Id", "sanctionNumber", "sanctionDate", "sanctionAmount", "allocatedAmount", "year", "statusRelease"],
+      order: [["sanctionDate", "DESC"]],
+    });
+    return res.status(200).json({ status: "success", data: sanctions });
+  } catch (error) {
+    console.error("Internal API /projects/:projectId/administrative-sanctions Error:", error.message);
+    return res.status(500).json({ status: "error", message: "Internal server error" });
+  }
+});
+
+// Route: PATCH /api/internal/projects/:projectId/budget-head
+// Sets stateBudgetHead (PFMS budget allocation head code) on projectFinancialDetails.
+// Called by admin tooling or FMS payment-file setup to record the budget head code.
+router.patch("/projects/:projectId/budget-head", verifyServiceKey, async (req, res) => {
+  try {
+    const { projectId } = req.params;
+    const { stateBudgetHead, updatedBy } = req.body || {};
+
+    if (!stateBudgetHead || typeof stateBudgetHead !== "string") {
+      return res.status(400).json({
+        status: "error",
+        statusMessage: "stateBudgetHead is required and must be a string",
+      });
+    }
+
+    const project = await db.projects.findOne({
+      where: {
+        [db.Sequelize.Op.or]: [{ Id: projectId }, { projectUniqueId: projectId }],
+      },
+      attributes: ["Id"],
+    });
+    if (!project) {
+      return res.status(404).json({ status: "error", statusMessage: "Project not found" });
+    }
+
+    const [count] = await db.projectFinancialDetails.update(
+      { stateBudgetHead, updatedBy: updatedBy || null },
+      { where: { projectId: project.Id } }
+    );
+    if (count === 0) {
+      return res.status(404).json({
+        status: "error",
+        statusMessage: "Project financial details not found",
+      });
+    }
+
+    const { invalidateProjectCaches } = require("../utils/cacheInvalidation");
+    await invalidateProjectCaches(project.Id);
+
+    return res.status(200).json({
+      status: "success",
+      data: { projectId: project.Id, stateBudgetHead },
+    });
+  } catch (error) {
+    console.error("Internal API /projects/:projectId/budget-head Error:", error.message);
+    return res.status(500).json({
+      status: "error",
+      statusMessage: "Internal server error",
     });
   }
 });

@@ -1955,7 +1955,7 @@ const getProjectList = async (
     {
       model: db.projectFinancialDetails,
       as: "financialDetails",
-      attributes: ["centralSupport", "stateSupport", "totalCentralUcReceived", "total_billed_amount", "totalProjectCost"],
+      attributes: ["centralSupport", "stateSupport", "totalCentralUcReceived", "total_billed_amount", "totalProjectCost", "held_amount"],
       required: false,
     },
     {
@@ -2091,8 +2091,11 @@ const getProjectList = async (
     const sharingRatioStr = formatProjectSharingRatio(sr);
 
     const totalCentralUcReceived = D(project.financialDetails?.totalCentralUcReceived);
+    const totalBilledAmountLakhs = rupeesToLakhs(project.financialDetails?.total_billed_amount);
+    const heldAmountLakhs        = D(project.financialDetails?.held_amount);
+    // Same formula as Sparsh: (ucReceived + totalBilled + held) / centralShare
     const utilizationPercentage = gt(centralShare, 0)
-      ? toFixedNumber(min(100, mul(div(totalCentralUcReceived, centralShare), 100)))
+      ? toFixedNumber(min(100, mul(div(add(totalCentralUcReceived, totalBilledAmountLakhs, heldAmountLakhs), centralShare), 100)))
       : 0;
 
     const maxEligibleAmtLakhs = D(project.getDataValue("maxEligibleAmt"));
@@ -5453,6 +5456,7 @@ const saveFinancialAndPlanningSection = async (
     baseFinancialYearId,
     centralSupport,
     stateSupport,
+    stateBudgetHead,
     isLandAvailable,
     isLandInPossession,
     landOwnedBy,
@@ -5473,6 +5477,7 @@ const saveFinancialAndPlanningSection = async (
     baseFinancialYearId,
     centralSupport,
     stateSupport,
+    stateBudgetHead,
   });
   await upsertOneToOneByProject(
     db.projectFinancialDetails,

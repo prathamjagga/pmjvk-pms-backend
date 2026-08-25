@@ -90,24 +90,75 @@ const readFullFile = (file) => {
 };
 
 // ─── XSS / script-injection content scan (CWE-79) ────────────────────────────
-// Catches Burp-intercepted uploads that keep valid magic bytes but inject
-// XSS payloads into the file body.
+// Catches Burp-intercepted uploads: valid magic bytes + HTML/JS payload in body.
+// \bon[a-z]+\s*= catches ALL event handlers (onerror, onload, onstart, ontoggle…)
+// not just an enumerated subset — prevents bypass via unlisted event names.
 const XSS_PATTERNS = [
-  /<script[\s>/]/i,
-  /<\/script>/i,
-  /javascript\s*:/i,
-  /on(?:error|load|focus|click|mouse\w+)\s*=/i,
-  /<\s*iframe[\s>/]/i,
-  /<\s*object[\s>/]/i,
-  /<\s*embed[\s>/]/i,
-  /<\s*svg\s[^>]*on\w+\s*=/i,
-  /<\s*img\s[^>]*\sonerror\s*=/i,
+  /<script[\s>/]/i,           // <script> tag
+  /<\/script>/i,              // </script> closing tag
+  /javascript\s*:/i,          // javascript: URI scheme
+  /\bon[a-z]+\s*=/i,          // ANY on[event]= handler — onerror, onstart, ontoggle, etc.
+  /<\s*iframe[\s>/]/i,        // <iframe>
+  /<\s*object[\s>/]/i,        // <object>
+  /<\s*embed[\s>/]/i,         // <embed>
+  /<\s*svg[\s>/]/i,           // <svg> (XSS via inline handlers or script child)
+  /<\s*marquee[\s>/]/i,       // <marquee onstart=alert(1)>
+  /<\s*details[\s>/]/i,       // <details ontoggle=alert(1)>
 ];
 
 const hasScriptInjection = (buf) => {
   if (!buf || buf.length === 0) return false;
   const content = buf.toString("latin1");
   return XSS_PATTERNS.some((pat) => pat.test(content));
+};
+
+// ─── PDF internal dangerous object scan (CWE-434 / CVE vectors) ─────────────
+// PDF JavaScript, auto-execute actions, and embedded files are well-documented
+// exploit vectors even when the PDF extension and magic bytes are valid.
+const PDF_DANGER_PATTERNS = [
+  /\/JavaScript\b/,    // PDF script action object
+  /\/JS\b/,            // compact shorthand used in PDF object streams
+  /\/OpenAction\b/,    // auto-executes when the PDF is opened
+  /\/Launch\b/,        // executes an external program or document
+  /\/EmbeddedFile\b/,  // file embedded inside the PDF (dropper pattern)
+  /\/RichMedia\b/,     // Flash/multimedia — legacy CVE vector
+  /\/XFA\b/,           // XML Forms Architecture — known Adobe exploit target
+];
+
+const hasDangerousPdfContent = (buf, ext) => {
+  if (ext !== ".pdf") return false;
+  if (!buf || buf.length === 0) return false;
+  const content = buf.toString("latin1");
+  return PDF_DANGER_PATTERNS.some((pat) => pat.test(content));
+};
+
+// ─── DOCX / XLSX macro detection ─────────────────────────────────────────────
+// .docx/.xlsx are ZIP packages. vbaProject.bin inside the ZIP means the file
+// contains VBA macros — an RCE vector when opened in Office automation flows.
+const hasMacroContent = (buf) => {
+  if (!buf || buf.length < 4) return false;
+  const content = buf.toString("latin1");
+  return content.includes("vbaProject.bin") || content.includes("macroEnabled");
+};
+
+// ─── PHP / server-side script scan (metadata + content body) ─────────────────
+// Covers: EXIF Comment/Author in JPEG/PNG, PDF /Info dictionary fields,
+// DOCX docProps XML, and raw file body.
+// Attack example: exiftool -Comment='<?php system($_GET["c"]); ?>' doc.pdf
+const PHP_PATTERNS = [
+  /\<\?php/i,         // PHP open tag — <?php
+  /\<\?=/i,           // PHP short echo — <?=
+  /\<%[@=]/i,         // ASP/JSP short tags — <%@ <%=
+  /shell_exec\s*\(/i, // PHP shell execution function
+  /passthru\s*\(/i,   // PHP passthru()
+  /base64_decode\s*\(/i, // common obfuscation wrapper
+  /eval\s*\(\s*(?:base64_decode|gzinflate|str_rot13)/i, // obfuscated eval
+];
+
+const hasPhpInjection = (buf) => {
+  if (!buf || buf.length === 0) return false;
+  const content = buf.toString("latin1");
+  return PHP_PATTERNS.some((pat) => pat.test(content));
 };
 
 // ─── Filename sanitisation ────────────────────────────────────────────────────
@@ -173,13 +224,42 @@ const withMagicValidation = (multerMiddleware) => (req, res, next) => {
         });
       }
 
-      // CWE-79: Scan full file for XSS/script injection patterns
       const fullBuf = readFullFile(file);
+
+      // Layer 6a: HTML/JS injection (Burp-intercepted upload attack)
       if (hasScriptInjection(fullBuf)) {
         deleteFile();
         return res.status(400).json({
           statusCode: "400",
           statusMessage: "File contains disallowed script content. Upload rejected.",
+        });
+      }
+
+      // Layer 6b: PDF-native dangerous objects (JavaScript, Launch, EmbeddedFile)
+      if (hasDangerousPdfContent(fullBuf, ext)) {
+        deleteFile();
+        return res.status(400).json({
+          statusCode: "400",
+          statusMessage: "PDF contains disallowed active content (JavaScript/macros/embedded files). Upload rejected.",
+        });
+      }
+
+      // Layer 6c: Office macro detection (vbaProject.bin in DOCX/XLSX ZIP)
+      if (hasMacroContent(fullBuf)) {
+        deleteFile();
+        return res.status(400).json({
+          statusCode: "400",
+          statusMessage: "Document contains macros. Macro-enabled files are not permitted. Upload rejected.",
+        });
+      }
+
+      // Layer 6d: PHP/server-side script in metadata or content body
+      // (covers EXIF Comment/Author fields, PDF Info dictionary, DOCX docProps, raw body)
+      if (hasPhpInjection(fullBuf)) {
+        deleteFile();
+        return res.status(400).json({
+          statusCode: "400",
+          statusMessage: "File contains server-side script code. Upload rejected.",
         });
       }
     }

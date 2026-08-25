@@ -80,6 +80,36 @@ const getMagicBuf = (file) => {
   return null;
 };
 
+// Read the full file content for XSS scanning.
+const readFullFile = (file) => {
+  try {
+    if (file.buffer) return file.buffer;
+    if (file.path)   return fs.readFileSync(file.path);
+    return null;
+  } catch { return null; }
+};
+
+// ─── XSS / script-injection content scan (CWE-79) ────────────────────────────
+// Catches Burp-intercepted uploads that keep valid magic bytes but inject
+// XSS payloads into the file body.
+const XSS_PATTERNS = [
+  /<script[\s>/]/i,
+  /<\/script>/i,
+  /javascript\s*:/i,
+  /on(?:error|load|focus|click|mouse\w+)\s*=/i,
+  /<\s*iframe[\s>/]/i,
+  /<\s*object[\s>/]/i,
+  /<\s*embed[\s>/]/i,
+  /<\s*svg\s[^>]*on\w+\s*=/i,
+  /<\s*img\s[^>]*\sonerror\s*=/i,
+];
+
+const hasScriptInjection = (buf) => {
+  if (!buf || buf.length === 0) return false;
+  const content = buf.toString("latin1");
+  return XSS_PATTERNS.some((pat) => pat.test(content));
+};
+
 // ─── Filename sanitisation ────────────────────────────────────────────────────
 
 const MAX_FILENAME_LEN = 200;
@@ -131,14 +161,25 @@ const withMagicValidation = (multerMiddleware) => (req, res, next) => {
       const ext = path.extname(file.originalname).toLowerCase();
       const buf = getMagicBuf(file);
 
+      const deleteFile = () => {
+        if (file.path) { try { fs.unlinkSync(file.path); } catch { /* ignore */ } }
+      };
+
       if (!magicMatches(buf, ext)) {
-        // Remove the file from disk before rejecting so it is never stored
-        if (file.path) {
-          try { fs.unlinkSync(file.path); } catch { /* ignore cleanup error */ }
-        }
+        deleteFile();
         return res.status(400).json({
           statusCode: "400",
           statusMessage: `File content does not match its extension "${ext}". Upload rejected.`,
+        });
+      }
+
+      // CWE-79: Scan full file for XSS/script injection patterns
+      const fullBuf = readFullFile(file);
+      if (hasScriptInjection(fullBuf)) {
+        deleteFile();
+        return res.status(400).json({
+          statusCode: "400",
+          statusMessage: "File contains disallowed script content. Upload rejected.",
         });
       }
     }

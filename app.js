@@ -126,8 +126,9 @@ app.use(morgan("combined"));
 // When the env var is absent the server falls back to localhost-only (dev safety net).
 const ALLOWED_ORIGINS = process.env.CORS_ALLOWED_ORIGINS
   ? process.env.CORS_ALLOWED_ORIGINS.split(",").map((o) => o.trim()).filter(Boolean)
-  : ["http://localhost:5173", "http://localhost:3000", "http://localhost:3001",
-     "http://127.0.0.1:5173", "http://127.0.0.1:3000"];
+  : ["http://localhost:5173", "http://localhost:8080", "http://localhost:3000",
+     "http://localhost:3001", "http://127.0.0.1:5173", "http://127.0.0.1:8080",
+     "http://127.0.0.1:3000"];
 
 if (!process.env.CORS_ALLOWED_ORIGINS) {
   console.warn(
@@ -178,8 +179,15 @@ app.use(express.urlencoded({ limit: "10mb", extended: true }));
 
 // Case IX: strip HTML tags and null bytes from all incoming request bodies
 app.use(sanitizeBody);
-app.use("/uploads", express.static(path.join(__dirname, "uploads")));
-app.use("/api/v1/pms/uploads", express.static(path.join(__dirname, "uploads")));
+// Force download for all uploaded files — prevents browser from rendering XSS-injected content
+const uploadStaticOpts = {
+  setHeaders: (res) => {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Content-Disposition", "attachment");
+  },
+};
+app.use("/uploads", express.static(path.join(__dirname, "uploads"), uploadStaticOpts));
+app.use("/api/v1/pms/uploads", express.static(path.join(__dirname, "uploads"), uploadStaticOpts));
 
 // Case XIX: automatic audit logging for all authenticated requests
 const auditMiddleware = require("./middlewares/auditMiddleware");

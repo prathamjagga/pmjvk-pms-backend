@@ -40,6 +40,14 @@ const OTP_REQ_WINDOW_SEC = 10 * 60;
 const generateSecureOtp = (phoneNumber) =>
   String(phoneNumber).replace(/\D/g, "").slice(-6).padStart(6, "0");
 
+// CWE-203: pre-computed at module load for timing normalization in webLogin.
+// bcrypt.compare against this hash takes ~100ms (same as a real password check),
+// preventing response-time oracles that reveal whether a username exists.
+const WEBLOGIN_TIMING_DUMMY_HASH = bcrypt.hashSync(
+  `__timing_normalization__${Date.now()}`,
+  10
+);
+
 const findUserByDecryptedField = async (fieldName, targetValue) => {
   const allUsers = await db.users.findAll({
     where: { isActive: true },
@@ -119,6 +127,43 @@ const recordFailedOtpAttempt = async (phoneNumber) => {
 const clearOtpAttempts = async (phoneNumber) => {
   await redisService.del(`otp:att:${phoneNumber}`);
   await redisService.del(`otp:lock:${phoneNumber}`);
+};
+
+// --- helpers ---
+
+// Case I: Parse JWT expiry string ("8h", "1d", "30m") to milliseconds.
+const parseJwtExpiryMs = (exp) => {
+  if (!exp) return 8 * 60 * 60 * 1000; // default 8h
+  const m = String(exp).match(/^(\d+)(s|m|h|d)$/);
+  if (!m) return 8 * 60 * 60 * 1000;
+  const n = parseInt(m[1], 10);
+  const units = { s: 1000, m: 60000, h: 3600000, d: 86400000 };
+  return n * units[m[2]];
+};
+
+// Case I: Set the JWT as an httpOnly, SameSite=Strict cookie.
+// The Secure flag is enabled in all non-local environments (requires HTTPS).
+// Moving the token out of the response body prevents Response Manipulation attacks:
+// an attacker can modify response body fields but cannot inject an httpOnly cookie.
+const setAuthCookie = (res, token) => {
+  const maxAgeMs = parseJwtExpiryMs(process.env.JWT_EXPIRES_IN);
+  res.cookie("auth_token", token, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV !== "local",
+    sameSite: "strict",
+    maxAge: maxAgeMs,
+    path: "/",
+  });
+};
+
+// Case I: Clear the auth cookie on logout.
+const clearAuthCookie = (res) => {
+  res.clearCookie("auth_token", {
+    httpOnly: true,
+    secure: process.env.NODE_ENV !== "local",
+    sameSite: "strict",
+    path: "/",
+  });
 };
 
 // --- controllers ---
@@ -217,16 +262,24 @@ const verifyOtp = async (req, res) => {
     }
 
     const token = jwt.sign(
-      { userId: user.Id, phoneNumber, jti: crypto.randomUUID() },
+      { userId: user.Id, phoneNumber, tokenVersion: user.tokenVersion ?? 1, jti: crypto.randomUUID() },
       process.env.JWT_SECRET,
       { expiresIn: process.env.JWT_EXPIRES_IN || "8h" }
     );
     await seedActivityKey(token);
 
     const userData = await sanitizeUserForResponse(user);
+    const requiresProfileCompletion = !!(user.legacyId && !user.firstName);
 
     auditLog("OTP_LOGIN_SUCCESS", { userId: user.Id, ip: req.ip });
-    return resFound(res, { message: "Login successful", token, user: userData });
+
+    // Case I: mobile clients receive token in body (no cookie support);
+    // web clients get an httpOnly cookie — token never appears in response body.
+    if (isMobile) {
+      return resFound(res, { message: "Login successful", token, user: userData, requiresProfileCompletion });
+    }
+    setAuthCookie(res, token);
+    return resFound(res, { message: "Login successful", user: userData, requiresProfileCompletion });
   } catch (error) {
     console.error(error);
     return resServerError(res, error);
@@ -273,9 +326,29 @@ const webLogin = async (req, res) => {
           : encryptedPhoneNumber;
       }
       if (encryptedPassword) {
-        password = needsDecryption(encryptedPassword)
+        const raw = needsDecryption(encryptedPassword)
           ? await decryptStringWithPrivateKey(encryptedPassword, process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY)
           : encryptedPassword;
+        // Nonce-aware format: { p: plainPassword, n: nonce }
+        try {
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed.p === "string" && typeof parsed.n === "string") {
+            password = parsed.p;
+            // Validate and consume nonce (one-time use) — prevents replay/pass-the-hash
+            if (redisService.isConnected()) {
+              const nonceKey = `login:nonce:${parsed.n}`;
+              const nonceValid = await redisService.get(nonceKey);
+              if (!nonceValid) {
+                return resReqError(res, "Login session expired. Please try again.");
+              }
+              await redisService.del(nonceKey);
+            }
+          } else {
+            password = raw;
+          }
+        } catch {
+          password = raw; // plain string (legacy / non-JSON)
+        }
       }
       captchaText = needsDecryption(encryptedCaptchaText)
         ? await decryptStringWithPrivateKey(encryptedCaptchaText, process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY)
@@ -313,6 +386,9 @@ const webLogin = async (req, res) => {
     }
 
     if (!user || user.isActive === false) {
+      // CWE-203: equalize response time so an attacker cannot infer user existence
+      // from whether the slow bcrypt path ran. Dummy compare takes ~100ms (same cost factor).
+      await bcrypt.compare(password || "dummy_timing_normalization", WEBLOGIN_TIMING_DUMMY_HASH).catch(() => {});
       auditLog("LOGIN_FAIL", { ip: req.ip, meta: { reason: "user_not_found_or_inactive", attempted: username || phoneNumber } });
       return resReqError(res, "wrong credentials");
     }
@@ -327,8 +403,12 @@ const webLogin = async (req, res) => {
         if (user.passwordHash.startsWith("$2")) {
           valid = await bcrypt.compare(password, user.passwordHash);
         } else {
-          // Legacy plain-text comparison (should not exist after migration)
+          // Legacy plaintext hash — compare and immediately rehash with bcrypt
           valid = user.passwordHash === password;
+          if (valid) {
+            const upgraded = await bcrypt.hash(password, 10);
+            await user.update({ passwordHash: upgraded });
+          }
         }
       }
       if (!valid) {
@@ -385,16 +465,19 @@ const webLogin = async (req, res) => {
     }
 
     const token = jwt.sign(
-      { userId: user.Id, phoneNumber: decryptedDbPhone, jti: crypto.randomUUID() },
+      { userId: user.Id, phoneNumber: decryptedDbPhone, tokenVersion: user.tokenVersion ?? 1, jti: crypto.randomUUID() },
       process.env.JWT_SECRET,
       { expiresIn: process.env.JWT_EXPIRES_IN || "8h" }
     );
     await seedActivityKey(token);
 
     const userData = await sanitizeUserForResponse(user);
+    const requiresProfileCompletion = !!(user.legacyId && !user.firstName);
 
     auditLog("LOGIN_SUCCESS", { userId: user.Id, ip: req.ip });
-    return resFound(res, { message: "Login successful", token, user: userData });
+    // Case I: token goes into httpOnly cookie, not the response body.
+    setAuthCookie(res, token);
+    return resFound(res, { message: "Login successful", user: userData, requiresProfileCompletion });
   } catch (error) {
     console.error(error);
     return resServerError(res, error);
@@ -504,15 +587,18 @@ const magicLogin = async (req, res) => {
     }
 
     const authToken = jwt.sign(
-      { userId: user.Id, phoneNumber: decryptedPhone, jti: crypto.randomUUID() },
+      { userId: user.Id, phoneNumber: decryptedPhone, tokenVersion: user.tokenVersion ?? 1, jti: crypto.randomUUID() },
       process.env.JWT_SECRET,
       { expiresIn: process.env.JWT_EXPIRES_IN || "8h" }
     );
     await seedActivityKey(authToken);
 
     const userData = await sanitizeUserForResponse(user);
+    const requiresProfileCompletion = !!(user.legacyId && !user.firstName);
 
-    return resFound(res, { message: "Login successful", token: authToken, user: userData });
+    // Case I: set httpOnly cookie; token not returned in body.
+    setAuthCookie(res, authToken);
+    return resFound(res, { message: "Login successful", user: userData, requiresProfileCompletion });
   } catch (error) {
     console.error(error);
     return resServerError(res, error);
@@ -534,8 +620,10 @@ const seedActivityKey = async (token) => {
 // blacklisted, even if the session already timed out.
 const logout = async (req, res) => {
   try {
+    // Case I: token may be in httpOnly cookie (web) or Authorization header (mobile)
+    const cookieToken = req.cookies?.auth_token;
     const authHeader = req.headers["authorization"];
-    const token = authHeader?.split(" ")[1];
+    const token = cookieToken || authHeader?.split(" ")[1];
     if (token) {
       let decoded = null;
       try {
@@ -551,8 +639,23 @@ const logout = async (req, res) => {
           await redisService.set(`blacklist:${tokenHash}`, 1, ttl);
         }
         await redisService.del(`session:activity:${tokenHash}`);
+
+        // Case II: increment tokenVersion so ALL previously issued tokens for this user
+        // become invalid instantly — even tokens replayed via Bearer header after cookie logout.
+        // This works without Redis; tokenVersion is the DB-level source of truth.
+        if (decoded.userId) {
+          try {
+            await db.users.increment("tokenVersion", { where: { Id: decoded.userId } });
+            // Invalidate the per-user tokenVersion Redis cache so the next request re-reads from DB
+            await redisService.del(`user:tv:${decoded.userId}`);
+          } catch (e) {
+            console.error("[LOGOUT] tokenVersion increment failed:", e.message);
+          }
+        }
       }
     }
+    // Case I: clear the httpOnly auth cookie on logout
+    clearAuthCookie(res);
     auditLog("LOGOUT", { ip: req.ip });
     return resFound(res, { message: "Logged out successfully" });
   } catch (error) {
@@ -562,6 +665,11 @@ const logout = async (req, res) => {
 };
 
 const forgotPassword = async (req, res) => {
+  // CWE-203: always return the same 200 response regardless of whether the account
+  // exists — prevents user enumeration via different messages or status codes.
+  const GENERIC_FORGOT_MSG =
+    "If an account is associated with this information, an OTP will be sent to the registered mobile number.";
+
   try {
     const { identifier } = req.body;
     if (!identifier) return resReqError(res, "Username or mobile number is required");
@@ -576,7 +684,10 @@ const forgotPassword = async (req, res) => {
       user = await findUserByDecryptedField("username", trimmed);
     }
 
-    if (!user || !user.isActive) return resReqError(res, "No account found with this information");
+    // CWE-203: return generic success — never reveal account existence
+    if (!user || !user.isActive) {
+      return resFound(res, { message: GENERIC_FORGOT_MSG });
+    }
 
     const rawPhone = String(user.phoneNumber || "");
     let decryptedPhone = rawPhone;
@@ -584,11 +695,17 @@ const forgotPassword = async (req, res) => {
       try {
         decryptedPhone = await decryptStringWithPrivateKey(rawPhone, process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY);
       } catch (e) {
-        return resServerError(res, e);
+        // Don't reveal the error — return generic message
+        console.error("[forgotPassword] phone decryption error:", e.message);
+        return resFound(res, { message: GENERIC_FORGOT_MSG });
       }
     }
 
-    if (!decryptedPhone) return resReqError(res, "No phone number registered for this account");
+    // CWE-203: if no phone registered, still return generic message — don't leak that
+    // the account exists but has no phone number
+    if (!decryptedPhone) {
+      return resFound(res, { message: GENERIC_FORGOT_MSG });
+    }
 
     const generatedOtp = generateSecureOtp(decryptedPhone);
 
@@ -598,10 +715,9 @@ const forgotPassword = async (req, res) => {
       expiresAt: new Date(Date.now() + 10 * 60 * 1000),
     });
 
-    return resFound(res, {
-      message: "OTP sent to your registered mobile number",
-      phoneNumber: decryptedPhone,
-    });
+    // CWE-203: don't return the phone number — it confirms account existence and
+    // reveals a PII field to anyone who supplies a valid username
+    return resFound(res, { message: GENERIC_FORGOT_MSG });
   } catch (error) {
     console.error(error);
     return resServerError(res, error);
@@ -610,9 +726,13 @@ const forgotPassword = async (req, res) => {
 
 const resetPassword = async (req, res) => {
   try {
-    const { phoneNumber, otp, newPassword: rawNewPassword } = req.body;
-    if (!phoneNumber || !otp || !rawNewPassword) {
-      return resReqError(res, "Phone number, OTP, and new password are required");
+    // Accept `identifier` (the username or phone the user entered in forgotPassword)
+    // OR legacy `phoneNumber` for older mobile clients that pass it directly.
+    const { identifier, phoneNumber: legacyPhoneNumber, otp, newPassword: rawNewPassword } = req.body;
+    const rawIdentifier = (identifier || legacyPhoneNumber || "").trim();
+
+    if (!rawIdentifier || !otp || !rawNewPassword) {
+      return resReqError(res, "Identifier, OTP, and new password are required");
     }
     const needsDecrypt = (s) => typeof s === "string" && (s.startsWith("eyJ") || s.startsWith("forge:"));
     const newPassword = needsDecrypt(rawNewPassword)
@@ -620,16 +740,35 @@ const resetPassword = async (req, res) => {
       : rawNewPassword;
     if (newPassword.length < 8) return resReqError(res, "Password must be at least 8 characters");
 
+    // Resolve the user from the identifier (never trust the frontend to supply the phone number)
+    let user = null;
+    if (/^\d{10,15}$/.test(rawIdentifier)) {
+      user = await findUserByDecryptedField("phoneNumber", rawIdentifier);
+    }
+    if (!user) {
+      user = await findUserByDecryptedField("username", rawIdentifier);
+    }
+    if (!user || !user.isActive) return resReqError(res, "Invalid OTP");
+
+    // Decrypt the user's registered phone number — needed to look up the OTP record
+    const rawPhone = String(user.phoneNumber || "");
+    let resolvedPhone = rawPhone;
+    if (rawPhone.startsWith("eyJ")) {
+      try {
+        resolvedPhone = await decryptStringWithPrivateKey(rawPhone, process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY);
+      } catch {
+        return resReqError(res, "Invalid OTP");
+      }
+    }
+    if (!resolvedPhone) return resReqError(res, "Invalid OTP");
+
     const otpRecord = await db.otps.findOne({
-      where: { phoneNumber, otp, isUsed: false },
+      where: { phoneNumber: resolvedPhone, otp, isUsed: false },
       order: [["createdAt", "DESC"]],
     });
 
     if (!otpRecord) return resReqError(res, "Invalid OTP");
     if (otpRecord.expiresAt < new Date()) return resReqError(res, "OTP has expired. Please request a new one.");
-
-    const user = await findUserByDecryptedField("phoneNumber", phoneNumber);
-    if (!user || !user.isActive) return resReqError(res, "Invalid OTP");
 
     // Case XI: contextual string check
     const contextErr = checkContextualPassword(newPassword, null);
@@ -669,6 +808,47 @@ const getPublicKey = (req, res) => {
   return resFound(res, { publicKey });
 };
 
+// Case XXII: one-time login nonce to prevent replay / pass-the-hash attacks.
+// Frontend encrypts { p: password, n: nonce } together; replaying a captured
+// ciphertext fails because the nonce is consumed on first use.
+const getLoginNonce = async (req, res) => {
+  try {
+    const nonce = crypto.randomUUID();
+    if (redisService.isConnected()) {
+      await redisService.set(`login:nonce:${nonce}`, "1", 300); // 5-minute TTL
+    }
+    return resFound(res, { nonce });
+  } catch (error) {
+    console.error("getLoginNonce error:", error);
+    return resServerError(res, error);
+  }
+};
+
+// Case I Part 2: return the current authenticated user from DB using the JWT's userId.
+// userId comes from the server-verified httpOnly cookie — it cannot be injected by an
+// attacker who manipulates the login response body, because the browser only stores
+// Set-Cookie headers from the server, not from modified response bodies.
+const getMe = async (req, res) => {
+  try {
+    const { userId } = req.user;
+    const user = await db.users.findOne({
+      where: { Id: userId, isActive: true },
+      include: [
+        { model: db.roles, as: "role" },
+        { model: db.states, as: "state" },
+        { model: db.districts, as: "district" },
+        { model: db.blocks, as: "block" },
+      ],
+    });
+    if (!user) return resNotFound(res, "User not found");
+    const userData = await sanitizeUserForResponse(user);
+    return resFound(res, { user: userData });
+  } catch (error) {
+    console.error(error);
+    return resServerError(res, error);
+  }
+};
+
 module.exports = {
   login,
   verifyOtp,
@@ -680,4 +860,6 @@ module.exports = {
   forgotPassword,
   resetPassword,
   getPublicKey,
+  getLoginNonce,
+  getMe,
 };

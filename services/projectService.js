@@ -12,11 +12,33 @@ const invalidateProjectCache = invalidateProjectCaches;
 
 const userService = require("./userService");
 const { Op } = db.Sequelize;
+const {
+  D,
+  toNumber,
+  toNumberOrNull,
+  add,
+  sub,
+  mul,
+  div,
+  max,
+  min,
+  gt,
+  gte,
+  lt,
+  rupeesToLakhs,
+  lakhsToRupees,
+  toFixedNumber,
+  sqlNumeric,
+  sqlRupeesToLakhs,
+  SQL_REMAINING_CENTRAL_UC,
+  LAKHS_TO_RUPEES,
+} = require("../utils/decimalMath");
 
 /* UC "received" is not just financialDetails.totalCentralUcReceived (a cached column that only
-   takes the FIRST msdp_uc_certificate row per project) — it also includes approved PMJVK bills
-   and PFMS/SPARSH bills, the bill-based UC-reconciliation path that is primary for post-2018
-   projects. Mirrors baseStats.js's dashboard formula so this matches the dashboard's UC% figures.
+   takes the FIRST msdp_uc_certificate row per project) — it also includes approved
+   PFMS/SPARSH bills, the bill-based UC-reconciliation path that is primary for post-2018
+   projects. pmjvk_bills is no longer summed here: those rows now live in fmsSparshBill /
+   pfmsData. Dashboard still reads pmjvk_bills separately.
    Fetched via Sequelize models/aggregate queries (fetchUcAggregatesForProjects below), not raw SQL. */
 
 /* The SPARSH migration from the old pfmsData table to fms-ms's pmjvkfms.fmsSparshBill is
@@ -29,28 +51,16 @@ const fetchUcAggregatesForProjects = async (projectRows) => {
   const internalIds = [...new Set(projectRows.map((p) => p.Id).filter(Boolean))];
   const projectUniqueIds = [...new Set(projectRows.map((p) => p.projectUniqueId).filter(Boolean))];
 
-  const [certRows, billsRows, sparshRows, pfmsDataRows] = await Promise.all([
+  const [certRows, sparshRows, pfmsDataRows] = await Promise.all([
     legacyIds.length
       ? db.msdpUcCertificate.findAll({
           attributes: [
             "pmjvk_uc_legacy_id",
-            [db.Sequelize.fn("SUM", db.Sequelize.col("total_uc_received")), "sum"],
-            [db.Sequelize.fn("SUM", db.Sequelize.col("total_uc_received_state")), "sumState"],
+            [db.Sequelize.fn("SUM", db.Sequelize.literal('CAST("total_uc_received" AS NUMERIC)')), "sum"],
+            [db.Sequelize.fn("SUM", db.Sequelize.literal('CAST("total_uc_received_state" AS NUMERIC)')), "sumState"],
           ],
           where: { pmjvk_uc_legacy_id: { [Op.in]: legacyIds }, is_deleted: 0 },
           group: ["pmjvk_uc_legacy_id"],
-          raw: true,
-        })
-      : [],
-    internalIds.length
-      ? db.pmjvkBills.findAll({
-          attributes: [
-            "projectId",
-            [db.Sequelize.fn("SUM", db.Sequelize.col("bill_central_share")), "sum"],
-            [db.Sequelize.fn("SUM", db.Sequelize.col("bill_state_share")), "sumState"],
-          ],
-          where: { projectId: { [Op.in]: internalIds }, status: "3" },
-          group: ["projectId"],
           raw: true,
         })
       : [],
@@ -58,8 +68,8 @@ const fetchUcAggregatesForProjects = async (projectRows) => {
       ? db.fmsSparshBill.findAll({
           attributes: [
             "projectId",
-            [db.Sequelize.fn("SUM", db.Sequelize.col("centerShareBill")), "sum"],
-            [db.Sequelize.fn("SUM", db.Sequelize.col("stateShareBill")), "sumState"],
+            [db.Sequelize.fn("SUM", db.Sequelize.literal('CAST("centerShareBill" AS NUMERIC)')), "sum"],
+            [db.Sequelize.fn("SUM", db.Sequelize.literal('CAST("stateShareBill" AS NUMERIC)')), "sumState"],
           ],
           where: { projectId: { [Op.in]: projectUniqueIds }, status: 3 },
           group: ["projectId"],
@@ -70,8 +80,8 @@ const fetchUcAggregatesForProjects = async (projectRows) => {
       ? db.pfmsData.findAll({
           attributes: [
             "projectId",
-            [db.Sequelize.fn("SUM", db.Sequelize.col("center_share_bill")), "sum"],
-            [db.Sequelize.fn("SUM", db.Sequelize.col("state_share_bill")), "sumState"],
+            [db.Sequelize.fn("SUM", db.Sequelize.literal('CAST("center_share_bill" AS NUMERIC)')), "sum"],
+            [db.Sequelize.fn("SUM", db.Sequelize.literal('CAST("state_share_bill" AS NUMERIC)')), "sumState"],
           ],
           where: {
             projectId: { [Op.in]: internalIds },
@@ -85,98 +95,88 @@ const fetchUcAggregatesForProjects = async (projectRows) => {
   ]);
 
   const certMap = new Map(certRows.map((r) => [String(r.pmjvk_uc_legacy_id), r]));
-  const billsMap = new Map(billsRows.map((r) => [r.projectId, r]));
   const sparshMap = new Map(sparshRows.map((r) => [r.projectId, r]));
   const pfmsDataMap = new Map(pfmsDataRows.map((r) => [r.projectId, r]));
 
   const aggregatesById = new Map();
   for (const p of projectRows) {
     const cert = p.legacyId != null ? certMap.get(String(p.legacyId)) : null;
-    const bills = billsMap.get(p.Id);
     const pfms = sparshMap.has(p.projectUniqueId)
       ? sparshMap.get(p.projectUniqueId)
       : pfmsDataMap.get(p.Id);
 
     aggregatesById.set(p.Id, {
-      certLakh: Number(cert?.sum || 0),
-      certStateLakh: Number(cert?.sumState || 0),
-      billsLakh: Number(bills?.sum || 0) / LAKHS_TO_RUPEES,
-      billsStateLakh: Number(bills?.sumState || 0) / LAKHS_TO_RUPEES,
-      pfmsLakh: Number(pfms?.sum || 0) / LAKHS_TO_RUPEES,
-      pfmsStateLakh: Number(pfms?.sumState || 0) / LAKHS_TO_RUPEES,
+      certLakh: D(cert?.sum),
+      certStateLakh: D(cert?.sumState),
+      billsLakh: D(0),
+      billsStateLakh: D(0),
+      pfmsLakh: rupeesToLakhs(pfms?.sum),
+      pfmsStateLakh: rupeesToLakhs(pfms?.sumState),
       // A UC reconciliation PATCH (routes/internal.js) overwrites
       // financialDetails.totalCentralUcReceived/totalStateUcReceived directly —
       // it doesn't create any new cert/bill/sparsh row for the sums above to pick
       // up. Floor the totals at these cached values so an approved reconciliation
       // is never "lost" from this project's UC%, while evidence accrued since the
       // last reconciliation (new bills/certs/sparsh) still raises it above them.
-      cachedCentralLakh: Number(p.financialDetails?.totalCentralUcReceived) || 0,
-      cachedStateLakh: Number(p.financialDetails?.totalStateUcReceived) || 0,
+      cachedCentralLakh: D(p.financialDetails?.totalCentralUcReceived),
+      cachedStateLakh: D(p.financialDetails?.totalStateUcReceived),
     });
   }
   return aggregatesById;
 };
 
-// Post SNA eligible IDs: remaining central UC > 0
-// (centralSupport − cert − approved PMJVK bills − SPARSH bills, all in lakhs).
-const POST_SNA_ELIGIBLE_PROJECT_IDS_SQL = `
-  SELECT p."Id"
-  FROM "projects" p
-  INNER JOIN "projectFinancialDetails" fd ON fd."projectId" = p."Id"
-  LEFT JOIN (
-    SELECT cert.pmjvk_uc_legacy_id AS legacy_id,
-           COALESCE(SUM(cert.total_uc_received), 0) AS cert_uc
-    FROM msdp_uc_certificate cert
-    WHERE cert.is_deleted = 0
-    GROUP BY cert.pmjvk_uc_legacy_id
-  ) cert ON cert.legacy_id = p."legacyId"
-  LEFT JOIN (
-    SELECT pb.project_id AS project_id,
-           COALESCE(SUM(pb.bill_central_share), 0) / 100000.0 AS bills_uc
-    FROM pmjvk_bills pb
-    WHERE pb.status = '3'
-    GROUP BY pb.project_id
-  ) bills ON bills.project_id = p."Id"
-  LEFT JOIN (
-    SELECT combined.project_unique_id, SUM(combined.pfms_uc) AS pfms_uc
-    FROM (
-      SELECT pf."projectId" AS project_unique_id,
-             COALESCE(SUM(pf."centerShareBill"), 0) / 100000.0 AS pfms_uc
-      FROM pmjvkfms."fmsSparshBill" pf
-      WHERE pf.status = 3
-      GROUP BY pf."projectId"
-      UNION ALL
-      SELECT p2."projectUniqueId" AS project_unique_id,
-             COALESCE(SUM(pfd.center_share_bill), 0) / 100000.0 AS pfms_uc
-      FROM "pfmsData" pfd
-      JOIN "projects" p2 ON p2."Id" = pfd."projectId"
-      WHERE pfd.status IN (3,10) AND pfd.old_approved_status IS DISTINCT FROM 3
-        AND NOT EXISTS (
-          SELECT 1 FROM pmjvkfms."fmsSparshBill" pf2 WHERE pf2."projectId" = p2."projectUniqueId"
-        )
-      GROUP BY p2."projectUniqueId"
-    ) combined
-    GROUP BY combined.project_unique_id
-  ) pfms ON pfms.project_unique_id = p."projectUniqueId"
-  WHERE COALESCE(fd."centralSupport", 0)
-      > COALESCE(cert.cert_uc, 0)
-        + COALESCE(bills.bills_uc, 0)
-        + COALESCE(pfms.pfms_uc, 0)
+// Post SNA page: remaining central UC > 0
+// (centralSupport − cert − SPARSH/PFMS bills, all in lakhs).
+// Correlated per candidate project so Postgres can use indexes instead of
+// aggregating every cert/bill row in an IN-subquery (that version made
+// list-by-role unusable once postSnaPage=true). Same SPARSH-vs-legacy-PFMS
+// fallback as fetchUcAggregatesForProjects.
+const POST_SNA_HAS_REMAINING_CENTRAL_UC_SQL = `
+  CAST(COALESCE((
+      SELECT fd."centralSupport"
+      FROM "projectFinancialDetails" fd
+      WHERE fd."projectId" = "projects"."Id"
+      LIMIT 1
+    ), 0) AS NUMERIC)
+  > COALESCE((
+      SELECT SUM(CAST(cert.total_uc_received AS NUMERIC))
+      FROM msdp_uc_certificate cert
+      WHERE cert.is_deleted = 0
+        AND cert.pmjvk_uc_legacy_id = "projects"."legacyId"
+    ), 0)
+  + CASE
+      WHEN EXISTS (
+        SELECT 1
+        FROM pmjvkfms."fmsSparshBill" pf_any
+        WHERE pf_any."projectId" = "projects"."projectUniqueId"
+      )
+      THEN COALESCE((
+        SELECT SUM(CAST(pf."centerShareBill" AS NUMERIC)) / 100000
+        FROM pmjvkfms."fmsSparshBill" pf
+        WHERE pf.status = 3
+          AND pf."projectId" = "projects"."projectUniqueId"
+      ), 0)
+      ELSE COALESCE((
+        SELECT SUM(CAST(pfd.center_share_bill AS NUMERIC)) / 100000
+        FROM "pfmsData" pfd
+        WHERE pfd."projectId" = "projects"."Id"
+          AND pfd.status IN (3, 10)
+          AND pfd.old_approved_status IS DISTINCT FROM 3
+      ), 0)
+    END
 `;
-
-const LAKHS_TO_RUPEES = 100000;
 
 // Accessors operating on the per-project aggregate object produced by
 // fetchUcAggregatesForProjects (agg = { certLakh, certStateLakh, billsLakh,
 // billsStateLakh, pfmsLakh, pfmsStateLakh }).
-const getUcReceivedLakhFromAgg = (agg) =>
-  Math.max(agg.certLakh + agg.billsLakh + agg.pfmsLakh, agg.cachedCentralLakh);
-const getStateUcReceivedLakhFromAgg = (agg) =>
-  Math.max(agg.certStateLakh + agg.billsStateLakh + agg.pfmsStateLakh, agg.cachedStateLakh);
-const getCertUcLakhFromAgg = (agg) => agg.certLakh;
-const getCertStateUcLakhFromAgg = (agg) => agg.certStateLakh;
-const getBillAmountAgainstCenterLakhFromAgg = (agg) => agg.billsLakh + agg.pfmsLakh;
-const getBillAmountAgainstStateLakhFromAgg = (agg) => agg.billsStateLakh + agg.pfmsStateLakh;
+const getUcReceivedLakhFromAgg = (agg = {}) =>
+  max(add(agg.certLakh, agg.billsLakh, agg.pfmsLakh), agg.cachedCentralLakh);
+const getStateUcReceivedLakhFromAgg = (agg = {}) =>
+  max(add(agg.certStateLakh, agg.billsStateLakh, agg.pfmsStateLakh), agg.cachedStateLakh);
+const getCertUcLakhFromAgg = (agg = {}) => D(agg.certLakh);
+const getCertStateUcLakhFromAgg = (agg = {}) => D(agg.certStateLakh);
+const getBillAmountAgainstCenterLakhFromAgg = (agg = {}) => add(agg.billsLakh, agg.pfmsLakh);
+const getBillAmountAgainstStateLakhFromAgg = (agg = {}) => add(agg.billsStateLakh, agg.pfmsStateLakh);
 
 const buildUcShareSummaryFromProject = (project, agg) => {
   const fin = project.financialDetails;
@@ -195,26 +195,26 @@ const buildUcShareSummaryFromProject = (project, agg) => {
     };
   }
 
-  const centralSupport = Number(fin.centralSupport || 0);
-  const stateSupport = Number(fin.stateSupport || 0);
+  const centralSupport = D(fin.centralSupport);
+  const stateSupport = D(fin.stateSupport);
   const totalUcAgainstCenter = getCertUcLakhFromAgg(agg);
   const totalUcAgainstState = getCertStateUcLakhFromAgg(agg);
   const totalBillAmountAgainstCenter = getBillAmountAgainstCenterLakhFromAgg(agg);
   const totalBillAmountAgainstState = getBillAmountAgainstStateLakhFromAgg(agg);
-  const ucReceived = totalUcAgainstCenter + totalBillAmountAgainstCenter;
-  const stateUcReceived = totalUcAgainstState + totalBillAmountAgainstState;
+  const ucReceived = add(totalUcAgainstCenter, totalBillAmountAgainstCenter);
+  const stateUcReceived = add(totalUcAgainstState, totalBillAmountAgainstState);
 
   return {
-    totalShareAgainstCenter: centralSupport,
-    totalUtilizedAgainstCenter: ucReceived,
-    totalUcRemainingAgainstCenter: Math.max(0, centralSupport - ucReceived),
-    totalShareAgainstState: stateSupport,
-    totalUtilizedAgainstState: stateUcReceived,
-    totalUcRemainingAgainstState: Math.max(0, stateSupport - stateUcReceived),
-    totalUcAgainstCenter,
-    totalUcAgainstState,
-    totalBillAmountAgainstCenter,
-    totalBillAmountAgainstState,
+    totalShareAgainstCenter: toNumber(centralSupport),
+    totalUtilizedAgainstCenter: toNumber(ucReceived),
+    totalUcRemainingAgainstCenter: toNumber(max(0, sub(centralSupport, ucReceived))),
+    totalShareAgainstState: toNumber(stateSupport),
+    totalUtilizedAgainstState: toNumber(stateUcReceived),
+    totalUcRemainingAgainstState: toNumber(max(0, sub(stateSupport, stateUcReceived))),
+    totalUcAgainstCenter: toNumber(totalUcAgainstCenter),
+    totalUcAgainstState: toNumber(totalUcAgainstState),
+    totalBillAmountAgainstCenter: toNumber(totalBillAmountAgainstCenter),
+    totalBillAmountAgainstState: toNumber(totalBillAmountAgainstState),
   };
 };
 
@@ -456,32 +456,30 @@ const computeListByRolePhysicalProgressPercent = (
   totalCompletedUnits,
   totalEffectiveUnits
 ) =>
-  totalEffectiveUnits > 0
-    ? parseFloat(((totalCompletedUnits / totalEffectiveUnits) * 100).toFixed(2))
-    : totalCompletedUnits >= totalEffectiveUnits
+  gt(totalEffectiveUnits, 0)
+    ? toFixedNumber(mul(div(totalCompletedUnits, totalEffectiveUnits), 100))
+    : gte(totalCompletedUnits, totalEffectiveUnits)
       ? 100
       : 0;
 
 const computeListByRoleFinancialProgressPercent = (financialDetails) => {
-  const totalProjectCost = Number(financialDetails?.totalProjectCost || 0);
-  const totalCentralUcReceived = Number(financialDetails?.totalCentralUcReceived || 0);
-  const totalStateUcReceived = Number(financialDetails?.totalStateUcReceived || 0);
-  return totalProjectCost > 0
-    ? parseFloat(
-        (((totalCentralUcReceived + totalStateUcReceived) / totalProjectCost) * 100).toFixed(2)
-      )
+  const totalProjectCost = D(financialDetails?.totalProjectCost);
+  const totalCentralUcReceived = D(financialDetails?.totalCentralUcReceived);
+  const totalStateUcReceived = D(financialDetails?.totalStateUcReceived);
+  return gt(totalProjectCost, 0)
+    ? toFixedNumber(mul(div(add(totalCentralUcReceived, totalStateUcReceived), totalProjectCost), 100))
     : 0;
 };
 
 const buildProjectListByRoleExportRows = (rows, unitStatsByProjectId = new Map()) =>
   rows.map((project, index) => {
-    const totalProjectCostLakhs = Number(project.financialDetails?.totalProjectCost || 0);
-    const totalUnits = Number(project.nUnits || 0);
+    const totalProjectCostLakhs = toNumber(project.financialDetails?.totalProjectCost);
+    const totalUnits = toNumber(project.nUnits);
     const unitStats = unitStatsByProjectId.get(project.Id) || {
       totalDroppedUnits: 0,
       totalCompletedUnits: 0,
     };
-    const totalEffectiveUnits = Math.max(0, totalUnits - unitStats.totalDroppedUnits);
+    const totalEffectiveUnits = toNumber(max(0, sub(totalUnits, unitStats.totalDroppedUnits)));
     return {
       sno: index + 1,
       projectId: project.projectUniqueId || project.Id,
@@ -817,20 +815,14 @@ const searchProjects = async (options = {}) => {
     return 3;
   };
 
-  const LAKHS_TO_RUPEES = 100000;
-
-  // UC received = certificate total + approved PMJVK bills + approved PFMS/SPARSH
-  // bills — matches the dashboard's formula. Certificate-only undercounts post-2018
-  // projects, whose UC is primarily accounted for via the bill-based workflow.
   const getUcReceivedLakh = (project) => getUcReceivedLakhFromAgg(aggregatesById.get(project.Id));
-
   const getStateUcReceivedLakh = (project) => getStateUcReceivedLakhFromAgg(aggregatesById.get(project.Id));
 
   const getUtilizationPercentage = (project) => {
-    const centralShare = Number(project.financialDetails?.centralSupport || 0);
-    if (centralShare <= 0) return 0;
-    const rawPct = (getUcReceivedLakh(project) / centralShare) * 100;
-    return Math.round(rawPct * 100) / 100;
+    const centralShare = D(project.financialDetails?.centralSupport);
+    if (!gt(centralShare, 0)) return 0;
+    const rawPct = mul(div(getUcReceivedLakh(project), centralShare), 100);
+    return Math.round(toNumber(rawPct) * 100) / 100;
   };
 
   const buildFinancialSummary = (project) => {
@@ -848,20 +840,20 @@ const searchProjects = async (options = {}) => {
       };
     }
 
-    const centralSupport = Number(fin.centralSupport || 0);
-    const stateSupport = Number(fin.stateSupport || 0);
+    const centralSupport = D(fin.centralSupport);
+    const stateSupport = D(fin.stateSupport);
     const ucReceived = getUcReceivedLakh(project);
     const stateUcReceived = getStateUcReceivedLakh(project);
-    const remainingUc = Math.max(0, centralSupport - ucReceived);
-    const remainingStateUc = Math.max(0, stateSupport - stateUcReceived);
+    const remainingUc = max(0, sub(centralSupport, ucReceived));
+    const remainingStateUc = max(0, sub(stateSupport, stateUcReceived));
 
     return {
-      totalSanctioned: centralSupport * LAKHS_TO_RUPEES,
-      totalUtilized: ucReceived * LAKHS_TO_RUPEES,
-      totalUcAmount: remainingUc * LAKHS_TO_RUPEES,
-      totalSanctionedAgainstState: stateSupport * LAKHS_TO_RUPEES,
-      totalUtilizedAgainstState: stateUcReceived * LAKHS_TO_RUPEES,
-      totalUcAmountAgainstState: remainingStateUc * LAKHS_TO_RUPEES,
+      totalSanctioned: toNumber(lakhsToRupees(centralSupport)),
+      totalUtilized: toNumber(lakhsToRupees(ucReceived)),
+      totalUcAmount: toNumber(lakhsToRupees(remainingUc)),
+      totalSanctionedAgainstState: toNumber(lakhsToRupees(stateSupport)),
+      totalUtilizedAgainstState: toNumber(lakhsToRupees(stateUcReceived)),
+      totalUcAmountAgainstState: toNumber(lakhsToRupees(remainingStateUc)),
       completedAt,
     };
   };
@@ -902,13 +894,13 @@ const searchProjects = async (options = {}) => {
         droppedUnits: 0,
         maxUnitCost: null,
       };
-      current.droppedUnits += Number(unit.droppedUnit) || 0;
-      const unitCost = unit.unitCost != null ? Number(unit.unitCost) : null;
-      if (unitCost != null && !Number.isNaN(unitCost)) {
+      current.droppedUnits = toNumber(add(current.droppedUnits, unit.droppedUnit));
+      const unitCost = toNumberOrNull(unit.unitCost);
+      if (unitCost != null) {
         current.maxUnitCost =
           current.maxUnitCost == null
             ? unitCost
-            : Math.max(current.maxUnitCost, unitCost);
+            : toNumber(max(current.maxUnitCost, unitCost));
       }
       unitStatsByProjectId.set(unit.projectId, current);
     }
@@ -1963,7 +1955,7 @@ const getProjectList = async (
     {
       model: db.projectFinancialDetails,
       as: "financialDetails",
-      attributes: ["centralSupport", "stateSupport", "totalCentralUcReceived", "total_billed_amount", "totalProjectCost"],
+      attributes: ["centralSupport", "stateSupport", "totalCentralUcReceived", "total_billed_amount", "totalProjectCost", "held_amount"],
       required: false,
     },
     {
@@ -1996,7 +1988,7 @@ const getProjectList = async (
           db.sequelize.literal(
             // total_billed_amount is plain rupees, unlike centralSupport/
             // totalCentralUcReceived — divide by 100000 before subtracting.
-            `(COALESCE("financialDetails"."centralSupport", 0) - (COALESCE("financialDetails"."totalCentralUcReceived", 0) + (COALESCE("financialDetails"."total_billed_amount", 0) / 100000)))`
+            SQL_REMAINING_CENTRAL_UC
           ),
           "maxEligibleAmt",
         ],
@@ -2089,8 +2081,8 @@ const getProjectList = async (
 
   // Transform to flat structure for backward compatibility
   const data = rows.map((project) => {
-    const centralShare = Number(project.financialDetails?.centralSupport || 0);
-    const stateShare = Number(project.financialDetails?.stateSupport || 0);
+    const centralShare = D(project.financialDetails?.centralSupport);
+    const stateShare = D(project.financialDetails?.stateSupport);
 
     let sr = project.sharingRatio;
     if (!sr && project.stateId) {
@@ -2098,13 +2090,16 @@ const getProjectList = async (
     }
     const sharingRatioStr = formatProjectSharingRatio(sr);
 
-    const totalCentralUcReceived = Number(project.financialDetails?.totalCentralUcReceived || 0);
-    const utilizationPercentage = centralShare > 0
-      ? parseFloat(Math.min(100, (totalCentralUcReceived / centralShare) * 100).toFixed(2))
+    const totalCentralUcReceived = D(project.financialDetails?.totalCentralUcReceived);
+    const totalBilledAmountLakhs = rupeesToLakhs(project.financialDetails?.total_billed_amount);
+    const heldAmountLakhs        = D(project.financialDetails?.held_amount);
+    // Same formula as Sparsh: (ucReceived + totalBilled + held) / centralShare
+    const utilizationPercentage = gt(centralShare, 0)
+      ? toFixedNumber(min(100, mul(div(add(totalCentralUcReceived, totalBilledAmountLakhs, heldAmountLakhs), centralShare), 100)))
       : 0;
 
-    const maxEligibleAmtLakhs = Number(project.getDataValue("maxEligibleAmt")) || 0;
-    const totalProjectCostLakhs = Number(project.financialDetails?.totalProjectCost) || 0;
+    const maxEligibleAmtLakhs = D(project.getDataValue("maxEligibleAmt"));
+    const totalProjectCostLakhs = D(project.financialDetails?.totalProjectCost);
 
     const item = {
       Id: project.Id,
@@ -2114,13 +2109,13 @@ const getProjectList = async (
       yearOfApproval: project.approvalFinancialYear?.value || null,
       blockName: project.getDataValue("blockName"),
       projectUniqueId: project.projectUniqueId,
-      maxEligibleAmt: maxEligibleAmtLakhs * 100000,
-      totalProjectCost: totalProjectCostLakhs * 100000,
+      maxEligibleAmt: toNumber(lakhsToRupees(maxEligibleAmtLakhs)),
+      totalProjectCost: toNumber(lakhsToRupees(totalProjectCostLakhs)),
       utilizationPercentage,
       sectorName: project?.sector?.name || null,
       sharingRatio: sharingRatioStr,
-      centralShare: centralShare * 100000,
-      stateShare: stateShare * 100000,
+      centralShare: toNumber(lakhsToRupees(centralShare)),
+      stateShare: toNumber(lakhsToRupees(stateShare)),
     };
 
     const geoTaggedUnit = geoTaggedUnitsByProjectId.get(project.Id);
@@ -2307,12 +2302,11 @@ const getProjectListByRole = async (
 
   // 4. Maximum eligibility amount / check with amount
   if (amount && !isNaN(parseFloat(amount))) {
-    const amtNum = parseFloat(amount);
     andConditions.push(
       db.sequelize.literal(
         // total_billed_amount is plain rupees, unlike centralSupport/
         // totalCentralUcReceived — divide by 100000 before comparing.
-        `(("financialDetails"."centralSupport") - (COALESCE("financialDetails"."totalCentralUcReceived", 0) + (COALESCE("financialDetails"."total_billed_amount", 0) / 100000))) >= ${amtNum}`
+        `(${SQL_REMAINING_CENTRAL_UC}) >= CAST(${D(amount).toString()} AS NUMERIC)`
       )
     );
   } else if (shouldOnlyIncludeEligible) {
@@ -2335,7 +2329,7 @@ const getProjectListByRole = async (
     // as selectable here while Max eligible is already ₹0 or negative.
     andConditions.push(
       db.sequelize.literal(
-        `("financialDetails"."centralSupport" IS NULL OR (COALESCE("financialDetails"."totalCentralUcReceived", 0) + (COALESCE("financialDetails"."total_billed_amount", 0) / 100000) + COALESCE("financialDetails"."held_amount", 0)) < "financialDetails"."centralSupport")`
+        `("financialDetails"."centralSupport" IS NULL OR (${sqlNumeric(`COALESCE("financialDetails"."totalCentralUcReceived", 0)`)} + ${sqlRupeesToLakhs(`COALESCE("financialDetails"."total_billed_amount", 0)`)} + ${sqlNumeric(`COALESCE("financialDetails"."held_amount", 0)`)}) < ${sqlNumeric(`"financialDetails"."centralSupport"`)})`
       )
     );
   }
@@ -2384,9 +2378,7 @@ const getProjectListByRole = async (
   // Post SNA page: remaining central UC > 0.
   if (resolvedPostSnaPage === true) {
     andConditions.push(
-      db.sequelize.literal(
-        `"projects"."Id" IN (${POST_SNA_ELIGIBLE_PROJECT_IDS_SQL})`
-      )
+      db.sequelize.literal(`(${POST_SNA_HAS_REMAINING_CENTRAL_UC_SQL})`)
     );
   }
   if (resolvedWhetherGirlsCentric === true) {
@@ -2511,7 +2503,9 @@ const getProjectListByRole = async (
     resolvedCentralUcPending !== null ||
     resolvedStateUcPending !== null;
   const requiresFinancialDetailsJoin =
-    hasFinancialFilters || String(sortKey || "").trim() === "totalProjectCost";
+    hasFinancialFilters ||
+    resolvedPostSnaPage === true ||
+    String(sortKey || "").trim() === "totalProjectCost";
 
   const listOrder = buildListByRoleOrderClause(sortKey, sortOrder);
 
@@ -2634,9 +2628,7 @@ const getProjectListByRole = async (
       // total_billed_amount is stored in plain rupees (unlike centralSupport/
       // totalCentralUcReceived, which are lakhs) — divide by 100000 to bring
       // it into the same lakhs unit as the rest of this subtraction.
-      db.sequelize.literal(
-        `(COALESCE("financialDetails"."centralSupport", 0) - (COALESCE("financialDetails"."totalCentralUcReceived", 0) + (COALESCE("financialDetails"."total_billed_amount", 0) / 100000)))`
-      ),
+      db.sequelize.literal(SQL_REMAINING_CENTRAL_UC),
       "maxEligibleAmt",
     ],
     [
@@ -2842,8 +2834,8 @@ const getProjectListByRole = async (
   }
 
   const data = rows.map((project) => {
-    const centralShare = Number(project.financialDetails?.centralSupport || 0);
-    const stateShare = Number(project.financialDetails?.stateSupport || 0);
+    const centralShare = D(project.financialDetails?.centralSupport);
+    const stateShare = D(project.financialDetails?.stateSupport);
 
     let sr = project.sharingRatio;
     if (!sr && project.stateId) {
@@ -2851,20 +2843,14 @@ const getProjectListByRole = async (
     }
     const sharingRatioStr = formatProjectSharingRatio(sr);
 
-    const totalCentralUcReceived = Number(project.financialDetails?.totalCentralUcReceived || 0);
-    // total_billed_amount is plain rupees (same as maxEligibleAmt's SQL
-    // literal above) — divide by 100000 to bring it into lakhs.
-    const totalBilledAmount = (Number(project.financialDetails?.total_billed_amount || 0)) / 100000;
-    const heldAmountForUtilization = Number(project.financialDetails?.held_amount || 0);
-    // Must match maxEligibleAmt's own deductions below (UC received + already
-    // billed + currently held) — otherwise this can show e.g. "85% utilized"
-    // while Max Eligible is already ₹0, which looks like a contradiction but
-    // was really just this percentage omitting billed/held amounts.
-    const utilizationPercentage = centralShare > 0
-      ? parseFloat(Math.min(100, ((totalCentralUcReceived + totalBilledAmount + heldAmountForUtilization) / centralShare) * 100).toFixed(2))
+    const totalCentralUcReceived = D(project.financialDetails?.totalCentralUcReceived);
+    const totalBilledAmount = rupeesToLakhs(project.financialDetails?.total_billed_amount);
+    const heldAmountForUtilization = D(project.financialDetails?.held_amount);
+    const utilizationPercentage = gt(centralShare, 0)
+      ? toFixedNumber(min(100, mul(div(add(totalCentralUcReceived, totalBilledAmount, heldAmountForUtilization), centralShare), 100)))
       : 0;
 
-    const totalUnits = Number(project.nUnits || 0);
+    const totalUnits = toNumber(project.nUnits);
     const unitStats = unitStatsByProjectId.get(project.Id) || {
       totalDroppedUnits: 0,
       totalCompletedUnits: 0,
@@ -2875,14 +2861,10 @@ const getProjectListByRole = async (
     const totalWipUnitsForProject = unitStats.totalWipUnits;
     const totalAttachedUnitsForProject = unitStats.unitsWithAttachments;
 
-    // Bills already linked/allocated to this project reserve their netAmount
-    // via held_amount until rejected or converted to total_billed_amount on
-    // PAO approval — subtract it so a project can't be over-allocated across
-    // multiple in-flight bills.
-    const heldAmt = Number(project.financialDetails?.held_amount) || 0;
-    const maxEligibleAmt = Math.max(0, (Number(project.getDataValue("maxEligibleAmt")) || 0) - heldAmt);
-    const totalProjectCost = Number(project.financialDetails?.totalProjectCost) || 0;
-    const totalEffectiveUnitsForProject = Math.max(0, totalUnits - totalDroppedUnitsForProject);
+    const heldAmt = D(project.financialDetails?.held_amount);
+    const maxEligibleAmt = toNumber(max(0, sub(project.getDataValue("maxEligibleAmt"), heldAmt)));
+    const totalProjectCost = toNumber(project.financialDetails?.totalProjectCost);
+    const totalEffectiveUnitsForProject = toNumber(max(0, sub(totalUnits, totalDroppedUnitsForProject)));
     const ucShare = ucShareByProjectId.get(project.Id) || {
       totalUcAgainstCenter: 0,
       totalUcAgainstState: 0,
@@ -2898,7 +2880,7 @@ const getProjectListByRole = async (
       yearOfApproval: project.approvalFinancialYear?.value || null,
       blockName: project.getDataValue("blockName"),
       projectUniqueId: project.projectUniqueId,
-      unit_cost: project.unit_cost != null ? Number(project.unit_cost) : null,
+      unit_cost: toNumberOrNull(project.unit_cost),
       maxEligibleAmt,
       totalProjectCost,
       utilizationPercentage,
@@ -3145,20 +3127,19 @@ const getUnitsListByRole = async (
   }
 
   if (amount && !isNaN(parseFloat(amount))) {
-    const amtNum = parseFloat(amount);
     financialDetailsConditions.push(
       db.sequelize.where(
         db.sequelize.literal(
-          '"centralSupport" - (COALESCE("totalCentralUcReceived", 0) + COALESCE("total_billed_amount", 0))'
+          `${sqlNumeric('"centralSupport"')} - (${sqlNumeric(`COALESCE("totalCentralUcReceived", 0)`)} + ${sqlNumeric(`COALESCE("total_billed_amount", 0)`)})`
         ),
-        { [Op.gte]: amtNum }
+        { [Op.gte]: D(amount).toString() }
       )
     );
   } else if (shouldOnlyIncludeEligible) {
     financialDetailsConditions.push(
       db.sequelize.where(
         db.sequelize.literal(
-          '"centralSupport" - (COALESCE("totalCentralUcReceived", 0) + COALESCE("total_billed_amount", 0))'
+          `${sqlNumeric('"centralSupport"')} - (${sqlNumeric(`COALESCE("totalCentralUcReceived", 0)`)} + ${sqlNumeric(`COALESCE("total_billed_amount", 0)`)})`
         ),
         { [Op.gt]: 0 }
       )
@@ -3976,20 +3957,19 @@ const buildUnitsListByRoleScope = async ({
   }
 
   if (amount && !isNaN(parseFloat(amount))) {
-    const amtNum = parseFloat(amount);
     financialDetailsConditions.push(
       db.sequelize.where(
         db.sequelize.literal(
-          '"centralSupport" - (COALESCE("totalCentralUcReceived", 0) + COALESCE("total_billed_amount", 0))'
+          `${sqlNumeric('"centralSupport"')} - (${sqlNumeric(`COALESCE("totalCentralUcReceived", 0)`)} + ${sqlNumeric(`COALESCE("total_billed_amount", 0)`)})`
         ),
-        { [Op.gte]: amtNum }
+        { [Op.gte]: D(amount).toString() }
       )
     );
   } else if (shouldOnlyIncludeEligible) {
     financialDetailsConditions.push(
       db.sequelize.where(
         db.sequelize.literal(
-          '"centralSupport" - (COALESCE("totalCentralUcReceived", 0) + COALESCE("total_billed_amount", 0))'
+          `${sqlNumeric('"centralSupport"')} - (${sqlNumeric(`COALESCE("totalCentralUcReceived", 0)`)} + ${sqlNumeric(`COALESCE("total_billed_amount", 0)`)})`
         ),
         { [Op.gt]: 0 }
       )
@@ -5476,6 +5456,7 @@ const saveFinancialAndPlanningSection = async (
     baseFinancialYearId,
     centralSupport,
     stateSupport,
+    stateBudgetHead,
     isLandAvailable,
     isLandInPossession,
     landOwnedBy,
@@ -5496,6 +5477,7 @@ const saveFinancialAndPlanningSection = async (
     baseFinancialYearId,
     centralSupport,
     stateSupport,
+    stateBudgetHead,
   });
   await upsertOneToOneByProject(
     db.projectFinancialDetails,
@@ -7550,9 +7532,7 @@ const applyProjectDisplayFallbacks = async (plainProject, { matchedUnitId = null
           null;
       }
       if (!plainProject.unit_cost) {
-        plainProject.unit_cost = fallbackUnit.unitCost
-          ? parseFloat(fallbackUnit.unitCost)
-          : null;
+        plainProject.unit_cost = toNumberOrNull(fallbackUnit.unitCost);
       }
       if (!plainProject.projectDurationMonths) {
         plainProject.projectDurationMonths =
@@ -9022,63 +9002,67 @@ const getQprUnits = async (query, actorId) => {
   });
 
   const mapped = units.map(u => {
-    let unitCostValue = 0;
+    let unitCostValue = D(0);
     if (u.unitCost) {
-      unitCostValue = parseFloat(u.unitCost);
+      unitCostValue = D(u.unitCost);
     }
 
-    const isLakhs = unitCostValue < 10000;
+    const isLakhs = lt(unitCostValue, 10000);
     if (isLakhs) {
-      unitCostValue = unitCostValue * 100000;
+      unitCostValue = lakhsToRupees(unitCostValue);
     }
 
     const fin = u.project?.financialDetails;
-    const centralSupport = fin ? (parseFloat(fin.centralSupport) || 0) : 0;
-    const stateSupport = fin ? (parseFloat(fin.stateSupport) || 0) : 0;
-    const totalProjectCost = fin ? (parseFloat(fin.totalProjectCost) || 0) : 0;
-    const centralUcReceived = fin ? (parseFloat(fin.totalCentralUcReceived) || 0) : 0;
-    // SPARSH central share: total_billed_amount is in rupees = TOTAL SPARSH (central + state)
-    const sparshTotalLakh = fin ? (parseFloat(fin.total_billed_amount) || 0) / 100000 : 0;
-    const centralRatio = (totalProjectCost > 0 && centralSupport > 0) ? centralSupport / totalProjectCost : 1;
-    const sparshCentralLakh = sparshTotalLakh * centralRatio;
-    const totalUcLakh = centralUcReceived + sparshCentralLakh;
+    const centralSupport = D(fin?.centralSupport);
+    const stateSupport = D(fin?.stateSupport);
+    const totalProjectCost = D(fin?.totalProjectCost);
+    const centralUcReceived = D(fin?.totalCentralUcReceived);
+    const sparshTotalLakh = rupeesToLakhs(fin?.total_billed_amount);
+    const centralRatio = (gt(totalProjectCost, 0) && gt(centralSupport, 0))
+      ? div(centralSupport, totalProjectCost)
+      : D(1);
+    const sparshCentralLakh = mul(sparshTotalLakh, centralRatio);
+    const totalUcLakh = add(centralUcReceived, sparshCentralLakh);
 
-    let centralShare = 0;
-    let stateShare = 0;
+    let centralShare = D(0);
+    let stateShare = D(0);
 
-    if (totalProjectCost > 0 && (centralSupport > 0 || stateSupport > 0)) {
-      centralShare = unitCostValue * (centralSupport / totalProjectCost);
-      stateShare = unitCostValue * (stateSupport / totalProjectCost);
+    if (gt(totalProjectCost, 0) && (gt(centralSupport, 0) || gt(stateSupport, 0))) {
+      centralShare = mul(unitCostValue, div(centralSupport, totalProjectCost));
+      stateShare = mul(unitCostValue, div(stateSupport, totalProjectCost));
     } else {
       const sr = u.project?.sharingRatio;
       if (sr && sr.central_share !== null && sr.state_share !== null) {
-        const totalShareRatio = (parseFloat(sr.central_share) || 0) + (parseFloat(sr.state_share) || 0);
-        if (totalShareRatio > 0) {
-          centralShare = unitCostValue * ((parseFloat(sr.central_share) || 0) / totalShareRatio);
-          stateShare = unitCostValue * ((parseFloat(sr.state_share) || 0) / totalShareRatio);
+        const totalShareRatio = add(sr.central_share, sr.state_share);
+        if (gt(totalShareRatio, 0)) {
+          centralShare = mul(unitCostValue, div(sr.central_share, totalShareRatio));
+          stateShare = mul(unitCostValue, div(sr.state_share, totalShareRatio));
         }
       } else {
         const stateName = u.state?.name || "";
         const defaultRatio = getDefaultSharingRatioForState(stateName);
-        const totalShareRatio = defaultRatio.central + defaultRatio.state;
-        centralShare = unitCostValue * (defaultRatio.central / totalShareRatio);
-        stateShare = unitCostValue * (defaultRatio.state / totalShareRatio);
+        const totalShareRatio = add(defaultRatio.central, defaultRatio.state);
+        centralShare = mul(unitCostValue, div(defaultRatio.central, totalShareRatio));
+        stateShare = mul(unitCostValue, div(defaultRatio.state, totalShareRatio));
       }
     }
 
     const formatRupeesVal = (val) => {
-      return "₹" + Number(val).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      return "₹" + toNumber(val).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     };
 
-    const costFormatted = formatRupeesVal(unitCostValue);
-    const centralShareFormatted = formatRupeesVal(centralShare);
-    const stateShareFormatted = formatRupeesVal(stateShare);
+    const unitCostNumber = toNumber(unitCostValue);
+    const centralShareNumber = toNumber(centralShare);
+    const stateShareNumber = toNumber(stateShare);
+    const costFormatted = formatRupeesVal(unitCostNumber);
+    const centralShareFormatted = formatRupeesVal(centralShareNumber);
+    const stateShareFormatted = formatRupeesVal(stateShareNumber);
 
-    const totalProjectCostValue = totalProjectCost * 100000;
-    const centralSupportValue = centralSupport * 100000;
-    const stateSupportValue = stateSupport * 100000;
+    const totalProjectCostValue = toNumber(lakhsToRupees(totalProjectCost));
+    const centralSupportValue = toNumber(lakhsToRupees(centralSupport));
+    const stateSupportValue = toNumber(lakhsToRupees(stateSupport));
 
-    const ucPct = centralSupport > 0 ? Math.round((totalUcLakh / centralSupport) * 100) : 0;
+    const ucPct = gt(centralSupport, 0) ? Math.round(toNumber(mul(div(totalUcLakh, centralSupport), 100))) : 0;
     const statusKey = resolveQprWorkStatusKey(u);
 
     return {
@@ -9096,9 +9080,9 @@ const getQprUnits = async (query, actorId) => {
       workCompletedPct: ucPct,
       expectedDropDate: u.expectedDateOfCompletion || "",
       unitCost: costFormatted,
-      unitCostValue,
-      centralShare,
-      stateShare,
+      unitCostValue: unitCostNumber,
+      centralShare: centralShareNumber,
+      stateShare: stateShareNumber,
       totalProjectCost: totalProjectCostValue,
       centralSupport: centralSupportValue,
       stateSupport: stateSupportValue,
@@ -9109,7 +9093,7 @@ const getQprUnits = async (query, actorId) => {
       stateShareFormatted: stateShareFormatted,
       workStatus: statusKey,
       isGeotagged: u.isGeotagged > 0,
-      ucReceivedLakh: centralUcReceived
+      ucReceivedLakh: toNumber(centralUcReceived)
     };
   });
 
@@ -9189,10 +9173,12 @@ const getQprProjectStats = async (query = {}, actorId) => {
     }
   }
 
-  // Base filter: exclude soft-deleted units, LEGACY_NULL projects, and CGOS for state roles.
+  // Base filter: exclude soft-deleted units, LEGACY_NULL/null-coded projects, and CGOS for state roles.
   // droppedUnit is NOT filtered here — handled via CASE + HAVING so fully-dropped projects
   // are excluded while partially-dropped projects still appear.
   const baseFilter = `(pu."isDeleted" IS NULL OR pu."isDeleted" = 0)
+    AND p."projectUniqueId" IS NOT NULL
+    AND TRIM(p."projectUniqueId") != ''
     AND p."projectUniqueId" NOT ILIKE 'LEGACY_NULL%'
     ${cgosFilter}
     ${stateFilter}
@@ -9241,21 +9227,25 @@ const getQprProjectStats = async (query = {}, actorId) => {
          (pu."droppedUnit" IS NULL OR pu."droppedUnit" = 0) AND (
            COALESCE(pu."noOfUnitsCompleted"::int, 0)
            + COALESCE(pu."noOfUnitsCompletedNotFunctional"::int, 0)
-           + COALESCE(pu."noOfUnitsFunctional"::int, 0) > 0)
+           + COALESCE(pu."noOfUnitsFunctional"::int, 0) > 0
+           OR LOWER(COALESCE(pu."nigraniCurrentStatus", '')) = 'completed')
          THEN 1 END)::int                                                                      AS completed,
        COUNT(CASE WHEN
          (pu."droppedUnit" IS NULL OR pu."droppedUnit" = 0) AND (
            COALESCE(pu."noOfUnitsCompleted"::int, 0)
            + COALESCE(pu."noOfUnitsCompletedNotFunctional"::int, 0)
-           + COALESCE(pu."noOfUnitsFunctional"::int, 0) = 0)
-           AND COALESCE(pu."noOfUnitsWorkInProgress"::int, 0) > 0
+           + COALESCE(pu."noOfUnitsFunctional"::int, 0) = 0
+           AND LOWER(COALESCE(pu."nigraniCurrentStatus", '')) != 'completed') AND (
+           COALESCE(pu."noOfUnitsWorkInProgress"::int, 0) > 0
+           OR LOWER(COALESCE(pu."nigraniCurrentStatus", '')) = 'wip')
          THEN 1 END)::int                                                                      AS wip,
        COUNT(CASE WHEN
          (pu."droppedUnit" IS NULL OR pu."droppedUnit" = 0) AND (
            COALESCE(pu."noOfUnitsCompleted"::int, 0)
            + COALESCE(pu."noOfUnitsCompletedNotFunctional"::int, 0)
-           + COALESCE(pu."noOfUnitsFunctional"::int, 0) = 0)
+           + COALESCE(pu."noOfUnitsFunctional"::int, 0) = 0
            AND COALESCE(pu."noOfUnitsWorkInProgress"::int, 0) = 0
+           AND LOWER(COALESCE(pu."nigraniCurrentStatus", '')) NOT IN ('completed', 'wip'))
          THEN 1 END)::int                                                                      AS "notStarted",
        COUNT(CASE WHEN
          (pu."droppedUnit" IS NULL OR pu."droppedUnit" = 0)
@@ -9278,30 +9268,29 @@ const getQprProjectStats = async (query = {}, actorId) => {
   );
 
   const data = rows.map(row => {
-    const originalCs = parseFloat(row.centralSupport) || 0;
-    const originalTotalCost = parseFloat(row.totalProjectCost) || 0;
-    const grandTotal = row.grandTotal || 0;
-    const nonDropped = row.total || 0;
+    const originalCs = D(row.centralSupport);
+    const originalTotalCost = D(row.totalProjectCost);
+    const grandTotal = D(row.grandTotal);
+    const nonDropped = D(row.total);
 
-    // Per-unit cost stays fixed; adjust financials proportionally for dropped units
-    const dropRatio = grandTotal > 0 ? nonDropped / grandTotal : 1;
-    const cs = originalCs * dropRatio;
-    const totalCostLakh = originalTotalCost * dropRatio;
+    const dropRatio = gt(grandTotal, 0) ? div(nonDropped, grandTotal) : D(1);
+    const cs = mul(originalCs, dropRatio);
+    const totalCostLakh = mul(originalTotalCost, dropRatio);
 
-    const snaUc = parseFloat(row.totalCentralUcReceived) || 0;
-    // total_billed_amount is in rupees — divide to lakhs, then apply central ratio
-    const sparshTotalLakh = (parseFloat(row.total_billed_amount) || 0) / 100000;
-    const centralRatio = (originalTotalCost > 0 && originalCs > 0) ? originalCs / originalTotalCost : 1;
-    const sparshUc = sparshTotalLakh * centralRatio;
-    const totalUcLakh = snaUc + sparshUc;
-    const notStarted = row.notStarted || 0;
+    const snaUc = D(row.totalCentralUcReceived);
+    const sparshTotalLakh = rupeesToLakhs(row.total_billed_amount);
+    const centralRatio = (gt(originalTotalCost, 0) && gt(originalCs, 0))
+      ? div(originalCs, originalTotalCost)
+      : D(1);
+    const sparshUc = mul(sparshTotalLakh, centralRatio);
+    const totalUcLakh = add(snaUc, sparshUc);
+    const notStarted = toNumber(row.notStarted);
 
-    // maxDroppable: per-unit cost = originalCs / grandTotal (fixed); UC covers this many units
     let maxDroppable;
-    if (grandTotal > 0 && originalCs > 0) {
-      const perUnitCostLakh = originalCs / grandTotal;
-      const unitsCoveredByUc = Math.ceil(totalUcLakh / perUnitCostLakh);
-      maxDroppable = Math.max(0, nonDropped - unitsCoveredByUc);
+    if (gt(grandTotal, 0) && gt(originalCs, 0)) {
+      const perUnitCostLakh = div(originalCs, grandTotal);
+      const unitsCoveredByUc = Math.ceil(toNumber(div(totalUcLakh, perUnitCostLakh)));
+      maxDroppable = toNumber(max(0, sub(nonDropped, unitsCoveredByUc)));
     } else {
       maxDroppable = notStarted;
     }
@@ -9311,14 +9300,14 @@ const getQprProjectStats = async (query = {}, actorId) => {
       projectCode: row.projectCode || "N/A",
       projectName: row.projectName || "N/A",
       districts: row.districts ? row.districts.split(",").filter(Boolean) : [],
-      centralSupportLakh: cs,
-      stateSupportLakh: totalCostLakh - cs,
-      totalProjectCostLakh: totalCostLakh,
-      snaUcReceivedLakh: snaUc,
-      sparshUcLakh: sparshUc,
-      totalUcLakh,
-      grandTotal,
-      total: nonDropped,
+      centralSupportLakh: toNumber(cs),
+      stateSupportLakh: toNumber(sub(totalCostLakh, cs)),
+      totalProjectCostLakh: toNumber(totalCostLakh),
+      snaUcReceivedLakh: toNumber(snaUc),
+      sparshUcLakh: toNumber(sparshUc),
+      totalUcLakh: toNumber(totalUcLakh),
+      grandTotal: toNumber(grandTotal),
+      total: toNumber(nonDropped),
       dropped: row.dropped || 0,
       completed: row.completed || 0,
       wip: row.wip || 0,
@@ -9384,14 +9373,12 @@ const redistributeProjectUnitCosts = async (unitIds) => {
 
     if (!project || !fin) continue;
 
-    const totalSanctioned = parseFloat(project.nUnits) || 0;
-    const currentTotalCost = parseFloat(fin.totalProjectCost) || 0;
-    if (totalSanctioned === 0 || currentTotalCost === 0) continue;
+    const totalSanctioned = D(project.nUnits);
+    const currentTotalCost = D(fin.totalProjectCost);
+    if (!gt(totalSanctioned, 0) || !gt(currentTotalCost, 0)) continue;
 
-    // Per-unit cost derived from sanctioned totals (avoids unit-level data inconsistencies)
-    const perUnitCost = currentTotalCost / totalSanctioned;
+    const perUnitCost = div(currentTotalCost, totalSanctioned);
 
-    // Count dropped units across ALL units of this project (not just the ones in unitIds)
     const droppedCount = await db.projectUnitDetails.count({
       where: {
         projectId,
@@ -9400,21 +9387,20 @@ const redistributeProjectUnitCosts = async (unitIds) => {
       },
     });
 
-    const activeUnits = Math.max(0, totalSanctioned - droppedCount);
-    const newTotalCost = parseFloat((activeUnits * perUnitCost).toFixed(4));
+    const activeUnits = max(0, sub(totalSanctioned, droppedCount));
+    const newTotalCost = mul(activeUnits, perUnitCost);
 
-    // Preserve the existing central:state ratio
-    const currentCentral = parseFloat(fin.centralSupport) || 0;
-    const centralRatio = currentTotalCost > 0 ? currentCentral / currentTotalCost : 0.75;
-    const newCentralSupport = parseFloat((newTotalCost * centralRatio).toFixed(4));
-    const newStateSupport = parseFloat((newTotalCost * (1 - centralRatio)).toFixed(4));
+    const currentCentral = D(fin.centralSupport);
+    const centralRatio = gt(currentTotalCost, 0) ? div(currentCentral, currentTotalCost) : D(0.75);
+    const newCentralSupport = mul(newTotalCost, centralRatio);
+    const newStateSupport = mul(newTotalCost, sub(1, centralRatio));
 
     await Promise.all([
       db.projectFinancialDetails.update(
         {
-          totalProjectCost: newTotalCost,
-          centralSupport: newCentralSupport,
-          stateSupport: newStateSupport,
+          totalProjectCost: toNumber(newTotalCost),
+          centralSupport: toNumber(newCentralSupport),
+          stateSupport: toNumber(newStateSupport),
         },
         { where: { projectId } }
       ),

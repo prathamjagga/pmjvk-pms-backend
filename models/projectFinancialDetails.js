@@ -83,6 +83,11 @@ module.exports = (sequelize, DataTypes) => {
       totalCost: DataTypes.DECIMAL(20, 4),
       financialPlanning: DataTypes.JSON,
       total_uc_pending: DataTypes.NUMERIC,
+      legacyId: DataTypes.INTEGER,
+
+      // PFMS payment file — budget allocation head code per project
+      // Example: "4225041022719530531VN"  Set by admin; used by FMS batch payment file generator.
+      stateBudgetHead: DataTypes.STRING(100),
 
       // Audit
       createdBy: DataTypes.STRING(15),

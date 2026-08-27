@@ -43,10 +43,23 @@ const updateProfile = async (req, res) => {
   }
 };
 
+const needsDecrypt = (s) =>
+  typeof s === "string" && (s.startsWith("eyJ") || s.startsWith("forge:"));
+
+const decryptPasswordField = async (raw) => {
+  if (!raw || !needsDecrypt(raw)) return raw;
+  try {
+    return await decryptStringWithPrivateKey(raw, process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY);
+  } catch {
+    throw Object.assign(new Error("Invalid encrypted password payload"), { isValidation: true });
+  }
+};
+
 const createUser = async (req, res) => {
   try {
     const actorId = req?.user?.userId || req?.user?.id || null;
-    const payload = req.validatedBody || req.body;
+    const payload = { ...(req.validatedBody || req.body) };
+    if (payload.password) payload.password = await decryptPasswordField(payload.password);
     const user = await userService.createUser(payload, actorId);
     try {
       await notificationService.notifyUsers({
@@ -83,7 +96,8 @@ const updateUser = async (req, res) => {
   try {
     const actorId = req?.user?.userId || req?.user?.id || null;
     const { id } = req.params;
-    const payload = req.validatedBody || req.body;
+    const payload = { ...(req.validatedBody || req.body) };
+    if (payload.password) payload.password = await decryptPasswordField(payload.password);
     const user = await userService.updateUser(id, payload, actorId);
     try {
       await notificationService.notifyUsers({
@@ -240,7 +254,11 @@ const changePassword = async (req, res) => {
     if (user.passwordHash.startsWith("$2")) {
       currentValid = await bcrypt.compare(currentPassword, user.passwordHash);
     } else {
+      // Legacy plaintext hash — compare and immediately rehash with bcrypt
       currentValid = user.passwordHash === currentPassword;
+      if (currentValid) {
+        await user.update({ passwordHash: await bcrypt.hash(currentPassword, 10) });
+      }
     }
     if (!currentValid) return resReqError(res, "Current password is incorrect");
 
@@ -279,6 +297,118 @@ const changePassword = async (req, res) => {
   }
 };
 
+// First-time profile completion for migrated legacy users.
+// Called immediately after OTP login when requiresProfileCompletion === true.
+// Sets firstName, lastName, username, and a new bcrypt password, then invalidates
+// the current session so the user must re-login with their new credentials.
+const completeProfile = async (req, res) => {
+  try {
+    const userId = req.user?.userId;
+    if (!userId) return resReqError(res, "User not authenticated");
+
+    const user = await db.users.findByPk(userId);
+    if (!user) return resReqError(res, "User not found");
+
+    // Only legacy users who haven't completed their profile can call this
+    if (!user.legacyId || user.firstName) {
+      return resReqError(res, "Profile completion is not required for this account");
+    }
+
+    const needsDecrypt = (s) =>
+      typeof s === "string" && (s.startsWith("eyJ") || s.startsWith("forge:"));
+
+    let { firstName, lastName, username, password, phoneNumber } = req.body;
+
+    try {
+      if (needsDecrypt(password))
+        password = await decryptStringWithPrivateKey(
+          password,
+          process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
+        );
+      if (needsDecrypt(username))
+        username = await decryptStringWithPrivateKey(
+          username,
+          process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
+        );
+      if (needsDecrypt(phoneNumber))
+        phoneNumber = await decryptStringWithPrivateKey(
+          phoneNumber,
+          process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
+        );
+    } catch {
+      return resReqError(res, "Decryption error");
+    }
+
+    if (!firstName?.trim()) return resReqError(res, "First name is required");
+    if (!lastName?.trim()) return resReqError(res, "Last name is required");
+    if (!username?.trim()) return resReqError(res, "Username is required");
+    if (!password) return resReqError(res, "Password is required");
+    if (password.length < 8) return resReqError(res, "Password must be at least 8 characters");
+
+    // Phone number required only if user doesn't already have one
+    const needsPhone = !user.phoneNumber;
+    if (needsPhone) {
+      if (!phoneNumber?.trim()) return resReqError(res, "Phone number is required");
+      if (!/^\d{10}$/.test(phoneNumber.trim())) return resReqError(res, "Please enter a valid 10-digit phone number");
+      const existingPhone = await db.users.findOne({ where: { phoneNumber: phoneNumber.trim() } });
+      if (existingPhone && existingPhone.Id !== userId) {
+        return resReqError(res, "This phone number is already registered with another account");
+      }
+    }
+
+    // Username uniqueness check (excluding self)
+    const existing = await db.users.findOne({
+      where: { username: username.trim() },
+    });
+    if (existing && existing.Id !== userId) {
+      return resReqError(res, "Username already taken, please choose another");
+    }
+
+    const contextErr = checkContextualPassword(password, username.trim());
+    if (contextErr) return resReqError(res, contextErr);
+
+    const newHash = await bcrypt.hash(password, 10);
+
+    const updatePayload = {
+      firstName: firstName.trim(),
+      lastName: lastName.trim(),
+      username: username.trim(),
+      passwordHash: newHash,
+      passwordHistory: [],
+    };
+    if (needsPhone) updatePayload.phoneNumber = phoneNumber.trim();
+
+    await user.update(updatePayload);
+
+    // Invalidate the current session — user must re-login with new credentials
+    const authHeader = req.headers["authorization"];
+    const token = authHeader?.split(" ")[1];
+    if (token) {
+      const crypto = require("crypto");
+      let decoded = null;
+      try {
+        const jwt = require("jsonwebtoken");
+        decoded = jwt.verify(token, process.env.JWT_SECRET, { ignoreExpiration: true });
+      } catch { /* ignore */ }
+      if (decoded) {
+        const now = Math.floor(Date.now() / 1000);
+        const ttl = decoded.exp ? decoded.exp - now : 3600;
+        const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+        if (ttl > 0) await redisService.set(`blacklist:${tokenHash}`, 1, ttl);
+        await redisService.del(`session:activity:${tokenHash}`);
+      }
+    }
+
+    auditLog("PROFILE_COMPLETED", { userId, ip: req.ip });
+    return resFound(res, {
+      message: "Profile completed successfully. Please log in with your new credentials.",
+    });
+  } catch (error) {
+    console.error(error);
+    return resServerError(res, error);
+  }
+};
+
 module.exports = {
   updateProfile,
   createUser,
@@ -288,4 +418,5 @@ module.exports = {
   getCountsByRole,
   getAllUsers,
   changePassword,
+  completeProfile,
 };

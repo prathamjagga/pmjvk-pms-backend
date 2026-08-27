@@ -1,11 +1,16 @@
 "use strict";
 
 const fs = require("fs");
+const http = require("http");
 const path = require("path");
 const bcrypt = require("bcryptjs");
 const axios = require("axios");
 const FormData = require("form-data");
 const { parseStringPromise } = require("xml2js");
+
+// Force IPv4 — Nigrani server (103.39.134.234) only supports IPv4; Node 18/20+
+// Happy Eyeballs tries IPv6 simultaneously which gets ECONNREFUSED → AggregateError.
+const nigraniHttpAgent = new http.Agent({ family: 4, keepAlive: false });
 const db = require("../models");
 const { invalidateDashboardCache } = require("../utils/cacheInvalidation");
 const {
@@ -373,28 +378,32 @@ const guessExtension = (url, attachmentType) => {
  * the file server, or null on any failure (caller keeps the remote URL).
  */
 const downloadAndStoreAttachment = async ({ url, projectUniqueId, attachmentType }) => {
-  if (!url || !projectUniqueId || !FILE_SERVER_URL) return null;
-
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), NIGRANI_SYNC_DOWNLOAD_TIMEOUT_MS);
+  if (!url || !projectUniqueId || !FILE_SERVER_URL) return { path: null, error: "missing params or FILE_SERVER_URL" };
 
   try {
-    const response = await fetch(url, { signal: controller.signal });
-    if (!response.ok) return null;
+    const downloadRes = await axios.get(url, {
+      httpAgent: nigraniHttpAgent,
+      responseType: "arraybuffer",
+      timeout: NIGRANI_SYNC_DOWNLOAD_TIMEOUT_MS,
+      maxContentLength: NIGRANI_SYNC_MAX_FILE_SIZE_BYTES,
+      maxBodyLength: NIGRANI_SYNC_MAX_FILE_SIZE_BYTES,
+      headers: {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+        "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+      },
+    });
 
-    const contentLength = Number(response.headers.get("content-length") || 0);
-    if (contentLength > NIGRANI_SYNC_MAX_FILE_SIZE_BYTES) return null;
+    const buffer = Buffer.from(downloadRes.data);
+    if (buffer.length > NIGRANI_SYNC_MAX_FILE_SIZE_BYTES) return { path: null, error: `buffer ${buffer.length} exceeds limit` };
 
-    const buffer = Buffer.from(await response.arrayBuffer());
-    if (buffer.length > NIGRANI_SYNC_MAX_FILE_SIZE_BYTES) return null;
-
+    const fieldName = attachmentType.toLowerCase(); // file server typeFolderMap expects lowercase
     const ext = guessExtension(url, attachmentType);
     const filename = `${Date.now()}-${Math.round(Math.random() * 1e9)}${ext}`;
-    const contentType = response.headers.get("content-type") || undefined;
+    const contentType = downloadRes.headers["content-type"] || undefined;
 
     const form = new FormData();
     form.append("location", projectUniqueId);
-    form.append(attachmentType, buffer, { filename, contentType });
+    form.append(fieldName, buffer, { filename, contentType });
 
     const uploadResponse = await axios.post(
       `${FILE_SERVER_URL}/uploadFiles`,
@@ -403,13 +412,12 @@ const downloadAndStoreAttachment = async ({ url, projectUniqueId, attachmentType
     );
 
     const files = uploadResponse.data?.files;
-    if (!files || files.length === 0) return null;
+    if (!files || files.length === 0) return { path: null, error: "file server returned no files" };
 
-    return files[0].path; // e.g. /uploads/{projectUniqueId}/Image/filename.jpg
-  } catch (_) {
-    return null;
-  } finally {
-    clearTimeout(timeout);
+    return { path: files[0].path, error: null };
+  } catch (err) {
+    const msg = `${err?.code || err?.name || "Error"}: ${err?.message || String(err)} — ${url}`;
+    return { path: null, error: msg };
   }
 };
 
@@ -854,9 +862,18 @@ const buildLookupMaps = async () => {
 };
 
 const buildExistingAttachmentsMap = async () => {
+  const { Op } = db.Sequelize;
+  // Only load Nigrani-sourced attachments (path = Nigrani URL or sourceUrl set).
+  // Mobile-app uploads (path = hash.pdf, /uploads/... with sourceUrl null) are
+  // irrelevant to the sync and loading all 600K+ rows causes OOM on low-RAM machines.
   const rows = await db.attachments.findAll({
     where: {
-      entityType: { [db.Sequelize.Op.in]: ATTACHMENT_ENTITY_TYPES },
+      entityType: { [Op.in]: ATTACHMENT_ENTITY_TYPES },
+      [Op.or]: [
+        { sourceUrl: { [Op.ne]: null } },
+        { path: { [Op.like]: "http://%" } },
+        { path: { [Op.like]: "https://%" } },
+      ],
     },
     attributes: [
       "Id",
@@ -1220,7 +1237,7 @@ const syncRecords = async (records, { dryRun = false } = {}) => {
     downloadableRows,
     NIGRANI_SYNC_DOWNLOAD_CONCURRENCY,
     async (row) => {
-      const localPath = await downloadAndStoreAttachment({
+      const { path: localPath, error: dlErr } = await downloadAndStoreAttachment({
         url: row.sourceUrl,
         projectUniqueId: row._projectUniqueId,
         attachmentType: row.attachmentType,
@@ -1229,6 +1246,7 @@ const syncRecords = async (records, { dryRun = false } = {}) => {
         row.path = localPath;
         stats.attachmentsDownloaded += 1;
       } else {
+        if (dlErr) console.error("[NigraniSync] download failed:", dlErr);
         stats.attachmentsDownloadFailed += 1;
       }
     }
@@ -1476,76 +1494,150 @@ let backfillStatus = {
   inProgress: false,
   startedAt: null,
   finishedAt: null,
+  currentPage: 0,
   total: 0,
   downloaded: 0,
   failed: 0,
   skipped: 0,
   lastError: null,
+  sampleErrors: [],
 };
 
 const getBackfillStatus = () => ({ ...backfillStatus });
 
+const FILE_SERVER_UPLOADS_ROOT = process.env.FILE_SERVER_UPLOADS_ROOT || "";
+
+const fileExistsOnServer = (dbPath) => {
+  if (!FILE_SERVER_UPLOADS_ROOT || !dbPath) return false;
+  // dbPath looks like /uploads/PROJID/Image/file.jpg
+  // Strip leading /uploads/ and join with UPLOADS_ROOT
+  const relative = dbPath.replace(/^[/\\]uploads[/\\]?/, "");
+  const fullPath = path.join(FILE_SERVER_UPLOADS_ROOT, relative);
+  return fs.existsSync(fullPath);
+};
+
 const runBackfill = async () => {
   const { Op } = db.Sequelize;
 
-  const rows = await db.attachments.findAll({
+  // Step 1: load already-downloaded records, verify physical file exists on disk
+  const downloadedRows = await db.attachments.findAll({
     where: {
-      entityType: { [Op.in]: [IMAGE_ENTITY_TYPE, VIDEO_ENTITY_TYPE, AUDIO_ENTITY_TYPE] },
-      [Op.or]: [
-        { path: { [Op.like]: "http://%" } },
-        { path: { [Op.like]: "https://%" } },
-      ],
+      sourceUrl: { [Op.ne]: null },
+      path: { [Op.notLike]: "http://%" , [Op.notLike]: "https://%" },
     },
-    attributes: ["Id", "entityId", "attachmentType", "path", "sourceUrl"],
+    attributes: ["sourceUrl", "path"],
     raw: true,
   });
 
-  backfillStatus.total = rows.length;
+  const downloadedUrls = new Set();
+  let physicallyMissing = 0;
+  for (const row of downloadedRows) {
+    if (!row.sourceUrl) continue;
+    if (FILE_SERVER_UPLOADS_ROOT) {
+      // Only skip if file physically exists in uploads folder
+      if (fileExistsOnServer(row.path)) {
+        downloadedUrls.add(row.sourceUrl);
+      } else {
+        physicallyMissing += 1; // DB says downloaded but file not on disk — re-download
+      }
+    } else {
+      downloadedUrls.add(row.sourceUrl); // no uploads root set, trust DB
+    }
+  }
+  console.log(`[Backfill] Already downloaded (verified on disk): ${downloadedUrls.size}, missing on disk: ${physicallyMissing}`);
 
-  if (rows.length === 0) return;
+  // Step 2: fetch SOAP pages one by one and download missing attachments immediately
+  const seenUrls = new Set(); // dedup across pages
 
-  const unitIds = [...new Set(rows.map((r) => r.entityId))];
-  const units = await db.projectUnitDetails.findAll({
-    where: { Id: { [Op.in]: unitIds } },
-    attributes: ["Id", "projectId"],
-    raw: true,
-  });
-  const projectIds = [...new Set(units.map((u) => u.projectId))];
-  const projects = await db.projects.findAll({
-    where: { Id: { [Op.in]: projectIds } },
-    attributes: ["Id", "projectUniqueId"],
-    raw: true,
-  });
-
-  const uniqueIdByProjectId = new Map(projects.map((p) => [p.Id, p.projectUniqueId]));
-  const uniqueIdByUnitId = new Map(
-    units.map((u) => [u.Id, uniqueIdByProjectId.get(u.projectId)])
-  );
-
-  await runWithConcurrency(rows, BACKFILL_CONCURRENCY, async (row) => {
-    const projectUniqueId = uniqueIdByUnitId.get(row.entityId);
-    if (!projectUniqueId) {
+  const downloadItem = async (item) => {
+    if (seenUrls.has(item.url) || downloadedUrls.has(item.url)) {
       backfillStatus.skipped += 1;
       return;
     }
+    seenUrls.add(item.url);
+    backfillStatus.total += 1;
 
-    const remoteUrl = row.sourceUrl || row.path;
-    const localPath = await downloadAndStoreAttachment({
-      url: remoteUrl,
-      projectUniqueId,
-      attachmentType: row.attachmentType,
+    const { path: localPath, error: dlErr } = await downloadAndStoreAttachment({
+      url: item.url,
+      projectUniqueId: item.projectUniqueId,
+      attachmentType: item.attachmentType,
     });
 
     if (localPath) {
       await db.attachments.update(
-        { path: localPath, sourceUrl: remoteUrl },
-        { where: { Id: row.Id } }
+        { path: localPath, sourceUrl: item.url },
+        {
+          where: {
+            [Op.or]: [
+              { sourceUrl: item.url },
+              { path: item.url },
+            ],
+          },
+        }
       );
+      downloadedUrls.add(item.url);
       backfillStatus.downloaded += 1;
     } else {
       backfillStatus.failed += 1;
+      if (dlErr && backfillStatus.sampleErrors.length < 10) {
+        const normalized = dlErr.replace(/\/\d+\.jpg/g, "/<id>.jpg").replace(/\d{5,}/g, "<n>");
+        if (!backfillStatus.sampleErrors.includes(normalized)) {
+          backfillStatus.sampleErrors.push(normalized);
+        }
+      }
     }
-  });
+  };
+
+  for (let page = 1; page <= MAX_PAGES; page++) {
+    if (!backfillStatus.inProgress) break; // allow external stop via server restart
+
+    let records;
+    let pageFetched = false;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      try {
+        if (attempt > 0) await new Promise((r) => setTimeout(r, 3000 * attempt));
+        const rawText = await fetchSoapPage(page);
+        records = await parsePageRecords(rawText);
+        pageFetched = true;
+        break;
+      } catch (err) {
+        const msg = `Page ${page} attempt ${attempt + 1}/4: ${err.message}`;
+        console.error(`[Backfill] ${msg}`);
+        if (attempt === 3) backfillStatus.lastError = msg;
+      }
+    }
+    if (!pageFetched) {
+      console.error(`[Backfill] Skipping page ${page} after all retries.`);
+      continue; // skip this page, don't stop the whole backfill
+    }
+
+    if (!records || records.length === 0) {
+      console.log(`[Backfill] No more records at page ${page}, done.`);
+      break;
+    }
+
+    console.log(`[Backfill] Page ${page}: ${records.length} records`);
+    backfillStatus.currentPage = page;
+
+    // Extract all attachment items from this page
+    const pageItems = [];
+    for (const record of records) {
+      const projectUniqueId = record[PROJECT_ID_FIELD];
+      if (!projectUniqueId) continue;
+      const attachments = extractApiAttachments(record);
+      for (const att of attachments) {
+        if (!att.path || !att.attachmentType) continue;
+        pageItems.push({
+          url: att.path,
+          attachmentType: att.attachmentType,
+          projectUniqueId,
+        });
+      }
+    }
+
+    // Download this page's attachments concurrently before moving to next page
+    await runWithConcurrency(pageItems, BACKFILL_CONCURRENCY, downloadItem);
+  }
 };
 
 const startNigraniAttachmentBackfill = () => {
@@ -1559,11 +1651,13 @@ const startNigraniAttachmentBackfill = () => {
     inProgress: true,
     startedAt: new Date().toISOString(),
     finishedAt: null,
+    currentPage: 0,
     total: 0,
     downloaded: 0,
     failed: 0,
     skipped: 0,
     lastError: null,
+    sampleErrors: [],
   };
 
   runBackfill()

@@ -4,6 +4,7 @@ const { Sequelize } = require("sequelize");
 const db = require("../../models");
 const { getPmjvkBaseStatsData, getNigraniBaseStatsData, getStatusAndScale, resolveYearApprovalIds, scaleWholeNumbersToSum, getLegacyTotalsForState, getLegacyDropsIndiaWideTotal } = require("./baseStats");
 const { getApprovedRefStatusInclude, hasFilterValue, splitNigraniProjectsByOrganization, buildNigraniProjectUnitTotals, getNigraniFinancialScale } = require("./filterUtils");
+const { D, toNumber, add, mul, max, rupeesToLakhs, accum, percent, pendingAmount } = require("../../utils/decimalMath");
 
 // Non-infra sub-item classification, ported from the legacy portal's hardcoded
 // ref_sub_items_id list (pmjvk_uc_legacy.ref_sub_items_id). Migrated projects carry this
@@ -37,10 +38,7 @@ const getUcUnderEvalByProjectId = async (projectIds = []) => {
     attributes: [
       "project_id",
       [
-        db.Sequelize.fn(
-          "SUM",
-          db.Sequelize.fn("COALESCE", db.Sequelize.col("total_uc_received"), 0)
-        ),
+        db.Sequelize.literal('SUM(CAST(COALESCE("total_uc_received", 0) AS NUMERIC))'),
         "sum_uc",
       ],
     ],
@@ -56,7 +54,7 @@ const getUcUnderEvalByProjectId = async (projectIds = []) => {
 
   for (const row of underEvalRows) {
     if (row.project_id) {
-      underEvalMap[row.project_id] = parseFloat(row.sum_uc || 0);
+      underEvalMap[row.project_id] = D(row.sum_uc);
     }
   }
   return underEvalMap;
@@ -226,16 +224,15 @@ const getSectorDistribution = async () => {
 
     const acc = sectorMap.get(sectorName);
     acc.count += 1;
-    acc.totalProjectCost += parseFloat(p.totalProjectCost || 0);
-    acc.centralShareBill += parseFloat(p.centralShareBill || 0);
-    acc.stateShareBill += parseFloat(p.stateShareBill || 0);
-    acc.totalBilledAmount += parseFloat(p.totalBilledAmount || 0);
+    accum(acc, "totalProjectCost", p.totalProjectCost || 0);
+    accum(acc, "centralShareBill", p.centralShareBill || 0);
+    accum(acc, "stateShareBill", p.stateShareBill || 0);
+    accum(acc, "totalBilledAmount", p.totalBilledAmount || 0);
   }
 
   const sectorRows = Array.from(sectorMap.values());
-  const totalProjectCostAll = sectorRows.reduce(
-    (sum, row) => sum + row.totalProjectCost,
-    0
+  const totalProjectCostAll = toNumber(
+    sectorRows.reduce((sum, row) => add(sum, row.totalProjectCost), D(0))
   );
 
   const mapped = sectorRows.map((row) => {
@@ -245,17 +242,17 @@ const getSectorDistribution = async () => {
         : 0;
     const costPercentage =
       totalProjectCostAll > 0
-        ? Math.round((row.totalProjectCost / totalProjectCostAll) * 10000) / 100
+        ? Math.round((toNumber(row.totalProjectCost) / totalProjectCostAll) * 10000) / 100
         : 0;
     return {
       sectorId: row.sectorId,
       name: row.sectorName,
       count: row.count,
       percentage,
-      totalProjectCost: row.totalProjectCost,
-      centralShareBill: row.centralShareBill,
-      stateShareBill: row.stateShareBill,
-      totalBilledAmount: row.totalBilledAmount,
+      totalProjectCost: toNumber(row.totalProjectCost),
+      centralShareBill: toNumber(row.centralShareBill),
+      stateShareBill: toNumber(row.stateShareBill),
+      totalBilledAmount: toNumber(row.totalBilledAmount),
       costPercentage,
     };
   });
@@ -279,25 +276,33 @@ const getDashboard = async () => {
 };
 
 const getFinancialSummary = async () => {
+  const sumNumeric = async (field) => {
+    const [row] = await db.sequelize.query(
+      `SELECT COALESCE(SUM(CAST("${field}" AS NUMERIC)), 0) AS sum FROM "projectFinancialDetails"`,
+      { type: db.Sequelize.QueryTypes.SELECT }
+    );
+    return toNumber(row?.sum);
+  };
+
   const [totalProjects, totalProjectCost, totalCentralShare, totalStateShare, centralShareBill, stateShareBill, totalBilledAmount] =
     await Promise.all([
       db.projects.count(),
-      db.projectFinancialDetails.sum("totalProjectCost"),
-      db.projectFinancialDetails.sum("centralSupport"),
-      db.projectFinancialDetails.sum("stateSupport"),
-      db.projectFinancialDetails.sum("central_share_bill"),
-      db.projectFinancialDetails.sum("state_share_bill"),
-      db.projectFinancialDetails.sum("total_billed_amount"),
+      sumNumeric("totalProjectCost"),
+      sumNumeric("centralSupport"),
+      sumNumeric("stateSupport"),
+      sumNumeric("central_share_bill"),
+      sumNumeric("state_share_bill"),
+      sumNumeric("total_billed_amount"),
     ]);
 
   return {
     totalProjects: totalProjects || 0,
-    totalProjectCost: totalProjectCost ?? 0,
-    centralShareBill: centralShareBill ?? 0,
-    stateShareBill: stateShareBill ?? 0,
-    totalBilledAmount: totalBilledAmount ?? 0,
-    totalCentralShare: totalCentralShare ?? 0,
-    totalStateShare: totalStateShare ?? 0,
+    totalProjectCost,
+    centralShareBill,
+    stateShareBill,
+    totalBilledAmount,
+    totalCentralShare,
+    totalStateShare,
   };
 };
 
@@ -322,19 +327,19 @@ const getProjectTypeStateSummary = async () => {
         "ongoing"
       ],
       [
-        db.Sequelize.fn("COALESCE", db.Sequelize.fn("SUM", db.Sequelize.col("financialDetails.totalProjectCost")), 0),
+        db.Sequelize.literal('COALESCE(SUM(CAST(COALESCE("financialDetails"."totalProjectCost", 0) AS NUMERIC)), 0)'),
         "amount"
       ],
       [
-        db.Sequelize.fn("COALESCE", db.Sequelize.fn("SUM", db.Sequelize.col("financialDetails.central_share_bill")), 0),
+        db.Sequelize.literal('COALESCE(SUM(CAST(COALESCE("financialDetails"."central_share_bill", 0) AS NUMERIC)), 0)'),
         "centralShareBill"
       ],
       [
-        db.Sequelize.fn("COALESCE", db.Sequelize.fn("SUM", db.Sequelize.col("financialDetails.state_share_bill")), 0),
+        db.Sequelize.literal('COALESCE(SUM(CAST(COALESCE("financialDetails"."state_share_bill", 0) AS NUMERIC)), 0)'),
         "stateShareBill"
       ],
       [
-        db.Sequelize.fn("COALESCE", db.Sequelize.fn("SUM", db.Sequelize.col("financialDetails.total_billed_amount")), 0),
+        db.Sequelize.literal('COALESCE(SUM(CAST(COALESCE("financialDetails"."total_billed_amount", 0) AS NUMERIC)), 0)'),
         "totalBilledAmount"
       ]
     ],
@@ -395,7 +400,7 @@ const getProjectTypeStateSummary = async () => {
       total,
       completed,
       ongoing,
-      amount: parseFloat(row.amount) || 0,
+      amount: toNumber(row.amount),
     });
   }
 
@@ -452,17 +457,11 @@ const getHomepageData = async () => {
     db.projects.findOne({
       attributes: [
         [
-          Sequelize.fn(
-            "SUM",
-            Sequelize.col("financialDetails.total_central_release")
-          ),
+          Sequelize.literal('SUM(CAST(COALESCE("financialDetails"."total_central_release", 0) AS NUMERIC))'),
           "totalCentralRelease",
         ],
         [
-          Sequelize.fn(
-            "SUM",
-            Sequelize.col("financialDetails.total_state_release")
-          ),
+          Sequelize.literal('SUM(CAST(COALESCE("financialDetails"."total_state_release", 0) AS NUMERIC))'),
           "totalStateRelease",
         ],
       ],
@@ -480,15 +479,15 @@ const getHomepageData = async () => {
     }),
   ]);
 
-  const totalCentralRelease = parseFloat(releaseSums?.totalCentralRelease) || 0;
-  const totalStateRelease = parseFloat(releaseSums?.totalStateRelease) || 0;
+  const totalCentralRelease = toNumber(releaseSums?.totalCentralRelease);
+  const totalStateRelease = toNumber(releaseSums?.totalStateRelease);
 
   return {
     totalProjectsSanctioned: totalProjectsSanctioned || 0,
     totalBeneficiaries: null,
     totalDistrictsCovered: totalDistrictsCovered || 0,
     totalStatesCovered: totalStatesCovered || 0,
-    totalFundsReleased: totalCentralRelease + totalStateRelease,
+    totalFundsReleased: toNumber(add(totalCentralRelease, totalStateRelease)),
   };
 };
 
@@ -499,7 +498,7 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
     db.msdpSubmitedUcCertificatePostSna.findAll({
       attributes: [
         "pmjvk_uc_legacy_id",
-        [db.Sequelize.fn("SUM", db.Sequelize.col("total_uc_submitted")), "total_uc_submitted"]
+        [db.Sequelize.literal('SUM(CAST(COALESCE("total_uc_submitted", 0) AS NUMERIC))'), "total_uc_submitted"]
       ],
       where: { is_deleted: 0 },
       group: ["pmjvk_uc_legacy_id"],
@@ -510,7 +509,7 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
   const submittedMap = {};
   for (const row of submittedRows) {
     if (row.pmjvk_uc_legacy_id) {
-      submittedMap[row.pmjvk_uc_legacy_id] = parseFloat(row.total_uc_submitted || 0) / 100000.0;
+      submittedMap[row.pmjvk_uc_legacy_id] = rupeesToLakhs(row.total_uc_submitted);
     }
   }
 
@@ -581,43 +580,45 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
       infraUnits += statusUnits;
     }
 
-    const totalCost = parseFloat(p.totalProjectCost || 0);
-    const centralShare = parseFloat(p.centralSupport || 0);
-    const stateShare = parseFloat(p.stateSupport || 0);
+    const totalCost = D(p.totalProjectCost);
+    const centralShare = D(p.centralSupport);
+    const stateShare = D(p.stateSupport);
     // Legacy portal UC "received" = certificate total + approved PMJVK bills + approved PFMS
     // SPARSH bills (see BILLS_CENTRAL_SHARE_RUPEES / PFMS_CENTRAL_SHARE_RUPEES in baseStats.js).
     // Certificate-only receipts alone badly undercount post-2018 projects, which reconcile UC
     // primarily through the bill workflow rather than msdp_uc_certificate.
-    const billsUcLakh = parseFloat(p.billsCentralShareRupees || 0) / 100000;
-    const pfmsUcLakh = parseFloat(p.pfmsCentralShareRupees || 0) / 100000;
-    const ucReceivedCentral = parseFloat(p.certUcReceivedLakh || 0) + billsUcLakh + pfmsUcLakh;
-    const ucReceivedState = parseFloat(p.totalStateUcReceived || 0);
-    const centralRel = parseFloat(p.totalCentralRelease || 0);
-    const stateRel = parseFloat(p.totalStateRelease || 0);
+    const ucReceivedCentral = add(
+      p.certUcReceivedLakh,
+      rupeesToLakhs(p.billsCentralShareRupees),
+      rupeesToLakhs(p.pfmsCentralShareRupees)
+    );
+    const ucReceivedState = D(p.totalStateUcReceived);
+    const centralRel = D(p.totalCentralRelease);
+    const stateRel = D(p.totalStateRelease);
 
     const subUc = submittedMap[p.legacyId] || 0;
 
-    totalProjectCostSum += totalCost * scale;
-    centralShareBillSum += parseFloat(p.centralShareBill || 0) * scale;
-    stateShareBillSum += parseFloat(p.stateShareBill || 0) * scale;
-    totalBilledAmountSum += parseFloat(p.totalBilledAmount || 0) * scale;
+    totalProjectCostSum = add(totalProjectCostSum, mul(totalCost, scale));
+    centralShareBillSum = add(centralShareBillSum, mul(p.centralShareBill || 0, scale));
+    stateShareBillSum = add(stateShareBillSum, mul(p.stateShareBill || 0, scale));
+    totalBilledAmountSum = add(totalBilledAmountSum, mul(p.totalBilledAmount || 0, scale));
     if (isNonInfra) {
-      totalNonInfraProjectCostSum += totalCost * scale;
-      totalNonInfraCentralShareSum += centralShare * scale;
+      totalNonInfraProjectCostSum = add(totalNonInfraProjectCostSum, mul(totalCost, scale));
+      totalNonInfraCentralShareSum = add(totalNonInfraCentralShareSum, mul(centralShare, scale));
     } else {
-      totalInfraProjectCostSum += totalCost * scale;
-      totalInfraCentralShareSum += centralShare * scale;
+      totalInfraProjectCostSum = add(totalInfraProjectCostSum, mul(totalCost, scale));
+      totalInfraCentralShareSum = add(totalInfraCentralShareSum, mul(centralShare, scale));
     }
 
-    totalCentralSupport += centralShare * scale;
-    totalStateSupport += stateShare * scale;
-    totalCentralUcReceived += ucReceivedCentral * scale;
-    totalStateUcReceived += ucReceivedState * scale;
-    totalUcPending += parseFloat(p.totalUcPending || 0) * scale;
-    totalUcUnderEval += (underEvalMap[p.Id] || 0) * scale;
-    totalCentralRelease += centralRel * scale;
-    totalStateRelease += stateRel * scale;
-    totalCentralUcSubmitted += subUc * scale;
+    totalCentralSupport = add(totalCentralSupport, mul(centralShare, scale));
+    totalStateSupport = add(totalStateSupport, mul(stateShare, scale));
+    totalCentralUcReceived = add(totalCentralUcReceived, mul(ucReceivedCentral, scale));
+    totalStateUcReceived = add(totalStateUcReceived, mul(ucReceivedState, scale));
+    totalUcPending = add(totalUcPending, mul(p.totalUcPending || 0, scale));
+    totalUcUnderEval = add(totalUcUnderEval, mul((underEvalMap[p.Id] || 0), scale));
+    totalCentralRelease = add(totalCentralRelease, mul(centralRel, scale));
+    totalStateRelease = add(totalStateRelease, mul(stateRel, scale));
+    totalCentralUcSubmitted = add(totalCentralUcSubmitted, mul(subUc, scale));
 
     wip += wipUnits;
     // Only count notStartedUnits from projects that are truly Not Started at the project level.
@@ -708,12 +709,12 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
     }
   }
 
-  const totalCentralUcPending = Math.max(0, totalCentralSupport - totalCentralUcReceived);
-  const totalStateUcPending = Math.max(0, totalStateSupport - totalStateUcReceived);
-  const totalCentralUcYetToSubmit = Math.max(0, totalCentralSupport - totalCentralUcSubmitted);
+  const totalCentralUcPending = toNumber(pendingAmount(totalCentralSupport, totalCentralUcReceived));
+  const totalStateUcPending = toNumber(pendingAmount(totalStateSupport, totalStateUcReceived));
+  const totalCentralUcYetToSubmit = toNumber(pendingAmount(totalCentralSupport, totalCentralUcSubmitted));
 
-  const central_share_utilization_percentage = totalCentralSupport > 0 ? (totalCentralUcReceived / totalCentralSupport) * 100 : 0;
-  const state_share_utilization_percentage = totalStateSupport > 0 ? (totalStateUcReceived / totalStateSupport) * 100 : 0;
+  const central_share_utilization_percentage = toNumber(percent(totalCentralUcReceived, totalCentralSupport));
+  const state_share_utilization_percentage = toNumber(percent(totalStateUcReceived, totalStateSupport));
 
   return {
     totalProjects,
@@ -723,38 +724,38 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
     totalDroppedUnits,
     infraUnits,
     nonInfraUnits,
-    totalProjectCostSum,
-    totalInfraProjectCostSum,
-    totalNonInfraProjectCostSum,
-    totalProjectCost: totalProjectCostSum,
-    centralShareBill: centralShareBillSum,
-    stateShareBill: stateShareBillSum,
-    totalBilledAmount: totalBilledAmountSum,
-    totalProjectCostForUnits: totalProjectCostSum,
-    totalInfraProjectCostSumForUnits: totalInfraProjectCostSum,
-    totalNonInfraProjectCostSumForUnits: totalNonInfraProjectCostSum,
-    totalInfraCentralShareSum,
-    totalNonInfraCentralShareSum,
-    totalCentralSupport,
-    totalCentralSupportForUnits: totalCentralSupport,
-    totalStateSupport,
-    totalStateSupportForUnits: totalStateSupport,
-    total_central_uc_received: totalCentralUcReceived,
-    total_state_uc_received: totalStateUcReceived,
+    totalProjectCostSum: toNumber(totalProjectCostSum),
+    totalInfraProjectCostSum: toNumber(totalInfraProjectCostSum),
+    totalNonInfraProjectCostSum: toNumber(totalNonInfraProjectCostSum),
+    totalProjectCost: toNumber(totalProjectCostSum),
+    centralShareBill: toNumber(centralShareBillSum),
+    stateShareBill: toNumber(stateShareBillSum),
+    totalBilledAmount: toNumber(totalBilledAmountSum),
+    totalProjectCostForUnits: toNumber(totalProjectCostSum),
+    totalInfraProjectCostSumForUnits: toNumber(totalInfraProjectCostSum),
+    totalNonInfraProjectCostSumForUnits: toNumber(totalNonInfraProjectCostSum),
+    totalInfraCentralShareSum: toNumber(totalInfraCentralShareSum),
+    totalNonInfraCentralShareSum: toNumber(totalNonInfraCentralShareSum),
+    totalCentralSupport: toNumber(totalCentralSupport),
+    totalCentralSupportForUnits: toNumber(totalCentralSupport),
+    totalStateSupport: toNumber(totalStateSupport),
+    totalStateSupportForUnits: toNumber(totalStateSupport),
+    total_central_uc_received: toNumber(totalCentralUcReceived),
+    total_state_uc_received: toNumber(totalStateUcReceived),
     total_central_uc_pending: totalCentralUcPending,
     total_state_uc_pending: totalStateUcPending,
-    total_central_uc_submitted: totalCentralUcSubmitted,
+    total_central_uc_submitted: toNumber(totalCentralUcSubmitted),
     total_state_uc_submitted: 0,
     total_central_uc_yet_to_submit: totalCentralUcYetToSubmit,
-    total_state_uc_yet_to_submit: totalStateSupport,
-    total_uc_submitted: totalCentralUcSubmitted,
+    total_state_uc_yet_to_submit: toNumber(totalStateSupport),
+    total_uc_submitted: toNumber(totalCentralUcSubmitted),
     total_uc_yet_to_submit: totalCentralUcYetToSubmit,
     yet_to_submit: totalCentralUcYetToSubmit,
-    uc_submitted: totalCentralUcSubmitted,
-    uc_pending: totalUcPending,
-    uc_under_eval: totalUcUnderEval,
-    totalCentralShareReleased: totalCentralRelease,
-    totalStateShareReleased: totalStateRelease,
+    uc_submitted: toNumber(totalCentralUcSubmitted),
+    uc_pending: toNumber(totalUcPending),
+    uc_under_eval: toNumber(totalUcUnderEval),
+    totalCentralShareReleased: toNumber(totalCentralRelease),
+    totalStateShareReleased: toNumber(totalStateRelease),
     central_share_utilization_percentage,
     state_share_utilization_percentage,
     total_legacy_units: legacyTotals.totalLegacyUnits,
@@ -849,26 +850,26 @@ const getNigraniLegacyDashboard = async (filters = {}) => {
         infraUnits += nigUnits;
       }
 
-      totalProjectCostSum += parseFloat(p.totalProjectCost || 0) * scale;
-      centralShareBillSum += parseFloat(p.centralShareBill || 0) * scale;
-      stateShareBillSum += parseFloat(p.stateShareBill || 0) * scale;
-      totalBilledAmountSum += parseFloat(p.totalBilledAmount || 0) * scale;
-      totalCentralSupport += parseFloat(p.centralSupport || 0) * scale;
-      totalStateSupport += parseFloat(p.stateSupport || 0) * scale;
-      totalCentralUcReceived += parseFloat(p.totalCentralUcReceived || 0) * scale;
-      totalStateUcReceived += parseFloat(p.totalStateUcReceived || 0) * scale;
-      totalUcPending += parseFloat(p.totalUcPending || 0) * scale;
-      totalUcUnderEval += (underEvalMap[p.Id] || 0) * scale;
-      totalCentralRelease += parseFloat(p.totalCentralRelease || 0) * scale;
-      totalStateRelease += parseFloat(p.totalStateRelease || 0) * scale;
+      totalProjectCostSum = add(totalProjectCostSum, mul(p.totalProjectCost || 0, scale));
+      centralShareBillSum = add(centralShareBillSum, mul(p.centralShareBill || 0, scale));
+      stateShareBillSum = add(stateShareBillSum, mul(p.stateShareBill || 0, scale));
+      totalBilledAmountSum = add(totalBilledAmountSum, mul(p.totalBilledAmount || 0, scale));
+      totalCentralSupport = add(totalCentralSupport, mul(p.centralSupport || 0, scale));
+      totalStateSupport = add(totalStateSupport, mul(p.stateSupport || 0, scale));
+      totalCentralUcReceived = add(totalCentralUcReceived, mul(p.totalCentralUcReceived || 0, scale));
+      totalStateUcReceived = add(totalStateUcReceived, mul(p.totalStateUcReceived || 0, scale));
+      totalUcPending = add(totalUcPending, mul(p.totalUcPending || 0, scale));
+      totalUcUnderEval = add(totalUcUnderEval, mul((underEvalMap[p.Id] || 0), scale));
+      totalCentralRelease = add(totalCentralRelease, mul(p.totalCentralRelease || 0, scale));
+      totalStateRelease = add(totalStateRelease, mul(p.totalStateRelease || 0, scale));
     }
 
-    const totalCentralUcPending = Math.max(0, totalCentralSupport - totalCentralUcReceived);
-    const totalStateUcPending = Math.max(0, totalStateSupport - totalStateUcReceived);
-    const totalCentralUcYetToSubmit = Math.max(0, totalCentralSupport);
+    const totalCentralUcPending = toNumber(pendingAmount(totalCentralSupport, totalCentralUcReceived));
+    const totalStateUcPending = toNumber(pendingAmount(totalStateSupport, totalStateUcReceived));
+    const totalCentralUcYetToSubmit = toNumber(max(0, totalCentralSupport));
 
-    const central_share_utilization_percentage = totalCentralSupport > 0 ? (totalCentralUcReceived / totalCentralSupport) * 100 : 0;
-    const state_share_utilization_percentage = totalStateSupport > 0 ? (totalStateUcReceived / totalStateSupport) * 100 : 0;
+    const central_share_utilization_percentage = toNumber(percent(totalCentralUcReceived, totalCentralSupport));
+    const state_share_utilization_percentage = toNumber(percent(totalStateUcReceived, totalStateSupport));
 
     return {
       totalProjects,
@@ -878,34 +879,34 @@ const getNigraniLegacyDashboard = async (filters = {}) => {
       totalDroppedUnits,
       infraUnits,
       nonInfraUnits,
-      totalProjectCostSum,
-      totalProjectCost: totalProjectCostSum,
-      centralShareBill: centralShareBillSum,
-      stateShareBill: stateShareBillSum,
-      totalBilledAmount: totalBilledAmountSum,
-      totalProjectCostForUnits: totalProjectCostSum,
-      totalInfraProjectCostSumForUnits: totalProjectCostSum,
+      totalProjectCostSum: toNumber(totalProjectCostSum),
+      totalProjectCost: toNumber(totalProjectCostSum),
+      centralShareBill: toNumber(centralShareBillSum),
+      stateShareBill: toNumber(stateShareBillSum),
+      totalBilledAmount: toNumber(totalBilledAmountSum),
+      totalProjectCostForUnits: toNumber(totalProjectCostSum),
+      totalInfraProjectCostSumForUnits: toNumber(totalProjectCostSum),
       totalNonInfraProjectCostSumForUnits: 0,
-      totalCentralSupport,
-      totalCentralSupportForUnits: totalCentralSupport,
-      totalStateSupport,
-      totalStateSupportForUnits: totalStateSupport,
-      total_central_uc_received: totalCentralUcReceived,
-      total_state_uc_received: totalStateUcReceived,
+      totalCentralSupport: toNumber(totalCentralSupport),
+      totalCentralSupportForUnits: toNumber(totalCentralSupport),
+      totalStateSupport: toNumber(totalStateSupport),
+      totalStateSupportForUnits: toNumber(totalStateSupport),
+      total_central_uc_received: toNumber(totalCentralUcReceived),
+      total_state_uc_received: toNumber(totalStateUcReceived),
       total_central_uc_pending: totalCentralUcPending,
       total_state_uc_pending: totalStateUcPending,
       total_central_uc_submitted: 0,
       total_state_uc_submitted: 0,
       total_central_uc_yet_to_submit: totalCentralUcYetToSubmit,
-      total_state_uc_yet_to_submit: totalStateSupport,
+      total_state_uc_yet_to_submit: toNumber(totalStateSupport),
       total_uc_submitted: 0,
       total_uc_yet_to_submit: totalCentralUcYetToSubmit,
       yet_to_submit: totalCentralUcYetToSubmit,
       uc_submitted: 0,
-      uc_pending: totalUcPending,
-      uc_under_eval: totalUcUnderEval,
-      totalCentralShareReleased: totalCentralRelease,
-      totalStateShareReleased: totalStateRelease,
+      uc_pending: toNumber(totalUcPending),
+      uc_under_eval: toNumber(totalUcUnderEval),
+      totalCentralShareReleased: toNumber(totalCentralRelease),
+      totalStateShareReleased: toNumber(totalStateRelease),
       central_share_utilization_percentage,
       state_share_utilization_percentage,
       statusCounts: {
@@ -1156,7 +1157,7 @@ const getPfmsDataAggregates = async (filters = {}) => {
     SELECT
       pf."stateId" AS state_id,
       pf."billDatePfms" AS bill_date,
-      COALESCE(pf."centerShareBill", 0) AS amount_rupees
+      COALESCE(CAST(pf."centerShareBill" AS NUMERIC), 0) AS amount_rupees
     FROM pmjvkfms."fmsSparshBill" pf
     WHERE pf.status = 3
       ${pfmsStateFilter}
@@ -1164,14 +1165,14 @@ const getPfmsDataAggregates = async (filters = {}) => {
     SELECT
       pb."state_code" AS state_id,
       pb.bill_date AS bill_date,
-      COALESCE(pb.bill_central_share, 0) AS amount_rupees
+      COALESCE(CAST(pb.bill_central_share AS NUMERIC), 0) AS amount_rupees
     FROM "pmjvk_bills" pb
     WHERE pb.status = '3'
       AND (pb.is_deleted = 0 OR pb.is_deleted IS NULL)
       ${pmjvkStateFilter}
   `;
 
-  const amountExpr = `COALESCE(SUM(c.amount_rupees), 0)`;
+  const amountExpr = `COALESCE(SUM(CAST(c.amount_rupees AS NUMERIC)), 0)`;
 
   const [overallRows, dateWiseRows, monthWiseRows, yearWiseRows, stateWiseRows] =
     await Promise.all([
@@ -1205,12 +1206,12 @@ const getPfmsDataAggregates = async (filters = {}) => {
         `SELECT
            s."Id" AS "stateId",
            s."name" AS "stateName",
-           COALESCE(pfms.amount, 0) + COALESCE(pmjvk.amount, 0) AS amount
+           COALESCE(CAST(pfms.amount AS NUMERIC), 0) + COALESCE(CAST(pmjvk.amount AS NUMERIC), 0) AS amount
          FROM "states" s
          LEFT JOIN (
            SELECT
              pf."stateId" AS state_id,
-             SUM(pf."centerShareBill") AS amount
+             SUM(CAST(pf."centerShareBill" AS NUMERIC)) AS amount
            FROM pmjvkfms."fmsSparshBill" pf
            WHERE pf.status = 3
              ${pfmsStateFilter}
@@ -1219,7 +1220,7 @@ const getPfmsDataAggregates = async (filters = {}) => {
          LEFT JOIN (
            SELECT
              pb."state_code" AS state_id,
-             SUM(pb.bill_central_share) AS amount
+             SUM(CAST(pb.bill_central_share AS NUMERIC)) AS amount
            FROM "pmjvk_bills" pb
            WHERE pb.status = '3'
              AND (pb.is_deleted = 0 OR pb.is_deleted IS NULL)
@@ -1234,11 +1235,11 @@ const getPfmsDataAggregates = async (filters = {}) => {
 
   return {
     overall: {
-      amount: Number(overallRows[0]?.amount || 0),
+      amount: toNumber(overallRows[0]?.amount),
     },
     dateWise: dateWiseRows.map((row) => ({
       date: row.date || null,
-      amount: Number(row.amount || 0),
+      amount: toNumber(row.amount),
     })),
     monthWise: monthWiseRows.map((row) => {
       const month = row.month || null;
@@ -1247,17 +1248,17 @@ const getPfmsDataAggregates = async (filters = {}) => {
         month,
         year: yearStr != null ? Number(yearStr) : null,
         monthNumber: monthStr != null ? Number(monthStr) : null,
-        amount: Number(row.amount || 0),
+        amount: toNumber(row.amount),
       };
     }),
     yearWise: yearWiseRows.map((row) => ({
       year: row.year == null ? null : Number(row.year),
-      amount: Number(row.amount || 0),
+      amount: toNumber(row.amount),
     })),
     stateWise: stateWiseRows.map((row) => ({
       stateId: row.stateId || null,
       stateName: row.stateName || null,
-      amount: Number(row.amount || 0),
+      amount: toNumber(row.amount),
     })),
   };
 };

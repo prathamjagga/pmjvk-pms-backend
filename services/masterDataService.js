@@ -147,7 +147,7 @@ const getAllBlocks = async () => {
 
 const getAllFinancialYears = async () => {
   return await db.financialYears.findAll({
-    order: [["sortOrder", "ASC"]],
+    order: [["startYear", "DESC"]],
   });
 };
 
@@ -225,7 +225,7 @@ module.exports = {
   getAllValidStates: withMasterDataCaching(getAllValidStates, "valid_states"),
   getAllDistricts: withMasterDataCaching(getAllDistricts, "districts"),
   getAllBlocks: withMasterDataCaching(getAllBlocks, "blocks"),
-  getAllFinancialYears: withMasterDataCaching(getAllFinancialYears, "financial_years"),
+  getAllFinancialYears: withMasterDataCaching(getAllFinancialYears, "financial_years_v2"),
   getAllOrganizationTypes: withMasterDataCaching(getAllOrganizationTypes, "organization_types"),
   getAllLineMinisteries: withMasterDataCaching(getAllLineMinisteries, "line_ministries"),
   getAllLandAreaUnits: withMasterDataCaching(getAllLandAreaUnits, "land_area_units"),

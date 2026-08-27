@@ -189,6 +189,11 @@ module.exports = (sequelize, DataTypes) => {
       likelyNoBeneficiariesProposedFacility: DataTypes.TEXT,
       likelyNoEmploymentGeneratedFromProposed: DataTypes.TEXT,
       beneficiaryDetail: DataTypes.TEXT,
+      submittedQuestionnaire: {
+        type: DataTypes.JSONB,
+        allowNull: false,
+        defaultValue: {},
+      },
 
       // Audit
       createdBy: DataTypes.STRING(15),

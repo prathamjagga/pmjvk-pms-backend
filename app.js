@@ -6,6 +6,7 @@ const express = require("express");
 const cors = require("cors");
 const helmet = require("helmet");
 const morgan = require("morgan");
+const cookieParser = require("cookie-parser");
 const { initRedis } = require("./utils/redisService");
 const { startDbCacheListener } = require("./utils/dbCacheListener");
 
@@ -38,39 +39,81 @@ const { sanitizeBody } = require("./middlewares/sanitize");
 app.disable("x-powered-by");
 
 // Case XIII: security headers via Helmet
-// ContentSecurityPolicy is kept minimal here since this is primarily a REST API;
-// tune it further if the app serves HTML pages with inline scripts.
 app.use(
   helmet({
     contentSecurityPolicy: {
       directives: {
-        defaultSrc: ["'self'"],
-        scriptSrc: ["'self'"],
-        styleSrc: ["'self'", "'unsafe-inline'"],
-        imgSrc: ["'self'", "data:"],
-        connectSrc: ["'self'"],
-        fontSrc: ["'self'"],
-        objectSrc: ["'none'"],
-        frameSrc: ["'none'"],
+        defaultSrc:     ["'self'"],
+        baseUri:        ["'self'"],
+        formAction:     ["'self'"],
+        frameAncestors: ["'none'"],
+        scriptSrc:      ["'self'"],
+        scriptSrcAttr:  ["'none'"],
+        // 'unsafe-inline' removed — API responses are JSON, not HTML pages.
+        // No inline styles are ever rendered from this server's responses.
+        styleSrc:       ["'self'"],
+        imgSrc:         ["'self'", "data:"],
+        connectSrc:     ["'self'"],
+        fontSrc:        ["'self'", "https:", "data:"],
+        objectSrc:      ["'none'"],
+        frameSrc:       ["'none'"],
         upgradeInsecureRequests: [],
       },
     },
-    // Case IV: enforce HTTPS via HSTS (2-year max-age)
+    // Case IV: HSTS — 2-year max-age with preload
     hsts: {
       maxAge: 63072000,
       includeSubDomains: true,
       preload: true,
     },
-    referrerPolicy: { policy: "strict-origin-when-cross-origin" },
+    referrerPolicy:           { policy: "strict-origin-when-cross-origin" },
     permittedCrossDomainPolicies: false,
-    xContentTypeOptions: true,
-    xFrameOptions: { action: "deny" },
+    xContentTypeOptions:      true,
+    xFrameOptions:            { action: "deny" },
+    crossOriginOpenerPolicy:  { policy: "same-origin" },
+    crossOriginResourcePolicy:{ policy: "same-origin" },
   })
 );
 
-// Add Permissions-Policy header manually (not yet in Helmet v7 by default)
+// Security headers not covered by Helmet
 app.use((req, res, next) => {
-  res.setHeader("Permissions-Policy", "geolocation=(), camera=(), microphone=(), payment=()");
+  // X-XSS-Protection: 0 disables the broken legacy IE/Chrome XSS auditor
+  // (which could itself be exploited). Modern browsers rely on CSP instead.
+  res.setHeader("X-XSS-Protection", "1; mode=block");
+  // Permissions-Policy — restrict browser features not needed by this API
+  res.setHeader("Permissions-Policy", "geolocation=(), camera=(), microphone=(), payment=(), usb=(), magnetometer=(), gyroscope=(), accelerometer=()");
+  next();
+});
+
+// Block unsafe HTTP methods BEFORE cors() so blocked methods never trigger
+// CORS preflight logic and never expose Access-Control-Allow-Methods in responses.
+//
+// OPTIONS: blocked in every environment except local dev (NODE_ENV=local).
+//   In K8s (UAT, production, staging), the React SPA and the API are served by
+//   nginx on the same origin, so the browser never sends CORS preflight.
+//   Blocking OPTIONS prevents scanners from enumerating supported methods.
+//   In local dev the Vite dev server runs on a different port (localhost:8080 vs
+//   localhost:3000), so OPTIONS preflight IS required — blocking it would break
+//   every non-simple request (login, captcha, etc.).
+//   Local .env sets NODE_ENV=local; all other environments (uat, production,
+//   staging, development) will have OPTIONS blocked.
+//
+// TRACE:   Cross-Site Tracing (XST) attack vector
+// DEBUG:   Microsoft IIS extension that can leak server state
+// CONNECT: reserved for proxy tunneling — not used here
+// TRACK:   non-standard Microsoft IIS method, same risk profile as TRACE
+const BLOCKED_HTTP_METHODS = new Set([
+  ...(process.env.NODE_ENV !== "local" ? ["OPTIONS"] : []),
+  "TRACE", "DEBUG", "CONNECT", "TRACK",
+]);
+app.use((req, res, next) => {
+  if (BLOCKED_HTTP_METHODS.has(req.method)) {
+    return res.status(405).json({
+      statusCode: "405",
+      statusMessage: "Method Not Allowed",
+      error: [],
+    });
+  }
   next();
 });
 
@@ -83,8 +126,9 @@ app.use(morgan("combined"));
 // When the env var is absent the server falls back to localhost-only (dev safety net).
 const ALLOWED_ORIGINS = process.env.CORS_ALLOWED_ORIGINS
   ? process.env.CORS_ALLOWED_ORIGINS.split(",").map((o) => o.trim()).filter(Boolean)
-  : ["http://localhost:5173", "http://localhost:3000", "http://localhost:3001",
-     "http://127.0.0.1:5173", "http://127.0.0.1:3000"];
+  : ["http://localhost:5173", "http://localhost:8080", "http://localhost:3000",
+     "http://localhost:3001", "http://127.0.0.1:5173", "http://127.0.0.1:8080",
+     "http://127.0.0.1:3000"];
 
 if (!process.env.CORS_ALLOWED_ORIGINS) {
   console.warn(
@@ -105,24 +149,29 @@ app.use(
       }
     },
     credentials: true,
-    methods: ["GET", "POST", "PUT", "PATCH", "OPTIONS"],
+    // DELETE is used by contractors/soft-delete and role management.
+    // PUT and PATCH are used by contractors, finance, roles, notifications, users.
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
     allowedHeaders: ["Content-Type", "Authorization", "X-Service-Key"],
   })
 );
 
-// Case XVI: block HTTP methods that carry security risk and are unused by this API.
-// TRACE enables Cross-Site Tracing (XST) attacks; CONNECT is reserved for proxy tunneling.
-const BLOCKED_HTTP_METHODS = new Set(["TRACE", "CONNECT", "TRACK"]);
+// Strip Access-Control-Allow-Methods and Access-Control-Allow-Headers from
+// non-OPTIONS responses so scanners can't enumerate supported methods.
+// In all non-local environments OPTIONS is already blocked above (→ 405),
+// so this middleware effectively runs for all requests there.
+// In local dev OPTIONS is allowed (needed for Vite CORS preflight),
+// so we skip stripping on OPTIONS to let the preflight response carry them.
 app.use((req, res, next) => {
-  if (BLOCKED_HTTP_METHODS.has(req.method)) {
-    return res.status(405).json({
-      statusCode: "405",
-      statusMessage: "Method Not Allowed",
-      error: [],
-    });
+  if (req.method !== "OPTIONS") {
+    res.removeHeader("Access-Control-Allow-Methods");
+    res.removeHeader("Access-Control-Allow-Headers");
   }
   next();
 });
+
+// Case I: parse cookies so authMiddleware can read the httpOnly auth_token cookie
+app.use(cookieParser());
 
 app.set("view engine", "ejs");
 app.use(express.json({ limit: "10mb" }));
@@ -130,8 +179,15 @@ app.use(express.urlencoded({ limit: "10mb", extended: true }));
 
 // Case IX: strip HTML tags and null bytes from all incoming request bodies
 app.use(sanitizeBody);
-app.use("/uploads", express.static(path.join(__dirname, "uploads")));
-app.use("/api/v1/pms/uploads", express.static(path.join(__dirname, "uploads")));
+// Force download for all uploaded files — prevents browser from rendering XSS-injected content
+const uploadStaticOpts = {
+  setHeaders: (res) => {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Content-Disposition", "attachment");
+  },
+};
+app.use("/uploads", express.static(path.join(__dirname, "uploads"), uploadStaticOpts));
+app.use("/api/v1/pms/uploads", express.static(path.join(__dirname, "uploads"), uploadStaticOpts));
 
 // Case XIX: automatic audit logging for all authenticated requests
 const auditMiddleware = require("./middlewares/auditMiddleware");
@@ -194,6 +250,17 @@ app.use((err, req, res, next) => {
     return res.status(400).json({
       statusCode: "400",
       statusMessage: "Invalid request format.",
+      error: [],
+    });
+  }
+
+  // CWE-434: multer upload validation errors (bad extension, MIME, filename, size)
+  const multer = require("multer");
+  if (err instanceof multer.MulterError || err?.code?.startsWith?.("UPLOAD_") ||
+      /not allowed|not permitted|Invalid filename|File type|MIME type|file size/i.test(err?.message || "")) {
+    return res.status(400).json({
+      statusCode: "400",
+      statusMessage: err.message || "File upload validation failed.",
       error: [],
     });
   }

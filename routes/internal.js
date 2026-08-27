@@ -22,14 +22,23 @@ const verifyServiceKey = (req, res, next) => {
 // Master data APIs (same handlers as /api/v1/pms/master/*)
 router.use("/master", verifyServiceKey, masterRoutes);
 
-const LAKHS_TO_RUPEES = 100000;
+const {
+  Decimal,
+  D,
+  toNumber,
+  toNumberOrNull,
+  add,
+  sub,
+  max,
+  gt,
+  div,
+  rupeesToLakhs,
+} = require("../utils/decimalMath");
 
 /**
- * Recomputes totalCentralUcReceived the same way the dashboard does (see
- * services/dashboard/baseStats.js's CERT_UC_RECEIVED_LAKH /
- * BILLS_CENTRAL_SHARE_RUPEES / PFMS_CENTRAL_SHARE_RUPEES) — cert total
- * (summed, not just the first row) + approved PMJVK bills + approved
- * PFMS/SPARSH bills.
+ * Recomputes totalCentralUcReceived from cert total (summed, not just the first
+ * row) + approved PFMS/SPARSH bills. pmjvk_bills is not summed here — those
+ * rows now live in fmsSparshBill / pfmsData.
  *
  * The SPARSH migration from the old pfmsData table to fms-ms's
  * pmjvkfms.fmsSparshBill is incomplete — many projects still have their only
@@ -38,7 +47,7 @@ const LAKHS_TO_RUPEES = 100000;
  * bills already reconciled through the pre-migration path) whenever
  * fmsSparshBill has no rows for a project.
  *
- * The evidence-based sum (cert+bills+pfms/sparsh) can UNDERSHOOT the cached
+ * The evidence-based sum (cert+pfms/sparsh) can UNDERSHOOT the cached
  * totalCentralUcReceived once a UC reconciliation has actually been approved
  * (PATCH /projects/:id/uc-reconciliation below overwrites the cached column
  * directly — that write doesn't create any new cert/bill/sparsh row for this
@@ -59,7 +68,7 @@ async function enrichProjectsWithDynamicUc(projects, transaction) {
 
   const certRows = legacyIds.length
     ? await db.sequelize.query(
-        `SELECT cert.pmjvk_uc_legacy_id AS legacy_id, COALESCE(SUM(cert.total_uc_received), 0) AS sum
+        `SELECT cert.pmjvk_uc_legacy_id AS legacy_id, COALESCE(SUM(CAST(cert.total_uc_received AS NUMERIC)), 0) AS sum
          FROM msdp_uc_certificate cert
          WHERE cert.pmjvk_uc_legacy_id IN (:legacyIds) AND cert.is_deleted = 0
          GROUP BY cert.pmjvk_uc_legacy_id`,
@@ -67,17 +76,9 @@ async function enrichProjectsWithDynamicUc(projects, transaction) {
       )
     : [];
 
-  const billsRows = await db.sequelize.query(
-    `SELECT pb.project_id AS project_id, COALESCE(SUM(pb.bill_central_share), 0) AS sum
-     FROM pmjvk_bills pb
-     WHERE pb.project_id IN (:projectIds) AND pb.status = '3'
-     GROUP BY pb.project_id`,
-    { replacements: { projectIds }, type: db.sequelize.QueryTypes.SELECT, transaction }
-  );
-
   const sparshRows = projectUniqueIdsList.length
     ? await db.sequelize.query(
-        `SELECT pf."projectId" AS project_id, COALESCE(SUM(pf."centerShareBill"), 0) AS sum
+        `SELECT pf."projectId" AS project_id, COALESCE(SUM(CAST(pf."centerShareBill" AS NUMERIC)), 0) AS sum
          FROM pmjvkfms."fmsSparshBill" pf
          WHERE pf."projectId" IN (:projectUniqueIds)
            AND pf.status = 3
@@ -91,28 +92,26 @@ async function enrichProjectsWithDynamicUc(projects, transaction) {
     : [];
 
   const pfmsDataRows = await db.sequelize.query(
-    `SELECT pfd."projectId" AS project_id, COALESCE(SUM(pfd.center_share_bill), 0) AS sum
+    `SELECT pfd."projectId" AS project_id, COALESCE(SUM(CAST(pfd.center_share_bill AS NUMERIC)), 0) AS sum
      FROM "pfmsData" pfd
      WHERE pfd."projectId" IN (:projectIds) AND pfd.status IN (3,10) AND pfd.old_approved_status IS DISTINCT FROM 3
      GROUP BY pfd."projectId"`,
     { replacements: { projectIds }, type: db.sequelize.QueryTypes.SELECT, transaction }
   );
 
-  const certMap = new Map(certRows.map((r) => [String(r.legacy_id), Number(r.sum) || 0]));
-  const billsMap = new Map(billsRows.map((r) => [r.project_id, Number(r.sum) || 0]));
-  const sparshMap = new Map(sparshRows.map((r) => [r.project_id, Number(r.sum) || 0]));
-  const pfmsDataMap = new Map(pfmsDataRows.map((r) => [r.project_id, Number(r.sum) || 0]));
+  const certMap = new Map(certRows.map((r) => [String(r.legacy_id), D(r.sum)]));
+  const sparshMap = new Map(sparshRows.map((r) => [r.project_id, D(r.sum)]));
+  const pfmsDataMap = new Map(pfmsDataRows.map((r) => [r.project_id, D(r.sum)]));
 
   for (const project of projects) {
     if (!project.financialDetails) continue;
-    const certLakh = project.legacyId != null ? (certMap.get(String(project.legacyId)) || 0) : 0;
-    const billsLakh = (billsMap.get(project.Id) || 0) / LAKHS_TO_RUPEES;
+    const certLakh = project.legacyId != null ? (certMap.get(String(project.legacyId)) || D(0)) : D(0);
     const pfmsLakh = sparshMap.has(project.projectUniqueId)
-      ? (sparshMap.get(project.projectUniqueId) || 0) / LAKHS_TO_RUPEES
-      : (pfmsDataMap.get(project.Id) || 0) / LAKHS_TO_RUPEES;
-    const evidenceLakh = certLakh + billsLakh + pfmsLakh;
-    const cachedLakh = Number(project.financialDetails.totalCentralUcReceived) || 0;
-    project.financialDetails.totalCentralUcReceived = Math.max(evidenceLakh, cachedLakh);
+      ? rupeesToLakhs(sparshMap.get(project.projectUniqueId) || 0)
+      : rupeesToLakhs(pfmsDataMap.get(project.Id) || 0);
+    const evidenceLakh = add(certLakh, pfmsLakh);
+    const cachedLakh = D(project.financialDetails.totalCentralUcReceived);
+    project.financialDetails.totalCentralUcReceived = toNumber(max(evidenceLakh, cachedLakh));
   }
 }
 
@@ -120,6 +119,7 @@ async function enrichProjectsWithDynamicUc(projects, transaction) {
 // Fetches batch of projects with district, state, block, unit, and financial details.
 // Also attaches per-project UC share summary (lakhs), including cert vs billed splits:
 // totalUcAgainstCenter/State, totalBillAmountAgainstCenter/State.
+// unitCost is MAX(projectUnitDetails.unitCost) for that project.
 router.post("/projects/batch", verifyServiceKey, async (req, res) => {
   try {
     const { projectIds } = req.body;
@@ -189,9 +189,27 @@ router.post("/projects/batch", verifyServiceKey, async (req, res) => {
     const projectsJson = projects.map((p) => p.get({ plain: true }));
     await enrichProjectsWithDynamicUc(projectsJson);
 
+    const resolvedProjectIds = projectsJson.map((p) => p.Id);
     const projectService = require("../services/projectService");
-    const ucShareByProjectId = await projectService.getUcShareSummariesByProjectId(
-      projectsJson.map((p) => p.Id)
+    const [ucShareByProjectId, maxUnitCostRows] = await Promise.all([
+      projectService.getUcShareSummariesByProjectId(resolvedProjectIds),
+      resolvedProjectIds.length
+        ? db.projectUnitDetails.findAll({
+            attributes: [
+              "projectId",
+              [db.sequelize.literal('MAX(CAST("unitCost" AS NUMERIC))'), "unitCost"],
+            ],
+            where: { projectId: resolvedProjectIds },
+            group: ["projectId"],
+            raw: true,
+          })
+        : [],
+    ]);
+
+    const maxUnitCostByProjectId = new Map(
+      maxUnitCostRows.map((row) => {
+        return [row.projectId, toNumberOrNull(row.unitCost)];
+      })
     );
 
     for (const project of projectsJson) {
@@ -221,6 +239,7 @@ router.post("/projects/batch", verifyServiceKey, async (req, res) => {
         totalBillAmountAgainstCenter: summary.totalBillAmountAgainstCenter,
         totalBillAmountAgainstState: summary.totalBillAmountAgainstState,
         effectiveUnits: summary.effectiveUnits,
+        unitCost: maxUnitCostByProjectId.get(project.Id) ?? null,
       });
     }
 
@@ -257,8 +276,8 @@ router.put("/projects/updateUc", verifyServiceKey, async (req, res) => {
     for (let i = 0; i < items.length; i++) {
       const item = items[i] || {};
       const projectId = item.projectId != null ? String(item.projectId).trim() : "";
-      const centralUcSubmitted = Number(item.centralUcSubmitted);
-      const stateUcSubmitted = Number(item.stateUcSubmitted);
+      const centralUcSubmitted = toNumber(item.centralUcSubmitted);
+      const stateUcSubmitted = toNumber(item.stateUcSubmitted);
 
       if (!projectId) {
         return res.status(400).json({
@@ -318,8 +337,8 @@ router.put("/projects/updateUc", verifyServiceKey, async (req, res) => {
         centralUcSubmitted: 0,
         stateUcSubmitted: 0,
       };
-      existing.centralUcSubmitted += item.centralUcSubmitted;
-      existing.stateUcSubmitted += item.stateUcSubmitted;
+      existing.centralUcSubmitted = toNumber(add(existing.centralUcSubmitted, item.centralUcSubmitted));
+      existing.stateUcSubmitted = toNumber(add(existing.stateUcSubmitted, item.stateUcSubmitted));
       aggregatedByProjectId.set(resolvedId, existing);
     }
 
@@ -334,29 +353,29 @@ router.put("/projects/updateUc", verifyServiceKey, async (req, res) => {
         totalUcRemainingAgainstCenter: 0,
         totalUcRemainingAgainstState: 0,
       };
-      const remainingCentral = Number(summary.totalUcRemainingAgainstCenter) || 0;
-      const remainingState = Number(summary.totalUcRemainingAgainstState) || 0;
+      const remainingCentral = D(summary.totalUcRemainingAgainstCenter);
+      const remainingState = D(summary.totalUcRemainingAgainstState);
 
-      if (update.centralUcSubmitted > remainingCentral) {
+      if (gt(update.centralUcSubmitted, remainingCentral)) {
         return res.status(400).json({
           status: "error",
-          statusMessage: `Project ${update.projectId}: centralUcSubmitted (${update.centralUcSubmitted}) exceeds remaining central UC (${remainingCentral})`,
+          statusMessage: `Project ${update.projectId}: centralUcSubmitted (${update.centralUcSubmitted}) exceeds remaining central UC (${toNumber(remainingCentral)})`,
           data: {
             projectId: update.projectId,
             centralUcSubmitted: update.centralUcSubmitted,
-            remainingCentralUc: remainingCentral,
+            remainingCentralUc: toNumber(remainingCentral),
           },
         });
       }
 
-      if (update.stateUcSubmitted > remainingState) {
+      if (gt(update.stateUcSubmitted, remainingState)) {
         return res.status(400).json({
           status: "error",
-          statusMessage: `Project ${update.projectId}: stateUcSubmitted (${update.stateUcSubmitted}) exceeds remaining state UC (${remainingState})`,
+          statusMessage: `Project ${update.projectId}: stateUcSubmitted (${update.stateUcSubmitted}) exceeds remaining state UC (${toNumber(remainingState)})`,
           data: {
             projectId: update.projectId,
             stateUcSubmitted: update.stateUcSubmitted,
-            remainingStateUc: remainingState,
+            remainingStateUc: toNumber(remainingState),
           },
         });
       }
@@ -399,15 +418,10 @@ router.put("/projects/updateUc", verifyServiceKey, async (req, res) => {
         });
       }
 
-      const prevCentralFin = Number(financial.totalCentralUcReceived) || 0;
-      const prevStateFin = Number(financial.totalStateUcReceived) || 0;
-      const prevCentralCert = Number(certificate.total_uc_received) || 0;
-      const prevStateCert = Number(certificate.total_uc_received_state) || 0;
-
-      const nextCentralFin = prevCentralFin + update.centralUcSubmitted;
-      const nextStateFin = prevStateFin + update.stateUcSubmitted;
-      const nextCentralCert = prevCentralCert + update.centralUcSubmitted;
-      const nextStateCert = prevStateCert + update.stateUcSubmitted;
+      const nextCentralFin = toNumber(add(financial.totalCentralUcReceived, update.centralUcSubmitted));
+      const nextStateFin = toNumber(add(financial.totalStateUcReceived, update.stateUcSubmitted));
+      const nextCentralCert = toNumber(add(certificate.total_uc_received, update.centralUcSubmitted));
+      const nextStateCert = toNumber(add(certificate.total_uc_received_state, update.stateUcSubmitted));
 
       await financial.update(
         {
@@ -537,10 +551,16 @@ const bulkUpdateProjectBooleanFlag = async (
       });
     }
 
-    // Last write wins if the same project appears more than once.
+    // Last write would clobber Id vs projectUniqueId aliases in one payload
+    // (SPARSH sends both; uniqueId often has no bill row so it was false).
+    // OR is correct: a project is active if any alias says active.
     const statusByProjectId = new Map();
     for (const item of normalized) {
-      statusByProjectId.set(idByInput.get(item.projectId), item.flagValue);
+      const resolvedId = idByInput.get(item.projectId);
+      statusByProjectId.set(
+        resolvedId,
+        Boolean(statusByProjectId.get(resolvedId)) || Boolean(item.flagValue)
+      );
     }
 
     const resolvedEntries = [...statusByProjectId.entries()];
@@ -571,6 +591,9 @@ const bulkUpdateProjectBooleanFlag = async (
       `,
       { replacements }
     );
+
+    const { invalidateProjectCaches } = require("../utils/cacheInvalidation");
+    await invalidateProjectCaches(resolvedIds);
 
     return res.status(200).json({
       status: "success",
@@ -706,6 +729,11 @@ router.get("/projects/:projectId", verifyServiceKey, async (req, res) => {
           model: db.sharingRatios,
           as: "sharingRatio",
         },
+        {
+          model: db.districts,
+          as: "district",
+          attributes: ["Id", "name", "districtCode", "stateId"],
+        },
       ],
     });
 
@@ -746,10 +774,10 @@ router.patch("/projects/:projectId/uc-reconciliation", verifyServiceKey, async (
       projectUniqueId: bodyProjectUniqueId,
     } = req.body || {};
 
-    const centralAdd = Number(centralUcAmount) || 0;
-    const stateAdd = Number(stateUcAmount) || 0;
+    const centralAdd = D(centralUcAmount);
+    const stateAdd = D(stateUcAmount);
 
-    if (centralAdd <= 0 && stateAdd <= 0) {
+    if (!gt(centralAdd, 0) && !gt(stateAdd, 0)) {
       await transaction.rollback();
       return res.status(400).json({
         status: "error",
@@ -790,22 +818,13 @@ router.patch("/projects/:projectId/uc-reconciliation", verifyServiceKey, async (
     // Previous central UC in Lakhs = the already-migrated static value
     // (msdp_uc_certificate's totals are baked directly into
     // totalCentralUcReceived) plus approved SPARSH bills in
-    // pmjvkfms."fmsSparshBill". pmjvk_bills is a separate legacy source
-    // still being queried directly pending confirmation of its own
-    // migration status.
-    const baseUcLakhs = Number(fin.totalCentralUcReceived) || 0;
-
-    const billRes = await db.sequelize.query(
-      `SELECT COALESCE(SUM(pb.bill_central_share), 0) as sum
-       FROM pmjvk_bills pb
-       WHERE pb.project_id = :projectId AND pb.status = '3'`,
-      { replacements: { projectId: project.Id }, type: db.sequelize.QueryTypes.SELECT, transaction }
-    );
-    const billLakhs = (Number(billRes[0]?.sum) || 0) / 100000;
+    // pmjvkfms."fmsSparshBill". pmjvk_bills is not added here — those
+    // rows now live in fmsSparshBill / pfmsData.
+    const baseUcLakhs = D(fin.totalCentralUcReceived);
 
     const sparshRes = await db.sequelize.query(
       // fmsSparshBill.projectId stores projectUniqueId, not the internal Id.
-      `SELECT COALESCE(SUM(pf."centerShareBill"), 0) AS sum
+      `SELECT COALESCE(SUM(CAST(pf."centerShareBill" AS NUMERIC)), 0) AS sum
        FROM pmjvkfms."fmsSparshBill" pf
        WHERE pf."projectId" = :projectUniqueId AND pf.status = 3`,
       {
@@ -814,35 +833,35 @@ router.patch("/projects/:projectId/uc-reconciliation", verifyServiceKey, async (
         transaction,
       }
     );
-    const sparshLakhs = (Number(sparshRes[0]?.sum) || 0) / 100000;
+    const sparshLakhs = rupeesToLakhs(sparshRes[0]?.sum);
 
-    const previousCentralUc = baseUcLakhs + billLakhs + sparshLakhs;
-    const previousStateUc = Number(fin.totalStateUcReceived) || 0;
-    const centralSupport = Number(fin.centralSupport) || 0;
-    const stateSupport = Number(fin.stateSupport) || 0;
+    const previousCentralUc = add(baseUcLakhs, sparshLakhs);
+    const previousStateUc = D(fin.totalStateUcReceived);
+    const centralSupport = D(fin.centralSupport);
+    const stateSupport = D(fin.stateSupport);
     const newCentralUc = centralAdd; // Direct overwrite
-    const newStateUc = stateAdd > 0 ? stateAdd : previousStateUc;
+    const newStateUc = gt(stateAdd, 0) ? stateAdd : previousStateUc;
 
-    if (centralSupport > 0 && newCentralUc > centralSupport) {
+    if (gt(centralSupport, 0) && gt(newCentralUc, centralSupport)) {
       await transaction.rollback();
       return res.status(400).json({
         status: "error",
-        statusMessage: `Central UC cannot exceed central support (${centralSupport} Lakhs)`,
+        statusMessage: `Central UC cannot exceed central support (${toNumber(centralSupport)} Lakhs)`,
       });
     }
 
-    if (stateSupport > 0 && newStateUc > stateSupport) {
+    if (gt(stateSupport, 0) && gt(newStateUc, stateSupport)) {
       await transaction.rollback();
       return res.status(400).json({
         status: "error",
-        statusMessage: `State UC cannot exceed state support (${stateSupport} Lakhs)`,
+        statusMessage: `State UC cannot exceed state support (${toNumber(stateSupport)} Lakhs)`,
       });
     }
 
     await fin.update(
       {
-        totalCentralUcReceived: newCentralUc,
-        totalStateUcReceived: newStateUc,
+        totalCentralUcReceived: toNumber(newCentralUc),
+        totalStateUcReceived: toNumber(newStateUc),
         updatedBy: updatedBy || null,
       },
       { transaction }
@@ -859,11 +878,11 @@ router.patch("/projects/:projectId/uc-reconciliation", verifyServiceKey, async (
         projectId: project.Id,
         projectUniqueId: project.projectUniqueId || bodyProjectUniqueId || null,
         reconciliationId: reconciliationId || null,
-        previousCentralUc,
-        newCentralUc,
-        previousStateUc,
-        newStateUc,
-        updatedUcAmount: centralAdd,
+        previousCentralUc: toNumber(previousCentralUc),
+        newCentralUc: toNumber(newCentralUc),
+        previousStateUc: toNumber(previousStateUc),
+        newStateUc: toNumber(newStateUc),
+        updatedUcAmount: toNumber(centralAdd),
       },
     });
   } catch (error) {
@@ -919,8 +938,7 @@ router.patch("/projects/:projectId/tender-reconciliation", verifyServiceKey, asy
       transaction,
     });
 
-    const nUnits = Number(project?.nUnits) || 0;
-
+    const nUnits = D(project?.nUnits);
     const droppedUnitsSum = await db.projectUnitDetails.sum("droppedUnit", {
       where: {
         projectId,
@@ -928,17 +946,21 @@ router.patch("/projects/:projectId/tender-reconciliation", verifyServiceKey, asy
       },
       transaction,
     });
-    const droppedUnits = Number(droppedUnitsSum) || 0;
-    const effectiveUnits = nUnits - droppedUnits;
+    const droppedUnits = D(droppedUnitsSum);
+    const effectiveUnits = sub(nUnits, droppedUnits);
 
     let unitsUpdated = 0;
-    if (effectiveUnits > 0) {
+    if (gt(effectiveUnits, 0)) {
       const divisor = effectiveUnits;
       const toPerUnit = (value) => {
         if (value == null || value === "") return null;
-        const num = Number(value);
-        if (Number.isNaN(num)) return null;
-        return num / divisor;
+        try {
+          const parsed = new Decimal(value);
+          if (!parsed.isFinite()) return null;
+          return toNumber(div(parsed, divisor));
+        } catch {
+          return null;
+        }
       };
 
       [unitsUpdated] = await db.projectUnitDetails.update(
@@ -971,9 +993,9 @@ router.patch("/projects/:projectId/tender-reconciliation", verifyServiceKey, asy
         totalProjectCost: financialDetails.totalProjectCost,
         updatedBy: financialDetails.updatedBy,
         unitsUpdated,
-        nUnits,
-        droppedUnits,
-        effectiveUnits,
+        nUnits: toNumber(nUnits),
+        droppedUnits: toNumber(droppedUnits),
+        effectiveUnits: toNumber(effectiveUnits),
       },
     });
   } catch (error) {
@@ -1009,11 +1031,11 @@ router.patch("/projects/:projectId/billed-amount", verifyServiceKey, async (req,
       updatedBy,
     } = req.body || {};
 
-    const amountRupees = Number(billedAmountRupees) || 0;
-    const releaseRupees = Number(unholdAmountRupees) || 0;
-    const reverseRupees = Number(unbillAmountRupees) || 0;
+    const amountRupees = D(billedAmountRupees);
+    const releaseRupees = D(unholdAmountRupees);
+    const reverseRupees = D(unbillAmountRupees);
 
-    if (amountRupees <= 0 && reverseRupees <= 0) {
+    if (!gt(amountRupees, 0) && !gt(reverseRupees, 0)) {
       await transaction.rollback();
       return res.status(400).json({
         status: "error",
@@ -1058,21 +1080,21 @@ router.patch("/projects/:projectId/billed-amount", verifyServiceKey, async (req,
     // route processed store a value ~100,000x too small in that column,
     // while total_billed_amount_rupees stayed correct — the two columns
     // silently diverging on every write.
-    const previousRupees = Number(fin.total_billed_amount_rupees ?? fin.total_billed_amount) || 0;
-    const newRupees = Math.max(0, previousRupees + amountRupees - reverseRupees);
+    const previousRupees = D(fin.total_billed_amount_rupees ?? fin.total_billed_amount);
+    const newRupees = max(0, sub(add(previousRupees, amountRupees), reverseRupees));
 
-    const previousHeldRupees = Number(fin.held_amount_rupees) || 0;
-    const previousHeldLakhs = Number(fin.held_amount) || 0;
-    const releaseLakhs = releaseRupees / 100000;
-    const newHeldRupees = releaseRupees > 0 ? Math.max(0, previousHeldRupees - releaseRupees) : previousHeldRupees;
-    const newHeldLakhs = releaseRupees > 0 ? Math.max(0, previousHeldLakhs - releaseLakhs) : previousHeldLakhs;
+    const previousHeldRupees = D(fin.held_amount_rupees);
+    const previousHeldLakhs = D(fin.held_amount);
+    const releaseLakhs = rupeesToLakhs(releaseRupees);
+    const newHeldRupees = gt(releaseRupees, 0) ? max(0, sub(previousHeldRupees, releaseRupees)) : previousHeldRupees;
+    const newHeldLakhs = gt(releaseRupees, 0) ? max(0, sub(previousHeldLakhs, releaseLakhs)) : previousHeldLakhs;
 
     await fin.update(
       {
-        total_billed_amount_rupees: newRupees,
-        total_billed_amount: newRupees,
-        held_amount_rupees: newHeldRupees,
-        held_amount: newHeldLakhs,
+        total_billed_amount_rupees: toNumber(newRupees),
+        total_billed_amount: toNumber(newRupees),
+        held_amount_rupees: toNumber(newHeldRupees),
+        held_amount: toNumber(newHeldLakhs),
         updatedBy: updatedBy || null,
       },
       { transaction }
@@ -1088,14 +1110,14 @@ router.patch("/projects/:projectId/billed-amount", verifyServiceKey, async (req,
       data: {
         projectId: project.Id,
         projectUniqueId: project.projectUniqueId || null,
-        previousRupees,
-        newRupees,
-        addedRupees: amountRupees,
-        reversedRupees: reverseRupees,
-        previousHeldRupees,
-        newHeldRupees,
-        previousHeldLakhs,
-        newHeldLakhs,
+        previousRupees: toNumber(previousRupees),
+        newRupees: toNumber(newRupees),
+        addedRupees: toNumber(amountRupees),
+        reversedRupees: toNumber(reverseRupees),
+        previousHeldRupees: toNumber(previousHeldRupees),
+        newHeldRupees: toNumber(newHeldRupees),
+        previousHeldLakhs: toNumber(previousHeldLakhs),
+        newHeldLakhs: toNumber(newHeldLakhs),
       },
     });
   } catch (error) {
@@ -1119,8 +1141,8 @@ router.patch("/projects/:projectId/held-amount", verifyServiceKey, async (req, r
     const { projectId } = req.params;
     const { action, amountRupees = 0, updatedBy } = req.body || {};
 
-    const amount = Number(amountRupees) || 0;
-    if (amount <= 0) {
+    const amount = D(amountRupees);
+    if (!gt(amount, 0)) {
       await transaction.rollback();
       return res.status(400).json({
         status: "error",
@@ -1165,21 +1187,21 @@ router.patch("/projects/:projectId/held-amount", verifyServiceKey, async (req, r
       });
     }
 
-    const previousRupees = Number(fin.held_amount_rupees) || 0;
-    const previousLakhs = Number(fin.held_amount) || 0;
-    const deltaLakhs = amount / 100000;
+    const previousRupees = D(fin.held_amount_rupees);
+    const previousLakhs = D(fin.held_amount);
+    const deltaLakhs = rupeesToLakhs(amount);
 
     const newRupees = action === "hold"
-      ? previousRupees + amount
-      : Math.max(0, previousRupees - amount);
+      ? add(previousRupees, amount)
+      : max(0, sub(previousRupees, amount));
     const newLakhs = action === "hold"
-      ? previousLakhs + deltaLakhs
-      : Math.max(0, previousLakhs - deltaLakhs);
+      ? add(previousLakhs, deltaLakhs)
+      : max(0, sub(previousLakhs, deltaLakhs));
 
     await fin.update(
       {
-        held_amount_rupees: newRupees,
-        held_amount: newLakhs,
+        held_amount_rupees: toNumber(newRupees),
+        held_amount: toNumber(newLakhs),
         updatedBy: updatedBy || null,
       },
       { transaction }
@@ -1196,10 +1218,10 @@ router.patch("/projects/:projectId/held-amount", verifyServiceKey, async (req, r
         projectId: project.Id,
         projectUniqueId: project.projectUniqueId || null,
         action,
-        previousRupees,
-        newRupees,
-        previousLakhs,
-        newLakhs,
+        previousRupees: toNumber(previousRupees),
+        newRupees: toNumber(newRupees),
+        previousLakhs: toNumber(previousLakhs),
+        newLakhs: toNumber(newLakhs),
       },
     });
   } catch (error) {
@@ -1431,7 +1453,7 @@ router.post("/users/by-roles", verifyServiceKey, async (req, res) => {
 // Fetches all states
 router.get("/states", verifyServiceKey, async (req, res) => {
   try {
-    const states = await db.states.findAll({ attributes: ["Id", "name", "pmjvkBankAccount"] });
+    const states = await db.states.findAll({ attributes: ["Id", "name", "shortName", "stateCode", "pmjvkBankAccount"] });
     return res.status(200).json({ status: "success", data: states });
   } catch (error) {
     console.error("Internal API /states Error:", error.message);
@@ -1641,7 +1663,7 @@ router.get("/mother-sanction", verifyServiceKey, async (req, res) => {
 
     return res.status(200).json({
       status: "success",
-      totalAllocatedLakhs: Number(totalAllocated) || 0,
+      totalAllocatedLakhs: toNumber(totalAllocated),
     });
   } catch (error) {
     console.error("Internal API /mother-sanction Error:", error.message);
@@ -1710,7 +1732,7 @@ router.get("/stateReleaseForStateAndFy", verifyServiceKey, async (req, res) => {
       order: [["releaseDate", "ASC"]],
       raw: true,
     });
-    const sum = rows.reduce((acc, row) => acc + (Number(row.amount) || 0), 0);
+    const sum = toNumber(rows.reduce((acc, row) => add(acc, row.amount), D(0)));
 
     return res.status(200).json({
       status: "success",
@@ -1750,7 +1772,7 @@ router.get("/centralReleaseForStateAndFy", verifyServiceKey, async (req, res) =>
       order: [["releaseDate", "ASC"]],
       raw: true,
     });
-    const sum = rows.reduce((acc, row) => acc + (Number(row.amount) || 0), 0);
+    const sum = toNumber(rows.reduce((acc, row) => add(acc, row.amount), D(0)));
 
     return res.status(200).json({
       status: "success",
@@ -1795,7 +1817,7 @@ router.get("/interestRemitForStateAndFy", verifyServiceKey, async (req, res) => 
       order: [["remittanceDate", "ASC"]],
       raw: true,
     });
-    const sum = rows.reduce((acc, row) => acc + (Number(row.amount) || 0), 0);
+    const sum = toNumber(rows.reduce((acc, row) => add(acc, row.amount), D(0)));
 
     return res.status(200).json({
       status: "success",
@@ -1807,6 +1829,75 @@ router.get("/interestRemitForStateAndFy", verifyServiceKey, async (req, res) => 
     return res.status(500).json({
       status: "error",
       message: "Internal server error during interest remit sum fetch",
+    });
+  }
+});
+
+// Route: GET /api/internal/projects/:projectId/administrative-sanctions
+// Returns all administrative sanctions for a project (used by FMS voucher validation)
+router.get("/projects/:projectId/administrative-sanctions", verifyServiceKey, async (req, res) => {
+  try {
+    const { projectId } = req.params;
+    const sanctions = await db.administrativeSanctions.findAll({
+      where: { projectId },
+      attributes: ["Id", "sanctionNumber", "sanctionDate", "sanctionAmount", "allocatedAmount", "year", "statusRelease"],
+      order: [["sanctionDate", "DESC"]],
+    });
+    return res.status(200).json({ status: "success", data: sanctions });
+  } catch (error) {
+    console.error("Internal API /projects/:projectId/administrative-sanctions Error:", error.message);
+    return res.status(500).json({ status: "error", message: "Internal server error" });
+  }
+});
+
+// Route: PATCH /api/internal/projects/:projectId/budget-head
+// Sets stateBudgetHead (PFMS budget allocation head code) on projectFinancialDetails.
+// Called by admin tooling or FMS payment-file setup to record the budget head code.
+router.patch("/projects/:projectId/budget-head", verifyServiceKey, async (req, res) => {
+  try {
+    const { projectId } = req.params;
+    const { stateBudgetHead, updatedBy } = req.body || {};
+
+    if (!stateBudgetHead || typeof stateBudgetHead !== "string") {
+      return res.status(400).json({
+        status: "error",
+        statusMessage: "stateBudgetHead is required and must be a string",
+      });
+    }
+
+    const project = await db.projects.findOne({
+      where: {
+        [db.Sequelize.Op.or]: [{ Id: projectId }, { projectUniqueId: projectId }],
+      },
+      attributes: ["Id"],
+    });
+    if (!project) {
+      return res.status(404).json({ status: "error", statusMessage: "Project not found" });
+    }
+
+    const [count] = await db.projectFinancialDetails.update(
+      { stateBudgetHead, updatedBy: updatedBy || null },
+      { where: { projectId: project.Id } }
+    );
+    if (count === 0) {
+      return res.status(404).json({
+        status: "error",
+        statusMessage: "Project financial details not found",
+      });
+    }
+
+    const { invalidateProjectCaches } = require("../utils/cacheInvalidation");
+    await invalidateProjectCaches(project.Id);
+
+    return res.status(200).json({
+      status: "success",
+      data: { projectId: project.Id, stateBudgetHead },
+    });
+  } catch (error) {
+    console.error("Internal API /projects/:projectId/budget-head Error:", error.message);
+    return res.status(500).json({
+      status: "error",
+      statusMessage: "Internal server error",
     });
   }
 });

@@ -16,11 +16,16 @@ async function invalidateDashboardCache() {
 
 async function invalidateProjectCaches(projectId = null) {
   try {
-    if (projectId) {
-      await redisService.del(`pms:project:detail:${projectId}`);
-      await redisService.del(`pms:project:financial_info:${projectId}`);
-      await redisService.del(`fms:project:${projectId}`);
-      await redisService.delPattern(`fms:project_voucher:${projectId}`);
+    const ids = Array.isArray(projectId)
+      ? projectId.filter(Boolean)
+      : projectId
+        ? [projectId]
+        : [];
+    for (const id of ids) {
+      await redisService.del(`pms:project:detail:${id}`);
+      await redisService.del(`pms:project:financial_info:${id}`);
+      await redisService.del(`fms:project:${id}`);
+      await redisService.delPattern(`fms:project_voucher:${id}`);
     }
     await redisService.delPattern("pms:project:list:*");
     await redisService.delPattern("pms:project:listbyrole:*");

@@ -49,6 +49,7 @@ module.exports = (sequelize, DataTypes) => {
             type: DataTypes.INTEGER,
             lat: DataTypes.DECIMAL(9, 6),
             lng: DataTypes.DECIMAL(9, 6),
+            legacyId: DataTypes.INTEGER,
         },
         {
             sequelize,

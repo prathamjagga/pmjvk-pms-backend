@@ -2,15 +2,17 @@ const mobileService = require("../services/mobileService");
 const {
   resServerError,
   resDocCreated,
+  resDocUpdated,
   resFound,
   resReqError,
+  resNotFound,
 } = require("../utils/response");
 
 const getDashboard = async (req, res) => {
   try {
     const userId = req?.user?.userId;
     if (!userId) return resReqError(res, "User not authenticated");
-    const data = await mobileService.getDashboardData(req,userId);
+    const data = await mobileService.getDashboardData(req,userId,res);
     return resFound(res, data);
 
   } catch (error) {
@@ -24,7 +26,7 @@ const getStateDashboard = async (req, res) => {
     const userId = req?.user?.userId;
     if (!userId) return resReqError(res, "User not authenticated");
 
-    const data = await mobileService.getStateDashboardData(req,userId);
+    const data = await mobileService.getStateDashboardData(req,userId,res);
     return resFound(res, data);
 
   } catch (error) {
@@ -228,4 +230,39 @@ const updateFunctionality = async (req, res) => {
   }
 };
 
-module.exports = { getDashboard, getStateDashboard,getProjectsByStatus,getStateProjectsByStatus,getFieldOfficerDetails, getAllAssignedProjects, uploadMilestoneFiles,updateLatLng,projectsNotVisitedFor3Months,exportAssignedProjects,updateFunctionality };
+const saveUnitQuestionnaire = async (req, res) => {
+  try {
+    const userId = req?.user?.userId;
+    if (!userId) return resReqError(res, "User not authenticated");
+
+    const data = await mobileService.saveUnitQuestionnaire(
+      req.params.unitId,
+      req.body
+    );
+    return resDocUpdated(res, data);
+  } catch (error) {
+    console.error(error);
+    if (error.message === "Unit not found") {
+      return resNotFound(res, error.message);
+    }
+    return resServerError(res, error);
+  }
+};
+
+const getUnitQuestionnaire = async (req, res) => {
+  try {
+    const userId = req?.user?.userId;
+    if (!userId) return resReqError(res, "User not authenticated");
+
+    const data = await mobileService.getUnitQuestionnaire(req.params.unitId);
+    return resFound(res, data);
+  } catch (error) {
+    console.error(error);
+    if (error.message === "Unit not found") {
+      return resNotFound(res, error.message);
+    }
+    return resServerError(res, error);
+  }
+};
+
+module.exports = { getDashboard, getStateDashboard,getProjectsByStatus,getStateProjectsByStatus,getFieldOfficerDetails, getAllAssignedProjects, uploadMilestoneFiles,updateLatLng,projectsNotVisitedFor3Months,exportAssignedProjects,updateFunctionality, saveUnitQuestionnaire, getUnitQuestionnaire };

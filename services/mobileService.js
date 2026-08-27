@@ -17,7 +17,7 @@ const os = require("os");
 const FILE_SERVER_URL = process.env.FILE_SERVER_URL;
 const { invalidateProjectCaches } = require("../utils/cacheInvalidation");
 
-const getDashboardData = async (req, userId) => {
+const getDashboardData = async (req, userId,res) => {
   const baseUrl = `${req.protocol}://${req.get("host")}`;
 
   const totalAssigned = await db.userProjects.count({
@@ -72,8 +72,9 @@ const getDashboardData = async (req, userId) => {
         as:"unitDetails",
         required: true,
         where: {
-          lat: { [Op.ne]: null },
-          lng: { [Op.ne]: null },
+          // lat: { [Op.ne]: null },
+          // lng: { [Op.ne]: null },
+          isGeotagged:1
         },
       },
     ],
@@ -87,7 +88,8 @@ const getDashboardData = async (req, userId) => {
         as:"unitDetails",
         required: true,
         where: {
-          [Op.or]: [{ lat: null }, { lng: null }],
+          // [Op.or]: [{ lat: null }, { lng: null }],
+          isGeotagged:0
         },
       },
     ],
@@ -159,6 +161,7 @@ if(userData?.role?.name == 'State Officer'){
 });
 }
 if(userData?.role?.name == 'District Officer'){
+  if(!userData?.district?.Id) return resNotFound(res,"Distrct is Missing")
  totalAssignedFieldOfficers = await db.users.count({
   where: {
     districtId: userData?.district?.Id
@@ -256,7 +259,7 @@ if (userData?.role?.name === 'State Officer') {
   };
 };
 
-const getStateDashboardData = async (req, userId) => {
+const getStateDashboardData = async (req, userId,res) => {
   const baseUrl = `${req.protocol}://${req.get("host")}`;
 
   const totalAssigned = await db.userProjects.count({
@@ -289,8 +292,9 @@ const getStateDashboardData = async (req, userId) => {
         as: "unitDetails",
         required: true,
         where: {
-          lat: { [Op.ne]: null },
-          lng: { [Op.ne]: null },
+          // lat: { [Op.ne]: null },
+          // lng: { [Op.ne]: null },
+          isGeotagged:1
         },
       },
     ],
@@ -304,7 +308,8 @@ const getStateDashboardData = async (req, userId) => {
         as: "unitDetails",
         required: true,
         where: {
-          [Op.or]: [{ lat: null }, { lng: null }],
+          // [Op.or]: [{ lat: null }, { lng: null }],
+          isGeotagged:0
         },
       },
     ],
@@ -348,6 +353,7 @@ const getStateDashboardData = async (req, userId) => {
     });
   }
 if(userData?.role?.name == 'District Officer'){
+  if(!userData?.district?.Id) return resNotFound(res,"Distrct is Missing")
  totalAssignedFieldOfficers = await db.users.count({
   where: {
     districtId: userData?.district?.Id
@@ -1709,6 +1715,118 @@ return {
 };
 };
 
+const saveUnitQuestionnaire = async (unitId, body) => {
+  const unit = await db.projectUnitDetails.findByPk(unitId, {
+    attributes: ["Id"],
+  });
+  if (!unit) {
+    throw new Error("Unit not found");
+  }
+
+  const payload = body === undefined ? {} : body;
+  await db.projectUnitDetails.update(
+    { submittedQuestionnaire: payload },
+    { where: { Id: unitId } }
+  );
+  return payload;
+};
+
+const getUnitQuestionnaire = async (unitId) => {
+  const unitDetails = await db.projectUnitDetails.findOne({
+    where: { Id: unitId },
+    include: [
+      {
+        model: db.states,
+        as: "state",
+        attributes: ["name"],
+        required: false,
+      },
+      {
+        model: db.districts,
+        as: "district",
+        attributes: ["name"],
+        required: false,
+      },
+      {
+        model: db.blocks,
+        as: "block",
+        attributes: ["name"],
+        required: false,
+      },
+      {
+        model: db.projects,
+        as: "project",
+        attributes: ["projectUniqueId", "projectName"],
+        required: false,
+        include: [
+          {
+            model: db.sectors,
+            as: "sector",
+            attributes: ["name"],
+            required: false,
+          },
+          {
+            model: db.projectTypes,
+            as: "projectType",
+            attributes: ["name"],
+            required: false,
+          },
+        ],
+      },
+    ],
+  });
+
+  if (!unitDetails) {
+    throw new Error("Unit not found");
+  }
+
+  const stored =
+    unitDetails.submittedQuestionnaire &&
+    typeof unitDetails.submittedQuestionnaire === "object" &&
+    !Array.isArray(unitDetails.submittedQuestionnaire)
+      ? unitDetails.submittedQuestionnaire
+      : {};
+
+  const [
+    state,
+    district,
+    blockTown,
+    sector,
+    projectType,
+  ] = await Promise.all([
+    userService.decryptFieldIfEncrypted(unitDetails?.state?.name || null),
+    userService.decryptFieldIfEncrypted(unitDetails?.district?.name || null),
+    userService.decryptFieldIfEncrypted(unitDetails?.block?.name || null),
+    userService.decryptFieldIfEncrypted(unitDetails?.project?.sector?.name || null),
+    userService.decryptFieldIfEncrypted(unitDetails?.project?.projectType?.name || null),
+  ]);
+
+  const payload = {
+    ...stored,
+    state: state || null,
+    district: district || null,
+    "block/town": blockTown || null,
+    projectUniqueId: unitDetails?.project?.projectUniqueId || null,
+    unitCode: unitDetails?.unitCode || null,
+    projectName: unitDetails?.project?.projectName || null,
+    sector: sector || null,
+    projectType: projectType || null,
+    dateOfCompletion: null,
+    responsibleDepartment: null,
+    latitude: unitDetails?.lat ?? null,
+    longitude: unitDetails?.lng ?? null,
+  };
+
+  if (unitDetails?.project?.sector?.name === "Health") {
+    payload.bedOccupancyPercentage = null;
+  }
+  if (unitDetails?.project?.sector?.name === "Education") {
+    payload.occupancyPercentage = null;
+  }
+
+  return payload;
+};
+
 module.exports = {
     getDashboardData,
     getProjectsByStatus,
@@ -1720,5 +1838,7 @@ module.exports = {
     getStateDashboardData,
     getStateProjectsByStatus,
     updateFunctionality,
-    exportAssignedProjects
+    exportAssignedProjects,
+    saveUnitQuestionnaire,
+    getUnitQuestionnaire,
 };

@@ -1,5 +1,6 @@
 const db = require("../../models");
 const { Op } = db.Sequelize;
+const { div } = require("../../utils/decimalMath");
 
 const hasFilterValue = (value) =>
   value !== undefined && value !== null && String(value).trim() !== "";
@@ -296,7 +297,7 @@ const buildPmjvkProjectExclusionHaving = (filters = {}) => {
               'SMART Classroom/ Computer Lab/ Teaching Aid in school'
             )
           )
-          AND MIN("unitDetails"."unitCost") > 20
+          AND MIN(CAST("unitDetails"."unitCost" AS NUMERIC)) > 20
         )
       )
     )
@@ -345,7 +346,7 @@ const getNigraniFinancialScale = (p, projectUnitTotals) => {
   if (!projectUnitTotals) return 1;
   const projectTotal = projectUnitTotals.get(p.Id) || 0;
   if (nigUnits <= 0 || projectTotal <= 0) return 0;
-  return nigUnits / projectTotal;
+  return div(nigUnits, projectTotal);
 };
 
 module.exports = {

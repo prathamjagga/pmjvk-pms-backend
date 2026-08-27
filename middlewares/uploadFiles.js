@@ -1,134 +1,373 @@
+"use strict";
+
+// CWE-434: Malicious File Upload — VAPT Case III
+// All upload functions now enforce:
+//   1. Extension whitelist (fileFilter — first line of defence)
+//   2. MIME type whitelist (fileFilter — catches spoofed Content-Type header)
+//   3. Filename sanitisation — rejects null bytes, double extensions, path traversal
+//   4. Magic-byte validation — checks actual file content against declared extension
+//      (the only control that catches a renamed malicious file)
+//   5. File size limits (already present; kept)
+
 const multer = require("multer");
 const path = require("path");
 const fs = require("fs");
 const db = require("../models");
-const { includes } = require("zod");
-//const db2 = require("../db/index2"); 
 
+// ─── Allowed-type sets ────────────────────────────────────────────────────────
+
+const PROFILE_EXTS  = new Set([".jpg", ".jpeg", ".png"]);
+const PROFILE_MIMES = new Set(["image/jpeg", "image/png"]);
+
+const IMAGE_EXTS  = new Set([".jpg", ".jpeg", ".png", ".gif", ".webp"]);
+const IMAGE_MIMES = new Set(["image/jpeg", "image/png", "image/gif", "image/webp"]);
+
+const DOC_EXTS  = new Set([".pdf", ".doc", ".docx", ".xls", ".xlsx"]);
+const DOC_MIMES = new Set([
+  "application/pdf",
+  "application/msword",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/vnd.ms-excel",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+]);
+
+const ALL_EXTS  = new Set([...IMAGE_EXTS, ...DOC_EXTS]);
+const ALL_MIMES = new Set([...IMAGE_MIMES, ...DOC_MIMES]);
+
+// ─── Magic-byte signatures ────────────────────────────────────────────────────
+// Each entry: { sig: Buffer of leading bytes, exts: string[] of matching extensions }
+
+const MAGIC_SIGS = [
+  // Images
+  { sig: Buffer.from([0xFF, 0xD8, 0xFF]),                                 exts: [".jpg", ".jpeg"] },
+  { sig: Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]), exts: [".png"] },
+  { sig: Buffer.from([0x47, 0x49, 0x46, 0x38]),                           exts: [".gif"] },
+  { sig: Buffer.from([0x52, 0x49, 0x46, 0x46]),                           exts: [".webp"] }, // RIFF…WEBP
+  // Documents
+  { sig: Buffer.from([0x25, 0x50, 0x44, 0x46]),                           exts: [".pdf"] },  // %PDF
+  { sig: Buffer.from([0x50, 0x4B, 0x03, 0x04]),                           exts: [".docx", ".xlsx"] }, // ZIP (OOXML)
+  { sig: Buffer.from([0x50, 0x4B, 0x05, 0x06]),                           exts: [".docx", ".xlsx"] }, // empty ZIP
+  { sig: Buffer.from([0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1]), exts: [".doc", ".xls"]  },  // CFBF (legacy Office)
+];
+
+// Returns true when the start of buf matches a known signature for ext.
+const magicMatches = (buf, ext) => {
+  if (!buf || buf.length < 4) return false;
+  for (const { sig, exts } of MAGIC_SIGS) {
+    if (!exts.includes(ext)) continue;
+    if (buf.slice(0, sig.length).equals(sig)) return true;
+  }
+  return false;
+};
+
+// Read the first N bytes of a file on disk (used for diskStorage uploads).
+const readFirstBytes = (filePath, n = 8) => {
+  try {
+    const fd = fs.openSync(filePath, "r");
+    const buf = Buffer.alloc(n);
+    fs.readSync(fd, buf, 0, n, 0);
+    fs.closeSync(fd);
+    return buf;
+  } catch {
+    return null;
+  }
+};
+
+// Get the magic-byte buffer regardless of storage type.
+const getMagicBuf = (file) => {
+  if (file.buffer) return file.buffer;   // memoryStorage
+  if (file.path)   return readFirstBytes(file.path); // diskStorage
+  return null;
+};
+
+// Read the full file content for XSS scanning.
+const readFullFile = (file) => {
+  try {
+    if (file.buffer) return file.buffer;
+    if (file.path)   return fs.readFileSync(file.path);
+    return null;
+  } catch { return null; }
+};
+
+// ─── XSS / script-injection content scan (CWE-79) ────────────────────────────
+// Catches Burp-intercepted uploads: valid magic bytes + HTML/JS payload in body.
+// \bon[a-z]+\s*= catches ALL event handlers (onerror, onload, onstart, ontoggle…)
+// not just an enumerated subset — prevents bypass via unlisted event names.
+const XSS_PATTERNS = [
+  /<script[\s>/]/i,           // <script> tag
+  /<\/script>/i,              // </script> closing tag
+  /javascript\s*:/i,          // javascript: URI scheme
+  /\bon[a-z]+\s*=/i,          // ANY on[event]= handler — onerror, onstart, ontoggle, etc.
+  /<\s*iframe[\s>/]/i,        // <iframe>
+  /<\s*object[\s>/]/i,        // <object>
+  /<\s*embed[\s>/]/i,         // <embed>
+  /<\s*svg[\s>/]/i,           // <svg> (XSS via inline handlers or script child)
+  /<\s*marquee[\s>/]/i,       // <marquee onstart=alert(1)>
+  /<\s*details[\s>/]/i,       // <details ontoggle=alert(1)>
+];
+
+const hasScriptInjection = (buf) => {
+  if (!buf || buf.length === 0) return false;
+  const content = buf.toString("latin1");
+  return XSS_PATTERNS.some((pat) => pat.test(content));
+};
+
+// ─── PDF internal dangerous object scan (CWE-434 / CVE vectors) ─────────────
+// PDF JavaScript, auto-execute actions, and embedded files are well-documented
+// exploit vectors even when the PDF extension and magic bytes are valid.
+const PDF_DANGER_PATTERNS = [
+  /\/JavaScript\b/,    // PDF script action object
+  /\/JS\b/,            // compact shorthand used in PDF object streams
+  /\/OpenAction\b/,    // auto-executes when the PDF is opened
+  /\/Launch\b/,        // executes an external program or document
+  /\/EmbeddedFile\b/,  // file embedded inside the PDF (dropper pattern)
+  /\/RichMedia\b/,     // Flash/multimedia — legacy CVE vector
+  /\/XFA\b/,           // XML Forms Architecture — known Adobe exploit target
+];
+
+const hasDangerousPdfContent = (buf, ext) => {
+  if (ext !== ".pdf") return false;
+  if (!buf || buf.length === 0) return false;
+  const content = buf.toString("latin1");
+  return PDF_DANGER_PATTERNS.some((pat) => pat.test(content));
+};
+
+// ─── DOCX / XLSX macro detection ─────────────────────────────────────────────
+// .docx/.xlsx are ZIP packages. vbaProject.bin inside the ZIP means the file
+// contains VBA macros — an RCE vector when opened in Office automation flows.
+const hasMacroContent = (buf) => {
+  if (!buf || buf.length < 4) return false;
+  const content = buf.toString("latin1");
+  return content.includes("vbaProject.bin") || content.includes("macroEnabled");
+};
+
+// ─── PHP / server-side script scan (metadata + content body) ─────────────────
+// Covers: EXIF Comment/Author in JPEG/PNG, PDF /Info dictionary fields,
+// DOCX docProps XML, and raw file body.
+// Attack example: exiftool -Comment='<?php system($_GET["c"]); ?>' doc.pdf
+const PHP_PATTERNS = [
+  /\<\?php/i,         // PHP open tag — <?php
+  /\<\?=/i,           // PHP short echo — <?=
+  /\<%[@=]/i,         // ASP/JSP short tags — <%@ <%=
+  /shell_exec\s*\(/i, // PHP shell execution function
+  /passthru\s*\(/i,   // PHP passthru()
+  /base64_decode\s*\(/i, // common obfuscation wrapper
+  /eval\s*\(\s*(?:base64_decode|gzinflate|str_rot13)/i, // obfuscated eval
+];
+
+const hasPhpInjection = (buf) => {
+  if (!buf || buf.length === 0) return false;
+  const content = buf.toString("latin1");
+  return PHP_PATTERNS.some((pat) => pat.test(content));
+};
+
+// ─── Filename sanitisation ────────────────────────────────────────────────────
+
+const MAX_FILENAME_LEN = 200;
+
+const isSafeOriginalName = (name) => {
+  if (!name || typeof name !== "string") return false;
+  if (name.length > MAX_FILENAME_LEN) return false;
+  if (/\x00/.test(name)) return false;                 // null byte injection
+  if (/\.\./.test(name)) return false;                 // path traversal
+  if (/[;&|`$<>()\[\]{}\\]/.test(name)) return false; // shell meta-characters
+  // Reject double/triple extensions: "shell.php.pdf" → ["shell", "php", "pdf"]
+  const parts = name.split(".");
+  if (parts.length > 2) return false;
+  return true;
+};
+
+// ─── fileFilter builder ───────────────────────────────────────────────────────
+// Rejects at the boundary before the file content is read.
+
+const makeFileFilter = (allowedExts, allowedMimes) => (req, file, cb) => {
+  if (!isSafeOriginalName(file.originalname)) {
+    return cb(new Error("Invalid filename: contains disallowed characters or double extension"));
+  }
+  const ext = path.extname(file.originalname).toLowerCase();
+  if (!allowedExts.has(ext)) {
+    return cb(new Error(`File type not allowed. Permitted extensions: ${[...allowedExts].join(", ")}`));
+  }
+  if (!allowedMimes.has(file.mimetype)) {
+    return cb(new Error("File MIME type is not permitted"));
+  }
+  cb(null, true);
+};
+
+// ─── Magic-byte wrapper ───────────────────────────────────────────────────────
+// Wraps a multer middleware and adds magic-byte validation after multer finishes.
+// Applies to both single-file (req.file) and multi-field (req.files) uploads.
+// On failure: deletes any already-saved disk file and returns HTTP 400.
+
+const withMagicValidation = (multerMiddleware) => (req, res, next) => {
+  multerMiddleware(req, res, (err) => {
+    if (err) return next(err);
+
+    // Collect all uploaded files (single or fields)
+    const files = req.file
+      ? [req.file]
+      : Object.values(req.files || {}).flat();
+
+    for (const file of files) {
+      const ext = path.extname(file.originalname).toLowerCase();
+      const buf = getMagicBuf(file);
+
+      const deleteFile = () => {
+        if (file.path) { try { fs.unlinkSync(file.path); } catch { /* ignore */ } }
+      };
+
+      if (!magicMatches(buf, ext)) {
+        deleteFile();
+        return res.status(400).json({
+          statusCode: "400",
+          statusMessage: `File content does not match its extension "${ext}". Upload rejected.`,
+        });
+      }
+
+      const fullBuf = readFullFile(file);
+
+      // Layer 6a: HTML/JS injection (Burp-intercepted upload attack)
+      if (hasScriptInjection(fullBuf)) {
+        deleteFile();
+        return res.status(400).json({
+          statusCode: "400",
+          statusMessage: "File contains disallowed script content. Upload rejected.",
+        });
+      }
+
+      // Layer 6b: PDF-native dangerous objects (JavaScript, Launch, EmbeddedFile)
+      if (hasDangerousPdfContent(fullBuf, ext)) {
+        deleteFile();
+        return res.status(400).json({
+          statusCode: "400",
+          statusMessage: "PDF contains disallowed active content (JavaScript/macros/embedded files). Upload rejected.",
+        });
+      }
+
+      // Layer 6c: Office macro detection (vbaProject.bin in DOCX/XLSX ZIP)
+      if (hasMacroContent(fullBuf)) {
+        deleteFile();
+        return res.status(400).json({
+          statusCode: "400",
+          statusMessage: "Document contains macros. Macro-enabled files are not permitted. Upload rejected.",
+        });
+      }
+
+      // Layer 6d: PHP/server-side script in metadata or content body
+      // (covers EXIF Comment/Author fields, PDF Info dictionary, DOCX docProps, raw body)
+      if (hasPhpInjection(fullBuf)) {
+        deleteFile();
+        return res.status(400).json({
+          statusCode: "400",
+          statusMessage: "File contains server-side script code. Upload rejected.",
+        });
+      }
+    }
+
+    next();
+  });
+};
+
+// ─── Upload factories ─────────────────────────────────────────────────────────
+
+// Mobile milestone uploads: images only (stored in memory for direct processing)
 function getMulterUpload() {
-  return multer({
+  const inner = multer({
     storage: multer.memoryStorage(),
-    limits: { fileSize: 20 * 1024 * 1024 }, // 20MB limit
+    limits: { fileSize: 20 * 1024 * 1024 },
+    fileFilter: makeFileFilter(IMAGE_EXTS, IMAGE_MIMES),
   }).fields([
     { name: "image", maxCount: 10 },
-    { name: "audio", maxCount: 1 },
-    { name: "video", maxCount: 1 },
   ]);
+  return withMagicValidation(inner);
 }
+
+// Profile picture upload: JPEG/PNG only
 function getProfileUpload() {
   const storage = multer.diskStorage({
-    destination: async function (req, file, cb) {
+    destination: async (req, file, cb) => {
       try {
-        const userId = req.user?.userId; 
-        if (!userId) {
-          return cb(new Error("User not authenticated"));
-        }
+        const userId = req.user?.userId;
+        if (!userId) return cb(new Error("User not authenticated"));
 
         const user = await db.users.findByPk(userId);
-        if (!user) {
-          return cb(new Error("User not found"));
-        }
-
-        const year = new Date().getFullYear();
+        if (!user) return cb(new Error("User not found"));
 
         const dir = path.join(
-          __dirname,
-          "..",
-          "uploads",
-          year.toString(),
+          __dirname, "..", "uploads",
+          new Date().getFullYear().toString(),
           userId.toString(),
           "Profile"
         );
-
         fs.mkdirSync(dir, { recursive: true });
-
         cb(null, dir);
       } catch (err) {
         cb(err);
       }
     },
-
-    filename: function (req, file, cb) {
-      const ext = path.extname(file.originalname);
-      const fileName = "profile-" + Date.now() + ext;
-      cb(null, fileName);
+    filename: (req, file, cb) => {
+      const ext = path.extname(file.originalname).toLowerCase();
+      cb(null, `profile-${Date.now()}${ext}`);
     },
   });
 
-  return multer({
+  const inner = multer({
     storage,
-    limits: { fileSize: 5 * 1024 * 1024 } // 5MB limit
+    limits: { fileSize: 5 * 1024 * 1024 },
+    fileFilter: makeFileFilter(PROFILE_EXTS, PROFILE_MIMES),
   }).single("profilePic");
+
+  return withMagicValidation(inner);
 }
 
+// Generic file upload: images + documents
 function getGenericFileUpload() {
   const storage = multer.diskStorage({
-    destination: function (req, file, cb) {
-      const year = new Date().getFullYear();
+    destination: (req, file, cb) => {
+      const year  = new Date().getFullYear();
       const month = String(new Date().getMonth() + 1).padStart(2, "0");
-      const dir = path.join(
-        __dirname,
-        "..",
-        "uploads",
-        "files",
-        year.toString(),
-        month
-      );
-
+      const dir = path.join(__dirname, "..", "uploads", "files", year.toString(), month);
       fs.mkdirSync(dir, { recursive: true });
       cb(null, dir);
     },
-
-    filename: function (req, file, cb) {
-      const uniqueName =
-        Date.now() +
-        "-" +
-        Math.round(Math.random() * 1e9) +
-        path.extname(file.originalname);
-
-      cb(null, uniqueName);
+    filename: (req, file, cb) => {
+      const ext = path.extname(file.originalname).toLowerCase();
+      cb(null, `${Date.now()}-${Math.round(Math.random() * 1e9)}${ext}`);
     },
   });
 
-  return multer({
+  const inner = multer({
     storage,
-    limits: { fileSize: 5 * 1024 * 1024 } // 5MB limit
+    limits: { fileSize: 5 * 1024 * 1024 },
+    fileFilter: makeFileFilter(ALL_EXTS, ALL_MIMES),
   }).single("file");
+
+  return withMagicValidation(inner);
 }
 
+// Mother-sanction / financial document upload: PDF, DOC, DOCX, XLS, XLSX
 function getDocumentUpload(fieldName = "document") {
   const storage = multer.diskStorage({
-    destination: function (req, file, cb) {
-      const year = new Date().getFullYear();
+    destination: (req, file, cb) => {
+      const year  = new Date().getFullYear();
       const month = String(new Date().getMonth() + 1).padStart(2, "0");
-      const dir = path.join(
-        __dirname,
-        "..",
-        "uploads",
-        "mother-sanction",
-        year.toString(),
-        month
-      );
-
+      const dir = path.join(__dirname, "..", "uploads", "mother-sanction", year.toString(), month);
       fs.mkdirSync(dir, { recursive: true });
       cb(null, dir);
     },
-
-    filename: function (req, file, cb) {
-      const uniqueName =
-        Date.now() +
-        "-" +
-        Math.round(Math.random() * 1e9) +
-        path.extname(file.originalname);
-
-      cb(null, uniqueName);
+    filename: (req, file, cb) => {
+      const ext = path.extname(file.originalname).toLowerCase();
+      cb(null, `${Date.now()}-${Math.round(Math.random() * 1e9)}${ext}`);
     },
   });
 
-  return multer({
+  const inner = multer({
     storage,
-    limits: { fileSize: 10 * 1024 * 1024 }, // 10MB
+    limits: { fileSize: 10 * 1024 * 1024 },
+    fileFilter: makeFileFilter(DOC_EXTS, DOC_MIMES),
   }).single(fieldName);
+
+  return withMagicValidation(inner);
 }
 
 module.exports = { getMulterUpload, getProfileUpload, getGenericFileUpload, getDocumentUpload };

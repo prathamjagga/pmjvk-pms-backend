@@ -189,7 +189,7 @@ const makeFileFilter = (allowedExts, allowedMimes) => (req, file, cb) => {
     return cb(new Error(`File type not allowed. Permitted extensions: ${[...allowedExts].join(", ")}`));
   }
   if (!allowedMimes.has(file.mimetype)) {
-    return cb(new Error("File MIME type is not permitted"));
+    return cb(new Error(`File MIME type is not permitted: ${file.mimetype}`));
   }
   cb(null, true);
 };

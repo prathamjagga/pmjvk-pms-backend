@@ -8948,6 +8948,12 @@ const getQprUnits = async (query, actorId) => {
           model: db.sharingRatios,
           as: "sharingRatio",
           attributes: ["central_share", "state_share"]
+        },
+        {
+          model: db.financialYears,
+          as: "approvalFinancialYear",
+          attributes: ["value"],
+          required: false
         }
       ]
     },
@@ -9072,6 +9078,7 @@ const getQprUnits = async (query, actorId) => {
       projectId: u.projectId || null,
       projectCode: u.project?.projectUniqueId || "N/A",
       projectName: u.project?.projectName || u.titleOrProjectName || "N/A",
+      financialYear: u.project?.approvalFinancialYear?.value || null,
       block: u.block?.name || u.blockTownName || "N/A",
       sector: u.project?.sector?.name || "N/A",
       district: u.district?.districtName || u.district?.name || u.block?.district?.districtName || u.block?.district?.name || "N/A",

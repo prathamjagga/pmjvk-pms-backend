@@ -170,7 +170,7 @@ const isSafeOriginalName = (name) => {
   if (name.length > MAX_FILENAME_LEN) return false;
   if (/\x00/.test(name)) return false;                 // null byte injection
   if (/\.\./.test(name)) return false;                 // path traversal
-  if (/[;&|`$<>()\[\]{}\\]/.test(name)) return false; // shell meta-characters
+  if (/[;&|`$<>\[\]{}\\]/.test(name)) return false;   // () allowed — common in Windows filenames e.g. "Report (14).csv"
   // Reject double/triple extensions: "shell.php.pdf" → ["shell", "php", "pdf"]
   const parts = name.split(".");
   if (parts.length > 2) return false;

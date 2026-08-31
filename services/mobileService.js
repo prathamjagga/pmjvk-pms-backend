@@ -1506,6 +1506,172 @@ const uploadMilestoneFiles = async (files, req) => {
   return savedAttachments;
 };
 
+const uploadMilestoneFiles1 = async (files, req) => {
+  const { projectId, projectStatus, lat, lng, progress, remarks } = req.body;
+  const userId = req.user?.userId;
+
+  if (!userId) throw new Error("User is required");
+  if (!projectId) throw new Error("projectId is required");
+  if (!files || Object.keys(files).length === 0) throw new Error("No files uploaded");
+
+  const projectUnitDetail = await db.projectUnitDetails.findOne({
+    where: { Id: projectId },
+    include: { model: db.projects, as: "project" },
+  });
+  if (!projectUnitDetail) throw new Error("Project not found");
+  const projectUniqueId = projectUnitDetail.project.projectUniqueId;
+
+  const extractGps = async (buffer) => {
+    try {
+      const gps = await exifr.gps(buffer);
+      if (gps) return { lat: gps.latitude, lng: gps.longitude };
+    } catch (err) {
+      console.error("EXIF GPS extraction failed:", err.message);
+    }
+    return { lat: null, lng: null };
+  };
+
+  const imageGpsMap = new Map();
+  if (files.image) {
+    for (const file of files.image) {
+      imageGpsMap.set(file.originalname, await extractGps(file.buffer));
+    }
+  }
+
+  const formData = new FormData();
+  formData.append("location", "pms");
+  formData.append("keys", JSON.stringify([projectUniqueId]));
+
+  const allFiles = [
+    ...(files.image || []),
+    ...(files.audio || []),
+    ...(files.video || []),
+  ];
+
+  allFiles.forEach((file) => {
+    formData.append(file.fieldname, file.buffer, {
+      filename: file.originalname,
+      contentType: file.mimetype,
+    });
+  });
+
+  let uploadedFiles = [];
+  try {
+    const response = await axios.post(`${FILE_SERVER_URL}/uploadFiles`, formData, {
+      headers: formData.getHeaders(),
+      maxBodyLength: Infinity,
+      maxContentLength: Infinity,
+    });
+    uploadedFiles = response.data.files;
+  } catch (err) {
+    console.error("File server upload failed:", err.message);
+    throw new Error("Failed to upload files to file server");
+  }
+
+  const attachments = uploadedFiles.map((f) => {
+    const base = {
+      entityId: projectId,
+      path: f.path,
+      createdBy: userId,
+      updatedBy: userId,
+      remarks,
+      status: projectStatus,
+      progress,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+
+    if (f.fieldname === "image") {
+      const gps = imageGpsMap.get(f.originalname) || { lat: null, lng: null };
+      return { ...base, entityType: "PROJECT_UNIT_IMAGE", attachmentType: "image", lat: gps.lat, lng: gps.lng };
+    }
+    if (f.fieldname === "audio") {
+      return { ...base, entityType: "PROJECT_UNIT_AUDIO", attachmentType: "audio" };
+    }
+    if (f.fieldname === "video") {
+      return { ...base, entityType: "PROJECT_UNIT_VIDEO", attachmentType: "video" };
+    }
+    return base;
+  });
+
+  let savedAttachments = [];
+  if (attachments.length > 0) {
+    savedAttachments = await db.attachments.bulkCreate(attachments, { returning: true });
+  }
+
+  const projectUpdateData = { isNigrani: 1, isGeotagged: 1 };
+  if (!(projectUnitDetail.lat && projectUnitDetail.lng)) {
+    if (lat) projectUpdateData.lat = lat;
+    if (lng) projectUpdateData.lng = lng;
+  }
+  await db.projectUnitDetails.update(projectUpdateData, { where: { Id: projectId } });
+
+  const allowedStatuses = ["In Progress", "Completed", "Not Started"];
+  if (projectStatus && allowedStatuses.includes(projectStatus)) {
+    await db.userProjects.update({ status: projectStatus }, { where: { projectId: projectId } });
+  }
+
+  await invalidateProjectCaches();
+
+  // =========================================================
+  // Photo validation — with full diagnostic logging
+  // =========================================================
+  const imageAttachments = savedAttachments.filter(
+    (a) => a.attachmentType === "image"
+  );
+
+  let validationByAttachmentId = {};
+
+  if (imageAttachments.length > 0) {
+    const validateUrl = `${process.env.PHOTO_VALIDATION_URL}/v1/photos/validate`;
+    const validatePayload = {
+      attachment_ids: imageAttachments.map((a) => String(a.Id)),
+      unit_id: projectId || String(projectId),
+      unit_code: `${projectUniqueId}`,
+      progress_pct: progress !== undefined ? Number(progress) : undefined,
+    };
+
+    // TEMP diagnostics — remove once working
+    console.log("PHOTO_VALIDATION_URL raw:", JSON.stringify(process.env.PHOTO_VALIDATION_URL));
+    console.log("Validate URL:", JSON.stringify(validateUrl));
+    console.log("Validate payload:", JSON.stringify(validatePayload));
+
+    try {
+      const validateRes = await axios.post(validateUrl, validatePayload, {
+        headers: { "Content-Type": "application/json" },
+      });
+
+      console.log("Validate API response:", JSON.stringify(validateRes.data));
+
+      const photos = validateRes.data?.photos || [];
+      photos.forEach((p) => {
+        validationByAttachmentId[p.attachment_id] = {
+          attachment_id: p.attachment_id,
+          verdict: p.verdict,
+          suspicious: p.suspicious,
+          reason_messages: p.reason_messages,
+        };
+      });
+    } catch (err) {
+      // This is the important part — err.message alone hides the real cause
+      console.error("Photo validation API failed:");
+      console.error("  code:", err.code);
+      console.error("  message:", err.message);
+      console.error("  status:", err.response?.status);
+      console.error("  response data:", JSON.stringify(err.response?.data));
+      console.error("  request URL used:", err.config?.url);
+    }
+  }
+
+  const savedAttachmentsWithValidation = savedAttachments.map((a) => {
+    const plain = a.toJSON ? a.toJSON() : a;
+    const validation = validationByAttachmentId[String(plain.Id)];
+    return validation ? { ...plain, validation } : plain;
+  });
+
+  return savedAttachmentsWithValidation;
+};
+
 const updateProposalLatLng = async (body, res) => {
   const { projectId, lat, lng } = body;
 
@@ -1841,4 +2007,5 @@ module.exports = {
     exportAssignedProjects,
     saveUnitQuestionnaire,
     getUnitQuestionnaire,
+    uploadMilestoneFiles1
 };

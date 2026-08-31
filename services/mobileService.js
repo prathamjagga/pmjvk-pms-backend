@@ -1627,7 +1627,7 @@ const uploadMilestoneFiles1 = async (files, req) => {
     const validatePayload = {
       attachment_ids: imageAttachments.map((a) => String(a.Id)),
       unit_id: projectId || String(projectId),
-      unit_code: `${projectUniqueId}`,
+      unit_code: `${projectUnitDetail.unitCode}`,
       progress_pct: progress !== undefined ? Number(progress) : undefined,
     };
 

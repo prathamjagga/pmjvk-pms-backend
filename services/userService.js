@@ -657,6 +657,14 @@ class UserService {
       }
     }
 
+    const existingPhone = await this.findUserByUniqueField(
+      "phoneNumber",
+      phoneNumber
+    );
+    if (existingPhone) {
+      throw makeValidationError("Phone number already exists");
+    }
+
     const existingUsername = await this.findUserByUniqueField(
       "username",
       resolvedUsername
@@ -672,13 +680,7 @@ class UserService {
       }
     }
 
-    const existingPhone = await this.findUserByUniqueField(
-      "phoneNumber",
-      phoneNumber
-    );
-    if (existingPhone) {
-      throw makeValidationError("Phone number already exists");
-    }
+
 
     const passwordHash = await hashPassword(password);
     const fullName = `${firstName || ""} ${lastName || ""}`.trim() || null;

@@ -9085,7 +9085,7 @@ const getQprUnits = async (query, actorId) => {
 
     return {
       id: u.Id,
-      unitId: u.unitCode || u.unitId || `U-${u.Id.substring(0, 6)}`,
+      unitId: u.unitId || u.unitCode || `U-${u.Id.substring(0, 6)}`,
       unitName: u.titleOrProjectName || "Unnamed Unit",
       projectId: u.projectId || null,
       projectCode: u.project?.projectUniqueId || "N/A",

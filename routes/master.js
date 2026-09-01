@@ -26,7 +26,8 @@ routes.get("/getAllOrganizationTypes", masterController.getAllOrganizationTypes)
 routes.get("/getAllLineMinisteries", masterController.getAllLineMinisteries);
 routes.get("/getAllLandAreaUnits", masterController.getAllLandAreaUnits);
 routes.get("/getAllRoles", masterController.getAllRoles);
-routes.get("/getAllCGOs", masterController.getAllCGOs);
+routes.get("/getAllCgos", masterController.getAllCgos);
+routes.get("/getAllCGOs", masterController.getAllCgos);
 routes.get("/getAllPqProjectTypes", masterController.getAllPqProjectTypes);
 
 module.exports = routes;

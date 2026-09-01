@@ -623,6 +623,7 @@ class UserService {
       stateId,
       districtId,
       blockId,
+      cgoId,
       username,
     } = payload;
 
@@ -708,6 +709,7 @@ class UserService {
           stateId,
           districtId,
           blockId: isOfficer ? blockId ?? null : blockId,
+          cgoId: cgoId ?? null,
           username: encryptedUsername,
         },
         { transaction }
@@ -757,6 +759,7 @@ class UserService {
       stateId,
       districtId,
       blockId,
+      cgoId,
       username,
     } = payload;
 
@@ -837,6 +840,9 @@ class UserService {
       user.roleId = roleId;
       user.stateId = stateId;
       user.districtId = districtId;
+      if (cgoId !== undefined) {
+        user.cgoId = cgoId;
+      }
       if (isOfficer) {
         user.blockId = blockId ?? null;
       } else {
@@ -1011,6 +1017,7 @@ class UserService {
           "stateId",
           "districtId",
           "blockId",
+          "cgoId",
           "createdAt",
           "updatedAt",
           [
@@ -1072,6 +1079,7 @@ class UserService {
           "users.stateId",
           "users.districtId",
           "users.blockId",
+          "users.cgoId",
           "users.createdAt",
           "users.updatedAt",
           "role.Id",
@@ -1146,6 +1154,7 @@ class UserService {
           state: await decryptFieldIfEncrypted(user.state ? user.state.name : null),
           district: await decryptFieldIfEncrypted(user.district ? user.district.name : null),
           block: await decryptFieldIfEncrypted(user.block ? user.block.name : null),
+          cgoId: user.cgoId,
           totalAssignedProjects,
           totalProjectsInDistrict,
           totalProjectsInState,
@@ -1195,6 +1204,11 @@ class UserService {
           as: "block",
           attributes: ["name"],
         },
+        {
+          model: db.cgos,
+          as: "cgo",
+          attributes: ["Id", "name"],
+        },
       ],
     });
 
@@ -1215,10 +1229,12 @@ class UserService {
       stateId: user.stateId,
       districtId: user.districtId,
       blockId: user.blockId,
+      cgoId: user.cgoId,
       role: user.role || null,
       state: user.state || null,
       district: user.district || null,
       block: user.block || null,
+      cgo: user.cgo || null,
       createdAt: user.createdAt,
       updatedAt: user.updatedAt,
     });

@@ -193,9 +193,9 @@ const getAllRoles = async (req, res) => {
   }
 };
 
-const getAllCGOs = async (req, res) => {
+const getAllCgos = async (req, res) => {
   try {
-    const result = await masterDataService.getAllCGOs();
+    const result = await masterDataService.getAllCgos();
     return resFound(res, result);
   } catch (error) {
     return resServerError(res, error);
@@ -231,6 +231,7 @@ module.exports = {
   getAllLineMinisteries,
   getAllLandAreaUnits,
   getAllRoles,
-  getAllCGOs,
+  getAllCgos,
+  getAllCGOs: getAllCgos,
   getAllPqProjectTypes,
 };

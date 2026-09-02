@@ -142,6 +142,12 @@ router.post("/projects/batch", verifyServiceKey, async (req, res) => {
           as: "financialDetails",
         },
         {
+          model: db.cgos,
+          as: "cgo",
+          attributes: ["Id", "name"],
+          required: false,
+        },
+        {
           model: db.sharingRatios,
           as: "sharingRatio",
         },
@@ -1313,7 +1319,7 @@ router.post("/users/batch", verifyServiceKey, async (req, res) => {
 
     const usersList = await db.users.findAll({
       where: { Id: userIds },
-      attributes: ["Id", "name", "phoneNumber", "roleId", "stateId", "districtId"],
+      attributes: ["Id", "name", "phoneNumber", "roleId", "stateId", "districtId", "cgoId"],
       include: [
         { model: db.roles, as: "role", attributes: ["Id", "name", "label"] },
         { model: db.states, as: "state", attributes: ["Id", "name"] },

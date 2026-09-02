@@ -98,6 +98,7 @@ const getProjectListByRole = async (req, res) => {
       stateName,
       stateId,
       districtId,
+      cgoId,
       billDate,
       amount,
       bypassCache = "false",
@@ -122,6 +123,7 @@ const getProjectListByRole = async (req, res) => {
       hideActiveTenderReconciliationProjects,
       hideActiveQprDropsProjects,
       hideActiveSparshBillsProjects,
+      hideCgoProjects,
       postSnaPage,
       sortKey,
       sortOrder,
@@ -140,6 +142,7 @@ const getProjectListByRole = async (req, res) => {
       stateName,
       stateId,
       districtId,
+      cgoId,
       billDate,
       amount,
       bypassCache,
@@ -172,6 +175,7 @@ const getProjectListByRole = async (req, res) => {
       hideActiveTenderReconciliationProjects,
       hideActiveQprDropsProjects,
       hideActiveSparshBillsProjects,
+      hideCgoProjects,
       postSnaPage
     );
     if (result?.isExport) {
@@ -1103,6 +1107,7 @@ const searchProjects = async (req, res) => {
       hideActiveTenderReconciliationProjects,
       hideActiveQprDropsProjects,
       hideActiveSparshBillsProjects,
+      hideCgoProjects,
       excludeCgoProjects,
       page = 1,
       size = 100,
@@ -1135,6 +1140,10 @@ const searchProjects = async (req, res) => {
       excludeCgoProjects === true ||
       excludeCgoProjects === "true" ||
       excludeCgoProjects === "1";
+    const shouldHideCgoProjects =
+      hideCgoProjects === true ||
+      hideCgoProjects === "true" ||
+      hideCgoProjects === "1";
 
     if (!trimmedSearch && !hasUcFilter) {
       return resReqError(
@@ -1160,6 +1169,7 @@ const searchProjects = async (req, res) => {
         shouldHideActiveTenderReconciliationProjects,
       hideActiveQprDropsProjects: shouldHideActiveQprDropsProjects,
       hideActiveSparshBillsProjects: shouldHideActiveSparshBillsProjects,
+      hideCgoProjects: shouldHideCgoProjects,
       excludeCgoProjects: shouldExcludeCgoProjects,
       page,
       size,

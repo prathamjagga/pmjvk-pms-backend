@@ -637,6 +637,7 @@ const searchProjects = async (options = {}) => {
     hideActiveTenderReconciliationProjects = false,
     hideActiveQprDropsProjects = false,
     hideActiveSparshBillsProjects = false,
+    hideCgoProjects = false,
     excludeCgoProjects = false,
     actorId = null,
     sectorId = null,
@@ -705,7 +706,9 @@ const searchProjects = async (options = {}) => {
   if (districtId) {
     andConditions.push({ districtId });
   }
-  if (cgoId) {
+  if (hideCgoProjects) {
+    andConditions.push({ cgoId: null });
+  } else if (cgoId) {
     andConditions.push({ cgoId });
   }
   if (sectorId) {
@@ -954,7 +957,9 @@ const searchProjects = async (options = {}) => {
       stateName: project.district?.state?.name || null,
       districtName: project.district?.name || null,
       cgoId: project.cgoId || null,
-      cgo: project.cgo || null,
+      cgo: project.cgo
+        ? { Id: project.cgo.Id, name: project.cgo.name }
+        : null,
       ...(search ? { match_rank: getMatchRank(project) } : {}),
       ...(project.financialDetails
         ? { utilizationPercentage: getUtilizationPercentage(project) }
@@ -2203,6 +2208,7 @@ const getProjectListByRole = async (
   stateName = null,
   stateId = null,
   districtId = null,
+  cgoId = null,
   billDate = null,
   amount = null,
   bypassCache = "false",
@@ -2235,6 +2241,7 @@ const getProjectListByRole = async (
   hideActiveTenderReconciliationProjects = null,
   hideActiveQprDropsProjects = null,
   hideActiveSparshBillsProjects = null,
+  hideCgoProjects = null,
   postSnaPage = null
 ) => {
   const isExport = String(exportFlag).toLowerCase() === "true";
@@ -2264,6 +2271,7 @@ const getProjectListByRole = async (
   const resolvedHideActiveSparshBillsProjects = parseBooleanQueryFilter(
     hideActiveSparshBillsProjects
   );
+  const resolvedHideCgoProjects = parseBooleanQueryFilter(hideCgoProjects);
   const resolvedPostSnaPage = parseBooleanQueryFilter(postSnaPage);
   const resolvedProjectPhysicalStatus = parseProjectPhysicalStatusFilter(projectPhysicalStatus);
   const resolvedPqProjectTypeIds = [...new Set(parseIdList(pqProjectTypeId))].sort();
@@ -2274,7 +2282,7 @@ const getProjectListByRole = async (
     throw error;
   }
 
-  const cacheKey = `pms:project:listbyrole:v6:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${billDate || ""}:${amount || ""}:${fieldOfficerAssigned ?? ""}:${stateOfficerAssigned ?? ""}:${districtOfficerAssigned ?? ""}:${includeProjectAssignments}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${sectorId || ""}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${hideActivePostSnaUcProjects ?? ""}:${hideActiveUcReconciliationProjects ?? ""}:${hideActiveTenderReconciliationProjects ?? ""}:${hideActiveQprDropsProjects ?? ""}:${hideActiveSparshBillsProjects ?? ""}:${postSnaPage ?? ""}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}`;
+  const cacheKey = `pms:project:listbyrole:v8:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${cgoId || ""}:${billDate || ""}:${amount || ""}:${fieldOfficerAssigned ?? ""}:${stateOfficerAssigned ?? ""}:${districtOfficerAssigned ?? ""}:${includeProjectAssignments}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${sectorId || ""}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${hideActivePostSnaUcProjects ?? ""}:${hideActiveUcReconciliationProjects ?? ""}:${hideActiveTenderReconciliationProjects ?? ""}:${hideActiveQprDropsProjects ?? ""}:${hideActiveSparshBillsProjects ?? ""}:${hideCgoProjects ?? ""}:${postSnaPage ?? ""}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}`;
   let cached = null;
   if (!isExport && bypassCache !== "true") {
     cached = await redisService.get(cacheKey);
@@ -2358,6 +2366,11 @@ const getProjectListByRole = async (
   }
   if (districtId) {
     where.districtId = { [db.Sequelize.Op.in]: [districtId] };
+  }
+  if (resolvedHideCgoProjects === true) {
+    where.cgoId = null;
+  } else if (cgoId) {
+    where.cgoId = { [db.Sequelize.Op.in]: [cgoId] };
   }
   if (sectorId) {
     where.sectorId = sectorId;
@@ -2575,6 +2588,12 @@ const getProjectListByRole = async (
       attributes: ["name"],
     },
     {
+      model: db.cgos,
+      as: "cgo",
+      attributes: ["Id", "name"],
+      required: false,
+    },
+    {
       model: db.projectFinancialDetails,
       as: "financialDetails",
       attributes: ["centralSupport", "stateSupport", "totalCentralUcReceived", "totalStateUcReceived", "central_share_bill", "totalProjectCost", "held_amount"],
@@ -2632,6 +2651,7 @@ const getProjectListByRole = async (
     "projectUniqueId",
     "projectName",
     "stateId",
+    "cgoId",
     "sharingRatioId",
     "nUnits",
     "unit_cost",
@@ -2912,6 +2932,10 @@ const getProjectListByRole = async (
         totalEffectiveUnitsForProject
       ),
       sectorName: project?.sector?.name || null,
+      cgoId: project.cgoId || project.cgo?.Id || null,
+      cgo: project.cgo
+        ? { Id: project.cgo.Id, name: project.cgo.name }
+        : null,
       pqProjectTypeName: project.pqProjectType?.name || null,
       totalUnits,
       totalDroppedUnits: totalDroppedUnitsForProject,
@@ -9229,6 +9253,10 @@ const getQprProjectStats = async (query = {}, actorId) => {
     replacements.cgoId = String(query.cgoId).trim();
   }
 
+  if (parseBooleanQueryFilter(query.hideCgoProjects) === true) {
+    cgoIdFilter = `AND p."cgoId" IS NULL`;
+  }
+
   // Same hide flags as list-by-role / filterProjects.
   const hideFlagColumnMap = [
     ["hideActivePostSnaUcProjects", "hasActivePostSnaUc"],
@@ -9283,6 +9311,8 @@ const getQprProjectStats = async (query = {}, actorId) => {
        pu."projectId",
        p."projectUniqueId"                                                                    AS "projectCode",
        p."projectName",
+       c."Id"                                                                                 AS "cgoId",
+       c."name"                                                                               AS "cgoName",
        pfd."centralSupport",
        pfd."totalProjectCost",
        pfd."totalCentralUcReceived",
@@ -9324,12 +9354,14 @@ const getQprProjectStats = async (query = {}, actorId) => {
          THEN 1 END)::int                                                                      AS geotagged
      FROM "projectUnitDetails" pu
      INNER JOIN projects p ON pu."projectId" = p."Id"
+     LEFT JOIN cgos c ON p."cgoId" = c."Id"
      LEFT JOIN "projectFinancialDetails" pfd ON p."Id" = pfd."projectId"
      LEFT JOIN districts d ON pu."districtId" = d."Id"
      LEFT JOIN blocks b ON pu."blockId" = b."Id"
      LEFT JOIN districts bd ON b."districtId" = bd."Id"
      WHERE ${baseFilter}
      GROUP BY pu."projectId", p."projectUniqueId", p."projectName",
+              c."Id", c."name",
               pfd."centralSupport", pfd."totalProjectCost",
               pfd."totalCentralUcReceived", pfd."central_share_bill"
      ${havingClause}
@@ -9369,6 +9401,10 @@ const getQprProjectStats = async (query = {}, actorId) => {
       projectId: row.projectId,
       projectCode: row.projectCode || "N/A",
       projectName: row.projectName || "N/A",
+      cgoId: row.cgoId || null,
+      cgo: row.cgoId
+        ? { Id: row.cgoId, name: row.cgoName || null }
+        : null,
       districts: row.districts ? row.districts.split(",").filter(Boolean) : [],
       centralSupportLakh: toNumber(cs),
       stateSupportLakh: toNumber(sub(totalCostLakh, cs)),

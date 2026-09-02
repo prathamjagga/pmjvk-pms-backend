@@ -9363,14 +9363,17 @@ const getQprProjectStats = async (query = {}, actorId) => {
 const saveQprDrop = async (_unitIds, _reasonForDrop, _actorId) => true;
 
 // Called by POST /api/internal/qpr/update-dropped-status after ministry
-// approves or reverses a QPR drop. Recomputes totalProjectCost /
-// centralSupport / stateSupport for every affected project based on the
-// number of units that remain active (not dropped), then syncs
-// droppedUnitsNumber on the projects row.
+// approves or reverses a QPR drop. Syncs droppedUnitsNumber on the projects
+// row and invalidates the project cache.
+//
+// projectFinancialDetails (totalProjectCost / centralSupport / stateSupport)
+// are intentionally NOT updated here. getQprProjectStats computes the
+// adjusted cost dynamically via dropRatio = nonDropped/grandTotal. Updating
+// the DB too would cause double-reduction on every cache miss (the reduced
+// DB value × dropRatio again).
 const redistributeProjectUnitCosts = async (unitIds) => {
   if (!Array.isArray(unitIds) || unitIds.length === 0) return;
 
-  // Resolve which projects are affected
   const affectedUnits = await db.projectUnitDetails.findAll({
     where: {
       Id: { [db.Sequelize.Op.in]: unitIds },
@@ -9386,27 +9389,6 @@ const redistributeProjectUnitCosts = async (unitIds) => {
   const { invalidateProjectCaches } = require("../utils/cacheInvalidation");
 
   for (const projectId of projectIds) {
-    // Load project (nUnits = total sanctioned) + current financial details
-    const [project, fin] = await Promise.all([
-      db.projects.findByPk(projectId, {
-        attributes: ["Id", "nUnits"],
-        raw: true,
-      }),
-      db.projectFinancialDetails.findOne({
-        where: { projectId },
-        attributes: ["totalProjectCost", "centralSupport", "stateSupport", "topupShare"],
-        raw: true,
-      }),
-    ]);
-
-    if (!project || !fin) continue;
-
-    const totalSanctioned = D(project.nUnits);
-    const currentTotalCost = D(fin.totalProjectCost);
-    if (!gt(totalSanctioned, 0) || !gt(currentTotalCost, 0)) continue;
-
-    const perUnitCost = div(currentTotalCost, totalSanctioned);
-
     const droppedCount = await db.projectUnitDetails.count({
       where: {
         projectId,
@@ -9415,28 +9397,10 @@ const redistributeProjectUnitCosts = async (unitIds) => {
       },
     });
 
-    const activeUnits = max(0, sub(totalSanctioned, droppedCount));
-    const newTotalCost = mul(activeUnits, perUnitCost);
-
-    const currentCentral = D(fin.centralSupport);
-    const centralRatio = gt(currentTotalCost, 0) ? div(currentCentral, currentTotalCost) : D(0.75);
-    const newCentralSupport = mul(newTotalCost, centralRatio);
-    const newStateSupport = mul(newTotalCost, sub(1, centralRatio));
-
-    await Promise.all([
-      db.projectFinancialDetails.update(
-        {
-          totalProjectCost: toNumber(newTotalCost),
-          centralSupport: toNumber(newCentralSupport),
-          stateSupport: toNumber(newStateSupport),
-        },
-        { where: { projectId } }
-      ),
-      db.projects.update(
-        { droppedUnitsNumber: droppedCount },
-        { where: { Id: projectId } }
-      ),
-    ]);
+    await db.projects.update(
+      { droppedUnitsNumber: droppedCount },
+      { where: { Id: projectId } }
+    );
 
     await invalidateProjectCaches(projectId);
   }

@@ -409,10 +409,13 @@ const getProjectTypeStateSummary = async () => {
   }));
 };
 
+const rupeesToCrores = (value) => toNumber(D(value) / 100); // lakhs → crore, not rupees → crore
+
 const getHomepageData = async () => {
   const notDeletedWhere = {
     [Sequelize.Op.and]: [
       Sequelize.literal(`COALESCE("projects"."isDeleted", 0) = 0`),
+      Sequelize.literal(`COALESCE("projects"."isPmjvk", 0) = 1`),
     ],
   };
   const approvedInclude = getApprovedRefStatusInclude();
@@ -421,7 +424,7 @@ const getHomepageData = async () => {
     totalProjectsSanctioned,
     totalDistrictsCovered,
     totalStatesCovered,
-    releaseSums,
+    aggregateSums,
   ] = await Promise.all([
     db.projects.count({
       where: notDeletedWhere,
@@ -464,6 +467,18 @@ const getHomepageData = async () => {
           Sequelize.literal('SUM(CAST(COALESCE("financialDetails"."total_state_release", 0) AS NUMERIC))'),
           "totalStateRelease",
         ],
+        [
+          Sequelize.literal('SUM(CAST(COALESCE("financialDetails"."totalProjectCost", 0) AS NUMERIC))'),
+          "totalProjectCost",
+        ],
+        [
+          Sequelize.literal('SUM(CAST(COALESCE("financialDetails"."centralSupport", 0) AS NUMERIC))'),
+          "totalCentralShare",
+        ],
+        [
+          Sequelize.literal('SUM(CAST(COALESCE("financialDetails"."stateSupport", 0) AS NUMERIC))'),
+          "totalStateShare",
+        ],
       ],
       where: notDeletedWhere,
       include: [
@@ -479,15 +494,11 @@ const getHomepageData = async () => {
     }),
   ]);
 
-  const totalCentralRelease = toNumber(releaseSums?.totalCentralRelease);
-  const totalStateRelease = toNumber(releaseSums?.totalStateRelease);
-
   return {
-    totalProjectsSanctioned: totalProjectsSanctioned || 0,
-    totalBeneficiaries: null,
-    totalDistrictsCovered: totalDistrictsCovered || 0,
-    totalStatesCovered: totalStatesCovered || 0,
-    totalFundsReleased: toNumber(add(totalCentralRelease, totalStateRelease)),
+    totalProjects: totalProjectsSanctioned || 0,
+    totalProjectCost: rupeesToCrores(aggregateSums?.totalProjectCost),
+    totalCentralShare: rupeesToCrores(aggregateSums?.totalCentralShare),
+    totalStateShare: rupeesToCrores(aggregateSums?.totalStateShare),
   };
 };
 

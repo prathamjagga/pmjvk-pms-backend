@@ -1195,6 +1195,7 @@ const PROJECT_UNIT_OFFICER_TYPE_TO_ROLE = {
 };
 const ROLE_BASED_LISTING_STATE_ROLES = [STATE_AGENCY_ROLE_NAME, STATE_OFFICER_ROLE_NAME, "Implementing Agency", "PMU State Agency", "PMU Implementing Agency"];
 const ROLE_BASED_LISTING_DISTRICT_ROLES = [DISTRICT_OFFICER_ROLE_NAME, FIELD_OFFICER_ROLE_NAME, DISTRICT_AGENCY_ROLE_NAME, "PMU District Agency"];
+const ROLE_BASED_LISTING_CGO_ROLES = ["CGO( Central Government Organization)"];
 
 const buildOfficerAssignmentExistsSql = (roleName) => `
   EXISTS (
@@ -8848,7 +8849,7 @@ const getQprUnits = async (query, actorId) => {
 
   if (actorId) {
     const actor = await db.users.findByPk(actorId, {
-      attributes: ["stateId", "districtId"],
+      attributes: ["stateId", "districtId", "cgoId"],
       include: [{ model: db.roles, as: "role", attributes: ["name"] }],
     });
 
@@ -8857,6 +8858,11 @@ const getQprUnits = async (query, actorId) => {
         baseWhere.stateId = actor.stateId;
       } else if (ROLE_BASED_LISTING_DISTRICT_ROLES.includes(actor.role.name) && actor.districtId) {
         baseWhere.districtId = actor.districtId;
+      }
+      else if (ROLE_BASED_LISTING_CGO_ROLES.includes(actor.role.name) && actor.cgoId) {
+        baseWhere[db.Sequelize.Op.and].push({
+          "$project.cgoId$": actor.cgoId,
+        });
       }
     }
   }
@@ -8932,12 +8938,18 @@ const getQprUnits = async (query, actorId) => {
       model: db.projects,
       as: "project",
       required: true,
-      attributes: ["projectUniqueId", "projectName"],
+      attributes: ["projectUniqueId", "projectName", "cgoId"],
       include: [
         {
           model: db.sectors,
           as: "sector",
           attributes: ["name"]
+        },
+        {
+          model: db.cgos,
+          as: "cgo",
+          attributes: ["Id", "name"],
+          required: false,
         },
         {
           model: db.projectFinancialDetails,
@@ -8948,6 +8960,12 @@ const getQprUnits = async (query, actorId) => {
           model: db.sharingRatios,
           as: "sharingRatio",
           attributes: ["central_share", "state_share"]
+        },
+        {
+          model: db.financialYears,
+          as: "approvalFinancialYear",
+          attributes: ["value"],
+          required: false
         }
       ]
     },
@@ -9067,15 +9085,18 @@ const getQprUnits = async (query, actorId) => {
 
     return {
       id: u.Id,
-      unitId: u.unitCode || u.unitId || `U-${u.Id.substring(0, 6)}`,
+      unitId: u.unitId || u.unitCode || `U-${u.Id.substring(0, 6)}`,
       unitName: u.titleOrProjectName || "Unnamed Unit",
       projectId: u.projectId || null,
       projectCode: u.project?.projectUniqueId || "N/A",
       projectName: u.project?.projectName || u.titleOrProjectName || "N/A",
+      financialYear: u.project?.approvalFinancialYear?.value || null,
       block: u.block?.name || u.blockTownName || "N/A",
       sector: u.project?.sector?.name || "N/A",
       district: u.district?.districtName || u.district?.name || u.block?.district?.districtName || u.block?.district?.name || "N/A",
       stateName: u.state?.name || "N/A",
+      cgoId: u.project?.cgo?.Id || u.project?.cgoId || null,
+      cgoName: u.project?.cgo?.name || null,
       executingAgency: u.nameOfTheExecutingDepartment || "N/A",
       workCompletedPct: ucPct,
       expectedDropDate: u.expectedDateOfCompletion || "",
@@ -9140,6 +9161,7 @@ const getQprProjectStats = async (query = {}, actorId) => {
   let searchFilter = "";
   let hideFlagsFilter = "";
   let cgosFilter = "";
+  let cgoIdFilter = "";
 
   if (actorId) {
     const actor = await db.users.findByPk(actorId, {
@@ -9157,6 +9179,11 @@ const getQprProjectStats = async (query = {}, actorId) => {
   if (query.search && query.search.trim()) {
     searchFilter = `AND (p."projectUniqueId" ILIKE :search OR p."projectName" ILIKE :search)`;
     replacements.search = `%${query.search.trim()}%`;
+  }
+
+  if (query.cgoId && String(query.cgoId).trim()) {
+    cgoIdFilter = `AND p."cgoId" = :cgoId`;
+    replacements.cgoId = String(query.cgoId).trim();
   }
 
   // Same hide flags as list-by-role / filterProjects.
@@ -9181,6 +9208,7 @@ const getQprProjectStats = async (query = {}, actorId) => {
     AND TRIM(p."projectUniqueId") != ''
     AND p."projectUniqueId" NOT ILIKE 'LEGACY_NULL%'
     ${cgosFilter}
+    ${cgoIdFilter}
     ${stateFilter}
     ${searchFilter}
     ${hideFlagsFilter}`;

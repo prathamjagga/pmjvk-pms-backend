@@ -50,6 +50,11 @@ const baseUserSchema = z
       .string()
       .transform((val) => (val.trim() === "" ? null : val))
       .nullable(),
+    cgoId: z
+      .string()
+      .transform((val) => (val.trim() === "" ? null : val))
+      .nullable()
+      .optional(),
     username: usernameField,
   })
   .passthrough();

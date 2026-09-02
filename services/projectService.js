@@ -2924,6 +2924,12 @@ const getProjectListByRole = async (
       projectUniqueId: project.projectUniqueId,
       unit_cost: toNumberOrNull(project.unit_cost),
       maxEligibleAmt,
+      // In lakhs, matching centralShare/stateShare's convention — the
+      // frontend's AllocateProjectModal multiplies by 100000 for display.
+      // maxEligibleAmt above already has this subtracted out; this is the
+      // same held_amount surfaced as its own field so "Amount on Hold
+      // (Pending Bills)" can show it instead of always reading 0.
+      heldAmount: toNumber(heldAmt),
       totalProjectCost,
       utilizationPercentage,
       financialProgress: computeListByRoleFinancialProgressPercent(project.financialDetails),

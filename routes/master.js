@@ -2,10 +2,9 @@ const masterController = require("../controllers/masterDataController");
 const authMiddleware = require("../middlewares/authMiddleware");
 const routes = require("express").Router();
 
-// All master data endpoints require authentication.
-// None of these are called from public/pre-login pages — they are only used in
-// post-login components (project forms, user management, dashboards behind ProtectedRoute).
-routes.use(authMiddleware);
+// Logged-in UI sends a JWT; internal services send x-service-key.
+// Either credential is enough.
+routes.use(authMiddleware.authOrServiceKey);
 
 routes.get("/getAllSectors", masterController.getAllSectors);
 routes.get("/getAllProjectSchemes", masterController.getAllProjectSchemes);
@@ -26,7 +25,8 @@ routes.get("/getAllOrganizationTypes", masterController.getAllOrganizationTypes)
 routes.get("/getAllLineMinisteries", masterController.getAllLineMinisteries);
 routes.get("/getAllLandAreaUnits", masterController.getAllLandAreaUnits);
 routes.get("/getAllRoles", masterController.getAllRoles);
-routes.get("/getAllCGOs", masterController.getAllCGOs);
+routes.get("/getAllCgos", masterController.getAllCgos);
+routes.get("/getAllCGOs", masterController.getAllCgos);
 routes.get("/getAllPqProjectTypes", masterController.getAllPqProjectTypes);
 
 module.exports = routes;

@@ -201,6 +201,28 @@ const uploadMilestoneFiles = async (req, res) => {
 }
 };
 
+const uploadMilestoneFiles1 = async (req, res) => {
+  try {
+    const files = req.files;
+
+    // Service handles the logic, controller handles response
+    const savedAttachments = await mobileService.uploadMilestoneFiles1(files, req);
+
+    return resDocCreated(res, {
+      message: "Files uploaded successfully",
+      totalFiles: savedAttachments.length,
+      data: savedAttachments
+    });
+  } catch (error) {
+  console.error(error);
+  const badRequest = ["User is required", "projectId is required", "No files uploaded"];
+  if (badRequest.includes(error.message)) {
+    return res.status(400).json({ message: error.message });
+  }
+  return resServerError(res, "Server Error");
+}
+};
+
 const updateLatLng = async (req, res) => {
   try {
     const result = await mobileService.updateProposalLatLng(req.body, res);
@@ -265,4 +287,4 @@ const getUnitQuestionnaire = async (req, res) => {
   }
 };
 
-module.exports = { getDashboard, getStateDashboard,getProjectsByStatus,getStateProjectsByStatus,getFieldOfficerDetails, getAllAssignedProjects, uploadMilestoneFiles,updateLatLng,projectsNotVisitedFor3Months,exportAssignedProjects,updateFunctionality, saveUnitQuestionnaire, getUnitQuestionnaire };
+module.exports = { getDashboard, getStateDashboard,getProjectsByStatus,getStateProjectsByStatus,getFieldOfficerDetails, getAllAssignedProjects, uploadMilestoneFiles,uploadMilestoneFiles1,updateLatLng,projectsNotVisitedFor3Months,exportAssignedProjects,updateFunctionality, saveUnitQuestionnaire, getUnitQuestionnaire };

@@ -75,11 +75,19 @@ const sqlNumeric = (expression) => `CAST((${expression}) AS NUMERIC)`;
 const sqlRupeesToLakhs = (expression) =>
   `(${sqlNumeric(expression)} / 100000)`;
 
+// central_share_bill (not total_billed_amount) — total_billed_amount is the
+// combined central+state gross bill total, while centralSupport is
+// central-only. Subtracting the gross total here double-counts the state's
+// share against the central ceiling, making a project's central headroom
+// look exhausted using money that was actually the state's share.
+// central_share_bill is the central-only portion (kept in sync with
+// total_billed_amount by the same PATCH /billed-amount route, in rupees
+// too, so the same ÷100000 conversion applies).
 const SQL_REMAINING_CENTRAL_UC = `(
   ${sqlNumeric(`COALESCE("financialDetails"."centralSupport", 0)`)}
   - (
       ${sqlNumeric(`COALESCE("financialDetails"."totalCentralUcReceived", 0)`)}
-      + ${sqlRupeesToLakhs(`COALESCE("financialDetails"."total_billed_amount", 0)`)}
+      + ${sqlRupeesToLakhs(`COALESCE("financialDetails"."central_share_bill", 0)`)}
     )
 )`;
 

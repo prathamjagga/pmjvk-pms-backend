@@ -19,8 +19,32 @@ const db = require("../models");
 const PROFILE_EXTS  = new Set([".jpg", ".jpeg", ".png"]);
 const PROFILE_MIMES = new Set(["image/jpeg", "image/png"]);
 
-const IMAGE_EXTS  = new Set([".jpg", ".jpeg", ".png", ".gif", ".webp"]);
-const IMAGE_MIMES = new Set(["image/jpeg", "image/png", "image/gif", "image/webp"]);
+const IMAGE_EXTS = new Set([
+  ".jpg",
+  ".jpeg",
+  ".png",
+  ".gif",
+  ".webp"
+]);
+
+const IMAGE_MIMES = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/gif",
+  "image/webp"
+]);
+
+const VIDEO_EXTS = new Set([
+  ".mp4",
+  ".webm",
+  ".mov"
+]);
+
+const VIDEO_MIMES = new Set([
+  "video/mp4",
+  "video/webm",
+  "video/quicktime"
+]);
 
 const DOC_EXTS  = new Set([".pdf", ".doc", ".docx", ".xls", ".xlsx"]);
 const DOC_MIMES = new Set([
@@ -38,28 +62,168 @@ const ALL_MIMES = new Set([...IMAGE_MIMES, ...DOC_MIMES]);
 // Each entry: { sig: Buffer of leading bytes, exts: string[] of matching extensions }
 
 const MAGIC_SIGS = [
+
   // Images
-  { sig: Buffer.from([0xFF, 0xD8, 0xFF]),                                 exts: [".jpg", ".jpeg"] },
-  { sig: Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]), exts: [".png"] },
-  { sig: Buffer.from([0x47, 0x49, 0x46, 0x38]),                           exts: [".gif"] },
-  { sig: Buffer.from([0x52, 0x49, 0x46, 0x46]),                           exts: [".webp"] }, // RIFF…WEBP
+  {
+    sig: Buffer.from([0xFF, 0xD8, 0xFF]),
+    exts: [".jpg", ".jpeg"]
+  },
+
+  {
+    sig: Buffer.from([
+      0x89, 0x50, 0x4E, 0x47,
+      0x0D, 0x0A, 0x1A, 0x0A
+    ]),
+    exts: [".png"]
+  },
+
+  {
+    sig: Buffer.from([0x47, 0x49, 0x46, 0x38]),
+    exts: [".gif"]
+  },
+
   // Documents
-  { sig: Buffer.from([0x25, 0x50, 0x44, 0x46]),                           exts: [".pdf"] },  // %PDF
-  { sig: Buffer.from([0x50, 0x4B, 0x03, 0x04]),                           exts: [".docx", ".xlsx"] }, // ZIP (OOXML)
-  { sig: Buffer.from([0x50, 0x4B, 0x05, 0x06]),                           exts: [".docx", ".xlsx"] }, // empty ZIP
-  { sig: Buffer.from([0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1]), exts: [".doc", ".xls"]  },  // CFBF (legacy Office)
+  {
+    sig: Buffer.from([0x25, 0x50, 0x44, 0x46]),
+    exts: [".pdf"]
+  },
+
+  {
+    sig: Buffer.from([0x50, 0x4B, 0x03, 0x04]),
+    exts: [".docx", ".xlsx"]
+  },
+
+  {
+    sig: Buffer.from([0x50, 0x4B, 0x05, 0x06]),
+    exts: [".docx", ".xlsx"]
+  },
+
+  {
+    sig: Buffer.from([
+      0xD0, 0xCF, 0x11, 0xE0,
+      0xA1, 0xB1, 0x1A, 0xE1
+    ]),
+    exts: [".doc", ".xls"]
+  }
+
 ];
 
 // Returns true when the start of buf matches a known signature for ext.
+// const magicMatches = (buf, ext) => {
+//   if (!buf || buf.length < 4) return false;
+//   for (const { sig, exts } of MAGIC_SIGS) {
+//     if (!exts.includes(ext)) continue;
+//     if (buf.slice(0, sig.length).equals(sig)) return true;
+//   }
+//   return false;
+// };
 const magicMatches = (buf, ext) => {
-  if (!buf || buf.length < 4) return false;
-  for (const { sig, exts } of MAGIC_SIGS) {
-    if (!exts.includes(ext)) continue;
-    if (buf.slice(0, sig.length).equals(sig)) return true;
+
+  if (!buf || buf.length < 4) {
+    return false;
   }
+
+  // WebP
+  if (ext === ".webp") {
+    return isWebP(buf);
+  }
+
+  // MP4 / MOV
+  if (ext === ".mp4" || ext === ".mov") {
+    return isMp4OrMov(buf, ext);
+  }
+
+  // WebM
+  if (ext === ".webm") {
+    return isWebM(buf);
+  }
+
+  for (const { sig, exts } of MAGIC_SIGS) {
+
+    if (!exts.includes(ext)) {
+      continue;
+    }
+
+    if (buf.slice(0, sig.length).equals(sig)) {
+      return true;
+    }
+  }
+
   return false;
 };
+const isMp4OrMov = (buf, ext) => {
 
+  // ISO Base Media File Format requires an ftyp box
+  // at the beginning of the file in normal MP4/MOV files.
+
+  if (buf.length < 12) {
+    return false;
+  }
+
+  const boxType = buf.toString("ascii", 4, 8);
+
+  if (boxType !== "ftyp") {
+    return false;
+  }
+
+  const majorBrand = buf.toString("ascii", 8, 12);
+
+  // Common MP4 brands
+  const mp4Brands = new Set([
+    "isom",
+    "iso2",
+    "iso3",
+    "iso4",
+    "iso5",
+    "iso6",
+    "mp41",
+    "mp42",
+    "avc1",
+    "mp71",
+    "M4V ",
+    "3gp4",
+    "3gp5",
+    "3gp6",
+    "3g2a"
+  ]);
+
+  // QuickTime MOV
+  if (ext === ".mov") {
+    return majorBrand === "qt  ";
+  }
+
+  // MP4
+  return mp4Brands.has(majorBrand);
+};
+
+const isWebM = (buf) => {
+
+  // WebM uses EBML.
+  // EBML header starts with:
+  // 1A 45 DF A3
+
+  if (buf.length < 4) {
+    return false;
+  }
+
+  return buf
+    .slice(0, 4)
+    .equals(
+      Buffer.from([0x1A, 0x45, 0xDF, 0xA3])
+    );
+};
+
+const isWebP = (buf) => {
+
+  if (buf.length < 12) {
+    return false;
+  }
+
+  return (
+    buf.toString("ascii", 0, 4) === "RIFF" &&
+    buf.toString("ascii", 8, 12) === "WEBP"
+  );
+};
 // Read the first N bytes of a file on disk (used for diskStorage uploads).
 const readFirstBytes = (filePath, n = 8) => {
   try {
@@ -166,14 +330,46 @@ const hasPhpInjection = (buf) => {
 const MAX_FILENAME_LEN = 200;
 
 const isSafeOriginalName = (name) => {
-  if (!name || typeof name !== "string") return false;
-  if (name.length > MAX_FILENAME_LEN) return false;
-  if (/\x00/.test(name)) return false;                 // null byte injection
-  if (/\.\./.test(name)) return false;                 // path traversal
-  if (/[;&|`$<>\[\]{}\\]/.test(name)) return false;   // () allowed — common in Windows filenames e.g. "Report (14).csv"
-  // Reject double/triple extensions: "shell.php.pdf" → ["shell", "php", "pdf"]
-  const parts = name.split(".");
-  if (parts.length > 2) return false;
+
+  if (!name || typeof name !== "string") {
+    return false;
+  }
+
+  // Maximum filename length
+  if (name.length > MAX_FILENAME_LEN) {
+    return false;
+  }
+
+  // Null byte injection
+  if (/\x00/.test(name)) {
+    return false;
+  }
+
+  // Path traversal
+  if (/\.\./.test(name)) {
+    return false;
+  }
+
+  // Path separators / shell / HTML special characters
+  if (/[;&|`$<>\[\]{}\\\/]/.test(name)) {
+    return false;
+  }
+
+  // Filename must contain exactly one extension
+  const lastDot = name.lastIndexOf(".");
+
+  // No extension
+  if (lastDot <= 0 || lastDot === name.length - 1) {
+    return false;
+  }
+
+  // More than one dot before the extension = double extension
+  const nameWithoutExtension = name.substring(0, lastDot);
+
+  if (nameWithoutExtension.includes(".")) {
+    return false;
+  }
+
   return true;
 };
 
@@ -272,13 +468,44 @@ const withMagicValidation = (multerMiddleware) => (req, res, next) => {
 
 // Mobile milestone uploads: images only (stored in memory for direct processing)
 function getMulterUpload() {
+
   const inner = multer({
+
     storage: multer.memoryStorage(),
-    limits: { fileSize: 20 * 1024 * 1024 },
-    fileFilter: makeFileFilter(IMAGE_EXTS, IMAGE_MIMES),
+
+    limits: {
+      fileSize: 20 * 1024 * 1024
+    },
+
+    fileFilter: (req, file, cb) => {
+
+      if (file.fieldname === "image") {
+        return makeFileFilter(
+          IMAGE_EXTS,
+          IMAGE_MIMES
+        )(req, file, cb);
+      }
+
+      if (file.fieldname === "video") {
+        return makeFileFilter(
+          VIDEO_EXTS,
+          VIDEO_MIMES
+        )(req, file, cb);
+      }
+
+      return cb(
+        new Error(`Unexpected file field: ${file.fieldname}`)
+      );
+    }
+
   }).fields([
+
     { name: "image", maxCount: 10 },
+
+    { name: "video", maxCount: 1 }
+
   ]);
+
   return withMagicValidation(inner);
 }
 

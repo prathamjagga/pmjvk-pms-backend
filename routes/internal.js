@@ -63,57 +63,40 @@ const {
 async function enrichProjectsWithDynamicUc(projects, transaction) {
   if (!Array.isArray(projects) || projects.length === 0) return;
 
-  const projectIds = projects.map((p) => p.Id).filter(Boolean);
   const legacyIds = projects.map((p) => p.legacyId).filter((v) => v != null);
-  const projectUniqueIdsList = projects.map((p) => p.projectUniqueId).filter(Boolean);
-  if (projectIds.length === 0) return;
+  if (legacyIds.length === 0) return;
 
-  const certRows = legacyIds.length
-    ? await db.sequelize.query(
-        `SELECT cert.pmjvk_uc_legacy_id AS legacy_id, COALESCE(SUM(CAST(cert.total_uc_received AS NUMERIC)), 0) AS sum
-         FROM msdp_uc_certificate cert
-         WHERE cert.pmjvk_uc_legacy_id IN (:legacyIds) AND cert.is_deleted = 0
-         GROUP BY cert.pmjvk_uc_legacy_id`,
-        { replacements: { legacyIds }, type: db.sequelize.QueryTypes.SELECT, transaction }
-      )
-    : [];
-
-  const sparshRows = projectUniqueIdsList.length
-    ? await db.sequelize.query(
-        `SELECT pf."projectId" AS project_id, COALESCE(SUM(CAST(pf."centerShareBill" AS NUMERIC)), 0) AS sum
-         FROM pmjvkfms."fmsSparshBill" pf
-         WHERE pf."projectId" IN (:projectUniqueIds)
-           AND pf.status = 3
-         GROUP BY pf."projectId"`,
-        {
-          replacements: { projectUniqueIds: projectUniqueIdsList },
-          type: db.sequelize.QueryTypes.SELECT,
-          transaction,
-        }
-      )
-    : [];
-
-  const pfmsDataRows = await db.sequelize.query(
-    `SELECT pfd."projectId" AS project_id, COALESCE(SUM(CAST(pfd.center_share_bill AS NUMERIC)), 0) AS sum
-     FROM "pfmsData" pfd
-     WHERE pfd."projectId" IN (:projectIds) AND pfd.status IN (3,10) AND pfd.old_approved_status IS DISTINCT FROM 3
-     GROUP BY pfd."projectId"`,
-    { replacements: { projectIds }, type: db.sequelize.QueryTypes.SELECT, transaction }
+  const certRows = await db.sequelize.query(
+    `SELECT cert.pmjvk_uc_legacy_id AS legacy_id, COALESCE(SUM(CAST(cert.total_uc_received AS NUMERIC)), 0) AS sum
+     FROM msdp_uc_certificate cert
+     WHERE cert.pmjvk_uc_legacy_id IN (:legacyIds) AND cert.is_deleted = 0
+     GROUP BY cert.pmjvk_uc_legacy_id`,
+    { replacements: { legacyIds }, type: db.sequelize.QueryTypes.SELECT, transaction }
   );
 
   const certMap = new Map(certRows.map((r) => [String(r.legacy_id), D(r.sum)]));
-  const sparshMap = new Map(sparshRows.map((r) => [r.project_id, D(r.sum)]));
-  const pfmsDataMap = new Map(pfmsDataRows.map((r) => [r.project_id, D(r.sum)]));
 
+  // Only UC certificates (msdp_uc_certificate) act as an "evidence" floor
+  // here — a genuinely independent data source from anything SPARSH-billed.
+  // This used to also fold in a live SUM of fmsSparshBill.centerShareBill
+  // (and its pfmsData legacy equivalent) as a second evidence source, on
+  // the theory that a cached totalCentralUcReceived might lag behind actual
+  // SPARSH billing. But central_share_bill on projectFinancialDetails now
+  // tracks that same SPARSH-billed money correctly and exactly (kept in
+  // sync on every PAO approval/reversal) — any caller that adds
+  // totalCentralUcReceived + central_share_bill together (as the SPARSH
+  // eligibility check does) was double-counting every closed bill's
+  // central share: once folded into this "evidence" UC override, and again
+  // via central_share_bill itself. Confirmed on a live case: a project
+  // with total central_share_bill of ₹2,99,031 had this override add that
+  // same ₹2,99,031 into totalCentralUcReceived too, computing a remaining
+  // eligible amount of −₹2,87,062 for a project that actually still had
+  // ₹11,969 of real headroom.
   for (const project of projects) {
     if (!project.financialDetails) continue;
     const certLakh = project.legacyId != null ? (certMap.get(String(project.legacyId)) || D(0)) : D(0);
-    const pfmsLakh = sparshMap.has(project.projectUniqueId)
-      ? rupeesToLakhs(sparshMap.get(project.projectUniqueId) || 0)
-      : rupeesToLakhs(pfmsDataMap.get(project.Id) || 0);
-    const evidenceLakh = add(certLakh, pfmsLakh);
     const cachedLakh = D(project.financialDetails.totalCentralUcReceived);
-    project.financialDetails.totalCentralUcReceived = toNumber(max(evidenceLakh, cachedLakh));
+    project.financialDetails.totalCentralUcReceived = toNumber(max(certLakh, cachedLakh));
   }
 }
 

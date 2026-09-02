@@ -95,6 +95,12 @@ const checkAndRefreshActivity = async (tokenHash) => {
   }
 };
 
+const isValidServiceKey = (req) => {
+  const serviceKey = req.headers["x-service-key"];
+  const expectedKey = process.env.PMS_SERVICE_KEY || "change-me-shared-secret";
+  return Boolean(serviceKey && serviceKey === expectedKey);
+};
+
 const authMiddleware = async (req, res, next) => {
   try {
     // Case I: web clients send JWT via httpOnly cookie (set at login, never in response body).
@@ -145,4 +151,15 @@ const authMiddleware = async (req, res, next) => {
   }
 };
 
+// Master (and similar) routes used by both the logged-in UI and internal
+// services: accept a valid JWT or the shared x-service-key.
+const authOrServiceKey = (req, res, next) => {
+  if (isValidServiceKey(req)) {
+    req.isServiceCall = true;
+    return next();
+  }
+  return authMiddleware(req, res, next);
+};
+
 module.exports = authMiddleware;
+module.exports.authOrServiceKey = authOrServiceKey;

@@ -6735,7 +6735,10 @@ const assignOfficer = async ({
 
     if (ownsTransaction) {
       await transaction.commit();
-      await Promise.all(projectIdsToUse.map((id) => invalidateProjectCache(id)));
+      await Promise.all([
+        ...projectIdsToUse.map((id) => invalidateProjectCache(id)),
+        redisService.delPattern("pms:users:*"),
+      ]);
     }
 
     return {

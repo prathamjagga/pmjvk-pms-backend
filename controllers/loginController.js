@@ -475,11 +475,9 @@ const webLogin = async (req, res) => {
     const requiresProfileCompletion = !!(user.legacyId && !user.firstName);
 
     auditLog("LOGIN_SUCCESS", { userId: user.Id, ip: req.ip });
-    // Token goes into httpOnly cookie AND response body.
-    // Body token allows Bearer auth from cross-origin local dev frontends;
-    // authMiddleware accepts both cookie and Authorization: Bearer.
+    // Case I: token goes into httpOnly cookie, not the response body.
     setAuthCookie(res, token);
-    return resFound(res, { message: "Login successful", user: userData, requiresProfileCompletion, token });
+    return resFound(res, { message: "Login successful", user: userData, requiresProfileCompletion });
   } catch (error) {
     console.error(error);
     return resServerError(res, error);

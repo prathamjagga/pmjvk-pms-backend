@@ -1021,6 +1021,14 @@ router.patch("/projects/:projectId/billed-amount", verifyServiceKey, async (req,
     const { projectId } = req.params;
     const {
       billedAmountRupees = 0,
+      // Optional: the central/state split of billedAmountRupees (should sum
+      // to it exactly). Tracked separately in central_share_bill/
+      // state_share_bill so eligibility checks against centralSupport can
+      // compare central-only figures instead of the combined gross total —
+      // without this, a project's central headroom looked exhausted using
+      // money that was actually the state's share.
+      centralShareBilledRupees = 0,
+      stateShareBilledRupees = 0,
       // Optional: when a bill's netAmount was being held pending approval,
       // PAO's final approval both adds it to billed AND releases the hold —
       // done atomically in this same transaction so the two never drift out
@@ -1030,12 +1038,20 @@ router.patch("/projects/:projectId/billed-amount", verifyServiceKey, async (req,
       // rejects a bill it had already approved (money was booked as billed
       // at that approval, so undoing it must subtract it back out).
       unbillAmountRupees = 0,
+      // Optional: the central/state split of unbillAmountRupees to reverse
+      // out of central_share_bill/state_share_bill symmetrically.
+      centralShareUnbilledRupees = 0,
+      stateShareUnbilledRupees = 0,
       updatedBy,
     } = req.body || {};
 
     const amountRupees = D(billedAmountRupees);
+    const centralShareAmountRupees = D(centralShareBilledRupees);
+    const stateShareAmountRupees = D(stateShareBilledRupees);
     const releaseRupees = D(unholdAmountRupees);
     const reverseRupees = D(unbillAmountRupees);
+    const centralShareReverseRupees = D(centralShareUnbilledRupees);
+    const stateShareReverseRupees = D(stateShareUnbilledRupees);
 
     if (!gt(amountRupees, 0) && !gt(reverseRupees, 0)) {
       await transaction.rollback();
@@ -1085,6 +1101,16 @@ router.patch("/projects/:projectId/billed-amount", verifyServiceKey, async (req,
     const previousRupees = D(fin.total_billed_amount_rupees ?? fin.total_billed_amount);
     const newRupees = max(0, sub(add(previousRupees, amountRupees), reverseRupees));
 
+    // central_share_bill/state_share_bill track the central/state split of
+    // total_billed_amount — kept in sync the same way, so eligibility checks
+    // against centralSupport (central-only) don't have to fall back to the
+    // combined gross total, which double-counts the state's share against
+    // the central ceiling.
+    const previousCentralShareRupees = D(fin.central_share_bill);
+    const newCentralShareRupees = max(0, sub(add(previousCentralShareRupees, centralShareAmountRupees), centralShareReverseRupees));
+    const previousStateShareRupees = D(fin.state_share_bill);
+    const newStateShareRupees = max(0, sub(add(previousStateShareRupees, stateShareAmountRupees), stateShareReverseRupees));
+
     const previousHeldRupees = D(fin.held_amount_rupees);
     const previousHeldLakhs = D(fin.held_amount);
     const releaseLakhs = rupeesToLakhs(releaseRupees);
@@ -1095,6 +1121,8 @@ router.patch("/projects/:projectId/billed-amount", verifyServiceKey, async (req,
       {
         total_billed_amount_rupees: toNumber(newRupees),
         total_billed_amount: toNumber(newRupees),
+        central_share_bill: toNumber(newCentralShareRupees),
+        state_share_bill: toNumber(newStateShareRupees),
         held_amount_rupees: toNumber(newHeldRupees),
         held_amount: toNumber(newHeldLakhs),
         updatedBy: updatedBy || null,
@@ -1114,6 +1142,10 @@ router.patch("/projects/:projectId/billed-amount", verifyServiceKey, async (req,
         projectUniqueId: project.projectUniqueId || null,
         previousRupees: toNumber(previousRupees),
         newRupees: toNumber(newRupees),
+        previousCentralShareRupees: toNumber(previousCentralShareRupees),
+        newCentralShareRupees: toNumber(newCentralShareRupees),
+        previousStateShareRupees: toNumber(previousStateShareRupees),
+        newStateShareRupees: toNumber(newStateShareRupees),
         addedRupees: toNumber(amountRupees),
         reversedRupees: toNumber(reverseRupees),
         previousHeldRupees: toNumber(previousHeldRupees),

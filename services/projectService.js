@@ -1969,7 +1969,7 @@ const getProjectList = async (
     {
       model: db.projectFinancialDetails,
       as: "financialDetails",
-      attributes: ["centralSupport", "stateSupport", "totalCentralUcReceived", "total_billed_amount", "totalProjectCost", "held_amount"],
+      attributes: ["centralSupport", "stateSupport", "totalCentralUcReceived", "central_share_bill", "totalProjectCost", "held_amount"],
       required: false,
     },
     {
@@ -2105,11 +2105,14 @@ const getProjectList = async (
     const sharingRatioStr = formatProjectSharingRatio(sr);
 
     const totalCentralUcReceived = D(project.financialDetails?.totalCentralUcReceived);
-    const totalBilledAmountLakhs = rupeesToLakhs(project.financialDetails?.total_billed_amount);
+    // central_share_bill (not total_billed_amount) — this percentage is
+    // against centralShare alone, so only the central portion of the billed
+    // amount belongs in the numerator, not the combined central+state total.
+    const centralShareBilledLakhs = rupeesToLakhs(project.financialDetails?.central_share_bill);
     const heldAmountLakhs        = D(project.financialDetails?.held_amount);
-    // Same formula as Sparsh: (ucReceived + totalBilled + held) / centralShare
+    // Same formula as Sparsh: (ucReceived + centralShareBilled + held) / centralShare
     const utilizationPercentage = gt(centralShare, 0)
-      ? toFixedNumber(min(100, mul(div(add(totalCentralUcReceived, totalBilledAmountLakhs, heldAmountLakhs), centralShare), 100)))
+      ? toFixedNumber(min(100, mul(div(add(totalCentralUcReceived, centralShareBilledLakhs, heldAmountLakhs), centralShare), 100)))
       : 0;
 
     const maxEligibleAmtLakhs = D(project.getDataValue("maxEligibleAmt"));
@@ -2331,19 +2334,21 @@ const getProjectListByRole = async (
     // never populated) — a project with centralSupport explicitly 0 (no
     // sanctioned cost recorded at all, ~1.4k projects system-wide) can never
     // have positive headroom and is excluded just like an over-committed
-    // one. total_billed_amount is plain rupees, unlike the rest of
-    // financialDetails — divide by 100000 before adding it in.
+    // one.
     //
-    // This used to check UC alone (excluding billed/held) because
-    // total_billed_amount was, at the time, being read with the wrong unit
-    // conversion elsewhere and double-subtracting it wrecked eligibility for
-    // every project with any billed amount. That unit bug is now fixed
-    // project-wide, so the full headroom check is safe again — and matches
-    // what "Max eligible" itself computes, instead of a project showing up
-    // as selectable here while Max eligible is already ₹0 or negative.
+    // Uses central_share_bill (central-only portion of the billed amount,
+    // rupees, so ÷100000 before adding it in), not total_billed_amount —
+    // total_billed_amount is the combined central+state gross total, and
+    // comparing that against centralSupport (central-only) double-counts
+    // the state's share against the central ceiling, making a project look
+    // over-committed (and get excluded here) using money that was actually
+    // the state's share. Matches what "Max eligible" itself computes
+    // (SQL_REMAINING_CENTRAL_UC), instead of a project showing up as
+    // selectable here while Max eligible is already ₹0 or negative, or
+    // vice versa.
     andConditions.push(
       db.sequelize.literal(
-        `("financialDetails"."centralSupport" IS NULL OR (${sqlNumeric(`COALESCE("financialDetails"."totalCentralUcReceived", 0)`)} + ${sqlRupeesToLakhs(`COALESCE("financialDetails"."total_billed_amount", 0)`)} + ${sqlNumeric(`COALESCE("financialDetails"."held_amount", 0)`)}) < ${sqlNumeric(`"financialDetails"."centralSupport"`)})`
+        `("financialDetails"."centralSupport" IS NULL OR (${sqlNumeric(`COALESCE("financialDetails"."totalCentralUcReceived", 0)`)} + ${sqlRupeesToLakhs(`COALESCE("financialDetails"."central_share_bill", 0)`)} + ${sqlNumeric(`COALESCE("financialDetails"."held_amount", 0)`)}) < ${sqlNumeric(`"financialDetails"."centralSupport"`)})`
       )
     );
   }
@@ -2572,7 +2577,7 @@ const getProjectListByRole = async (
     {
       model: db.projectFinancialDetails,
       as: "financialDetails",
-      attributes: ["centralSupport", "stateSupport", "totalCentralUcReceived", "totalStateUcReceived", "total_billed_amount", "totalProjectCost", "held_amount"],
+      attributes: ["centralSupport", "stateSupport", "totalCentralUcReceived", "totalStateUcReceived", "central_share_bill", "totalProjectCost", "held_amount"],
       required: requiresFinancialDetailsJoin,
     },
     {
@@ -2858,10 +2863,13 @@ const getProjectListByRole = async (
     const sharingRatioStr = formatProjectSharingRatio(sr);
 
     const totalCentralUcReceived = D(project.financialDetails?.totalCentralUcReceived);
-    const totalBilledAmount = rupeesToLakhs(project.financialDetails?.total_billed_amount);
+    // central_share_bill (not total_billed_amount) — this percentage is
+    // against centralShare alone, so only the central portion of the billed
+    // amount belongs here, not the combined central+state gross total.
+    const centralShareBilled = rupeesToLakhs(project.financialDetails?.central_share_bill);
     const heldAmountForUtilization = D(project.financialDetails?.held_amount);
     const utilizationPercentage = gt(centralShare, 0)
-      ? toFixedNumber(min(100, mul(div(add(totalCentralUcReceived, totalBilledAmount, heldAmountForUtilization), centralShare), 100)))
+      ? toFixedNumber(min(100, mul(div(add(totalCentralUcReceived, centralShareBilled, heldAmountForUtilization), centralShare), 100)))
       : 0;
 
     const totalUnits = toNumber(project.nUnits);
@@ -3144,7 +3152,12 @@ const getUnitsListByRole = async (
     financialDetailsConditions.push(
       db.sequelize.where(
         db.sequelize.literal(
-          `${sqlNumeric('"centralSupport"')} - (${sqlNumeric(`COALESCE("totalCentralUcReceived", 0)`)} + ${sqlNumeric(`COALESCE("total_billed_amount", 0)`)})`
+          // central_share_bill (not total_billed_amount, and converted from
+          // rupees to lakhs) — total_billed_amount is the combined
+          // central+state gross total; comparing that against centralSupport
+          // (central-only, lakhs) both double-counts the state's share and
+          // compares mismatched units.
+          `${sqlNumeric('"centralSupport"')} - (${sqlNumeric(`COALESCE("totalCentralUcReceived", 0)`)} + ${sqlRupeesToLakhs(`COALESCE("central_share_bill", 0)`)})`
         ),
         { [Op.gte]: D(amount).toString() }
       )
@@ -3153,7 +3166,12 @@ const getUnitsListByRole = async (
     financialDetailsConditions.push(
       db.sequelize.where(
         db.sequelize.literal(
-          `${sqlNumeric('"centralSupport"')} - (${sqlNumeric(`COALESCE("totalCentralUcReceived", 0)`)} + ${sqlNumeric(`COALESCE("total_billed_amount", 0)`)})`
+          // central_share_bill (not total_billed_amount, and converted from
+          // rupees to lakhs) — total_billed_amount is the combined
+          // central+state gross total; comparing that against centralSupport
+          // (central-only, lakhs) both double-counts the state's share and
+          // compares mismatched units.
+          `${sqlNumeric('"centralSupport"')} - (${sqlNumeric(`COALESCE("totalCentralUcReceived", 0)`)} + ${sqlRupeesToLakhs(`COALESCE("central_share_bill", 0)`)})`
         ),
         { [Op.gt]: 0 }
       )
@@ -3974,7 +3992,12 @@ const buildUnitsListByRoleScope = async ({
     financialDetailsConditions.push(
       db.sequelize.where(
         db.sequelize.literal(
-          `${sqlNumeric('"centralSupport"')} - (${sqlNumeric(`COALESCE("totalCentralUcReceived", 0)`)} + ${sqlNumeric(`COALESCE("total_billed_amount", 0)`)})`
+          // central_share_bill (not total_billed_amount, and converted from
+          // rupees to lakhs) — total_billed_amount is the combined
+          // central+state gross total; comparing that against centralSupport
+          // (central-only, lakhs) both double-counts the state's share and
+          // compares mismatched units.
+          `${sqlNumeric('"centralSupport"')} - (${sqlNumeric(`COALESCE("totalCentralUcReceived", 0)`)} + ${sqlRupeesToLakhs(`COALESCE("central_share_bill", 0)`)})`
         ),
         { [Op.gte]: D(amount).toString() }
       )
@@ -3983,7 +4006,12 @@ const buildUnitsListByRoleScope = async ({
     financialDetailsConditions.push(
       db.sequelize.where(
         db.sequelize.literal(
-          `${sqlNumeric('"centralSupport"')} - (${sqlNumeric(`COALESCE("totalCentralUcReceived", 0)`)} + ${sqlNumeric(`COALESCE("total_billed_amount", 0)`)})`
+          // central_share_bill (not total_billed_amount, and converted from
+          // rupees to lakhs) — total_billed_amount is the combined
+          // central+state gross total; comparing that against centralSupport
+          // (central-only, lakhs) both double-counts the state's share and
+          // compares mismatched units.
+          `${sqlNumeric('"centralSupport"')} - (${sqlNumeric(`COALESCE("totalCentralUcReceived", 0)`)} + ${sqlRupeesToLakhs(`COALESCE("central_share_bill", 0)`)})`
         ),
         { [Op.gt]: 0 }
       )
@@ -8970,7 +8998,7 @@ const getQprUnits = async (query, actorId) => {
         {
           model: db.projectFinancialDetails,
           as: "financialDetails",
-          attributes: ["centralSupport", "stateSupport", "totalProjectCost", "totalCentralUcReceived", "total_billed_amount"]
+          attributes: ["centralSupport", "stateSupport", "totalProjectCost", "totalCentralUcReceived", "central_share_bill"]
         },
         {
           model: db.sharingRatios,
@@ -9051,11 +9079,10 @@ const getQprUnits = async (query, actorId) => {
     const stateSupport = D(fin?.stateSupport);
     const totalProjectCost = D(fin?.totalProjectCost);
     const centralUcReceived = D(fin?.totalCentralUcReceived);
-    const sparshTotalLakh = rupeesToLakhs(fin?.total_billed_amount);
-    const centralRatio = (gt(totalProjectCost, 0) && gt(centralSupport, 0))
-      ? div(centralSupport, totalProjectCost)
-      : D(1);
-    const sparshCentralLakh = mul(sparshTotalLakh, centralRatio);
+    // central_share_bill is the exact central-only portion of the billed
+    // amount already tracked on the project — not an approximation via the
+    // centralSupport/totalProjectCost ratio applied to the gross total.
+    const sparshCentralLakh = rupeesToLakhs(fin?.central_share_bill);
     const totalUcLakh = add(centralUcReceived, sparshCentralLakh);
 
     let centralShare = D(0);
@@ -9259,7 +9286,7 @@ const getQprProjectStats = async (query = {}, actorId) => {
        pfd."centralSupport",
        pfd."totalProjectCost",
        pfd."totalCentralUcReceived",
-       pfd."total_billed_amount",
+       pfd."central_share_bill",
        STRING_AGG(DISTINCT COALESCE(
          NULLIF(TRIM(d."districtName"), ''), d."name",
          NULLIF(TRIM(bd."districtName"), ''), bd."name"
@@ -9304,7 +9331,7 @@ const getQprProjectStats = async (query = {}, actorId) => {
      WHERE ${baseFilter}
      GROUP BY pu."projectId", p."projectUniqueId", p."projectName",
               pfd."centralSupport", pfd."totalProjectCost",
-              pfd."totalCentralUcReceived", pfd."total_billed_amount"
+              pfd."totalCentralUcReceived", pfd."central_share_bill"
      ${havingClause}
      ORDER BY p."projectUniqueId" ASC
      LIMIT :limit OFFSET :offset`,
@@ -9322,11 +9349,10 @@ const getQprProjectStats = async (query = {}, actorId) => {
     const totalCostLakh = mul(originalTotalCost, dropRatio);
 
     const snaUc = D(row.totalCentralUcReceived);
-    const sparshTotalLakh = rupeesToLakhs(row.total_billed_amount);
-    const centralRatio = (gt(originalTotalCost, 0) && gt(originalCs, 0))
-      ? div(originalCs, originalTotalCost)
-      : D(1);
-    const sparshUc = mul(sparshTotalLakh, centralRatio);
+    // central_share_bill is the exact central-only portion of the billed
+    // amount already tracked on the project — not an approximation via the
+    // centralSupport/totalProjectCost ratio applied to the gross total.
+    const sparshUc = rupeesToLakhs(row.central_share_bill);
     const totalUcLakh = add(snaUc, sparshUc);
     const notStarted = toNumber(row.notStarted);
 

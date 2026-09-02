@@ -19,8 +19,10 @@ const verifyServiceKey = (req, res, next) => {
   next();
 };
 
-// Master data APIs (same handlers as /api/v1/pms/master/*)
-router.use("/master", verifyServiceKey, masterRoutes);
+// Master data APIs (same handlers as /api/v1/pms/master/*).
+// Auth is JWT or x-service-key (see master routes), so do not require the
+// service key again here — that would reject a valid user token.
+router.use("/master", masterRoutes);
 
 const {
   Decimal,

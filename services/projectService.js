@@ -641,6 +641,7 @@ const searchProjects = async (options = {}) => {
     actorId = null,
     sectorId = null,
     districtId = null,
+    cgoId = null,
     projectType = null,
     yearApproval = null,
     page = 1,
@@ -703,6 +704,9 @@ const searchProjects = async (options = {}) => {
   }
   if (districtId) {
     andConditions.push({ districtId });
+  }
+  if (cgoId) {
+    andConditions.push({ cgoId });
   }
   if (sectorId) {
     andConditions.push({ sectorId });
@@ -768,6 +772,7 @@ const searchProjects = async (options = {}) => {
       "expectedCompletionDate",
       "stateId",
       "districtId",
+      "cgoId",
       "nUnits",
       "legacyId",
     ],
@@ -796,6 +801,12 @@ const searchProjects = async (options = {}) => {
         model: db.financialYears,
         as: "approvalFinancialYear",
         attributes: ["Id", "value"],
+        required: false,
+      },
+      {
+        model: db.cgos,
+        as: "cgo",
+        attributes: ["Id", "name"],
         required: false,
       },
     ],
@@ -942,6 +953,8 @@ const searchProjects = async (options = {}) => {
       unitCost: unitStats.maxUnitCost,
       stateName: project.district?.state?.name || null,
       districtName: project.district?.name || null,
+      cgoId: project.cgoId || null,
+      cgo: project.cgo || null,
       ...(search ? { match_rank: getMatchRank(project) } : {}),
       ...(project.financialDetails
         ? { utilizationPercentage: getUtilizationPercentage(project) }
@@ -6722,7 +6735,10 @@ const assignOfficer = async ({
 
     if (ownsTransaction) {
       await transaction.commit();
-      await Promise.all(projectIdsToUse.map((id) => invalidateProjectCache(id)));
+      await Promise.all([
+        ...projectIdsToUse.map((id) => invalidateProjectCache(id)),
+        redisService.delPattern("pms:users:*"),
+      ]);
     }
 
     return {

@@ -9321,10 +9321,17 @@ const getQprProjectStats = async (query = {}, actorId) => {
     ${searchFilter}
     ${hideFlagsFilter}`;
 
-  // HAVING: only show projects that still have at least 1 non-dropped unit.
-  // When ministry approves a drop → droppedUnit=1 in PMS → project disappears here.
-  // When rejected → droppedUnit=0 restored → project reappears automatically.
-  const havingClause = `HAVING COUNT(CASE WHEN (pu."droppedUnit" IS NULL OR pu."droppedUnit" = 0) THEN 1 END) > 0`;
+  // HAVING: only show projects that still have at least 1 active unit.
+  // "Active" mirrors resolveQprWorkStatusKey: droppedUnit=0 is the normal case;
+  // legacy aggregate rows (droppedUnit>0 on a single row) are still active when
+  // they carry completed or WIP counts. When ministry approves an individual drop
+  // → droppedUnit=1 with no completion counts → disappears. Rejected → restored.
+  const isActiveExpr = `(
+    (pu."droppedUnit" IS NULL OR pu."droppedUnit" = 0)
+    OR COALESCE(pu."noOfUnitsCompleted"::int,0)+COALESCE(pu."noOfUnitsCompletedNotFunctional"::int,0)+COALESCE(pu."noOfUnitsFunctional"::int,0) > 0
+    OR COALESCE(pu."noOfUnitsWorkInProgress"::int,0) > 0
+  )`;
+  const havingClause = `HAVING COUNT(CASE WHEN ${isActiveExpr} THEN 1 END) > 0`;
 
   // Total count — subquery with HAVING to match the same visibility rules as the data query
   const countRows = await db.sequelize.query(
@@ -9364,17 +9371,15 @@ const getQprProjectStats = async (query = {}, actorId) => {
          NULLIF(TRIM(bd."districtName"), ''), bd."name"
        ), ',')                                                                                AS districts,
        COUNT(*)::int                                                                           AS "grandTotal",
-       COUNT(CASE WHEN (pu."droppedUnit" IS NULL OR pu."droppedUnit" = 0) THEN 1 END)::int    AS total,
-       COUNT(CASE WHEN (pu."droppedUnit" IS NOT NULL AND pu."droppedUnit" != 0) THEN 1 END)::int AS dropped,
-       COUNT(CASE WHEN
-         (pu."droppedUnit" IS NULL OR pu."droppedUnit" = 0) AND (
+       COUNT(CASE WHEN ${isActiveExpr} THEN 1 END)::int                                        AS total,
+       COUNT(CASE WHEN NOT ${isActiveExpr} THEN 1 END)::int                                   AS dropped,
+       COUNT(CASE WHEN ${isActiveExpr} AND (
            COALESCE(pu."noOfUnitsCompleted"::int, 0)
            + COALESCE(pu."noOfUnitsCompletedNotFunctional"::int, 0)
            + COALESCE(pu."noOfUnitsFunctional"::int, 0) > 0
            OR LOWER(COALESCE(pu."nigraniCurrentStatus", '')) = 'completed')
          THEN 1 END)::int                                                                      AS completed,
-       COUNT(CASE WHEN
-         (pu."droppedUnit" IS NULL OR pu."droppedUnit" = 0) AND (
+       COUNT(CASE WHEN ${isActiveExpr} AND (
            COALESCE(pu."noOfUnitsCompleted"::int, 0)
            + COALESCE(pu."noOfUnitsCompletedNotFunctional"::int, 0)
            + COALESCE(pu."noOfUnitsFunctional"::int, 0) = 0
@@ -9382,16 +9387,14 @@ const getQprProjectStats = async (query = {}, actorId) => {
            COALESCE(pu."noOfUnitsWorkInProgress"::int, 0) > 0
            OR LOWER(COALESCE(pu."nigraniCurrentStatus", '')) = 'wip')
          THEN 1 END)::int                                                                      AS wip,
-       COUNT(CASE WHEN
-         (pu."droppedUnit" IS NULL OR pu."droppedUnit" = 0) AND (
+       COUNT(CASE WHEN ${isActiveExpr} AND (
            COALESCE(pu."noOfUnitsCompleted"::int, 0)
            + COALESCE(pu."noOfUnitsCompletedNotFunctional"::int, 0)
            + COALESCE(pu."noOfUnitsFunctional"::int, 0) = 0
            AND COALESCE(pu."noOfUnitsWorkInProgress"::int, 0) = 0
            AND LOWER(COALESCE(pu."nigraniCurrentStatus", '')) NOT IN ('completed', 'wip'))
          THEN 1 END)::int                                                                      AS "notStarted",
-       COUNT(CASE WHEN
-         (pu."droppedUnit" IS NULL OR pu."droppedUnit" = 0)
+       COUNT(CASE WHEN ${isActiveExpr}
          AND COALESCE(pu."isGeotagged"::int, 0) > 0
          THEN 1 END)::int                                                                      AS geotagged
      FROM "projectUnitDetails" pu

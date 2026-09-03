@@ -7659,10 +7659,19 @@ const applyProjectDisplayFallbacks = async (plainProject, { matchedUnitId = null
   }
   if (!plainProject.unitCount) {
     if (unitDetails.length > 0) {
-      // Count only non-dropped units directly from the loaded unit rows
-      plainProject.unitCount = unitDetails.filter(
+      const nonDroppedCount = unitDetails.filter(
         u => !u.droppedUnit || Number(u.droppedUnit) === 0
       ).length;
+      if (nonDroppedCount > 0) {
+        plainProject.unitCount = nonDroppedCount;
+      } else {
+        // All unit rows are legacy aggregate rows (droppedUnit > 0 on every row).
+        // Fall back to project-level nUnits - droppedUnitsNumber instead of
+        // treating the entire unit count as 0.
+        const sanctioned = plainProject.nUnits ? parseFloat(plainProject.nUnits) : null;
+        const dropped = parseFloat(plainProject.droppedUnitsNumber) || 0;
+        plainProject.unitCount = sanctioned != null ? Math.max(0, sanctioned - dropped) : unitDetails.length;
+      }
     } else {
       const sanctioned = plainProject.nUnits ? parseFloat(plainProject.nUnits) : null;
       const dropped = parseFloat(plainProject.droppedUnitsNumber) || 0;
@@ -8153,16 +8162,18 @@ const formatUnitWorkStatusLabel = (statusKey) =>
   UNIT_WORK_STATUS_LABELS[statusKey] || statusKey;
 
 const resolveUnitWorkStatusKey = (unit, project = null) => {
-  if (Number(unit.droppedUnit || 0) > 0) return "Dropped";
-
   const completed =
     Number(unit.noOfUnitsCompleted || 0) +
     Number(unit.noOfUnitsCompletedNotFunctional || 0) +
     Number(unit.noOfUnitsFunctional || 0);
   const wip = Number(unit.noOfUnitsWorkInProgress || 0);
 
+  // completed/WIP take priority over droppedUnit — legacy aggregate rows can have
+  // both dropped counts and active (completed/WIP) counts on the same row.
   if (completed > 0) return "Completed";
   if (wip > 0) return "WIP";
+
+  if (Number(unit.droppedUnit || 0) > 0) return "Dropped";
 
   // Nigrani legacy status and geotagging flag — authoritative status from projectUnitDetails
   const nigraniStatus = (unit.nigraniCurrentStatus || "").toLowerCase();
@@ -8198,7 +8209,6 @@ const resolveUnitWorkStatus = (unit, project = null) =>
 // QPR-specific variant: isGeotagged and lat/lng are intentionally NOT treated as WIP.
 // A unit that is geotagged but has no physical progress can still be dropped.
 const resolveQprWorkStatusKey = (unit) => {
-  if (Number(unit.droppedUnit || 0) > 0) return "Dropped";
   const completed =
     Number(unit.noOfUnitsCompleted || 0) +
     Number(unit.noOfUnitsCompletedNotFunctional || 0) +
@@ -8206,6 +8216,7 @@ const resolveQprWorkStatusKey = (unit) => {
   const wip = Number(unit.noOfUnitsWorkInProgress || 0);
   if (completed > 0) return "Completed";
   if (wip > 0) return "WIP";
+  if (Number(unit.droppedUnit || 0) > 0) return "Dropped";
   const nigraniStatus = (unit.nigraniCurrentStatus || "").toLowerCase();
   if (nigraniStatus === "completed") return "Completed";
   if (nigraniStatus === "wip") return "WIP";

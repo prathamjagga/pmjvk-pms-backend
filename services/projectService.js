@@ -8533,6 +8533,8 @@ const buildProjectUnitAttachmentUsersPayload = async (projectId, options = {}) =
   if (!projectRecord) return null;
 
   const plainProject = projectRecord.get({ plain: true });
+  const ucShareSummary = await getUcShareSummariesByProjectId([projectId]);
+  const effectiveUnits = ucShareSummary.get(projectId)?.effectiveUnits ?? 0;
 
   const includeAllUnits = parseIncludeAllUnits(options.includeAllUnits);
   const { unitIds: selectedUnitIds } = await getAttachmentUsersUnitSelection(
@@ -8552,6 +8554,7 @@ const buildProjectUnitAttachmentUsersPayload = async (projectId, options = {}) =
       project: {
         ...project,
         sharingRatio,
+        effectiveUnits,
         status: resolveProjectWorkStatus(project),
       },
       ...emptyGroupedUnitsByStatus(),
@@ -8846,6 +8849,7 @@ const buildProjectUnitAttachmentUsersPayload = async (projectId, options = {}) =
     project: {
       ...project,
       sharingRatio,
+      effectiveUnits,
     },
     ...groupUnitsByWorkStatus(units, project),
   };

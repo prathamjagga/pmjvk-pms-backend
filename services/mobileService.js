@@ -1046,6 +1046,10 @@ const getProjectsByStatus = async (userId, query, protocol, host) => {
             as: "project",
             required: true,
             where: projectWhere,
+            include:{
+              model: db.projectSubTypes,
+              as: "projectSubType",
+            }
           },
           {
             model: db.attachments,

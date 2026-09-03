@@ -778,6 +778,11 @@ const searchProjects = async (options = {}) => {
       "cgoId",
       "nUnits",
       "legacyId",
+      "hasActivePostSnaUc",
+      "hasActiveUcReconciliation",
+      "hasActiveTenderReconciliation",
+      "hasActiveQprDrops",
+      "hasActiveSparshBills",
     ],
     include: [
       financialInclude,
@@ -960,6 +965,11 @@ const searchProjects = async (options = {}) => {
       cgo: project.cgo
         ? { Id: project.cgo.Id, name: project.cgo.name }
         : null,
+      hasActivePostSnaUc: Boolean(project.hasActivePostSnaUc),
+      hasActiveUcReconciliation: Boolean(project.hasActiveUcReconciliation),
+      hasActiveTenderReconciliation: Boolean(project.hasActiveTenderReconciliation),
+      hasActiveQprDrops: Boolean(project.hasActiveQprDrops),
+      hasActiveSparshBills: Boolean(project.hasActiveSparshBills),
       ...(search ? { match_rank: getMatchRank(project) } : {}),
       ...(project.financialDetails
         ? { utilizationPercentage: getUtilizationPercentage(project) }
@@ -2282,7 +2292,7 @@ const getProjectListByRole = async (
     throw error;
   }
 
-  const cacheKey = `pms:project:listbyrole:v8:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${cgoId || ""}:${billDate || ""}:${amount || ""}:${fieldOfficerAssigned ?? ""}:${stateOfficerAssigned ?? ""}:${districtOfficerAssigned ?? ""}:${includeProjectAssignments}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${sectorId || ""}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${hideActivePostSnaUcProjects ?? ""}:${hideActiveUcReconciliationProjects ?? ""}:${hideActiveTenderReconciliationProjects ?? ""}:${hideActiveQprDropsProjects ?? ""}:${hideActiveSparshBillsProjects ?? ""}:${hideCgoProjects ?? ""}:${postSnaPage ?? ""}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}`;
+  const cacheKey = `pms:project:listbyrole:v9:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${cgoId || ""}:${billDate || ""}:${amount || ""}:${fieldOfficerAssigned ?? ""}:${stateOfficerAssigned ?? ""}:${districtOfficerAssigned ?? ""}:${includeProjectAssignments}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${sectorId || ""}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${hideActivePostSnaUcProjects ?? ""}:${hideActiveUcReconciliationProjects ?? ""}:${hideActiveTenderReconciliationProjects ?? ""}:${hideActiveQprDropsProjects ?? ""}:${hideActiveSparshBillsProjects ?? ""}:${hideCgoProjects ?? ""}:${postSnaPage ?? ""}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}`;
   let cached = null;
   if (!isExport && bypassCache !== "true") {
     cached = await redisService.get(cacheKey);
@@ -2663,6 +2673,11 @@ const getProjectListByRole = async (
     "stateName",
     "districtName",
     "infrastructureType",
+    "hasActivePostSnaUc",
+    "hasActiveUcReconciliation",
+    "hasActiveTenderReconciliation",
+    "hasActiveQprDrops",
+    "hasActiveSparshBills",
     [
       // total_billed_amount is stored in plain rupees (unlike centralSupport/
       // totalCentralUcReceived, which are lakhs) — divide by 100000 to bring
@@ -2943,6 +2958,11 @@ const getProjectListByRole = async (
         ? { Id: project.cgo.Id, name: project.cgo.name }
         : null,
       pqProjectTypeName: project.pqProjectType?.name || null,
+      hasActivePostSnaUc: Boolean(project.hasActivePostSnaUc),
+      hasActiveUcReconciliation: Boolean(project.hasActiveUcReconciliation),
+      hasActiveTenderReconciliation: Boolean(project.hasActiveTenderReconciliation),
+      hasActiveQprDrops: Boolean(project.hasActiveQprDrops),
+      hasActiveSparshBills: Boolean(project.hasActiveSparshBills),
       totalUnits,
       totalDroppedUnits: totalDroppedUnitsForProject,
       totalCompletedUnits: totalCompletedUnitsForProject,
@@ -9319,6 +9339,11 @@ const getQprProjectStats = async (query = {}, actorId) => {
        p."projectName",
        c."Id"                                                                                 AS "cgoId",
        c."name"                                                                               AS "cgoName",
+       p."hasActivePostSnaUc",
+       p."hasActiveUcReconciliation",
+       p."hasActiveTenderReconciliation",
+       p."hasActiveQprDrops",
+       p."hasActiveSparshBills",
        pfd."centralSupport",
        pfd."totalProjectCost",
        pfd."totalCentralUcReceived",
@@ -9368,6 +9393,9 @@ const getQprProjectStats = async (query = {}, actorId) => {
      WHERE ${baseFilter}
      GROUP BY pu."projectId", p."projectUniqueId", p."projectName",
               c."Id", c."name",
+              p."hasActivePostSnaUc", p."hasActiveUcReconciliation",
+              p."hasActiveTenderReconciliation", p."hasActiveQprDrops",
+              p."hasActiveSparshBills",
               pfd."centralSupport", pfd."totalProjectCost",
               pfd."totalCentralUcReceived", pfd."central_share_bill"
      ${havingClause}
@@ -9411,6 +9439,11 @@ const getQprProjectStats = async (query = {}, actorId) => {
       cgo: row.cgoId
         ? { Id: row.cgoId, name: row.cgoName || null }
         : null,
+      hasActivePostSnaUc: Boolean(row.hasActivePostSnaUc),
+      hasActiveUcReconciliation: Boolean(row.hasActiveUcReconciliation),
+      hasActiveTenderReconciliation: Boolean(row.hasActiveTenderReconciliation),
+      hasActiveQprDrops: Boolean(row.hasActiveQprDrops),
+      hasActiveSparshBills: Boolean(row.hasActiveSparshBills),
       districts: row.districts ? row.districts.split(",").filter(Boolean) : [],
       centralSupportLakh: toNumber(cs),
       stateSupportLakh: toNumber(sub(totalCostLakh, cs)),

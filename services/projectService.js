@@ -9050,6 +9050,13 @@ const getQprUnits = async (query, actorId) => {
       attributes: ["projectUniqueId", "projectName", "cgoId"],
       include: [
         {
+          model: db.refStatuses,
+          as: "refStatus",
+          required: true,
+          attributes: [],
+          where: { name: { [db.Sequelize.Op.in]: ["APPROVED", "APPROVED BY SLC"] } }
+        },
+        {
           model: db.sectors,
           as: "sector",
           attributes: ["name"]
@@ -9343,6 +9350,7 @@ const getQprProjectStats = async (query = {}, actorId) => {
        SELECT pu."projectId"
        FROM "projectUnitDetails" pu
        INNER JOIN projects p ON pu."projectId" = p."Id"
+       INNER JOIN "refStatuses" rs ON p."refStatusId"::text = rs."Id"::text AND rs.name IN ('APPROVED', 'APPROVED BY SLC')
        WHERE ${baseFilter}
        GROUP BY pu."projectId"
        ${havingClause}
@@ -9403,6 +9411,7 @@ const getQprProjectStats = async (query = {}, actorId) => {
          THEN 1 END)::int                                                                      AS geotagged
      FROM "projectUnitDetails" pu
      INNER JOIN projects p ON pu."projectId" = p."Id"
+     INNER JOIN "refStatuses" rs ON p."refStatusId"::text = rs."Id"::text AND rs.name IN ('APPROVED', 'APPROVED BY SLC')
      LEFT JOIN cgos c ON p."cgoId" = c."Id"
      LEFT JOIN "projectFinancialDetails" pfd ON p."Id" = pfd."projectId"
      LEFT JOIN districts d ON pu."districtId" = d."Id"

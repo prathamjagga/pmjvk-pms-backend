@@ -9082,6 +9082,12 @@ const getQprUnits = async (query, actorId) => {
           as: "approvalFinancialYear",
           attributes: ["value"],
           required: false
+        },
+        {
+          model: db.pqProjectTypes,
+          as: "pqProjectType",
+          attributes: ["name"],
+          required: false,
         }
       ]
     },
@@ -9229,7 +9235,8 @@ const getQprUnits = async (query, actorId) => {
       stateShareFormatted: stateShareFormatted,
       workStatus: statusKey,
       isGeotagged: u.isGeotagged > 0,
-      ucReceivedLakh: toNumber(centralUcReceived)
+      ucReceivedLakh: toNumber(centralUcReceived),
+      pqProjectType: u.project?.pqProjectType?.name || null,
     };
   });
 
@@ -9369,6 +9376,7 @@ const getQprProjectStats = async (query = {}, actorId) => {
        p."projectName",
        c."Id"                                                                                 AS "cgoId",
        c."name"                                                                               AS "cgoName",
+       pqpt."name"                                                                            AS "pqProjectType",
        p."hasActivePostSnaUc",
        p."hasActiveUcReconciliation",
        p."hasActiveTenderReconciliation",
@@ -9413,13 +9421,14 @@ const getQprProjectStats = async (query = {}, actorId) => {
      INNER JOIN projects p ON pu."projectId" = p."Id"
      INNER JOIN "refStatuses" rs ON p."refStatusId"::text = rs."Id"::text AND rs.name IN ('APPROVED', 'APPROVED BY SLC')
      LEFT JOIN cgos c ON p."cgoId" = c."Id"
+     LEFT JOIN "pqProjectTypes" pqpt ON p."pqProjectTypeId" = pqpt."Id"
      LEFT JOIN "projectFinancialDetails" pfd ON p."Id" = pfd."projectId"
      LEFT JOIN districts d ON pu."districtId" = d."Id"
      LEFT JOIN blocks b ON pu."blockId" = b."Id"
      LEFT JOIN districts bd ON b."districtId" = bd."Id"
      WHERE ${baseFilter}
      GROUP BY pu."projectId", p."projectUniqueId", p."projectName",
-              c."Id", c."name",
+              c."Id", c."name", pqpt."name",
               p."hasActivePostSnaUc", p."hasActiveUcReconciliation",
               p."hasActiveTenderReconciliation", p."hasActiveQprDrops",
               p."hasActiveSparshBills",
@@ -9462,6 +9471,7 @@ const getQprProjectStats = async (query = {}, actorId) => {
       projectId: row.projectId,
       projectCode: row.projectCode || "N/A",
       projectName: row.projectName || "N/A",
+      pqProjectType: row.pqProjectType || null,
       cgoId: row.cgoId || null,
       cgo: row.cgoId
         ? { Id: row.cgoId, name: row.cgoName || null }

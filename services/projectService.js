@@ -9047,7 +9047,7 @@ const getQprUnits = async (query, actorId) => {
       model: db.projects,
       as: "project",
       required: true,
-      attributes: ["projectUniqueId", "projectName", "cgoId", "infrastructureType"],
+      attributes: ["projectUniqueId", "projectName", "cgoId", "infrastructureType", "nUnits"],
       include: [
         {
           model: db.refStatuses,
@@ -9238,6 +9238,12 @@ const getQprUnits = async (query, actorId) => {
       ucReceivedLakh: toNumber(centralUcReceived),
       pqProjectType: u.project?.pqProjectType?.name || null,
       infrastructureType: u.project?.infrastructureType || null,
+      unitSanctioned: u.project?.nUnits != null ? Number(u.project.nUnits) : null,
+      noOfUnitsCompleted: u.noOfUnitsCompleted ?? null,
+      noOfUnitsWorkInProgress: u.noOfUnitsWorkInProgress ?? null,
+      noOfUnitsNotStarted: u.noOfUnitsNotStarted ?? null,
+      noOfUnitsTobedropped: u.noOfUnitsTobedropped ?? null,
+      unitDropped: u.droppedUnit ?? null,
     };
   });
 
@@ -9418,7 +9424,13 @@ const getQprProjectStats = async (query = {}, actorId) => {
          THEN 1 END)::int                                                                      AS "notStarted",
        COUNT(CASE WHEN ${isActiveExpr}
          AND COALESCE(pu."isGeotagged"::int, 0) > 0
-         THEN 1 END)::int                                                                      AS geotagged
+         THEN 1 END)::int                                                                      AS geotagged,
+       COALESCE(SUM(COALESCE(pu."noOfUnitsCompleted"::int, 0)), 0)::int                        AS "sumNoOfUnitsCompleted",
+       COALESCE(SUM(COALESCE(pu."noOfUnitsWorkInProgress"::int, 0)), 0)::int                   AS "sumNoOfUnitsWorkInProgress",
+       COALESCE(SUM(COALESCE(pu."noOfUnitsNotStarted"::int, 0)), 0)::int                       AS "sumNoOfUnitsNotStarted",
+       COALESCE(SUM(COALESCE(pu."noOfUnitsTobedropped"::int, 0)), 0)::int                      AS "sumNoOfUnitsTobedropped",
+       COALESCE(SUM(COALESCE(pu."droppedUnit"::int, 0)), 0)::int                               AS "sumDroppedUnit",
+       MAX(p."nUnits"::numeric)                                                                AS "nUnits"
      FROM "projectUnitDetails" pu
      INNER JOIN projects p ON pu."projectId" = p."Id"
      INNER JOIN "refStatuses" rs ON p."refStatusId"::text = rs."Id"::text AND rs.name IN ('APPROVED', 'APPROVED BY SLC')
@@ -9475,6 +9487,12 @@ const getQprProjectStats = async (query = {}, actorId) => {
       projectName: row.projectName || "N/A",
       pqProjectType: row.pqProjectType || null,
       infrastructureType: row.infrastructureType || null,
+      unitSanctioned: row.nUnits != null ? Number(row.nUnits) : null,
+      sumNoOfUnitsCompleted: row.sumNoOfUnitsCompleted || 0,
+      sumNoOfUnitsWorkInProgress: row.sumNoOfUnitsWorkInProgress || 0,
+      sumNoOfUnitsNotStarted: row.sumNoOfUnitsNotStarted || 0,
+      sumNoOfUnitsTobedropped: row.sumNoOfUnitsTobedropped || 0,
+      sumUnitDropped: row.sumDroppedUnit || 0,
       cgoId: row.cgoId || null,
       cgo: row.cgoId
         ? { Id: row.cgoId, name: row.cgoName || null }

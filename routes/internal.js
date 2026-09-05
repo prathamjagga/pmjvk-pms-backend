@@ -1663,6 +1663,66 @@ router.post("/qpr/update-dropped-status", verifyServiceKey, async (req, res) => 
   }
 });
 
+// Route: POST /api/internal/qpr/update-non-infra-dropped-status
+// Non-infra QPR drop: adjusts noOfUnitsNotStarted, noOfUnitsWorkInProgress, and droppedUnit.
+// On drop  (reverse=false): decrement NS first, then WIP with remainder; droppedUnit += dropCount
+// On undo  (reverse=true):  decrement droppedUnit; restore back to NS first, remainder to WIP
+router.post("/qpr/update-non-infra-dropped-status", verifyServiceKey, async (req, res) => {
+  try {
+    const { unitId, dropCount, reverse = false } = req.body;
+    if (!unitId || !dropCount || typeof dropCount !== "number" || dropCount <= 0) {
+      return res.status(400).json({
+        status: "error",
+        message: "unitId and dropCount (positive integer) are required",
+      });
+    }
+
+    const unit = await db.projectUnitDetails.findOne({
+      where: { Id: unitId },
+      attributes: ["Id", "projectId", "noOfUnitsNotStarted", "noOfUnitsWorkInProgress", "droppedUnit"],
+    });
+    if (!unit) {
+      return res.status(404).json({ status: "error", message: `Unit ${unitId} not found` });
+    }
+
+    const currentNS = parseInt(unit.noOfUnitsNotStarted ?? 0, 10);
+    const currentWip = parseInt(unit.noOfUnitsWorkInProgress ?? 0, 10);
+    const currentDropped = parseInt(unit.droppedUnit ?? 0, 10);
+
+    let newNS, newWip, newDropped;
+    if (reverse) {
+      // Restore: add back to NS first, remainder to WIP
+      const addToNS = Math.min(dropCount, dropCount); // always all — NS can absorb
+      newNS = currentNS + addToNS;
+      newWip = currentWip;
+      newDropped = Math.max(0, currentDropped - dropCount);
+    } else {
+      // Drop: take from NS first, remainder from WIP
+      const fromNS = Math.min(dropCount, currentNS);
+      const fromWip = dropCount - fromNS;
+      newNS = currentNS - fromNS;
+      newWip = Math.max(0, currentWip - fromWip);
+      newDropped = currentDropped + dropCount;
+    }
+
+    await db.projectUnitDetails.update(
+      { noOfUnitsNotStarted: newNS, noOfUnitsWorkInProgress: newWip, droppedUnit: newDropped },
+      { where: { Id: unitId } }
+    );
+
+    await projectService.redistributeProjectUnitCosts([unitId]);
+
+    return res.status(200).json({
+      status: "success",
+      message: "Non-infra dropped unit status updated in PMS",
+      data: { unitId, dropCount, reverse, noOfUnitsNotStarted: newNS, noOfUnitsWorkInProgress: newWip, droppedUnit: newDropped },
+    });
+  } catch (error) {
+    console.error("Internal API /qpr/update-non-infra-dropped-status Error:", error.message);
+    return res.status(500).json({ status: "error", message: error.message });
+  }
+});
+
 // Route: GET /api/internal/mother-sanction
 // Fetches the sum of amountAllocated for a state and financial year value (e.g. "2025-26")
 router.get("/mother-sanction", verifyServiceKey, async (req, res) => {

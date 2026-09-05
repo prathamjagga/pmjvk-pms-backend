@@ -8236,7 +8236,15 @@ const resolveQprWorkStatusKey = (unit) => {
   const wip = Number(unit.noOfUnitsWorkInProgress || 0);
   if (completed > 0) return "Completed";
   if (wip > 0) return "WIP";
-  if (Number(unit.droppedUnit || 0) > 0) return "Dropped";
+  if (Number(unit.droppedUnit || 0) > 0) {
+    // Non-infra: partial drops leave remaining droppable units — only "Dropped" when fully exhausted.
+    const projectNUnits = Number(unit.project?.nUnits || 0);
+    if (unit.project?.infrastructureType === "non-infra" && projectNUnits > Number(unit.droppedUnit || 0)) {
+      // Still has remaining droppable units — fall through to NotStarted
+    } else {
+      return "Dropped";
+    }
+  }
   const nigraniStatus = (unit.nigraniCurrentStatus || "").toLowerCase();
   if (nigraniStatus === "completed") return "Completed";
   if (nigraniStatus === "wip") return "WIP";
@@ -9023,7 +9031,15 @@ const getQprUnits = async (query, actorId) => {
     // units as-is regardless of current status).
     // Eligible = NotStarted (geotagged or not). WIP and Completed are blocked.
     baseWhere[db.Sequelize.Op.and].push(
-      { [db.Sequelize.Op.or]: [{ droppedUnit: null }, { droppedUnit: 0 }] },
+      // Allow infra units with droppedUnit=0, AND non-infra units that still have remaining droppable units
+      db.sequelize.literal(`(
+        "projectUnitDetails"."droppedUnit" IS NULL
+        OR "projectUnitDetails"."droppedUnit" = 0
+        OR (
+          "project"."infrastructureType" = 'non-infra'
+          AND COALESCE("projectUnitDetails"."droppedUnit", 0) < COALESCE("project"."nUnits", 0)
+        )
+      )`),
       { [db.Sequelize.Op.or]: [{ noOfUnitsCompleted: null }, { noOfUnitsCompleted: 0 }] },
       { [db.Sequelize.Op.or]: [{ noOfUnitsCompletedNotFunctional: null }, { noOfUnitsCompletedNotFunctional: 0 }] },
       { [db.Sequelize.Op.or]: [{ noOfUnitsFunctional: null }, { noOfUnitsFunctional: 0 }] },
@@ -9351,10 +9367,13 @@ const getQprProjectStats = async (query = {}, actorId) => {
   // legacy aggregate rows (droppedUnit>0 on a single row) are still active when
   // they carry completed or WIP counts. When ministry approves an individual drop
   // → droppedUnit=1 with no completion counts → disappears. Rejected → restored.
+  // Non-infra: a row with droppedUnit>0 is still active when nUnits-droppedUnit>0
+  // (more units remain to be dropped in a future batch).
   const isActiveExpr = `(
     (pu."droppedUnit" IS NULL OR pu."droppedUnit" = 0)
     OR COALESCE(pu."noOfUnitsCompleted"::int,0)+COALESCE(pu."noOfUnitsCompletedNotFunctional"::int,0)+COALESCE(pu."noOfUnitsFunctional"::int,0) > 0
     OR COALESCE(pu."noOfUnitsWorkInProgress"::int,0) > 0
+    OR (p."infrastructureType" = 'non-infra' AND COALESCE(pu."droppedUnit"::int,0) < COALESCE(p."nUnits"::int,0))
   )`;
   const havingClause = `HAVING COUNT(CASE WHEN ${isActiveExpr} THEN 1 END) > 0`;
 
@@ -9473,7 +9492,20 @@ const getQprProjectStats = async (query = {}, actorId) => {
     const notStarted = toNumber(row.notStarted);
 
     let maxDroppable;
-    if (gt(grandTotal, 0) && gt(originalCs, 0)) {
+    if (row.infrastructureType === "non-infra") {
+      // Non-infra: same formula as infra — nUnits maps to grandTotal, (nUnits - dropped) maps to nonDropped.
+      const nUnits = D(row.nUnits ?? 0);
+      const actualDropped = D(row.sumDroppedUnit ?? 0);
+      const nonDropped = sub(nUnits, actualDropped);
+
+      if (gt(nUnits, 0) && gt(originalCs, 0)) {
+        const perUnitCostLakh = div(originalCs, nUnits);
+        const unitsCoveredByUc = Math.ceil(toNumber(div(totalUcLakh, perUnitCostLakh)));
+        maxDroppable = toNumber(max(0, sub(nonDropped, unitsCoveredByUc)));
+      } else {
+        maxDroppable = toNumber(nonDropped);
+      }
+    } else if (gt(grandTotal, 0) && gt(originalCs, 0)) {
       const perUnitCostLakh = div(originalCs, grandTotal);
       const unitsCoveredByUc = Math.ceil(toNumber(div(totalUcLakh, perUnitCostLakh)));
       maxDroppable = toNumber(max(0, sub(nonDropped, unitsCoveredByUc)));
@@ -9564,16 +9596,16 @@ const redistributeProjectUnitCosts = async (unitIds) => {
   const { invalidateProjectCaches } = require("../utils/cacheInvalidation");
 
   for (const projectId of projectIds) {
-    const droppedCount = await db.projectUnitDetails.count({
+    // SUM(droppedUnit) works for both infra (each row = 1) and non-infra (single row = count)
+    const droppedSum = await db.projectUnitDetails.sum("droppedUnit", {
       where: {
         projectId,
-        droppedUnit: { [db.Sequelize.Op.gt]: 0 },
         [db.Sequelize.Op.or]: [{ isDeleted: 0 }, { isDeleted: null }],
       },
-    });
+    }) || 0;
 
     await db.projects.update(
-      { droppedUnitsNumber: droppedCount },
+      { droppedUnitsNumber: droppedSum },
       { where: { Id: projectId } }
     );
 

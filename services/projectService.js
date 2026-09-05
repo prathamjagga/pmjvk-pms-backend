@@ -9047,7 +9047,7 @@ const getQprUnits = async (query, actorId) => {
       model: db.projects,
       as: "project",
       required: true,
-      attributes: ["projectUniqueId", "projectName", "cgoId"],
+      attributes: ["projectUniqueId", "projectName", "cgoId", "infrastructureType"],
       include: [
         {
           model: db.refStatuses,
@@ -9237,6 +9237,7 @@ const getQprUnits = async (query, actorId) => {
       isGeotagged: u.isGeotagged > 0,
       ucReceivedLakh: toNumber(centralUcReceived),
       pqProjectType: u.project?.pqProjectType?.name || null,
+      infrastructureType: u.project?.infrastructureType || null,
     };
   });
 
@@ -9377,6 +9378,7 @@ const getQprProjectStats = async (query = {}, actorId) => {
        c."Id"                                                                                 AS "cgoId",
        c."name"                                                                               AS "cgoName",
        pqpt."name"                                                                            AS "pqProjectType",
+       p."infrastructureType",
        p."hasActivePostSnaUc",
        p."hasActiveUcReconciliation",
        p."hasActiveTenderReconciliation",
@@ -9428,7 +9430,7 @@ const getQprProjectStats = async (query = {}, actorId) => {
      LEFT JOIN districts bd ON b."districtId" = bd."Id"
      WHERE ${baseFilter}
      GROUP BY pu."projectId", p."projectUniqueId", p."projectName",
-              c."Id", c."name", pqpt."name",
+              c."Id", c."name", pqpt."name", p."infrastructureType",
               p."hasActivePostSnaUc", p."hasActiveUcReconciliation",
               p."hasActiveTenderReconciliation", p."hasActiveQprDrops",
               p."hasActiveSparshBills",
@@ -9472,6 +9474,7 @@ const getQprProjectStats = async (query = {}, actorId) => {
       projectCode: row.projectCode || "N/A",
       projectName: row.projectName || "N/A",
       pqProjectType: row.pqProjectType || null,
+      infrastructureType: row.infrastructureType || null,
       cgoId: row.cgoId || null,
       cgo: row.cgoId
         ? { Id: row.cgoId, name: row.cgoName || null }

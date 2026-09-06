@@ -287,4 +287,33 @@ const getUnitQuestionnaire = async (req, res) => {
   }
 };
 
-module.exports = { getDashboard, getStateDashboard,getProjectsByStatus,getStateProjectsByStatus,getFieldOfficerDetails, getAllAssignedProjects, uploadMilestoneFiles,uploadMilestoneFiles1,updateLatLng,projectsNotVisitedFor3Months,exportAssignedProjects,updateFunctionality, saveUnitQuestionnaire, getUnitQuestionnaire };
+const exportUnitQuestionnaire = async (req, res) => {
+  try {
+    const { buffer, fileName, contentType } =
+      await mobileService.exportUnitQuestionnaireExcel(req.params.unitId);
+
+    res.setHeader("Content-Type", contentType);
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="${fileName}"`
+    );
+    return res.send(buffer);
+  } catch (error) {
+    console.error(error);
+    if (!res.headersSent) {
+      if (error.message === "Unit not found") {
+        return resNotFound(res, error.message);
+      }
+      if (
+        error.message === "Project sub type not found" ||
+        error.message.startsWith("No questionnaire mapped") ||
+        error.message.startsWith("Questionnaire not found")
+      ) {
+        return resReqError(res, error.message);
+      }
+      return resServerError(res, error);
+    }
+  }
+};
+
+module.exports = { getDashboard, getStateDashboard,getProjectsByStatus,getStateProjectsByStatus,getFieldOfficerDetails, getAllAssignedProjects, uploadMilestoneFiles,uploadMilestoneFiles1,updateLatLng,projectsNotVisitedFor3Months,exportAssignedProjects,updateFunctionality, saveUnitQuestionnaire, getUnitQuestionnaire, exportUnitQuestionnaire };

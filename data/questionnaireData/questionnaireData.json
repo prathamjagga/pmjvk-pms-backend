@@ -1,0 +1,3484 @@
+{
+    "questionnaires": [
+        {
+      "questionnaireName": "skillDevelopment",
+      "sectionName": "skillDevelopmentSection",
+      "pageHeading": "Skill Development Sector",
+      "section": "skillDevelopmentSector",
+      "apiPaths": {
+        "post": "v1/candidate/education"
+      },
+      "fields": [
+        {
+          "name": "state",
+          "label": "1. State",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "State is required."
+        },
+        {
+          "name": "district",
+          "label": "2. District",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "District is required."
+        },
+        {
+          "name": "blockTown",
+          "label": "3. Block/Town",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Block/Town is required."
+        },
+        {
+          "name": "pmjvkProjectId",
+          "label": "4. PMJVK Project ID",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "PMJVK Project ID is required."
+        },
+        {
+          "name": "projectName",
+          "label": "5. Project Name",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Project Name is required."
+        },
+        {
+          "name": "sector",
+          "label": "6. Sector",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Sector is required."
+        },
+        {
+          "name": "subSectorProjectType",
+          "label": "7. Sub-sector/Project Type",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Sub-sector/Project Type is required."
+        },
+        {
+          "name": "responsibleDepartment",
+          "label": "8. Responsible Department",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Responsible Department is required."
+        },
+        {
+          "name": "dateOfCompletion",
+          "label": "9. Date of Completion",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Date of Completion is required."
+        },
+        {
+          "name": "dateOfFunctionalityCheck",
+          "label": "10. Date of Functionality Check/Assessment",
+          "type": "date",
+          "required": true,
+          "validationMsg": "Please select the date of functionality check."
+        },
+        {
+          "name": "officerConductingCheck",
+          "label": "11. Officer Conducting Check/Assessment",
+          "type": "text",
+          "required": true,
+          "validationMsg": "Please enter the officer's name."
+        },
+        {
+          "name": "mobileNumber",
+          "label": "12. Mobile Number",
+          "type": "text",
+          "required": true,
+          "maxLength": 10,
+          "keyboardType": "number",
+          "validationMsg": "Please enter a valid mobile number."
+        },
+        {
+          "name": "geoCoordinates",
+          "label": "13. Geo Lat-Long Coordinates",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Location is required."
+        },
+        {
+          "name": "inspectionRemarks",
+          "label": "14. Inspection Remarks",
+          "type": "text",
+          "required": false,
+          "maxLength": 500,
+          "maxLines": 5
+        },
+        {
+          "name": "openingDate",
+          "label": "15. Date of Opening/Inaugration",
+          "type": "date",
+          "required": true,
+          "validationMsg": "Please select the date of functionality check."
+        },
+        {
+          "name": "assetOptional",
+          "label": "16. Is the asset operational?",
+          "type": "radio",
+          "required": true,
+          "options": [
+            {
+              "label": "Yes",
+              "value": true
+            },
+            {
+              "label": "No",
+              "value": false
+            }
+          ],
+          "validationMsg": "Please select whether dropout has reduced."
+        },
+        {
+          "name": "nonOperationalRemarks",
+          "label": "16.1. If non-operational, reason thereof",
+          "type": "text",
+          "required": true,
+          "validationMsg": "Please enter current student enrolment.",
+          "visibleWhen": [
+            {
+              "key": "assetOptional",
+              "value": true
+            }
+          ]
+        },
+        {
+          "name": "tradesRunning",
+          "label": "17. Trades running",
+          "type": "text",
+          "required": true,
+          "keyboardType": "number",
+          "validationMsg": "Please enter number of trades running."
+        },
+        {
+          "name": "trainingCapacity",
+          "label": "18. Training capacity",
+          "type": "text",
+          "required": true,
+          "keyboardType": "number",
+          "validationMsg": "Please enter training capacity."
+        },
+        {
+          "name": "currentEnrolment",
+          "label": "19. Current enrolment",
+          "type": "text",
+          "required": true,
+          "keyboardType": "number",
+          "validationMsg": "Please enter current enrolment."
+        },
+        {
+          "name": "womenTrainees",
+          "label": "20. Women trainees",
+          "type": "text",
+          "required": true,
+          "keyboardType": "number",
+          "validationMsg": "Please enter number of women trainees."
+        },
+        {
+          "name": "minorityTrainees",
+          "label": "21. Minority trainees",
+          "type": "text",
+          "required": true,
+          "keyboardType": "number",
+          "validationMsg": "Please enter number of minority trainees."
+        },
+        {
+          "name": "candidatesTrainedThisYear",
+          "label": "22. Candidates trained this year (April till next year march)",
+          "type": "text",
+          "required": true,
+          "keyboardType": "number",
+          "validationMsg": "Please enter number of candidates trained this year."
+        },
+        {
+          "name": "candidatesCertified",
+          "label": "23. Candidates certified",
+          "type": "text",
+          "required": true,
+          "keyboardType": "number",
+          "validationMsg": "Please enter number of candidates certified."
+        },
+        {
+          "name": "placementPercentage",
+          "label": "24. Placement percentage",
+          "type": "text",
+          "required": true,
+          "keyboardType": "number",
+          "validationMsg": "Please enter placement percentage."
+        },
+        {
+          "name": "selfEmployedCandidates",
+          "label": "25. Self-employed candidates",
+          "type": "text",
+          "required": true,
+          "keyboardType": "number",
+          "validationMsg": "Please enter number of self-employed candidates."
+        },
+        {
+          "name": "trainerPositionsFilled",
+          "label": "26. Trainer positions filled",
+          "type": "text",
+          "required": true,
+          "keyboardType": "number",
+          "validationMsg": "Please enter number of trainer positions filled."
+        },
+        {
+          "name": "equipmentFunctional",
+          "label": "27. Equipment functional",
+          "type": "text",
+          "required": true,
+          "keyboardType": "number",
+          "validationMsg": "Please enter number of functional equipment."
+        },
+        {
+          "name": "internetAvailable",
+          "label": "28. Internet available",
+          "type": "text",
+          "required": true,
+          "keyboardType": "number",
+          "validationMsg": "Please enter internet availability."
+        },
+        {
+          "name": "hostelAvailable",
+          "label": "29. Hostel available",
+          "type": "text",
+          "required": true,
+          "keyboardType": "number",
+          "validationMsg": "Please enter hostel availability."
+        }
+      ]
+    },
+    {
+      "questionnaireName": "educational",
+      "sectionName": "educationalSection",
+      "pageHeading": "Education Details",
+      "section": "educationSector",
+      "apiPaths": {
+        "post": "v1/candidate/education",
+        "get": ""
+      },
+      "fields": [
+        {
+          "name": "state",
+          "label": "1. State",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "initialValue": "test",
+          "validationMsg": "State is required."
+        },
+        {
+          "name": "district",
+          "label": "2. District",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "District is required."
+        },
+        {
+          "name": "blockTown",
+          "label": "3. Block/Town",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Block/Town is required."
+        },
+        {
+          "name": "pmjvkProjectId",
+          "label": "4. PMJVK Project ID",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "PMJVK Project ID is required."
+        },
+        {
+          "name": "projectName",
+          "label": "5. Project Name",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Project Name is required."
+        },
+        {
+          "name": "sector",
+          "label": "6. Sector",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Sector is required."
+        },
+        {
+          "name": "subSectorProjectType",
+          "label": "7. Sub-sector/Project Type",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Sub-sector/Project Type is required."
+        },
+        {
+          "name": "responsibleDepartment",
+          "label": "8. Responsible Department",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Responsible Department is required."
+        },
+        {
+          "name": "dateOfCompletion",
+          "label": "9. Date of Completion",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Date of Completion is required."
+        },
+        {
+          "name": "dateOfFunctionalityCheck",
+          "label": "10. Date of Functionality Check/Assessment",
+          "type": "date",
+          "required": true,
+          "validationMsg": "Please select the date of functionality check."
+        },
+        {
+          "name": "officerConductingCheck",
+          "label": "11. Officer Conducting Check/Assessment",
+          "type": "text",
+          "required": true,
+          "validationMsg": "Please enter the officer's name."
+        },
+        {
+          "name": "mobileNumber",
+          "label": "12. Mobile Number",
+          "type": "text",
+          "required": true,
+          "maxLength": 10,
+          "keyboardType": "number",
+          "validationMsg": "Please enter a valid mobile number."
+        },
+        {
+          "name": "geoCoordinates",
+          "label": "13. Geo Lat-Long Coordinates",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Location is required."
+        },
+        {
+          "name": "inspectionRemarks",
+          "label": "14. Inspection Remarks",
+          "type": "textarea",
+          "required": false,
+          "maxLength": 500
+        },
+        {
+          "name": "openingDate",
+          "label": "15. Date of Opening/Inaugration",
+          "type": "date",
+          "required": true,
+          "validationMsg": "Please select the date of functionality check."
+        },
+        {
+          "name": "assetOptional",
+          "label": "16. Is the asset operational?",
+          "type": "radio",
+          "required": true,
+          "options": [
+            {
+              "label": "Yes",
+              "value": true
+            },
+            {
+              "label": "No",
+              "value": false
+            }
+          ],
+          "validationMsg": "Please select whether dropout has reduced."
+        },
+        {
+          "name": "nonOperationalRemarks",
+          "label": "16.1. If non-operational, reason thereof",
+          "type": "text",
+          "required": true,
+          "validationMsg": "Please enter current student enrolment.",
+          "visibleWhen": [
+            {
+              "key": "assetOptional",
+              "value": true
+            }
+          ]
+        },
+        {
+          "name": "currentStudentEnrolment",
+          "label": "17. Current student enrolment (annual enrolment)",
+          "type": "text",
+          "required": true,
+          "keyboardType": "number",
+          "validationMsg": "Please enter current student enrolment."
+        },
+        {
+          "name": "studentEnrolmentBeforeProject",
+          "label": "18. Student enrolment before project (annual)",
+          "type": "text",
+          "required": true,
+          "keyboardType": "number",
+          "validationMsg": "Please enter student enrolment before project."
+        },
+        {
+          "name": "girlsEnrolled",
+          "label": "19. Girls enrolled (annual)",
+          "type": "text",
+          "required": true,
+          "keyboardType": "number",
+          "validationMsg": "Please enter number of girls enrolled."
+        },
+        {
+          "name": "minorityStudents",
+          "label": "20. Minority students (annual)",
+          "type": "text",
+          "required": true,
+          "keyboardType": "number",
+          "validationMsg": "Please enter number of minority students."
+        },
+        {
+          "name": "classroomsInUse",
+          "label": "21. Number of classrooms in use",
+          "type": "text",
+          "required": true,
+          "keyboardType": "number",
+          "validationMsg": "Please enter number of classrooms in use."
+        },
+        {
+          "name": "classroomsVacant",
+          "label": "22. Number of classrooms vacant",
+          "type": "text",
+          "required": true,
+          "keyboardType": "number",
+          "validationMsg": "Please enter number of vacant classrooms."
+        },
+        {
+          "name": "numberOfTeachers",
+          "label": "23. Number of teachers",
+          "type": "text",
+          "required": true,
+          "keyboardType": "number",
+          "validationMsg": "Please enter number of teachers."
+        },
+        {
+          "name": "increaseInEnrolment",
+          "label": "24. Increase in enrolment after construction",
+          "type": "text",
+          "disable": true,
+          "required": false,
+          "calculation": {
+            "formula": "currentStudentEnrolment - studentEnrolmentBeforeProject"
+          }
+        },
+        {
+          "name": "hasDropoutReduced",
+          "label": "25. Has dropout reduced?",
+          "type": "radio",
+          "required": true,
+          "options": [
+            {
+              "label": "Yes",
+              "value": true
+            },
+            {
+              "label": "No",
+              "value": false
+            }
+          ],
+          "validationMsg": "Please select whether dropout has reduced."
+        }
+      ]
+    },
+    {
+      "questionnaireName": "girlsHostel",
+      "sectionName": "girlsHostelSection",
+      "pageHeading": "Girls Hostel",
+      "section": "girlsHostelSector",
+      "apiPaths": {
+        "post": "v1/candidate/education"
+      },
+      "fields": [
+        {
+          "name": "state",
+          "label": "1. State",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "State is required."
+        },
+        {
+          "name": "district",
+          "label": "2. District",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "District is required."
+        },
+        {
+          "name": "blockTown",
+          "label": "3. Block/Town",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Block/Town is required."
+        },
+        {
+          "name": "pmjvkProjectId",
+          "label": "4. PMJVK Project ID",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "PMJVK Project ID is required."
+        },
+        {
+          "name": "projectName",
+          "label": "5. Project Name",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Project Name is required."
+        },
+        {
+          "name": "sector",
+          "label": "6. Sector",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Sector is required."
+        },
+        {
+          "name": "subSectorProjectType",
+          "label": "7. Sub-sector/Project Type",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Sub-sector/Project Type is required."
+        },
+        {
+          "name": "responsibleDepartment",
+          "label": "8. Responsible Department",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Responsible Department is required."
+        },
+        {
+          "name": "dateOfCompletion",
+          "label": "9. Date of Completion",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Date of Completion is required."
+        },
+        {
+          "name": "dateOfFunctionalityCheck",
+          "label": "10. Date of Functionality Check/Assessment",
+          "type": "date",
+          "required": true,
+          "validationMsg": "Please select the date of functionality check."
+        },
+        {
+          "name": "officerConductingCheck",
+          "label": "11. Officer Conducting Check/Assessment",
+          "type": "text",
+          "required": true,
+          "validationMsg": "Please enter the officer's name."
+        },
+        {
+          "name": "mobileNumber",
+          "label": "12. Mobile Number",
+          "type": "text",
+          "required": true,
+          "maxLength": 10,
+          "keyboardType": "number",
+          "validationMsg": "Please enter a valid mobile number."
+        },
+        {
+          "name": "geoCoordinates",
+          "label": "13. Geo Lat-Long Coordinates",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Location is required."
+        },
+        {
+          "name": "inspectionRemarks",
+          "label": "14. Inspection Remarks",
+          "type": "textarea",
+          "required": false,
+          "maxLength": 500
+        },
+        {
+          "name": "openingDate",
+          "label": "15. Date of Opening/Inaugration",
+          "type": "date",
+          "required": true,
+          "validationMsg": "Please select the date of functionality check."
+        },
+        {
+          "name": "assetOptional",
+          "label": "16. Is the asset operational?",
+          "type": "radio",
+          "required": true,
+          "options": [
+            {
+              "label": "Yes",
+              "value": true
+            },
+            {
+              "label": "No",
+              "value": false
+            }
+          ],
+          "validationMsg": "Please select whether dropout has reduced."
+        },
+        {
+          "name": "nonOperationalRemarks",
+          "label": "16.1. If non-operational, reason thereof",
+          "type": "text",
+          "required": true,
+          "validationMsg": "Please enter current student enrolment.",
+          "visibleWhen": [
+            {
+              "key": "assetOptional",
+              "value": true
+            }
+          ]
+        },
+        {
+          "name": "hostelBedCapacity",
+          "label": "17. Hostel bed capacity",
+          "type": "text",
+          "required": true,
+          "keyboardType": "number",
+          "validationMsg": "Please enter hostel bed capacity."
+        },
+        {
+          "name": "studentsResiding",
+          "label": "18. Students residing",
+          "type": "text",
+          "required": true,
+          "keyboardType": "number",
+          "validationMsg": "Please enter number of students residing."
+        },
+        {
+          "name": "occupancyPercentage",
+          "label": "19. Occupancy percentage",
+          "type": "text",
+          "disable": true,
+          "required": false,
+          "calculation": {
+            "formula": "(studentsResiding / hostelBedCapacity) * 100"
+          }
+        },
+        {
+          "name": "girlsFromMinorityCommunities",
+          "label": "20. Girls from minority communities",
+          "type": "text",
+          "required": true,
+          "keyboardType": "number",
+          "validationMsg": "Please enter number of girls from minority communities."
+        },
+        {
+          "name": "wardenPosted",
+          "label": "21. Warden posted?",
+          "type": "radio",
+          "required": true,
+          "options": [
+            {
+              "label": "Yes",
+              "value": true
+            },
+            {
+              "label": "No",
+              "value": false
+            }
+          ],
+          "validationMsg": "Please select whether a warden is posted."
+        },
+        {
+          "name": "securityAvailable",
+          "label": "22. Security available?",
+          "type": "radio",
+          "required": true,
+          "options": [
+            {
+              "label": "Yes",
+              "value": true
+            },
+            {
+              "label": "No",
+              "value": false
+            }
+          ],
+          "validationMsg": "Please select whether security is available."
+        },
+        {
+          "name": "kitchenFunctional",
+          "label": "23. Kitchen functional?",
+          "type": "radio",
+          "required": true,
+          "options": [
+            {
+              "label": "Yes",
+              "value": true
+            },
+            {
+              "label": "No",
+              "value": false
+            }
+          ],
+          "validationMsg": "Please select whether the kitchen is functional."
+        },
+        {
+          "name": "toiletsFunctional",
+          "label": "24. Toilets functional?",
+          "type": "radio",
+          "required": true,
+          "options": [
+            {
+              "label": "Yes",
+              "value": true
+            },
+            {
+              "label": "No",
+              "value": false
+            }
+          ],
+          "validationMsg": "Please select whether the toilets are functional."
+        },
+        {
+          "name": "waitingList",
+          "label": "25. Waiting list",
+          "type": "text",
+          "required": true,
+          "keyboardType": "number",
+          "validationMsg": "Please enter the waiting list number."
+        }
+      ]
+    },
+    {
+      "questionnaireName": "laboratory",
+      "sectionName": "laboratorySection",
+      "pageHeading": "Laboratory at school",
+      "section": "educationSector",
+      "apiPaths": {
+        "post": "v1/candidate/education"
+      },
+      "fields": [
+        {
+          "name": "state",
+          "label": "1. State",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "State is required."
+        },
+        {
+          "name": "district",
+          "label": "2. District",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "District is required."
+        },
+        {
+          "name": "blockTown",
+          "label": "3. Block/Town",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Block/Town is required."
+        },
+        {
+          "name": "pmjvkProjectId",
+          "label": "4. PMJVK Project ID",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "PMJVK Project ID is required."
+        },
+        {
+          "name": "projectName",
+          "label": "5. Project Name",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Project Name is required."
+        },
+        {
+          "name": "sector",
+          "label": "6. Sector",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Sector is required."
+        },
+        {
+          "name": "subSectorProjectType",
+          "label": "7. Sub-sector/Project Type",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Sub-sector/Project Type is required."
+        },
+        {
+          "name": "responsibleDepartment",
+          "label": "8. Responsible Department",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Responsible Department is required."
+        },
+        {
+          "name": "dateOfCompletion",
+          "label": "9. Date of Completion",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Date of Completion is required."
+        },
+        {
+          "name": "dateOfFunctionalityCheck",
+          "label": "10. Date of Functionality Check/Assessment",
+          "type": "date",
+          "required": true,
+          "validationMsg": "Please select the date of functionality check."
+        },
+        {
+          "name": "officerConductingCheck",
+          "label": "11. Officer Conducting Check/Assessment",
+          "type": "text",
+          "required": true,
+          "validationMsg": "Please enter the officer's name."
+        },
+        {
+          "name": "mobileNumber",
+          "label": "12. Mobile Number",
+          "type": "text",
+          "required": true,
+          "maxLength": 10,
+          "keyboardType": "number",
+          "validationMsg": "Please enter a valid mobile number."
+        },
+        {
+          "name": "geoCoordinates",
+          "label": "13. Geo Lat-Long Coordinates",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Location is required."
+        },
+        {
+          "name": "inspectionRemarks",
+          "label": "14. Inspection Remarks",
+          "type": "textarea",
+          "required": false,
+          "maxLength": 500
+        },
+        {
+          "name": "openingDate",
+          "label": "15. Date of Opening/Inaugration",
+          "type": "date",
+          "required": true,
+          "validationMsg": "Please select the date of functionality check."
+        },
+        {
+          "name": "assetOptional",
+          "label": "16. Is the asset operational?",
+          "type": "radio",
+          "required": true,
+          "options": [
+            {
+              "label": "Yes",
+              "value": true
+            },
+            {
+              "label": "No",
+              "value": false
+            }
+          ],
+          "validationMsg": "Please select whether dropout has reduced."
+        },
+        {
+          "name": "nonOperationalRemarks",
+          "label": "16.1. If non-operational, reason thereof",
+          "type": "text",
+          "required": true,
+          "validationMsg": "Please enter current student enrolment.",
+          "visibleWhen": [
+            {
+              "key": "assetOptional",
+              "value": true
+            }
+          ]
+        },
+        {
+          "name": "availableEquipment",
+          "label": "17. Equipment available (All that was proposed)?",
+          "type": "radio",
+          "required": true,
+          "options": [
+            {
+              "label": "Yes",
+              "value": true
+            },
+            {
+              "label": "No",
+              "value": false
+            }
+          ],
+          "validationMsg": "This field is required"
+        },
+        {
+          "name": "equipmentFunctional",
+          "label": "18. Equipment functional?",
+          "type": "radio",
+          "required": true,
+          "options": [
+            {
+              "label": "Yes",
+              "value": true
+            },
+            {
+              "label": "No",
+              "value": false
+            }
+          ],
+          "validationMsg": "This field is required"
+        },
+        {
+          "name": "availableLabAvailable",
+          "label": "19. Lab assistant available?",
+          "type": "radio",
+          "required": true,
+          "options": [
+            {
+              "label": "Yes",
+              "value": true
+            },
+            {
+              "label": "No",
+              "value": false
+            }
+          ],
+          "validationMsg": "This field is required"
+        }
+      ]
+    },
+    {
+      "questionnaireName": "health",
+      "sectionName": "healthSection",
+      "pageHeading": "Health Sector",
+      "section": "healthSector",
+      "apiPaths": {
+        "post": "v1/candidate/education"
+      },
+      "fields": [
+        {
+          "name": "state",
+          "label": "1. State",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "State is required."
+        },
+        {
+          "name": "district",
+          "label": "2. District",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "District is required."
+        },
+        {
+          "name": "blockTown",
+          "label": "3. Block/Town",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Block/Town is required."
+        },
+        {
+          "name": "pmjvkProjectId",
+          "label": "4. PMJVK Project ID",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "PMJVK Project ID is required."
+        },
+        {
+          "name": "projectName",
+          "label": "5. Project Name",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Project Name is required."
+        },
+        {
+          "name": "sector",
+          "label": "6. Sector",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Sector is required."
+        },
+        {
+          "name": "subSectorProjectType",
+          "label": "7. Sub-sector/Project Type",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Sub-sector/Project Type is required."
+        },
+        {
+          "name": "responsibleDepartment",
+          "label": "8. Responsible Department",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Responsible Department is required."
+        },
+        {
+          "name": "dateOfCompletion",
+          "label": "9. Date of Completion",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Date of Completion is required."
+        },
+        {
+          "name": "dateOfFunctionalityCheck",
+          "label": "10. Date of Functionality Check/Assessment",
+          "type": "date",
+          "required": true,
+          "validationMsg": "Please select the date of functionality check."
+        },
+        {
+          "name": "officerConductingCheck",
+          "label": "11. Officer Conducting Check/Assessment",
+          "type": "text",
+          "required": true,
+          "validationMsg": "Please enter the officer's name."
+        },
+        {
+          "name": "mobileNumber",
+          "label": "12. Mobile Number",
+          "type": "text",
+          "required": true,
+          "maxLength": 10,
+          "keyboardType": "number",
+          "validationMsg": "Please enter a valid mobile number."
+        },
+        {
+          "name": "geoCoordinates",
+          "label": "13. Geo Lat-Long Coordinates",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Location is required."
+        },
+        {
+          "name": "inspectionRemarks",
+          "label": "14. Inspection Remarks",
+          "type": "textarea",
+          "required": false,
+          "maxLength": 500
+        },
+        {
+          "name": "openingDate",
+          "label": "15. Date of Opening/Inaugration",
+          "type": "date",
+          "required": true,
+          "validationMsg": "Please select the date of functionality check."
+        },
+        {
+          "name": "assetOptional",
+          "label": "16. Is the asset operational?",
+          "type": "radio",
+          "required": true,
+          "options": [
+            {
+              "label": "Yes",
+              "value": true
+            },
+            {
+              "label": "No",
+              "value": false
+            }
+          ],
+          "validationMsg": "Please select whether dropout has reduced."
+        },
+        {
+          "name": "nonOperationalRemarks",
+          "label": "16.1. If non-operational, reason thereof",
+          "type": "text",
+          "required": true,
+          "validationMsg": "Please enter current student enrolment.",
+          "visibleWhen": [
+            {
+              "key": "assetOptional",
+              "value": true
+            }
+          ]
+        },
+        {
+          "name": "doctorsPosted",
+          "label": "17. Doctors posted as on date",
+          "type": "text",
+          "required": true,
+          "keyboardType": "number",
+          "validationMsg": "Please enter number of doctors posted."
+        },
+        {
+          "name": "nursesPosted",
+          "label": "18. Nurses posted as on date",
+          "type": "text",
+          "required": true,
+          "keyboardType": "number",
+          "validationMsg": "Please enter number of nurses posted."
+        },
+        {
+          "name": "bedsAvailable",
+          "label": "19. Beds available as on date",
+          "type": "text",
+          "required": true,
+          "keyboardType": "number",
+          "validationMsg": "Please enter number of beds available."
+        },
+        {
+          "name": "bedOccupancy",
+          "label": "20. Bed occupancy (%)",
+          "type": "text",
+          "disable": true,
+          "required": false,
+          "calculation": {
+            "formula": "(occupiedBeds / bedsAvailable) * 100"
+          }
+        },
+        {
+          "name": "averageOpdPerMonth",
+          "label": "21. Average OPD/month",
+          "type": "text",
+          "required": true,
+          "keyboardType": "number",
+          "validationMsg": "Please enter average OPD per month."
+        },
+        {
+          "name": "deliveriesPerMonth",
+          "label": "22. Deliveries/month",
+          "type": "text",
+          "required": true,
+          "keyboardType": "number",
+          "validationMsg": "Please enter deliveries per month."
+        },
+        {
+          "name": "diagnosticServicesAvailable",
+          "label": "23. Diagnostic services available?",
+          "type": "radio",
+          "required": true,
+          "options": [
+            {
+              "label": "Yes",
+              "value": true
+            },
+            {
+              "label": "No",
+              "value": false
+            }
+          ],
+          "validationMsg": "Please select whether diagnostic services are available."
+        },
+        {
+          "name": "medicineAvailability",
+          "label": "24. Medicine availability",
+          "type": "radio",
+          "required": true,
+          "options": [
+            {
+              "label": "Yes",
+              "value": true
+            },
+            {
+              "label": "No",
+              "value": false
+            }
+          ],
+          "validationMsg": "Please select whether medicines are available."
+        },
+        {
+          "name": "ambulanceAvailable",
+          "label": "25. Ambulance available?",
+          "type": "radio",
+          "required": true,
+          "options": [
+            {
+              "label": "Yes",
+              "value": true
+            },
+            {
+              "label": "No",
+              "value": false
+            }
+          ],
+          "validationMsg": "Please select whether an ambulance is available."
+        },
+        {
+          "name": "electricityAvailable",
+          "label": "26. Electricity available?",
+          "type": "radio",
+          "required": true,
+          "options": [
+            {
+              "label": "Yes",
+              "value": true
+            },
+            {
+              "label": "No",
+              "value": false
+            }
+          ],
+          "validationMsg": "Please select whether electricity is available."
+        },
+        {
+          "name": "waterAvailable",
+          "label": "27. Water available?",
+          "type": "radio",
+          "required": true,
+          "options": [
+            {
+              "label": "Yes",
+              "value": true
+            },
+            {
+              "label": "No",
+              "value": false
+            }
+          ],
+          "validationMsg": "Please select whether water is available."
+        },
+        {
+          "name": "equipmentFunctional",
+          "label": "28. Equipment functional?",
+          "type": "radio",
+          "required": true,
+          "options": [
+            {
+              "label": "Yes",
+              "value": true
+            },
+            {
+              "label": "No",
+              "value": false
+            }
+          ],
+          "validationMsg": "Please select whether the equipment is functional."
+        }
+      ]
+    },
+    {
+      "questionnaireName": "playground",
+      "sectionName": "playgroundSection",
+      "pageHeading": "Sports Infrastructure - Playground",
+      "section": "playgroundSector",
+      "apiPaths": {
+        "post": "v1/candidate/education"
+      },
+      "fields": [
+        {
+          "name": "state",
+          "label": "1. State",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "State is required."
+        },
+        {
+          "name": "district",
+          "label": "2. District",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "District is required."
+        },
+        {
+          "name": "blockTown",
+          "label": "3. Block/Town",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Block/Town is required."
+        },
+        {
+          "name": "pmjvkProjectId",
+          "label": "4. PMJVK Project ID",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "PMJVK Project ID is required."
+        },
+        {
+          "name": "projectName",
+          "label": "5. Project Name",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Project Name is required."
+        },
+        {
+          "name": "sector",
+          "label": "6. Sector",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Sector is required."
+        },
+        {
+          "name": "subSectorProjectType",
+          "label": "7. Sub-sector/Project Type",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Sub-sector/Project Type is required."
+        },
+        {
+          "name": "responsibleDepartment",
+          "label": "8. Responsible Department",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Responsible Department is required."
+        },
+        {
+          "name": "dateOfCompletion",
+          "label": "9. Date of Completion",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Date of Completion is required."
+        },
+        {
+          "name": "dateOfFunctionalityCheck",
+          "label": "10. Date of Functionality Check/Assessment",
+          "type": "date",
+          "required": true,
+          "validationMsg": "Please select the date of functionality check."
+        },
+        {
+          "name": "officerConductingCheck",
+          "label": "11. Officer Conducting Check/Assessment",
+          "type": "text",
+          "required": true,
+          "validationMsg": "Please enter the officer's name."
+        },
+        {
+          "name": "mobileNumber",
+          "label": "12. Mobile Number",
+          "type": "text",
+          "required": true,
+          "maxLength": 10,
+          "keyboardType": "number",
+          "validationMsg": "Please enter a valid mobile number."
+        },
+        {
+          "name": "geoCoordinates",
+          "label": "13. Geo Lat-Long Coordinates",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Location is required."
+        },
+        {
+          "name": "inspectionRemarks",
+          "label": "14. Inspection Remarks",
+          "type": "textarea",
+          "required": false,
+          "maxLength": 500
+        },
+        {
+          "name": "openingDate",
+          "label": "15. Date of Opening/Inaugration",
+          "type": "date",
+          "required": true,
+          "validationMsg": "Please select the date of functionality check."
+        },
+        {
+          "name": "assetOptional",
+          "label": "16. Is the asset operational?",
+          "type": "radio",
+          "required": true,
+          "options": [
+            {
+              "label": "Yes",
+              "value": true
+            },
+            {
+              "label": "No",
+              "value": false
+            }
+          ],
+          "validationMsg": "Please select whether dropout has reduced."
+        },
+        {
+          "name": "nonOperationalRemarks",
+          "label": "16.1. If non-operational, reason thereof",
+          "type": "text",
+          "required": true,
+          "validationMsg": "Please enter current student enrolment.",
+          "visibleWhen": [
+            {
+              "key": "assetOptional",
+              "value": true
+            }
+          ]
+        },
+        {
+          "name": "dailyUsers",
+          "label": "17. Daily users",
+          "type": "text",
+          "required": true,
+          "keyboardType": "number",
+          "validationMsg": "Please enter number of daily users."
+        },
+        {
+          "name": "schoolsUsingFacility",
+          "label": "18. Schools using facility",
+          "type": "text",
+          "required": true,
+          "keyboardType": "number",
+          "validationMsg": "Please enter number of schools using the facility."
+        },
+        {
+          "name": "sportsEventsPerYear",
+          "label": "19. Sports events/year",
+          "type": "text",
+          "required": true,
+          "keyboardType": "number",
+          "validationMsg": "Please enter number of sports events per year."
+        },
+        {
+          "name": "coachAvailable",
+          "label": "20. Coach available",
+          "type": "text",
+          "required": true,
+          "keyboardType": "number",
+          "validationMsg": "Please enter number of coaches available."
+        },
+        {
+          "name": "equipmentAvailable",
+          "label": "21. Equipment available",
+          "type": "text",
+          "required": true,
+          "keyboardType": "number",
+          "validationMsg": "Please enter number of equipment available."
+        },
+        {
+          "name": "lightingAvailable",
+          "label": "22. Lighting available",
+          "type": "text",
+          "required": true,
+          "keyboardType": "number",
+          "validationMsg": "Please enter lighting availability."
+        },
+        {
+          "name": "maintenanceLastDone",
+          "label": "23. Maintenance (Last Done)",
+          "type": "date",
+          "required": true,
+          "validationMsg": "Please select the last maintenance date."
+        }
+      ]
+    },
+    {
+      "questionnaireName": "indoorSports",
+      "sectionName": "indoorSportsection",
+      "pageHeading": "Sports Infrastructure - Indoor",
+      "section": "indoorSportsSector",
+      "apiPaths": {
+        "post": "v1/candidate/education"
+      },
+      "fields": [
+        {
+          "name": "state",
+          "label": "1. State",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "State is required."
+        },
+        {
+          "name": "district",
+          "label": "2. District",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "District is required."
+        },
+        {
+          "name": "blockTown",
+          "label": "3. Block/Town",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Block/Town is required."
+        },
+        {
+          "name": "pmjvkProjectId",
+          "label": "4. PMJVK Project ID",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "PMJVK Project ID is required."
+        },
+        {
+          "name": "projectName",
+          "label": "5. Project Name",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Project Name is required."
+        },
+        {
+          "name": "sector",
+          "label": "6. Sector",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Sector is required."
+        },
+        {
+          "name": "subSectorProjectType",
+          "label": "7. Sub-sector/Project Type",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Sub-sector/Project Type is required."
+        },
+        {
+          "name": "responsibleDepartment",
+          "label": "8. Responsible Department",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Responsible Department is required."
+        },
+        {
+          "name": "dateOfCompletion",
+          "label": "9. Date of Completion",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Date of Completion is required."
+        },
+        {
+          "name": "dateOfFunctionalityCheck",
+          "label": "10. Date of Functionality Check/Assessment",
+          "type": "date",
+          "required": true,
+          "validationMsg": "Please select the date of functionality check."
+        },
+        {
+          "name": "officerConductingCheck",
+          "label": "11. Officer Conducting Check/Assessment",
+          "type": "text",
+          "required": true,
+          "validationMsg": "Please enter the officer's name."
+        },
+        {
+          "name": "mobileNumber",
+          "label": "12. Mobile Number",
+          "type": "text",
+          "required": true,
+          "maxLength": 10,
+          "keyboardType": "number",
+          "validationMsg": "Please enter a valid mobile number."
+        },
+        {
+          "name": "geoCoordinates",
+          "label": "13. Geo Lat-Long Coordinates",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Location is required."
+        },
+        {
+          "name": "inspectionRemarks",
+          "label": "14. Inspection Remarks",
+          "type": "textarea",
+          "required": false,
+          "maxLength": 500
+        },
+        {
+          "name": "openingDate",
+          "label": "15. Date of Opening/Inaugration",
+          "type": "date",
+          "required": true,
+          "validationMsg": "Please select the date of functionality check."
+        },
+        {
+          "name": "assetOptional",
+          "label": "16. Is the asset operational?",
+          "type": "radio",
+          "required": true,
+          "options": [
+            {
+              "label": "Yes",
+              "value": true
+            },
+            {
+              "label": "No",
+              "value": false
+            }
+          ],
+          "validationMsg": "Please select whether dropout has reduced."
+        },
+        {
+          "name": "nonOperationalRemarks",
+          "label": "16.1. If non-operational, reason thereof",
+          "type": "text",
+          "required": true,
+          "validationMsg": "Please enter current student enrolment.",
+          "visibleWhen": [
+            {
+              "key": "assetOptional",
+              "value": true
+            }
+          ]
+        },
+        {
+          "name": "seatingCapacity",
+          "label": "17. Seating capacity",
+          "type": "text",
+          "required": true,
+          "keyboardType": "number",
+          "validationMsg": "Please enter seating capacity."
+        },
+        {
+          "name": "sportsDisciplinesConducted",
+          "label": "18. Sports disciplines conducted",
+          "type": "text",
+          "required": true,
+          "keyboardType": "number",
+          "validationMsg": "Please enter number of sports disciplines conducted."
+        },
+        {
+          "name": "registeredDailyUsers",
+          "label": "19. Registered daily users",
+          "type": "text",
+          "required": true,
+          "keyboardType": "number",
+          "validationMsg": "Please enter number of registered daily users."
+        },
+        {
+          "name": "competitionsOrganised",
+          "label": "20. Competitions organised",
+          "type": "text",
+          "required": true,
+          "keyboardType": "number",
+          "validationMsg": "Please enter number of competitions organised."
+        },
+        {
+          "name": "indoorEquipmentAvailable",
+          "label": "21. Equipment available",
+          "type": "radio",
+          "required": true,
+          "options": [
+            {
+              "label": "Yes",
+              "value": true
+            },
+            {
+              "label": "No",
+              "value": false
+            }
+          ],
+          "validationMsg": "Please select whether equipment is available."
+        },
+        {
+          "name": "washroomsFunctional",
+          "label": "22. Washrooms functional",
+          "type": "radio",
+          "required": true,
+          "options": [
+            {
+              "label": "Yes",
+              "value": true
+            },
+            {
+              "label": "No",
+              "value": false
+            }
+          ],
+          "validationMsg": "Please select whether washrooms are functional."
+        }
+      ]
+    },
+    {
+      "questionnaireName": "community",
+      "sectionName": "communitySection",
+      "pageHeading": "Community Infrastructure - Community Hall/Sadbhav Mandap",
+      "section": "communitySector",
+      "apiPaths": {
+        "post": "v1/candidate/education"
+      },
+      "fields": [
+        {
+          "name": "state",
+          "label": "1. State",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "State is required."
+        },
+        {
+          "name": "district",
+          "label": "2. District",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "District is required."
+        },
+        {
+          "name": "blockTown",
+          "label": "3. Block/Town",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Block/Town is required."
+        },
+        {
+          "name": "pmjvkProjectId",
+          "label": "4. PMJVK Project ID",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "PMJVK Project ID is required."
+        },
+        {
+          "name": "projectName",
+          "label": "5. Project Name",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Project Name is required."
+        },
+        {
+          "name": "sector",
+          "label": "6. Sector",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Sector is required."
+        },
+        {
+          "name": "subSectorProjectType",
+          "label": "7. Sub-sector/Project Type",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Sub-sector/Project Type is required."
+        },
+        {
+          "name": "responsibleDepartment",
+          "label": "8. Responsible Department",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Responsible Department is required."
+        },
+        {
+          "name": "dateOfCompletion",
+          "label": "9. Date of Completion",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Date of Completion is required."
+        },
+        {
+          "name": "dateOfFunctionalityCheck",
+          "label": "10. Date of Functionality Check/Assessment",
+          "type": "date",
+          "required": true,
+          "validationMsg": "Please select the date of functionality check."
+        },
+        {
+          "name": "officerConductingCheck",
+          "label": "11. Officer Conducting Check/Assessment",
+          "type": "text",
+          "required": true,
+          "validationMsg": "Please enter the officer's name."
+        },
+        {
+          "name": "mobileNumber",
+          "label": "12. Mobile Number",
+          "type": "text",
+          "required": true,
+          "maxLength": 10,
+          "keyboardType": "number",
+          "validationMsg": "Please enter a valid mobile number."
+        },
+        {
+          "name": "geoCoordinates",
+          "label": "13. Geo Lat-Long Coordinates",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Location is required."
+        },
+        {
+          "name": "inspectionRemarks",
+          "label": "14. Inspection Remarks",
+          "type": "textarea",
+          "required": false,
+          "maxLength": 500
+        },
+        {
+          "name": "openingDate",
+          "label": "15. Date of Opening/Inaugration",
+          "type": "date",
+          "required": true,
+          "validationMsg": "Please select the date of functionality check."
+        },
+        {
+          "name": "assetOptional",
+          "label": "16. Is the asset operational?",
+          "type": "radio",
+          "required": true,
+          "options": [
+            {
+              "label": "Yes",
+              "value": true
+            },
+            {
+              "label": "No",
+              "value": false
+            }
+          ],
+          "validationMsg": "Please select whether dropout has reduced."
+        },
+        {
+          "name": "nonOperationalRemarks",
+          "label": "16.1. If non-operational, reason thereof",
+          "type": "text",
+          "required": true,
+          "validationMsg": "Please enter current student enrolment.",
+          "visibleWhen": [
+            {
+              "key": "assetOptional",
+              "value": true
+            }
+          ]
+        },
+        {
+          "name": "eventsConductedPerYear",
+          "label": "17. Events conducted/year",
+          "type": "text",
+          "required": true,
+          "keyboardType": "number",
+          "validationMsg": "Please enter number of events conducted per year."
+        },
+        {
+          "name": "beneficiariesServed",
+          "label": "18. Beneficiaries served",
+          "type": "text",
+          "required": true,
+          "keyboardType": "number",
+          "validationMsg": "Please enter number of beneficiaries served."
+        },
+        {
+          "name": "averageMonthlyUtilisation",
+          "label": "19. Average monthly utilisation",
+          "type": "text",
+          "required": true,
+          "keyboardType": "number",
+          "validationMsg": "Please enter average monthly utilisation."
+        },
+        {
+          "name": "sportsElectricityAvailable",
+          "label": "20. Electricity available",
+          "type": "text",
+          "required": true,
+          "keyboardType": "number",
+          "validationMsg": "Please enter electricity availability."
+        },
+        {
+          "name": "sportsWaterAvailable",
+          "label": "21. Water available",
+          "type": "text",
+          "required": true,
+          "keyboardType": "number",
+          "validationMsg": "Please enter water availability."
+        },
+        {
+          "name": "toiletsFunctional",
+          "label": "22. Toilets functional",
+          "type": "radio",
+          "required": true,
+          "options": [
+            {
+              "label": "Yes",
+              "value": true
+            },
+            {
+              "label": "No",
+              "value": false
+            }
+          ],
+          "validationMsg": "Please select whether toilets are functional."
+        },
+        {
+          "name": "maintenanceFundAvailable",
+          "label": "23. Maintenance fund available",
+          "type": "radio",
+          "required": true,
+          "options": [
+            {
+              "label": "Yes",
+              "value": true
+            },
+            {
+              "label": "No",
+              "value": false
+            }
+          ],
+          "validationMsg": "Please select whether maintenance fund is available."
+        },
+        {
+          "name": "bookingRegisterMaintained",
+          "label": "24. Booking register maintained",
+          "type": "radio",
+          "required": true,
+          "options": [
+            {
+              "label": "Yes",
+              "value": true
+            },
+            {
+              "label": "No",
+              "value": false
+            }
+          ],
+          "validationMsg": "Please select whether booking register is maintained."
+        },
+        {
+          "name": "barrierFreeAccess",
+          "label": "25. Barrier-free access",
+          "type": "radio",
+          "required": true,
+          "options": [
+            {
+              "label": "Yes",
+              "value": true
+            },
+            {
+              "label": "No",
+              "value": false
+            }
+          ],
+          "validationMsg": "Please select whether barrier-free access is available."
+        }
+      ]
+    },
+    {
+      "questionnaireName": "toilet",
+      "sectionName": "toiletSection",
+      "pageHeading": "Toilet Complex",
+      "section": "toiletSector",
+      "apiPaths": {
+        "post": "v1/candidate/education"
+      },
+      "fields": [
+        {
+          "name": "state",
+          "label": "1. State",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "State is required."
+        },
+        {
+          "name": "district",
+          "label": "2. District",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "District is required."
+        },
+        {
+          "name": "blockTown",
+          "label": "3. Block/Town",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Block/Town is required."
+        },
+        {
+          "name": "pmjvkProjectId",
+          "label": "4. PMJVK Project ID",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "PMJVK Project ID is required."
+        },
+        {
+          "name": "projectName",
+          "label": "5. Project Name",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Project Name is required."
+        },
+        {
+          "name": "sector",
+          "label": "6. Sector",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Sector is required."
+        },
+        {
+          "name": "subSectorProjectType",
+          "label": "7. Sub-sector/Project Type",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Sub-sector/Project Type is required."
+        },
+        {
+          "name": "responsibleDepartment",
+          "label": "8. Responsible Department",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Responsible Department is required."
+        },
+        {
+          "name": "dateOfCompletion",
+          "label": "9. Date of Completion",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Date of Completion is required."
+        },
+        {
+          "name": "dateOfFunctionalityCheck",
+          "label": "10. Date of Functionality Check/Assessment",
+          "type": "date",
+          "required": true,
+          "validationMsg": "Please select the date of functionality check."
+        },
+        {
+          "name": "officerConductingCheck",
+          "label": "11. Officer Conducting Check/Assessment",
+          "type": "text",
+          "required": true,
+          "validationMsg": "Please enter the officer's name."
+        },
+        {
+          "name": "mobileNumber",
+          "label": "12. Mobile Number",
+          "type": "text",
+          "required": true,
+          "maxLength": 10,
+          "keyboardType": "number",
+          "validationMsg": "Please enter a valid mobile number."
+        },
+        {
+          "name": "geoCoordinates",
+          "label": "13. Geo Lat-Long Coordinates",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Location is required."
+        },
+        {
+          "name": "inspectionRemarks",
+          "label": "14. Inspection Remarks",
+          "type": "textarea",
+          "required": false,
+          "maxLength": 500
+        },
+        {
+          "name": "openingDate",
+          "label": "15. Date of Opening/Inaugration",
+          "type": "date",
+          "required": true,
+          "validationMsg": "Please select the date of functionality check."
+        },
+        {
+          "name": "assetOptional",
+          "label": "16. Is the asset operational?",
+          "type": "radio",
+          "required": true,
+          "options": [
+            {
+              "label": "Yes",
+              "value": true
+            },
+            {
+              "label": "No",
+              "value": false
+            }
+          ],
+          "validationMsg": "Please select whether dropout has reduced."
+        },
+        {
+          "name": "nonOperationalRemarks",
+          "label": "16.1. If non-operational, reason thereof",
+          "type": "text",
+          "required": true,
+          "validationMsg": "Please enter current student enrolment.",
+          "visibleWhen": [
+            {
+              "key": "assetOptional",
+              "value": true
+            }
+          ]
+        },
+        {
+          "name": "seatsAvailable",
+          "label": "17. Seats available",
+          "type": "radio",
+          "required": true,
+          "options": [
+            {
+              "label": "Yes",
+              "value": true
+            },
+            {
+              "label": "No",
+              "value": false
+            }
+          ],
+          "validationMsg": "Please select whether seats are available."
+        },
+        {
+          "name": "toiletDailyUsers",
+          "label": "18. Daily users (Approx)",
+          "type": "text",
+          "required": true,
+          "keyboardType": "number",
+          "validationMsg": "Please enter approximate daily users."
+        },
+        {
+          "name": "runningWaterAvailable",
+          "label": "19. Running Water available",
+          "type": "radio",
+          "required": true,
+          "options": [
+            {
+              "label": "Yes",
+              "value": true
+            },
+            {
+              "label": "No",
+              "value": false
+            }
+          ],
+          "validationMsg": "Please select whether running water is available."
+        },
+        {
+          "name": "cleaningFrequency",
+          "label": "20. Cleaning frequency (Daily/Weekly)",
+          "type": "text",
+          "required": true,
+          "validationMsg": "Please enter cleaning frequency."
+        },
+        {
+          "name": "separateFacilityForWomen",
+          "label": "21. Separate facility for women",
+          "type": "radio",
+          "required": true,
+          "options": [
+            {
+              "label": "Yes",
+              "value": true
+            },
+            {
+              "label": "No",
+              "value": false
+            }
+          ],
+          "validationMsg": "Please select whether a separate facility for women is available."
+        },
+        {
+          "name": "divyangAccessible",
+          "label": "22. Divyang accessible",
+          "type": "radio",
+          "required": true,
+          "options": [
+            {
+              "label": "Yes",
+              "value": true
+            },
+            {
+              "label": "No",
+              "value": false
+            }
+          ],
+          "validationMsg": "Please select whether the facility is Divyang accessible."
+        }
+      ]
+    },
+    {
+      "questionnaireName": "marketShed",
+      "sectionName": "marketShedSection",
+      "pageHeading": "Market Shed",
+      "section": "marketShedSector",
+      "apiPaths": {
+        "post": "v1/candidate/education"
+      },
+      "fields": [
+        {
+          "name": "state",
+          "label": "1. State",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "State is required."
+        },
+        {
+          "name": "district",
+          "label": "2. District",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "District is required."
+        },
+        {
+          "name": "blockTown",
+          "label": "3. Block/Town",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Block/Town is required."
+        },
+        {
+          "name": "pmjvkProjectId",
+          "label": "4. PMJVK Project ID",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "PMJVK Project ID is required."
+        },
+        {
+          "name": "projectName",
+          "label": "5. Project Name",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Project Name is required."
+        },
+        {
+          "name": "sector",
+          "label": "6. Sector",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Sector is required."
+        },
+        {
+          "name": "subSectorProjectType",
+          "label": "7. Sub-sector/Project Type",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Sub-sector/Project Type is required."
+        },
+        {
+          "name": "responsibleDepartment",
+          "label": "8. Responsible Department",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Responsible Department is required."
+        },
+        {
+          "name": "dateOfCompletion",
+          "label": "9. Date of Completion",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Date of Completion is required."
+        },
+        {
+          "name": "dateOfFunctionalityCheck",
+          "label": "10. Date of Functionality Check/Assessment",
+          "type": "date",
+          "required": true,
+          "validationMsg": "Please select the date of functionality check."
+        },
+        {
+          "name": "officerConductingCheck",
+          "label": "11. Officer Conducting Check/Assessment",
+          "type": "text",
+          "required": true,
+          "validationMsg": "Please enter the officer's name."
+        },
+        {
+          "name": "mobileNumber",
+          "label": "12. Mobile Number",
+          "type": "text",
+          "required": true,
+          "maxLength": 10,
+          "keyboardType": "number",
+          "validationMsg": "Please enter a valid mobile number."
+        },
+        {
+          "name": "geoCoordinates",
+          "label": "13. Geo Lat-Long Coordinates",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Location is required."
+        },
+        {
+          "name": "inspectionRemarks",
+          "label": "14. Inspection Remarks",
+          "type": "textarea",
+          "required": false,
+          "maxLength": 500
+        },
+        {
+          "name": "openingDate",
+          "label": "15. Date of Opening/Inaugration",
+          "type": "date",
+          "required": true,
+          "validationMsg": "Please select the date of functionality check."
+        },
+        {
+          "name": "assetOptional",
+          "label": "16. Is the asset operational?",
+          "type": "radio",
+          "required": true,
+          "options": [
+            {
+              "label": "Yes",
+              "value": true
+            },
+            {
+              "label": "No",
+              "value": false
+            }
+          ],
+          "validationMsg": "Please select whether dropout has reduced."
+        },
+        {
+          "name": "nonOperationalRemarks",
+          "label": "16.1. If non-operational, reason thereof",
+          "type": "text",
+          "required": true,
+          "validationMsg": "Please enter current student enrolment.",
+          "visibleWhen": [
+            {
+              "key": "assetOptional",
+              "value": true
+            }
+          ]
+        },
+        {
+          "name": "vendorsUsingFacility",
+          "label": "17. Vendors using facility",
+          "type": "text",
+          "required": true,
+          "keyboardType": "number",
+          "validationMsg": "Please enter number of vendors using the facility."
+        },
+        {
+          "name": "weeklyMarketDays",
+          "label": "18. Weekly market days",
+          "type": "text",
+          "required": true,
+          "keyboardType": "number",
+          "validationMsg": "Please enter number of weekly market days."
+        },
+        {
+          "name": "averageVisitors",
+          "label": "19. Average visitors",
+          "type": "text",
+          "required": true,
+          "keyboardType": "number",
+          "validationMsg": "Please enter average number of visitors."
+        },
+        {
+          "name": "marketElectricity",
+          "label": "20. Electricity",
+          "type": "radio",
+          "required": true,
+          "options": [
+            {
+              "label": "Yes",
+              "value": true
+            },
+            {
+              "label": "No",
+              "value": false
+            }
+          ],
+          "validationMsg": "Please select whether electricity is available."
+        },
+        {
+          "name": "marketWater",
+          "label": "21. Water",
+          "type": "radio",
+          "required": true,
+          "options": [
+            {
+              "label": "Yes",
+              "value": true
+            },
+            {
+              "label": "No",
+              "value": false
+            }
+          ],
+          "validationMsg": "Please select whether water is available."
+        },
+        {
+          "name": "wasteManagement",
+          "label": "22. Waste management",
+          "type": "radio",
+          "required": true,
+          "options": [
+            {
+              "label": "Yes",
+              "value": true
+            },
+            {
+              "label": "No",
+              "value": false
+            }
+          ],
+          "validationMsg": "Please select whether waste management is available."
+        }
+      ]
+    },
+    {
+      "questionnaireName": "dwf",
+      "sectionName": "dwfSection",
+      "pageHeading": "Drinking Water Facility",
+      "section": "dwfSector",
+      "apiPaths": {
+        "post": "v1/candidate/education"
+      },
+      "fields": [
+        {
+          "name": "state",
+          "label": "1. State",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "State is required."
+        },
+        {
+          "name": "district",
+          "label": "2. District",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "District is required."
+        },
+        {
+          "name": "blockTown",
+          "label": "3. Block/Town",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Block/Town is required."
+        },
+        {
+          "name": "pmjvkProjectId",
+          "label": "4. PMJVK Project ID",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "PMJVK Project ID is required."
+        },
+        {
+          "name": "projectName",
+          "label": "5. Project Name",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Project Name is required."
+        },
+        {
+          "name": "sector",
+          "label": "6. Sector",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Sector is required."
+        },
+        {
+          "name": "subSectorProjectType",
+          "label": "7. Sub-sector/Project Type",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Sub-sector/Project Type is required."
+        },
+        {
+          "name": "responsibleDepartment",
+          "label": "8. Responsible Department",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Responsible Department is required."
+        },
+        {
+          "name": "dateOfCompletion",
+          "label": "9. Date of Completion",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Date of Completion is required."
+        },
+        {
+          "name": "dateOfFunctionalityCheck",
+          "label": "10. Date of Functionality Check/Assessment",
+          "type": "date",
+          "required": true,
+          "validationMsg": "Please select the date of functionality check."
+        },
+        {
+          "name": "officerConductingCheck",
+          "label": "11. Officer Conducting Check/Assessment",
+          "type": "text",
+          "required": true,
+          "validationMsg": "Please enter the officer's name."
+        },
+        {
+          "name": "mobileNumber",
+          "label": "12. Mobile Number",
+          "type": "text",
+          "required": true,
+          "maxLength": 10,
+          "keyboardType": "number",
+          "validationMsg": "Please enter a valid mobile number."
+        },
+        {
+          "name": "geoCoordinates",
+          "label": "13. Geo Lat-Long Coordinates",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Location is required."
+        },
+        {
+          "name": "inspectionRemarks",
+          "label": "14. Inspection Remarks",
+          "type": "textarea",
+          "required": false,
+          "maxLength": 500
+        },
+        {
+          "name": "openingDate",
+          "label": "15. Date of Opening/Inaugration",
+          "type": "date",
+          "required": true,
+          "validationMsg": "Please select the date of functionality check."
+        },
+        {
+          "name": "assetOptional",
+          "label": "16. Is the asset operational?",
+          "type": "radio",
+          "required": true,
+          "options": [
+            {
+              "label": "Yes",
+              "value": true
+            },
+            {
+              "label": "No",
+              "value": false
+            }
+          ],
+          "validationMsg": "Please select whether dropout has reduced."
+        },
+        {
+          "name": "nonOperationalRemarks",
+          "label": "16.1. If non-operational, reason thereof",
+          "type": "text",
+          "required": true,
+          "validationMsg": "Please enter current student enrolment.",
+          "visibleWhen": [
+            {
+              "key": "assetOptional",
+              "value": true
+            }
+          ]
+        },
+        {
+          "name": "waterSuppliedPerDay",
+          "label": "17. Water supplied/day (litres)",
+          "type": "text",
+          "required": true,
+          "keyboardType": "number",
+          "validationMsg": "Please enter water supplied per day."
+        },
+        {
+          "name": "householdsCovered",
+          "label": "18. Households covered",
+          "type": "text",
+          "required": true,
+          "keyboardType": "number",
+          "validationMsg": "Please enter number of households covered."
+        },
+        {
+          "name": "waterQualityTested",
+          "label": "19. Water quality tested",
+          "type": "radio",
+          "required": true,
+          "options": [
+            {
+              "label": "Yes",
+              "value": true
+            },
+            {
+              "label": "No",
+              "value": false
+            }
+          ],
+          "validationMsg": "Please select whether water quality is tested."
+        },
+        {
+          "name": "pumpFunctional",
+          "label": "20. Pump functional",
+          "type": "radio",
+          "required": true,
+          "options": [
+            {
+              "label": "Yes",
+              "value": true
+            },
+            {
+              "label": "No",
+              "value": false
+            }
+          ],
+          "validationMsg": "Please select whether the pump is functional."
+        },
+        {
+          "name": "waterElectricityAvailable",
+          "label": "21. Electricity available",
+          "type": "radio",
+          "required": true,
+          "options": [
+            {
+              "label": "Yes",
+              "value": true
+            },
+            {
+              "label": "No",
+              "value": false
+            }
+          ],
+          "validationMsg": "Please select whether electricity is available."
+        }
+      ]
+    },
+    {
+      "questionnaireName": "womenCentricInfrastructure",
+      "sectionName": "womenCentricInfrastructureSection",
+      "pageHeading": "Women-centric Infrastructure - Working Women Hostel",
+      "section": "womenCentricInfrastructureSector",
+      "apiPaths": {
+        "post": "v1/candidate/education",
+        "get": ""
+      },
+      "fields": [
+        {
+          "name": "state",
+          "label": "1. State",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "State is required."
+        },
+        {
+          "name": "district",
+          "label": "2. District",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "District is required."
+        },
+        {
+          "name": "blockTown",
+          "label": "3. Block/Town",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Block/Town is required."
+        },
+        {
+          "name": "pmjvkProjectId",
+          "label": "4. PMJVK Project ID",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "PMJVK Project ID is required."
+        },
+        {
+          "name": "projectName",
+          "label": "5. Project Name",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Project Name is required."
+        },
+        {
+          "name": "sector",
+          "label": "6. Sector",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Sector is required."
+        },
+        {
+          "name": "subSectorProjectType",
+          "label": "7. Sub-sector/Project Type",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Sub-sector/Project Type is required."
+        },
+        {
+          "name": "responsibleDepartment",
+          "label": "8. Responsible Department",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Responsible Department is required."
+        },
+        {
+          "name": "dateOfCompletion",
+          "label": "9. Date of Completion",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Date of Completion is required."
+        },
+        {
+          "name": "dateOfFunctionalityCheck",
+          "label": "10. Date of Functionality Check/Assessment",
+          "type": "date",
+          "required": true,
+          "validationMsg": "Please select the date of functionality check."
+        },
+        {
+          "name": "officerConductingCheck",
+          "label": "11. Officer Conducting Check/Assessment",
+          "type": "text",
+          "required": true,
+          "validationMsg": "Please enter the officer's name."
+        },
+        {
+          "name": "mobileNumber",
+          "label": "12. Mobile Number",
+          "type": "text",
+          "required": true,
+          "maxLength": 10,
+          "keyboardType": "number",
+          "validationMsg": "Please enter a valid mobile number."
+        },
+        {
+          "name": "geoCoordinates",
+          "label": "13. Geo Lat-Long Coordinates",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Location is required."
+        },
+        {
+          "name": "inspectionRemarks",
+          "label": "14. Inspection Remarks",
+          "type": "textarea",
+          "required": false,
+          "maxLength": 500
+        },
+        {
+          "name": "openingDate",
+          "label": "15. Date of Opening/Inaugration",
+          "type": "date",
+          "required": true,
+          "validationMsg": "Please select the date of functionality check."
+        },
+        {
+          "name": "assetOptional",
+          "label": "16. Is the asset operational?",
+          "type": "radio",
+          "required": true,
+          "options": [
+            {
+              "label": "Yes",
+              "value": true
+            },
+            {
+              "label": "No",
+              "value": false
+            }
+          ],
+          "validationMsg": "Please select whether dropout has reduced."
+        },
+        {
+          "name": "nonOperationalRemarks",
+          "label": "16.1. If non-operational, reason thereof",
+          "type": "text",
+          "required": true,
+          "validationMsg": "Please enter current student enrolment.",
+          "visibleWhen": [
+            {
+              "key": "assetOptional",
+              "value": true
+            }
+          ]
+        },
+        {
+          "name": "capacityAfterConstruction",
+          "label": "17. Capacity (After construction)",
+          "type": "text",
+          "required": true,
+          "keyboardType": "number",
+          "validationMsg": "Please enter the capacity after construction."
+        },
+        {
+          "name": "occupancy",
+          "label": "18. Occupancy",
+          "type": "text",
+          "required": true,
+          "keyboardType": "number",
+          "validationMsg": "Please enter occupancy."
+        },
+        {
+          "name": "security",
+          "label": "19. Security",
+          "type": "text",
+          "required": true,
+          "keyboardType": "number",
+          "validationMsg": "Please enter number of security personnel."
+        },
+        {
+          "name": "cctv",
+          "label": "20. CCTV",
+          "type": "radio",
+          "required": true,
+          "options": [
+            {
+              "label": "Yes",
+              "value": true
+            },
+            {
+              "label": "No",
+              "value": false
+            }
+          ],
+          "validationMsg": "Please select whether CCTV is available."
+        },
+        {
+          "name": "warden",
+          "label": "21. Warden",
+          "type": "text",
+          "required": true,
+          "keyboardType": "number",
+          "validationMsg": "Please enter number of wardens."
+        },
+        {
+          "name": "childcareFacility",
+          "label": "22. Childcare facility",
+          "type": "radio",
+          "required": true,
+          "options": [
+            {
+              "label": "Yes",
+              "value": true
+            },
+            {
+              "label": "No",
+              "value": false
+            }
+          ],
+          "validationMsg": "Please select whether childcare facility is available."
+        },
+        {
+          "name": "maintenanceLastDoneDate",
+          "label": "23. Maintenance (Last done date)",
+          "type": "date",
+          "required": true,
+          "validationMsg": "Please select the last maintenance date."
+        }
+      ]
+    },
+    {
+      "questionnaireName": "womenCommunity",
+      "sectionName": "womencommunitySection",
+      "pageHeading": "Women Community Json",
+      "section": "womenCentricInfrastructureSector",
+      "apiPaths": {
+        "post": "v1/candidate/education",
+        "get": ""
+      },
+      "fields": [
+        {
+          "name": "state",
+          "label": "1. State",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "State is required."
+        },
+        {
+          "name": "district",
+          "label": "2. District",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "District is required."
+        },
+        {
+          "name": "blockTown",
+          "label": "3. Block/Town",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Block/Town is required."
+        },
+        {
+          "name": "pmjvkProjectId",
+          "label": "4. PMJVK Project ID",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "PMJVK Project ID is required."
+        },
+        {
+          "name": "projectName",
+          "label": "5. Project Name",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Project Name is required."
+        },
+        {
+          "name": "sector",
+          "label": "6. Sector",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Sector is required."
+        },
+        {
+          "name": "subSectorProjectType",
+          "label": "7. Sub-sector/Project Type",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Sub-sector/Project Type is required."
+        },
+        {
+          "name": "responsibleDepartment",
+          "label": "8. Responsible Department",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Responsible Department is required."
+        },
+        {
+          "name": "dateOfCompletion",
+          "label": "9. Date of Completion",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Date of Completion is required."
+        },
+        {
+          "name": "dateOfFunctionalityCheck",
+          "label": "10. Date of Functionality Check/Assessment",
+          "type": "date",
+          "required": true,
+          "validationMsg": "Please select the date of functionality check."
+        },
+        {
+          "name": "officerConductingCheck",
+          "label": "11. Officer Conducting Check/Assessment",
+          "type": "text",
+          "required": true,
+          "validationMsg": "Please enter the officer's name."
+        },
+        {
+          "name": "mobileNumber",
+          "label": "12. Mobile Number",
+          "type": "text",
+          "required": true,
+          "maxLength": 10,
+          "keyboardType": "number",
+          "validationMsg": "Please enter a valid mobile number."
+        },
+        {
+          "name": "geoCoordinates",
+          "label": "13. Geo Lat-Long Coordinates",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Location is required."
+        },
+        {
+          "name": "inspectionRemarks",
+          "label": "14. Inspection Remarks",
+          "type": "textarea",
+          "required": false,
+          "maxLength": 500
+        },
+        {
+          "name": "openingDate",
+          "label": "15. Date of Opening/Inaugration",
+          "type": "date",
+          "required": true,
+          "validationMsg": "Please select the date of functionality check."
+        },
+        {
+          "name": "assetOptional",
+          "label": "16. Is the asset operational?",
+          "type": "radio",
+          "required": true,
+          "options": [
+            {
+              "label": "Yes",
+              "value": true
+            },
+            {
+              "label": "No",
+              "value": false
+            }
+          ],
+          "validationMsg": "Please select whether dropout has reduced."
+        },
+        {
+          "name": "nonOperationalRemarks",
+          "label": "16.1. If non-operational, reason thereof",
+          "type": "text",
+          "required": true,
+          "validationMsg": "Please enter current student enrolment.",
+          "visibleWhen": [
+            {
+              "key": "assetOptional",
+              "value": true
+            }
+          ]
+        },
+        {
+          "name": "shgsUsingCentre",
+          "label": "17. SHGs using centre",
+          "type": "radio",
+          "required": true,
+          "options": [
+            {
+              "label": "Yes",
+              "value": true
+            },
+            {
+              "label": "No",
+              "value": false
+            }
+          ],
+          "validationMsg": "Please select whether SHGs are using the centre."
+        },
+        {
+          "name": "programmesConducted",
+          "label": "18. Programmes conducted",
+          "type": "text",
+          "required": true,
+          "keyboardType": "number",
+          "validationMsg": "Please enter the number of programmes conducted."
+        },
+        {
+          "name": "womenBeneficiaries",
+          "label": "19. Women beneficiaries",
+          "type": "text",
+          "required": true,
+          "keyboardType": "number",
+          "validationMsg": "Please enter the number of women beneficiaries."
+        },
+        {
+          "name": "skillProgrammesOrganised",
+          "label": "20. Skill programmes organised",
+          "type": "text",
+          "required": true,
+          "keyboardType": "number",
+          "validationMsg": "Please enter the number of skill programmes organised."
+        },
+        {
+          "name": "healthCampsOrganised",
+          "label": "21. Health camps organised",
+          "type": "text",
+          "required": true,
+          "keyboardType": "number",
+          "validationMsg": "Please enter the number of health camps organised."
+        },
+        {
+          "name": "otherEventsOrganised",
+          "label": "22. Other Events organised",
+          "type": "text",
+          "required": true,
+          "keyboardType": "number",
+          "validationMsg": "Please enter the number of other events organised."
+        }
+      ]
+    },
+    {
+      "questionnaireName": "operation",
+      "sectionName": "operationSection",
+      "pageHeading": "Operations & Maintenance",
+      "section": "operationSector",
+      "apiPaths": {
+        "post": "v1/candidate/education"
+      },
+      "fields": [
+        {
+          "name": "state",
+          "label": "1. State",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "State is required."
+        },
+        {
+          "name": "district",
+          "label": "2. District",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "District is required."
+        },
+        {
+          "name": "blockTown",
+          "label": "3. Block/Town",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Block/Town is required."
+        },
+        {
+          "name": "pmjvkProjectId",
+          "label": "4. PMJVK Project ID",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "PMJVK Project ID is required."
+        },
+        {
+          "name": "projectName",
+          "label": "5. Project Name",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Project Name is required."
+        },
+        {
+          "name": "sector",
+          "label": "6. Sector",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Sector is required."
+        },
+        {
+          "name": "subSectorProjectType",
+          "label": "7. Sub-sector/Project Type",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Sub-sector/Project Type is required."
+        },
+        {
+          "name": "responsibleDepartment",
+          "label": "8. Responsible Department",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Responsible Department is required."
+        },
+        {
+          "name": "dateOfCompletion",
+          "label": "9. Date of Completion",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Date of Completion is required."
+        },
+        {
+          "name": "dateOfFunctionalityCheck",
+          "label": "10. Date of Functionality Check/Assessment",
+          "type": "date",
+          "required": true,
+          "validationMsg": "Please select the date of functionality check."
+        },
+        {
+          "name": "officerConductingCheck",
+          "label": "11. Officer Conducting Check/Assessment",
+          "type": "text",
+          "required": true,
+          "validationMsg": "Please enter the officer's name."
+        },
+        {
+          "name": "mobileNumber",
+          "label": "12. Mobile Number",
+          "type": "text",
+          "required": true,
+          "maxLength": 10,
+          "keyboardType": "number",
+          "validationMsg": "Please enter a valid mobile number."
+        },
+        {
+          "name": "geoCoordinates",
+          "label": "13. Geo Lat-Long Coordinates",
+          "type": "text",
+          "required": true,
+          "disable": true,
+          "validationMsg": "Location is required."
+        },
+        {
+          "name": "inspectionRemarks",
+          "label": "14. Inspection Remarks",
+          "type": "textarea",
+          "required": false,
+          "maxLength": 500
+        },
+        {
+          "name": "openingDate",
+          "label": "15. Date of Opening/Inaugration",
+          "type": "date",
+          "required": true,
+          "validationMsg": "Please select the date of functionality check."
+        },
+        {
+          "name": "assetOptional",
+          "label": "16. Is the asset operational?",
+          "type": "radio",
+          "required": true,
+          "options": [
+            {
+              "label": "Yes",
+              "value": true
+            },
+            {
+              "label": "No",
+              "value": false
+            }
+          ],
+          "validationMsg": "Please select whether dropout has reduced."
+        },
+        {
+          "name": "nonOperationalRemarks",
+          "label": "16.1. If non-operational, reason thereof",
+          "type": "text",
+          "required": true,
+          "validationMsg": "Please enter current student enrolment.",
+          "visibleWhen": [
+            {
+              "key": "assetOptional",
+              "value": true
+            }
+          ]
+        },
+        {
+          "name": "responsibleDepartment",
+          "label": "17. Responsible Department",
+          "type": "text",
+          "required": true,
+          "validationMsg": "Please enter/select the responsible department."
+        },
+        {
+          "name": "maintenanceAgencyName",
+          "label": "18. Maintenance agency Name",
+          "type": "text",
+          "required": true,
+          "validationMsg": "Please enter maintenance agency name."
+        },
+        {
+          "name": "lastRepairDate",
+          "label": "19. Last repair date",
+          "type": "date",
+          "required": true,
+          "validationMsg": "Please select the last repair date."
+        },
+        {
+          "name": "majorRepairsRequiredPending",
+          "label": "20. Major repairs required/pending (as on date of inspection)",
+          "type": "radio",
+          "required": true,
+          "options": [
+            {
+              "label": "Yes",
+              "value": true
+            },
+            {
+              "label": "No",
+              "value": false
+            }
+          ],
+          "validationMsg": "Please select whether major repairs are required/pending."
+        },
+        {
+          "name": "estimatedRepairCost",
+          "label": "21. Estimated repair cost (if calculated already)",
+          "type": "text",
+          "required": true,
+          "keyboardType": "number",
+          "validationMsg": "Please enter the estimated repair cost."
+        },
+        {
+          "name": "structuralDamage",
+          "label": "22. Any structural damage",
+          "type": "radio",
+          "required": true,
+          "options": [
+            {
+              "label": "Yes",
+              "value": true
+            },
+            {
+              "label": "No",
+              "value": false
+            }
+          ],
+          "validationMsg": "Please select whether there is any structural damage."
+        },
+        {
+          "name": "buildingSafetyCertified",
+          "label": "23. Building safety certified (PWD inspection report)",
+          "type": "radio",
+          "required": true,
+          "options": [
+            {
+              "label": "Yes",
+              "value": true
+            },
+            {
+              "label": "No",
+              "value": false
+            }
+          ],
+          "validationMsg": "Please select whether the building safety is certified."
+        }
+      ]
+    }
+  ],
+  "subTypeToQuestionnaireName": {
+    "skill": "skillDevelopment",
+    "skill training": "skillDevelopment",
+    "new iti": "skillDevelopment",
+    "new polytechnic": "skillDevelopment",
+    "training": "skillDevelopment",
+    "skill centres": "skillDevelopment",
+    "workshop": "skillDevelopment",
+    "equipment": "skillDevelopment",
+    "education": "educational",
+    "acr blocks": "educational",
+    "computers": "educational",
+    "library": "educational",
+    "smart classrooms/equipment": "educational",
+    "agriculture college": "educational",
+    "degree college": "educational",
+    "medical college": "educational",
+    "nursing college": "educational",
+    "new school buidling": "educational",
+    "smart classroom/teaching aids": "educational",
+    "staff quarters": "educational",
+    "hostel for school": "educational",
+    "iay": "educational",
+    "classroom/ lecture hall": "educational",
+    "other infrastructure in existing school": "educational",
+    "addtional infrastructure": "educational",
+    "furniture": "educational",
+    "bicycle": "educational",
+    "room": "educational",
+    "girls hostel": "girlsHostel",
+    "girls hostel for school": "girlsHostel",
+    "girls hostel for college/ university": "girlsHostel",
+    "girls hostel for iti’s": "girlsHostel",
+    "girls hostel for iti's": "girlsHostel",
+    "girls hostel for polytechnic": "girlsHostel",
+    "girls hostel standalone": "girlsHostel",
+    "boundary walls for girls hostel": "girlsHostel",
+    "hostel facility": "girlsHostel",
+    "laboratory": "laboratory",
+    "general hospital": "health",
+    "super speciality hospital": "health",
+    "ayurvedic hospital": "health",
+    "yoga & naturopathy hospital": "health",
+    "unani hospital": "health",
+    "siddha hospital": "health",
+    "homeopathy hospital": "health",
+    "ot (operation theatre)": "health",
+    "nicu (neonatal intensive care unit)": "health",
+    "opd (outpatient department)": "health",
+    "ipd (in patient department)": "health",
+    "machinery": "health",
+    "chc (common service center)": "health",
+    "phc (primary health center)": "health",
+    "hsc (health sub center)": "health",
+    "phsc (primary health sub center)": "health",
+    "district hospital": "health",
+    "sub-district hospital": "health",
+    "chw (centre for health and wellness)": "health",
+    "nursing hospital": "health",
+    "dispensary": "health",
+    "ayush": "health",
+    "chc": "health",
+    "hsc": "health",
+    "phc": "health",
+    "phsc": "health",
+    "playground": "playground",
+    "sports-stadium": "playground",
+    "sports complex": "playground",
+    "football turf": "playground",
+    "swimming pool": "playground",
+    "hockey turf": "playground",
+    "stadium": "playground",
+    "volleyball court": "playground",
+    "basketball court": "playground",
+    "indoor hall": "indoorSports",
+    "multipurpose hall": "indoorSports",
+    "community": "community",
+    "community service centre/ sadbhav mandap/ community hall": "community",
+    "hunar hub": "community",
+    "cybergram": "community",
+    "tc": "toilet",
+    "toilet complex": "toilet",
+    "toilets": "toilet",
+    "toilet": "toilet",
+    "ms": "marketShed",
+    "market shed": "marketShed",
+    "dws": "dwf",
+    "drinking water infrastructure": "dwf",
+    "drinking water facility": "dwf",
+    "hand pump": "dwf",
+    "drinking water facilities": "dwf",
+    "women centric infrastructure": "womenCentricInfrastructure",
+    "wci": "womenCentricInfrastructure",
+    "working women hostel": "womenCentricInfrastructure",
+    "women community centre": "womenCommunity",
+    "wcc": "womenCommunity",
+    "operation": "operation",
+    "maintenance": "operation"
+  }
+}

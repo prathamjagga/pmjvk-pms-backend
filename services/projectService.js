@@ -9311,9 +9311,18 @@ const getQprUnits = async (query, actorId) => {
     const centralShareFormatted = formatRupeesVal(centralShareNumber);
     const stateShareFormatted = formatRupeesVal(stateShareNumber);
 
-    const totalProjectCostValue = toNumber(lakhsToRupees(totalProjectCost));
-    const centralSupportValue = toNumber(lakhsToRupees(centralSupport));
-    const stateSupportValue = toNumber(lakhsToRupees(stateSupport));
+    let totalProjectCostValue = toNumber(lakhsToRupees(totalProjectCost));
+    let centralSupportValue = toNumber(lakhsToRupees(centralSupport));
+    let stateSupportValue = toNumber(lakhsToRupees(stateSupport));
+
+    const _nUnits = u.project?.nUnits != null ? Number(u.project.nUnits) : 0;
+    const _droppedUnit = u.droppedUnit != null ? Number(u.droppedUnit) : 0;
+    if (u.project?.infrastructureType === "non-infra" && _nUnits > 0 && _droppedUnit > 0) {
+      const remainingFraction = Math.max(0, (_nUnits - _droppedUnit) / _nUnits);
+      totalProjectCostValue = Math.round(totalProjectCostValue * remainingFraction);
+      centralSupportValue = Math.round(centralSupportValue * remainingFraction);
+      stateSupportValue = Math.round(stateSupportValue * remainingFraction);
+    }
 
     const ucPct = gt(centralSupport, 0) ? Math.round(toNumber(mul(div(totalUcLakh, centralSupport), 100))) : 0;
     const statusKey = resolveQprWorkStatusKey(u);

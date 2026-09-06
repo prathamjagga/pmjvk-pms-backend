@@ -915,7 +915,12 @@ const searchProjects = async (options = {}) => {
     return 3;
   };
 
-  const getUcReceivedLakh = (project) => getUcReceivedLakhFromAgg(aggregatesById.get(project.Id));
+  const getUcReceivedLakh = (project) => {
+    const agg = aggregatesById.get(project.Id) || {};
+    // Match buildUcShareSummaryFromProject / batch totalUtilizedAgainstCenter:
+    // cert + SPARSH/PFMS bills only (no financialDetails cached floor).
+    return add(getCertUcLakhFromAgg(agg), getBillAmountAgainstCenterLakhFromAgg(agg));
+  };
   const getStateUcReceivedLakh = (project) => getStateUcReceivedLakhFromAgg(aggregatesById.get(project.Id));
 
   const getUtilizationPercentage = (project) => {

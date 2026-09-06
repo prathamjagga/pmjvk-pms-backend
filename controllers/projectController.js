@@ -470,16 +470,24 @@ const getProjectFinancialInfo = async (req, res) => {
     const totalCostRs         = (finDetails.totalProjectCost        || 0) * LAKH;
     const totalCentralUcRs    = (finDetails.totalCentralUcReceived  || 0) * LAKH;
     const totalStateUcRs      = (finDetails.totalStateUcReceived    || 0) * LAKH;
-    const totalBilledAmount   = finDetails.total_billed_amount      || 0;  // already Rupees
-    const heldAmountRs        = (finDetails.held_amount             || 0) * LAKH;
+    // total_billed_amount is the combined central+state gross billed total —
+    // comparing that against centralShareRs (central-only) or stateShareRs
+    // (state-only) double-counts the other side's share against this side's
+    // ceiling. central_share_bill/state_share_bill are the actual per-side
+    // splits (also plain Rupees, same as total_billed_amount). Likewise
+    // held_amount is the bill's full gross held amount — held_amount_central
+    // is its central-only slice (in Lakhs, needs the same *LAKH conversion).
+    const centralShareBillRs  = finDetails.central_share_bill       || 0;  // already Rupees
+    const stateShareBillRs    = finDetails.state_share_bill         || 0;  // already Rupees
+    const heldAmountCentralRs = (finDetails.held_amount_central     || 0) * LAKH;
 
     // Remaining = Share − UC Received − Billed (all in Rupees)
-    const centralRemainingFund = centralShareRs - totalCentralUcRs - totalBilledAmount;
-    const stateRemainingFund   = stateShareRs   - totalStateUcRs   - totalBilledAmount;
+    const centralRemainingFund = centralShareRs - totalCentralUcRs - centralShareBillRs;
+    const stateRemainingFund   = stateShareRs   - totalStateUcRs   - stateShareBillRs;
 
     // Utilization % — same formula as Sparsh: (ucReceived + totalBilled + held) / centralShare
     const centralUtilizationPercentage = centralShareRs > 0
-      ? Math.min(100, ((totalCentralUcRs + totalBilledAmount + heldAmountRs) / centralShareRs) * 100)
+      ? Math.min(100, ((totalCentralUcRs + centralShareBillRs + heldAmountCentralRs) / centralShareRs) * 100)
       : 0;
     const stateUtilizationPercentage = stateShareRs > 0
       ? Math.min(100, (totalStateUcRs / stateShareRs) * 100)

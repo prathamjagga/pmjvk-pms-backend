@@ -1106,6 +1106,18 @@ router.patch("/projects/:projectId/billed-amount", verifyServiceKey, async (req,
     const newHeldRupees = gt(releaseRupees, 0) ? max(0, sub(previousHeldRupees, releaseRupees)) : previousHeldRupees;
     const newHeldLakhs = gt(releaseRupees, 0) ? max(0, sub(previousHeldLakhs, releaseLakhs)) : previousHeldLakhs;
 
+    // The bill's central share moves from held_amount_central to
+    // central_share_bill atomically with the gross release above — the
+    // central portion being released is exactly centralShareAmountRupees
+    // (the same central share simultaneously being added to
+    // central_share_bill), not the gross unholdAmountRupees, or the state's
+    // share would get double-released from the central-only hold total.
+    const previousHeldCentralRupees = D(fin.held_amount_central_rupees);
+    const previousHeldCentralLakhs = D(fin.held_amount_central);
+    const releaseCentralLakhs = rupeesToLakhs(centralShareAmountRupees);
+    const newHeldCentralRupees = gt(releaseRupees, 0) ? max(0, sub(previousHeldCentralRupees, centralShareAmountRupees)) : previousHeldCentralRupees;
+    const newHeldCentralLakhs = gt(releaseRupees, 0) ? max(0, sub(previousHeldCentralLakhs, releaseCentralLakhs)) : previousHeldCentralLakhs;
+
     await fin.update(
       {
         total_billed_amount_rupees: toNumber(newRupees),
@@ -1114,6 +1126,8 @@ router.patch("/projects/:projectId/billed-amount", verifyServiceKey, async (req,
         state_share_bill: toNumber(newStateShareRupees),
         held_amount_rupees: toNumber(newHeldRupees),
         held_amount: toNumber(newHeldLakhs),
+        held_amount_central_rupees: toNumber(newHeldCentralRupees),
+        held_amount_central: toNumber(newHeldCentralLakhs),
         updatedBy: updatedBy || null,
       },
       { transaction }
@@ -1162,7 +1176,7 @@ router.patch("/projects/:projectId/held-amount", verifyServiceKey, async (req, r
   const transaction = await db.sequelize.transaction();
   try {
     const { projectId } = req.params;
-    const { action, amountRupees = 0, updatedBy } = req.body || {};
+    const { action, amountRupees = 0, centralShareAmountRupees, updatedBy } = req.body || {};
 
     const amount = D(amountRupees);
     if (!gt(amount, 0)) {
@@ -1172,6 +1186,13 @@ router.patch("/projects/:projectId/held-amount", verifyServiceKey, async (req, r
         statusMessage: "amountRupees must be greater than 0",
       });
     }
+    // centralShareAmountRupees is the central-only slice of amountRupees
+    // (amountRupees itself is the bill's full gross central+state amount).
+    // Optional so existing callers that never split it out (vouchers, which
+    // have no central/state concept) keep working exactly as before — the
+    // whole amount is then treated as central, same as pre-existing
+    // behavior, so this change is a no-op for them.
+    const centralAmount = centralShareAmountRupees != null ? D(centralShareAmountRupees) : amount;
     if (action !== "hold" && action !== "unhold") {
       await transaction.rollback();
       return res.status(400).json({
@@ -1221,10 +1242,23 @@ router.patch("/projects/:projectId/held-amount", verifyServiceKey, async (req, r
       ? add(previousLakhs, deltaLakhs)
       : max(0, sub(previousLakhs, deltaLakhs));
 
+    const previousCentralRupees = D(fin.held_amount_central_rupees);
+    const previousCentralLakhs = D(fin.held_amount_central);
+    const deltaCentralLakhs = rupeesToLakhs(centralAmount);
+
+    const newCentralRupees = action === "hold"
+      ? add(previousCentralRupees, centralAmount)
+      : max(0, sub(previousCentralRupees, centralAmount));
+    const newCentralLakhs = action === "hold"
+      ? add(previousCentralLakhs, deltaCentralLakhs)
+      : max(0, sub(previousCentralLakhs, deltaCentralLakhs));
+
     await fin.update(
       {
         held_amount_rupees: toNumber(newRupees),
         held_amount: toNumber(newLakhs),
+        held_amount_central_rupees: toNumber(newCentralRupees),
+        held_amount_central: toNumber(newCentralLakhs),
         updatedBy: updatedBy || null,
       },
       { transaction }
@@ -1245,6 +1279,10 @@ router.patch("/projects/:projectId/held-amount", verifyServiceKey, async (req, r
         newRupees: toNumber(newRupees),
         previousLakhs: toNumber(previousLakhs),
         newLakhs: toNumber(newLakhs),
+        previousCentralRupees: toNumber(previousCentralRupees),
+        newCentralRupees: toNumber(newCentralRupees),
+        previousCentralLakhs: toNumber(previousCentralLakhs),
+        newCentralLakhs: toNumber(newCentralLakhs),
       },
     });
   } catch (error) {

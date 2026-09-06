@@ -2065,7 +2065,7 @@ const getProjectList = async (
     {
       model: db.projectFinancialDetails,
       as: "financialDetails",
-      attributes: ["centralSupport", "stateSupport", "totalCentralUcReceived", "central_share_bill", "totalProjectCost", "held_amount"],
+      attributes: ["centralSupport", "stateSupport", "totalCentralUcReceived", "central_share_bill", "totalProjectCost", "held_amount", "held_amount_central"],
       required: false,
     },
     {
@@ -2205,7 +2205,11 @@ const getProjectList = async (
     // against centralShare alone, so only the central portion of the billed
     // amount belongs in the numerator, not the combined central+state total.
     const centralShareBilledLakhs = rupeesToLakhs(project.financialDetails?.central_share_bill);
-    const heldAmountLakhs        = D(project.financialDetails?.held_amount);
+    // held_amount is the bill's full gross (central+state) held amount —
+    // held_amount_central is its central-only slice; using the gross figure
+    // here double-counts the state's share against centralShare, same class
+    // of bug as using total_billed_amount instead of central_share_bill.
+    const heldAmountLakhs        = D(project.financialDetails?.held_amount_central);
     // Same formula as Sparsh: (ucReceived + centralShareBilled + held) / centralShare
     const utilizationPercentage = gt(centralShare, 0)
       ? toFixedNumber(min(100, mul(div(add(totalCentralUcReceived, centralShareBilledLakhs, heldAmountLakhs), centralShare), 100)))
@@ -2447,7 +2451,7 @@ const getProjectListByRole = async (
     // vice versa.
     andConditions.push(
       db.sequelize.literal(
-        `("financialDetails"."centralSupport" IS NULL OR (${sqlNumeric(`COALESCE("financialDetails"."totalCentralUcReceived", 0)`)} + ${sqlRupeesToLakhs(`COALESCE("financialDetails"."central_share_bill", 0)`)} + ${sqlNumeric(`COALESCE("financialDetails"."held_amount", 0)`)}) < ${sqlNumeric(`"financialDetails"."centralSupport"`)})`
+        `("financialDetails"."centralSupport" IS NULL OR (${sqlNumeric(`COALESCE("financialDetails"."totalCentralUcReceived", 0)`)} + ${sqlRupeesToLakhs(`COALESCE("financialDetails"."central_share_bill", 0)`)} + ${sqlNumeric(`COALESCE("financialDetails"."held_amount_central", 0)`)}) < ${sqlNumeric(`"financialDetails"."centralSupport"`)})`
       )
     );
   }
@@ -2986,7 +2990,10 @@ const getProjectListByRole = async (
     // against centralShare alone, so only the central portion of the billed
     // amount belongs here, not the combined central+state gross total.
     const centralShareBilled = rupeesToLakhs(project.financialDetails?.central_share_bill);
-    const heldAmountForUtilization = D(project.financialDetails?.held_amount);
+    // held_amount_central (not held_amount) — held_amount is the bill's full
+    // gross central+state held amount; using it here double-counts the
+    // state's share against centralShare.
+    const heldAmountForUtilization = D(project.financialDetails?.held_amount_central);
     const utilizationPercentage = gt(centralShare, 0)
       ? toFixedNumber(min(100, mul(div(add(totalCentralUcReceived, centralShareBilled, heldAmountForUtilization), centralShare), 100)))
       : 0;
@@ -3002,8 +3009,16 @@ const getProjectListByRole = async (
     const totalWipUnitsForProject = unitStats.totalWipUnits;
     const totalAttachedUnitsForProject = unitStats.unitsWithAttachments;
 
+    // maxEligibleAmt (from SQL_REMAINING_CENTRAL_UC) is central-only, so the
+    // held-amount subtracted from it here must be central-only too —
+    // held_amount is the bill's full gross central+state held amount and
+    // would double-count the state's share against the central ceiling.
+    // heldAmt (gross) is kept separately below for the "Amount on Hold"
+    // display field, which should show the bill's real full reserved
+    // amount, not just its central slice.
+    const heldAmtCentral = D(project.financialDetails?.held_amount_central);
     const heldAmt = D(project.financialDetails?.held_amount);
-    const maxEligibleAmt = toNumber(max(0, sub(project.getDataValue("maxEligibleAmt"), heldAmt)));
+    const maxEligibleAmt = toNumber(max(0, sub(project.getDataValue("maxEligibleAmt"), heldAmtCentral)));
     const totalProjectCost = toNumber(project.financialDetails?.totalProjectCost);
     const totalEffectiveUnitsForProject = toNumber(max(0, sub(totalUnits, totalDroppedUnitsForProject)));
     const ucShare = ucShareByProjectId.get(project.Id) || {
@@ -3162,6 +3177,70 @@ if (shouldOnlyIncludeGeoTagEligibleProjects) {
   });
 }
 
+  // When onlyIncludeEligibleAmtProjects=true wipes a specific search down to
+  // zero results, "no results found" alone doesn't tell the user whether
+  // their project genuinely doesn't exist in this scope, or exists but was
+  // filtered out for having no remaining central headroom (a state they'd
+  // otherwise have to go dig up via a separate financial-info lookup). Only
+  // runs on this narrow, already-rare path (an explicit search that came up
+  // empty under the eligible-only filter) — a normal successful search never
+  // pays for this extra query.
+  let searchDiagnostic = null;
+  if (shouldOnlyIncludeEligible && totalProjects === 0 && searchPattern) {
+    const diagWhere = {
+      [db.Sequelize.Op.or]: [
+        { projectName: { [db.Sequelize.Op.iLike]: searchPattern } },
+        { projectUniqueId: { [db.Sequelize.Op.iLike]: searchPattern } },
+      ],
+    };
+    if (stateId) diagWhere.stateId = { [db.Sequelize.Op.in]: [stateId] };
+    if (districtId) diagWhere.districtId = { [db.Sequelize.Op.in]: [districtId] };
+
+    const diagProjects = await db.projects.findAll({
+      where: diagWhere,
+      attributes: ["Id", "projectUniqueId", "projectName"],
+      include: [{ model: db.projectFinancialDetails, as: "financialDetails" }],
+      limit: 5,
+    });
+
+    if (diagProjects.length === 0) {
+      searchDiagnostic = {
+        reason: "not_found",
+        message: `No project matching "${search}" was found in this state/district scope.`,
+      };
+    } else {
+      searchDiagnostic = {
+        reason: "not_eligible",
+        message: `${diagProjects.length} project(s) matched "${search}" but ${diagProjects.length > 1 ? "were" : "was"} excluded because ${diagProjects.length > 1 ? "they have" : "it has"} no remaining central eligibility (or another active filter). Details below.`,
+        projects: diagProjects.map((p) => {
+          const fin = p.financialDetails;
+          const centralSupportLakhs = D(fin?.centralSupport);
+          const ucReceivedLakhs = D(fin?.totalCentralUcReceived);
+          const centralBilledLakhs = rupeesToLakhs(fin?.central_share_bill);
+          const heldCentralLakhs = D(fin?.held_amount_central);
+          const remainingLakhs = sub(
+            centralSupportLakhs,
+            add(ucReceivedLakhs, centralBilledLakhs, heldCentralLakhs)
+          );
+          const remainingRupees = toNumber(mul(remainingLakhs, 100000));
+          const hasCentralSupport = fin?.centralSupport != null;
+          return {
+            projectUniqueId: p.projectUniqueId,
+            projectName: p.projectName,
+            centralSupportRupees: hasCentralSupport ? toNumber(mul(centralSupportLakhs, 100000)) : null,
+            committedRupees: toNumber(mul(add(ucReceivedLakhs, centralBilledLakhs, heldCentralLakhs), 100000)),
+            remainingEligibleAmtRupees: hasCentralSupport ? remainingRupees : null,
+            message: !hasCentralSupport
+              ? "Central Support is not set for this project — it can never show remaining eligibility until it is."
+              : remainingRupees <= 0
+                ? `This project's central commitments (UC received + billed + held) already exceed its Central Support ceiling by ₹${Math.abs(remainingRupees).toFixed(2)}.`
+                : `This project shows ₹${remainingRupees.toFixed(2)} of remaining central eligibility — if it's still excluded, another active filter (cost range, sector, UC-pending, etc.) is likely responsible.`,
+          };
+        }),
+      };
+    }
+  }
+
   const result = {
     data,
     page: pageNum,
@@ -3187,6 +3266,7 @@ if (shouldOnlyIncludeGeoTagEligibleProjects) {
       totalUtilizedAgainstCenterSum
     ),
     ...officerAssignmentCounts,
+    ...(searchDiagnostic ? { searchDiagnostic } : {}),
   };
   await redisService.set(cacheKey, result, 3600);
   return result;

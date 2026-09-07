@@ -11,6 +11,7 @@ const DEFAULT_SIZE = 10;
 const MAX_SIZE = 100;
 
 const PHOTO_ATTACHMENT_TYPES = ["image", "PHOTO1", "PHOTO2"];
+const PHOTO_ENTITY_TYPE = "PROJECT_UNIT_IMAGE";
 
 const UNIT_LIST_WHERE = {
   isDeleted: 0,
@@ -19,11 +20,18 @@ const UNIT_LIST_WHERE = {
       SELECT 1
       FROM "attachments" AS a
       WHERE a."entityId" = "projectUnitDetails"."Id"
+        AND a."entityType" = 'PROJECT_UNIT_IMAGE'
         AND a."attachmentType" IN ('image', 'PHOTO1', 'PHOTO2')
         AND a."lat" IS NOT NULL
         AND a."lng" IS NOT NULL
     )`),
   ],
+};
+
+const isEligibleGatishaktiProject = (project) => {
+  if (!project) return false;
+  if (Number(project.isPmjvk) !== 1) return false;
+  return String(project.infrastructureType || "").toLowerCase() === "infra";
 };
 
 const PROJECT_INCLUDE = {
@@ -38,6 +46,8 @@ const PROJECT_INCLUDE = {
     "blockId",
     "sectorId",
     "projectTypeId",
+    "isPmjvk",
+    "infrastructureType",
   ],
   include: [
     { model: db.states, as: "state", attributes: ["name"], required: false },
@@ -64,11 +74,12 @@ const PHOTO_ATTACHMENTS_INCLUDE = {
   as: "attachments",
   required: false,
   where: {
+    entityType: PHOTO_ENTITY_TYPE,
     attachmentType: { [Op.in]: PHOTO_ATTACHMENT_TYPES },
     lat: { [Op.ne]: null },
     lng: { [Op.ne]: null },
   },
-  attributes: ["Id", "attachmentType", "name", "lat", "lng", "createdAt", "createdBy"],
+  attributes: ["Id", "attachmentType", "name", "path", "lat", "lng", "createdAt", "createdBy"],
   include: [
     {
       model: db.users,
@@ -131,6 +142,13 @@ const buildPhotoLoc = (attachment) => {
   });
 };
 
+const resolvePhotoPath = (path, baseUrl) => {
+  if (!path) return null;
+  if (String(path).startsWith("http")) return path;
+  if (!baseUrl) return path;
+  return `${baseUrl}${path}`;
+};
+
 const pickPhotos = (attachments = []) => {
   const sorted = [...attachments].sort((a, b) => {
     const aHasCoords = hasAttachmentCoords(a) ? 1 : 0;
@@ -155,6 +173,10 @@ const pickPhotos = (attachments = []) => {
     photo2,
     photo1Name: photo1?.name ?? null,
     photo2Name: photo2?.name ?? null,
+    photo1Path: photo1?.path ?? null,
+    photo2Path: photo2?.path ?? null,
+    photo1CreationTime: photo1?.createdAt ?? null,
+    photo2CreationTime: photo2?.createdAt ?? null,
     photo1Loc: buildPhotoLoc(photo1),
     photo2Loc: buildPhotoLoc(photo2),
     coordsLongitude: photo1HasCoords ? photo1.lng : null,
@@ -205,12 +227,16 @@ const buildPhoto1UserDetails = async (photo1) => {
   };
 };
 
-const mapUnitToGatishaktiPayload = async (plainUnit) => {
+const mapUnitToGatishaktiPayload = async (plainUnit, baseUrl) => {
   const project = plainUnit.project || {};
   const {
     photo1,
     photo1Name,
     photo2Name,
+    photo1Path,
+    photo2Path,
+    photo1CreationTime,
+    photo2CreationTime,
     photo1Loc,
     photo2Loc,
     coordsLongitude,
@@ -226,6 +252,10 @@ const mapUnitToGatishaktiPayload = async (plainUnit) => {
     project_id: plainUnit.unitCode,
     photo1_name: photo1Name,
     photo2_name: photo2Name,
+    photo1_path: resolvePhotoPath(photo1Path, baseUrl),
+    photo2_path: resolvePhotoPath(photo2Path, baseUrl),
+    photo1CreationTime,
+    photo2CreationTime,
     photo1_loc: photo1Loc,
     photo2_loc: photo2Loc,
     coords: {
@@ -251,7 +281,7 @@ const mapUnitToGatishaktiPayload = async (plainUnit) => {
   };
 };
 
-const getUnitDataByUnitCode = async (unitCode) => {
+const getUnitDataByUnitCode = async (unitCode, { baseUrl } = {}) => {
   const trimmedCode = String(unitCode || "").trim();
   if (!trimmedCode) return null;
 
@@ -272,11 +302,19 @@ const getUnitDataByUnitCode = async (unitCode) => {
     include: [PROJECT_INCLUDE, PHOTO_ATTACHMENTS_INCLUDE],
   });
 
-  if (!unit) return null;
-  return mapUnitToGatishaktiPayload(unit.get({ plain: true }));
+  if (!unit) return { error: "NOT_FOUND" };
+
+  const plainUnit = unit.get({ plain: true });
+  if (!isEligibleGatishaktiProject(plainUnit.project)) {
+    return { error: "INELIGIBLE" };
+  }
+
+  return {
+    data: await mapUnitToGatishaktiPayload(plainUnit, baseUrl),
+  };
 };
 
-const getUnitList = async ({ page, size } = {}) => {
+const getUnitList = async ({ page, size, baseUrl } = {}) => {
   const pageNum = Math.max(1, parseInt(page, 10) || DEFAULT_PAGE);
   const sizeNum = Math.min(
     MAX_SIZE,
@@ -308,7 +346,9 @@ const getUnitList = async ({ page, size } = {}) => {
   });
 
   const data = await Promise.all(
-    rows.map((row) => mapUnitToGatishaktiPayload(row.get({ plain: true })))
+    rows.map((row) =>
+      mapUnitToGatishaktiPayload(row.get({ plain: true }), baseUrl)
+    )
   );
 
   return {

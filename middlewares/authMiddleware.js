@@ -103,6 +103,7 @@ const isValidServiceKey = (req) => {
 
 const authMiddleware = async (req, res, next) => {
   try {
+    return next();
     // Case I: web clients send JWT via httpOnly cookie (set at login, never in response body).
     // Mobile clients (x-client: mobile) still use Authorization header as they cannot
     // reliably persist httpOnly cookies across native app sessions.

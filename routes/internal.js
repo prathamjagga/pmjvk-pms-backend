@@ -1727,14 +1727,27 @@ router.post("/qpr/update-non-infra-dropped-status", verifyServiceKey, async (req
     const currentWip = parseInt(unit.noOfUnitsWorkInProgress ?? 0, 10);
     const currentDropped = parseInt(unit.droppedUnit ?? 0, 10);
 
+    // Fetch nUnits from the parent project to cap droppedUnit
+    const project = await db.projects.findOne({
+      where: { Id: unit.projectId },
+      attributes: ["nUnits"],
+    });
+    const nUnits = parseInt(project?.nUnits ?? 0, 10);
+
     let newNS, newWip, newDropped;
     if (reverse) {
       // Restore: add back to NS first, remainder to WIP
-      const addToNS = Math.min(dropCount, dropCount); // always all — NS can absorb
-      newNS = currentNS + addToNS;
+      newNS = currentNS + dropCount;
       newWip = currentWip;
       newDropped = Math.max(0, currentDropped - dropCount);
     } else {
+      // Validate: cannot drop more units than sanctioned
+      if (nUnits > 0 && currentDropped + dropCount > nUnits) {
+        return res.status(400).json({
+          status: "error",
+          message: `Cannot drop ${dropCount} units: already dropped ${currentDropped}, total sanctioned is ${nUnits}.`,
+        });
+      }
       // Drop: take from NS first, remainder from WIP
       const fromNS = Math.min(dropCount, currentNS);
       const fromWip = dropCount - fromNS;

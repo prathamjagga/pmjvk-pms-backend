@@ -1046,6 +1046,10 @@ const getProjectsByStatus = async (userId, query, protocol, host) => {
             as: "project",
             required: true,
             where: projectWhere,
+            include:{
+              model: db.projectSubTypes,
+              as: "projectSubType",
+            }
           },
           {
             model: db.attachments,
@@ -1937,6 +1941,12 @@ const getUnitQuestionnaire = async (unitId) => {
             attributes: ["name"],
             required: false,
           },
+          {
+            model: db.projectSubTypes,
+            as: "projectSubType",
+            attributes: ["name"],
+            required: false,
+          },
         ],
       },
     ],
@@ -1981,6 +1991,11 @@ const getUnitQuestionnaire = async (unitId) => {
     responsibleDepartment: null,
     latitude: unitDetails?.lat ?? null,
     longitude: unitDetails?.lng ?? null,
+    blockTown: blockTown || null,
+    pmjvkProjectId: unitDetails?.project?.projectUniqueId || null,
+    subSectorProjectType: unitDetails?.project?.projectSubType?.name || null,
+    projectSubType: unitDetails?.project?.projectSubType?.name || null,
+    geoCoordinates: unitDetails?.lat && unitDetails?.lng ? `${unitDetails?.lat},${unitDetails?.lng}` : null,
   };
 
   if (unitDetails?.project?.sector?.name === "Health") {
@@ -1991,6 +2006,96 @@ const getUnitQuestionnaire = async (unitId) => {
   }
 
   return payload;
+};
+
+const questionnaireData = require("../data/questionnaireData/questionnaireData.json");
+
+const formatQuestionnaireAnswer = (value) => {
+  if (value === null || value === undefined) return "";
+  if (typeof value === "boolean") return value ? "Yes" : "No";
+  if (typeof value === "object") return JSON.stringify(value);
+  return String(value);
+};
+
+const exportUnitQuestionnaireExcel = async (unitId) => {
+  const submittedQuestionnaire = await getUnitQuestionnaire(unitId);
+
+  const unitDetails = await db.projectUnitDetails.findOne({
+    where: { Id: unitId },
+    attributes: ["unitCode"],
+    include: [
+      {
+        model: db.projects,
+        as: "project",
+        attributes: ["Id"],
+        required: false,
+        include: [
+          {
+            model: db.projectSubTypes,
+            as: "projectSubType",
+            attributes: ["name"],
+            required: false,
+          },
+        ],
+      },
+    ],
+  });
+
+  if (!unitDetails) {
+    throw new Error("Unit not found");
+  }
+
+  const unitCode = unitDetails.unitCode || unitId;
+  const subTypeName = unitDetails.project?.projectSubType?.name;
+  if (!subTypeName) {
+    throw new Error("Project sub type not found");
+  }
+
+  const subTypeKey = String(subTypeName).toLowerCase().trim();
+  const questionnaireName =
+    questionnaireData.subTypeToQuestionnaireName?.[subTypeKey];
+  if (!questionnaireName) {
+    throw new Error(`No questionnaire mapped for sub type: ${subTypeName}`);
+  }
+
+  const questionnaire = questionnaireData.questionnaires.find(
+    (entry) => entry.questionnaireName === questionnaireName
+  );
+  if (!questionnaire) {
+    throw new Error(`Questionnaire not found: ${questionnaireName}`);
+  }
+
+  const workbook = new ExcelJS.Workbook();
+  const worksheet = workbook.addWorksheet("Questionnaire");
+  const title = `${unitCode} - Submitted Questionnaire`;
+
+  worksheet.mergeCells("A1:B1");
+  worksheet.getCell("A1").value = title;
+  worksheet.getCell("A1").font = { bold: true, size: 14 };
+  worksheet.getCell("A1").alignment = { vertical: "middle", horizontal: "left" };
+
+  worksheet.addRow([]);
+  worksheet.addRow(["Question", "Answer"]);
+  worksheet.getRow(3).font = { bold: true };
+
+  questionnaire.fields.forEach((field) => {
+    worksheet.addRow([
+      field.label || "",
+      formatQuestionnaireAnswer(submittedQuestionnaire[field.name]),
+    ]);
+  });
+
+  worksheet.columns = [{ width: 55 }, { width: 35 }];
+
+  const buffer = await workbook.xlsx.writeBuffer();
+  const safeUnitCode = String(unitCode).replace(/[^\w.-]+/g, "_");
+
+  return {
+    buffer,
+    fileName: `${safeUnitCode}_Submitted_Questionnaire.xlsx`,
+    contentType:
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  };
 };
 
 module.exports = {
@@ -2007,5 +2112,6 @@ module.exports = {
     exportAssignedProjects,
     saveUnitQuestionnaire,
     getUnitQuestionnaire,
+    exportUnitQuestionnaireExcel,
     uploadMilestoneFiles1
 };

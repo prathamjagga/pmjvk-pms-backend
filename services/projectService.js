@@ -125,20 +125,10 @@ const fetchUcAggregatesForProjects = async (projectRows) => {
   return aggregatesById;
 };
 
-// Post SNA page: remaining central UC > 0
-// (centralSupport − cert − SPARSH/PFMS bills, all in lakhs).
-// Correlated per candidate project so Postgres can use indexes instead of
-// aggregating every cert/bill row in an IN-subquery (that version made
-// list-by-role unusable once postSnaPage=true). Same SPARSH-vs-legacy-PFMS
-// fallback as fetchUcAggregatesForProjects.
-const POST_SNA_HAS_REMAINING_CENTRAL_UC_SQL = `
-  CAST(COALESCE((
-      SELECT fd."centralSupport"
-      FROM "projectFinancialDetails" fd
-      WHERE fd."projectId" = "projects"."Id"
-      LIMIT 1
-    ), 0) AS NUMERIC)
-  > COALESCE((
+// Cert + SPARSH/PFMS bills (lakhs), same components as
+// buildUcShareSummaryFromProject → totalUtilizedAgainstCenter/State.
+const SQL_TOTAL_UTILIZED_AGAINST_CENTER = `
+  COALESCE((
       SELECT SUM(CAST(cert.total_uc_received AS NUMERIC))
       FROM msdp_uc_certificate cert
       WHERE cert.is_deleted = 0
@@ -164,6 +154,85 @@ const POST_SNA_HAS_REMAINING_CENTRAL_UC_SQL = `
           AND pfd.old_approved_status IS DISTINCT FROM 3
       ), 0)
     END
+`;
+
+const SQL_TOTAL_UTILIZED_AGAINST_STATE = `
+  COALESCE((
+      SELECT SUM(CAST(cert.total_uc_received_state AS NUMERIC))
+      FROM msdp_uc_certificate cert
+      WHERE cert.is_deleted = 0
+        AND cert.pmjvk_uc_legacy_id = "projects"."legacyId"
+    ), 0)
+  + CASE
+      WHEN EXISTS (
+        SELECT 1
+        FROM pmjvkfms."fmsSparshBill" pf_any
+        WHERE pf_any."projectId" = "projects"."projectUniqueId"
+      )
+      THEN COALESCE((
+        SELECT SUM(CAST(pf."stateShareBill" AS NUMERIC)) / 100000
+        FROM pmjvkfms."fmsSparshBill" pf
+        WHERE pf.status = 3
+          AND pf."projectId" = "projects"."projectUniqueId"
+      ), 0)
+      ELSE COALESCE((
+        SELECT SUM(CAST(pfd.state_share_bill AS NUMERIC)) / 100000
+        FROM "pfmsData" pfd
+        WHERE pfd."projectId" = "projects"."Id"
+          AND pfd.status IN (3, 10)
+          AND pfd.old_approved_status IS DISTINCT FROM 3
+      ), 0)
+    END
+`;
+
+const SQL_LIST_BY_ROLE_PROJECT_CENTRAL_SUPPORT = `
+  CAST(COALESCE((
+    SELECT fd."centralSupport"
+    FROM "projectFinancialDetails" fd
+    WHERE fd."projectId" = "projects"."Id"
+    LIMIT 1
+  ), 0) AS NUMERIC)
+`;
+
+const SQL_LIST_BY_ROLE_PROJECT_STATE_SUPPORT = `
+  CAST(COALESCE((
+    SELECT fd."stateSupport"
+    FROM "projectFinancialDetails" fd
+    WHERE fd."projectId" = "projects"."Id"
+    LIMIT 1
+  ), 0) AS NUMERIC)
+`;
+
+// financialProgress / stateFinancialProgress < 100 (list-by-role UC pending filters).
+const LIST_BY_ROLE_CENTRAL_UC_PENDING_SQL = `(
+  ${SQL_LIST_BY_ROLE_PROJECT_CENTRAL_SUPPORT} <= 0
+  OR ${SQL_LIST_BY_ROLE_PROJECT_CENTRAL_SUPPORT} > (${SQL_TOTAL_UTILIZED_AGAINST_CENTER})
+)`;
+
+const LIST_BY_ROLE_CENTRAL_UC_NOT_PENDING_SQL = `(
+  ${SQL_LIST_BY_ROLE_PROJECT_CENTRAL_SUPPORT} > 0
+  AND ${SQL_LIST_BY_ROLE_PROJECT_CENTRAL_SUPPORT} <= (${SQL_TOTAL_UTILIZED_AGAINST_CENTER})
+)`;
+
+const LIST_BY_ROLE_STATE_UC_PENDING_SQL = `(
+  ${SQL_LIST_BY_ROLE_PROJECT_STATE_SUPPORT} <= 0
+  OR ${SQL_LIST_BY_ROLE_PROJECT_STATE_SUPPORT} > (${SQL_TOTAL_UTILIZED_AGAINST_STATE})
+)`;
+
+const LIST_BY_ROLE_STATE_UC_NOT_PENDING_SQL = `(
+  ${SQL_LIST_BY_ROLE_PROJECT_STATE_SUPPORT} > 0
+  AND ${SQL_LIST_BY_ROLE_PROJECT_STATE_SUPPORT} <= (${SQL_TOTAL_UTILIZED_AGAINST_STATE})
+)`;
+
+// Post SNA page: remaining central UC > 0
+// (centralSupport − cert − SPARSH/PFMS bills, all in lakhs).
+// Correlated per candidate project so Postgres can use indexes instead of
+// aggregating every cert/bill row in an IN-subquery (that version made
+// list-by-role unusable once postSnaPage=true). Same SPARSH-vs-legacy-PFMS
+// fallback as fetchUcAggregatesForProjects.
+const POST_SNA_HAS_REMAINING_CENTRAL_UC_SQL = `
+  ${SQL_LIST_BY_ROLE_PROJECT_CENTRAL_SUPPORT}
+  > (${SQL_TOTAL_UTILIZED_AGAINST_CENTER})
 `;
 
 // Accessors operating on the per-project aggregate object produced by
@@ -462,16 +531,22 @@ const computeListByRolePhysicalProgressPercent = (
       ? 100
       : 0;
 
-const computeListByRoleFinancialProgressPercent = (financialDetails) => {
-  const totalProjectCost = D(financialDetails?.totalProjectCost);
-  const totalCentralUcReceived = D(financialDetails?.totalCentralUcReceived);
-  const totalStateUcReceived = D(financialDetails?.totalStateUcReceived);
-  return gt(totalProjectCost, 0)
-    ? toFixedNumber(mul(div(add(totalCentralUcReceived, totalStateUcReceived), totalProjectCost), 100))
+const computeListByRoleFinancialProgressPercent = (shareSupport, totalUtilized) => {
+  const support = D(shareSupport);
+  const utilized = D(totalUtilized);
+  return gt(support, 0)
+    ? toFixedNumber(min(100, mul(div(utilized, support), 100)))
     : 0;
 };
 
-const buildProjectListByRoleExportRows = (rows, unitStatsByProjectId = new Map()) =>
+const computeListByRoleStateFinancialProgressPercent = (shareSupport, totalUtilized) =>
+  computeListByRoleFinancialProgressPercent(shareSupport, totalUtilized);
+
+const buildProjectListByRoleExportRows = (
+  rows,
+  unitStatsByProjectId = new Map(),
+  ucShareByProjectId = new Map()
+) =>
   rows.map((project, index) => {
     const totalProjectCostLakhs = toNumber(project.financialDetails?.totalProjectCost);
     const totalUnits = toNumber(project.nUnits);
@@ -480,6 +555,9 @@ const buildProjectListByRoleExportRows = (rows, unitStatsByProjectId = new Map()
       totalCompletedUnits: 0,
     };
     const totalEffectiveUnits = toNumber(max(0, sub(totalUnits, unitStats.totalDroppedUnits)));
+    const ucShare = ucShareByProjectId.get(project.Id) || {
+      totalUtilizedAgainstCenter: 0,
+    };
     return {
       sno: index + 1,
       projectId: project.projectUniqueId || project.Id,
@@ -494,7 +572,10 @@ const buildProjectListByRoleExportRows = (rows, unitStatsByProjectId = new Map()
         unitStats.totalCompletedUnits,
         totalEffectiveUnits
       ),
-      financialProgress: computeListByRoleFinancialProgressPercent(project.financialDetails),
+      financialProgress: computeListByRoleFinancialProgressPercent(
+        project.financialDetails?.centralSupport,
+        ucShare.totalUtilizedAgainstCenter
+      ),
       lastActivity: formatExportDateTime(project.updatedAt),
     };
   });
@@ -637,6 +718,7 @@ const searchProjects = async (options = {}) => {
     hideActiveTenderReconciliationProjects = false,
     hideActiveQprDropsProjects = false,
     hideActiveSparshBillsProjects = false,
+    hideCgoProjects = false,
     excludeCgoProjects = false,
     actorId = null,
     sectorId = null,
@@ -705,7 +787,9 @@ const searchProjects = async (options = {}) => {
   if (districtId) {
     andConditions.push({ districtId });
   }
-  if (cgoId) {
+  if (hideCgoProjects) {
+    andConditions.push({ cgoId: null });
+  } else if (cgoId) {
     andConditions.push({ cgoId });
   }
   if (sectorId) {
@@ -775,6 +859,11 @@ const searchProjects = async (options = {}) => {
       "cgoId",
       "nUnits",
       "legacyId",
+      "hasActivePostSnaUc",
+      "hasActiveUcReconciliation",
+      "hasActiveTenderReconciliation",
+      "hasActiveQprDrops",
+      "hasActiveSparshBills",
     ],
     include: [
       financialInclude,
@@ -826,7 +915,12 @@ const searchProjects = async (options = {}) => {
     return 3;
   };
 
-  const getUcReceivedLakh = (project) => getUcReceivedLakhFromAgg(aggregatesById.get(project.Id));
+  const getUcReceivedLakh = (project) => {
+    const agg = aggregatesById.get(project.Id) || {};
+    // Match buildUcShareSummaryFromProject / batch totalUtilizedAgainstCenter:
+    // cert + SPARSH/PFMS bills only (no financialDetails cached floor).
+    return add(getCertUcLakhFromAgg(agg), getBillAmountAgainstCenterLakhFromAgg(agg));
+  };
   const getStateUcReceivedLakh = (project) => getStateUcReceivedLakhFromAgg(aggregatesById.get(project.Id));
 
   const getUtilizationPercentage = (project) => {
@@ -954,7 +1048,14 @@ const searchProjects = async (options = {}) => {
       stateName: project.district?.state?.name || null,
       districtName: project.district?.name || null,
       cgoId: project.cgoId || null,
-      cgo: project.cgo || null,
+      cgo: project.cgo
+        ? { Id: project.cgo.Id, name: project.cgo.name }
+        : null,
+      hasActivePostSnaUc: Boolean(project.hasActivePostSnaUc),
+      hasActiveUcReconciliation: Boolean(project.hasActiveUcReconciliation),
+      hasActiveTenderReconciliation: Boolean(project.hasActiveTenderReconciliation),
+      hasActiveQprDrops: Boolean(project.hasActiveQprDrops),
+      hasActiveSparshBills: Boolean(project.hasActiveSparshBills),
       ...(search ? { match_rank: getMatchRank(project) } : {}),
       ...(project.financialDetails
         ? { utilizationPercentage: getUtilizationPercentage(project) }
@@ -1969,7 +2070,7 @@ const getProjectList = async (
     {
       model: db.projectFinancialDetails,
       as: "financialDetails",
-      attributes: ["centralSupport", "stateSupport", "totalCentralUcReceived", "central_share_bill", "totalProjectCost", "held_amount"],
+      attributes: ["centralSupport", "stateSupport", "totalCentralUcReceived", "central_share_bill", "totalProjectCost", "held_amount", "held_amount_central"],
       required: false,
     },
     {
@@ -2109,7 +2210,11 @@ const getProjectList = async (
     // against centralShare alone, so only the central portion of the billed
     // amount belongs in the numerator, not the combined central+state total.
     const centralShareBilledLakhs = rupeesToLakhs(project.financialDetails?.central_share_bill);
-    const heldAmountLakhs        = D(project.financialDetails?.held_amount);
+    // held_amount is the bill's full gross (central+state) held amount —
+    // held_amount_central is its central-only slice; using the gross figure
+    // here double-counts the state's share against centralShare, same class
+    // of bug as using total_billed_amount instead of central_share_bill.
+    const heldAmountLakhs        = D(project.financialDetails?.held_amount_central);
     // Same formula as Sparsh: (ucReceived + centralShareBilled + held) / centralShare
     const utilizationPercentage = gt(centralShare, 0)
       ? toFixedNumber(min(100, mul(div(add(totalCentralUcReceived, centralShareBilledLakhs, heldAmountLakhs), centralShare), 100)))
@@ -2203,6 +2308,7 @@ const getProjectListByRole = async (
   stateName = null,
   stateId = null,
   districtId = null,
+  cgoId = null,
   billDate = null,
   amount = null,
   bypassCache = "false",
@@ -2235,6 +2341,7 @@ const getProjectListByRole = async (
   hideActiveTenderReconciliationProjects = null,
   hideActiveQprDropsProjects = null,
   hideActiveSparshBillsProjects = null,
+  hideCgoProjects = null,
   postSnaPage = null
 ) => {
   const isExport = String(exportFlag).toLowerCase() === "true";
@@ -2264,6 +2371,7 @@ const getProjectListByRole = async (
   const resolvedHideActiveSparshBillsProjects = parseBooleanQueryFilter(
     hideActiveSparshBillsProjects
   );
+  const resolvedHideCgoProjects = parseBooleanQueryFilter(hideCgoProjects);
   const resolvedPostSnaPage = parseBooleanQueryFilter(postSnaPage);
   const resolvedProjectPhysicalStatus = parseProjectPhysicalStatusFilter(projectPhysicalStatus);
   const resolvedPqProjectTypeIds = [...new Set(parseIdList(pqProjectTypeId))].sort();
@@ -2274,7 +2382,7 @@ const getProjectListByRole = async (
     throw error;
   }
 
-  const cacheKey = `pms:project:listbyrole:v6:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${billDate || ""}:${amount || ""}:${fieldOfficerAssigned ?? ""}:${stateOfficerAssigned ?? ""}:${districtOfficerAssigned ?? ""}:${includeProjectAssignments}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${sectorId || ""}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${hideActivePostSnaUcProjects ?? ""}:${hideActiveUcReconciliationProjects ?? ""}:${hideActiveTenderReconciliationProjects ?? ""}:${hideActiveQprDropsProjects ?? ""}:${hideActiveSparshBillsProjects ?? ""}:${postSnaPage ?? ""}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}`;
+  const cacheKey = `pms:project:listbyrole:v10:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${cgoId || ""}:${billDate || ""}:${amount || ""}:${fieldOfficerAssigned ?? ""}:${stateOfficerAssigned ?? ""}:${districtOfficerAssigned ?? ""}:${includeProjectAssignments}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${sectorId || ""}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${hideActivePostSnaUcProjects ?? ""}:${hideActiveUcReconciliationProjects ?? ""}:${hideActiveTenderReconciliationProjects ?? ""}:${hideActiveQprDropsProjects ?? ""}:${hideActiveSparshBillsProjects ?? ""}:${hideCgoProjects ?? ""}:${postSnaPage ?? ""}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}`;
   let cached = null;
   if (!isExport && bypassCache !== "true") {
     cached = await redisService.get(cacheKey);
@@ -2348,7 +2456,7 @@ const getProjectListByRole = async (
     // vice versa.
     andConditions.push(
       db.sequelize.literal(
-        `("financialDetails"."centralSupport" IS NULL OR (${sqlNumeric(`COALESCE("financialDetails"."totalCentralUcReceived", 0)`)} + ${sqlRupeesToLakhs(`COALESCE("financialDetails"."central_share_bill", 0)`)} + ${sqlNumeric(`COALESCE("financialDetails"."held_amount", 0)`)}) < ${sqlNumeric(`"financialDetails"."centralSupport"`)})`
+        `("financialDetails"."centralSupport" IS NULL OR (${sqlNumeric(`COALESCE("financialDetails"."totalCentralUcReceived", 0)`)} + ${sqlRupeesToLakhs(`COALESCE("financialDetails"."central_share_bill", 0)`)} + ${sqlNumeric(`COALESCE("financialDetails"."held_amount_central", 0)`)}) < ${sqlNumeric(`"financialDetails"."centralSupport"`)})`
       )
     );
   }
@@ -2358,6 +2466,11 @@ const getProjectListByRole = async (
   }
   if (districtId) {
     where.districtId = { [db.Sequelize.Op.in]: [districtId] };
+  }
+  if (resolvedHideCgoProjects === true) {
+    where.cgoId = null;
+  } else if (cgoId) {
+    where.cgoId = { [db.Sequelize.Op.in]: [cgoId] };
   }
   if (sectorId) {
     where.sectorId = sectorId;
@@ -2425,30 +2538,14 @@ const getProjectListByRole = async (
     );
   }
   if (resolvedCentralUcPending === true) {
-    andConditions.push(
-      db.sequelize.literal(
-        `(COALESCE("financialDetails"."centralSupport", 0) - COALESCE("financialDetails"."totalCentralUcReceived", 0)) > 0`
-      )
-    );
+    andConditions.push(db.sequelize.literal(LIST_BY_ROLE_CENTRAL_UC_PENDING_SQL));
   } else if (resolvedCentralUcPending === false) {
-    andConditions.push(
-      db.sequelize.literal(
-        `(COALESCE("financialDetails"."centralSupport", 0) - COALESCE("financialDetails"."totalCentralUcReceived", 0)) <= 0`
-      )
-    );
+    andConditions.push(db.sequelize.literal(LIST_BY_ROLE_CENTRAL_UC_NOT_PENDING_SQL));
   }
   if (resolvedStateUcPending === true) {
-    andConditions.push(
-      db.sequelize.literal(
-        `(COALESCE("financialDetails"."stateSupport", 0) - COALESCE("financialDetails"."totalStateUcReceived", 0)) > 0`
-      )
-    );
+    andConditions.push(db.sequelize.literal(LIST_BY_ROLE_STATE_UC_PENDING_SQL));
   } else if (resolvedStateUcPending === false) {
-    andConditions.push(
-      db.sequelize.literal(
-        `(COALESCE("financialDetails"."stateSupport", 0) - COALESCE("financialDetails"."totalStateUcReceived", 0)) <= 0`
-      )
-    );
+    andConditions.push(db.sequelize.literal(LIST_BY_ROLE_STATE_UC_NOT_PENDING_SQL));
   }
 
   if (shouldApplyRoleBasedListing) {
@@ -2575,6 +2672,12 @@ const getProjectListByRole = async (
       attributes: ["name"],
     },
     {
+      model: db.cgos,
+      as: "cgo",
+      attributes: ["Id", "name"],
+      required: false,
+    },
+    {
       model: db.projectFinancialDetails,
       as: "financialDetails",
       attributes: ["centralSupport", "stateSupport", "totalCentralUcReceived", "totalStateUcReceived", "central_share_bill", "totalProjectCost", "held_amount"],
@@ -2632,6 +2735,7 @@ const getProjectListByRole = async (
     "projectUniqueId",
     "projectName",
     "stateId",
+    "cgoId",
     "sharingRatioId",
     "nUnits",
     "unit_cost",
@@ -2643,6 +2747,11 @@ const getProjectListByRole = async (
     "stateName",
     "districtName",
     "infrastructureType",
+    "hasActivePostSnaUc",
+    "hasActiveUcReconciliation",
+    "hasActiveTenderReconciliation",
+    "hasActiveQprDrops",
+    "hasActiveSparshBills",
     [
       // total_billed_amount is stored in plain rupees (unlike centralSupport/
       // totalCentralUcReceived, which are lakhs) — divide by 100000 to bring
@@ -2669,8 +2778,15 @@ const getProjectListByRole = async (
     const exportUnitStatsByProjectId = await getProjectUnitStatsByProjectId(
       exportRows.map((project) => project.Id)
     );
+    const exportUcShareByProjectId = await getUcShareSummariesByProjectId(
+      exportRows.map((project) => project.Id)
+    );
     const exportPayload = await generateProjectListByRoleExport(
-      buildProjectListByRoleExportRows(exportRows, exportUnitStatsByProjectId),
+      buildProjectListByRoleExportRows(
+        exportRows,
+        exportUnitStatsByProjectId,
+        exportUcShareByProjectId
+      ),
       exportFormat
     );
     return {
@@ -2730,6 +2846,8 @@ const getProjectListByRole = async (
   let totalCostSum = 0;
   let totalCentralUcReceivedSum = 0;
   let totalStateUcReceivedSum = 0;
+  let totalCentralSupportSum = 0;
+  let totalUtilizedAgainstCenterSum = 0;
   if (matchingProjectIds.length > 0) {
     const financialAgg = await db.projectFinancialDetails.findOne({
       attributes: [
@@ -2739,6 +2857,7 @@ const getProjectListByRole = async (
           "totalCentralUcReceivedSum",
         ],
         [db.sequelize.fn("SUM", db.sequelize.col("totalStateUcReceived")), "totalStateUcReceivedSum"],
+        [db.sequelize.fn("SUM", db.sequelize.col("centralSupport")), "totalCentralSupportSum"],
       ],
       where: { projectId: { [Op.in]: matchingProjectIds } },
       raw: true,
@@ -2746,6 +2865,15 @@ const getProjectListByRole = async (
     totalCostSum = Number(financialAgg?.totalProjectCostSum || 0);
     totalCentralUcReceivedSum = Number(financialAgg?.totalCentralUcReceivedSum || 0);
     totalStateUcReceivedSum = Number(financialAgg?.totalStateUcReceivedSum || 0);
+    totalCentralSupportSum = Number(financialAgg?.totalCentralSupportSum || 0);
+
+    const matchingUcShareByProjectId =
+      await getUcShareSummariesByProjectId(matchingProjectIds);
+    for (const summary of matchingUcShareByProjectId.values()) {
+      totalUtilizedAgainstCenterSum = toNumber(
+        add(totalUtilizedAgainstCenterSum, summary.totalUtilizedAgainstCenter)
+      );
+    }
 
     const unitAgg = await db.projectUnitDetails.findOne({
       attributes: [
@@ -2867,7 +2995,10 @@ const getProjectListByRole = async (
     // against centralShare alone, so only the central portion of the billed
     // amount belongs here, not the combined central+state gross total.
     const centralShareBilled = rupeesToLakhs(project.financialDetails?.central_share_bill);
-    const heldAmountForUtilization = D(project.financialDetails?.held_amount);
+    // held_amount_central (not held_amount) — held_amount is the bill's full
+    // gross central+state held amount; using it here double-counts the
+    // state's share against centralShare.
+    const heldAmountForUtilization = D(project.financialDetails?.held_amount_central);
     const utilizationPercentage = gt(centralShare, 0)
       ? toFixedNumber(min(100, mul(div(add(totalCentralUcReceived, centralShareBilled, heldAmountForUtilization), centralShare), 100)))
       : 0;
@@ -2883,8 +3014,16 @@ const getProjectListByRole = async (
     const totalWipUnitsForProject = unitStats.totalWipUnits;
     const totalAttachedUnitsForProject = unitStats.unitsWithAttachments;
 
+    // maxEligibleAmt (from SQL_REMAINING_CENTRAL_UC) is central-only, so the
+    // held-amount subtracted from it here must be central-only too —
+    // held_amount is the bill's full gross central+state held amount and
+    // would double-count the state's share against the central ceiling.
+    // heldAmt (gross) is kept separately below for the "Amount on Hold"
+    // display field, which should show the bill's real full reserved
+    // amount, not just its central slice.
+    const heldAmtCentral = D(project.financialDetails?.held_amount_central);
     const heldAmt = D(project.financialDetails?.held_amount);
-    const maxEligibleAmt = toNumber(max(0, sub(project.getDataValue("maxEligibleAmt"), heldAmt)));
+    const maxEligibleAmt = toNumber(max(0, sub(project.getDataValue("maxEligibleAmt"), heldAmtCentral)));
     const totalProjectCost = toNumber(project.financialDetails?.totalProjectCost);
     const totalEffectiveUnitsForProject = toNumber(max(0, sub(totalUnits, totalDroppedUnitsForProject)));
     const ucShare = ucShareByProjectId.get(project.Id) || {
@@ -2892,7 +3031,19 @@ const getProjectListByRole = async (
       totalUcAgainstState: 0,
       totalBillAmountAgainstCenter: 0,
       totalBillAmountAgainstState: 0,
+      totalUtilizedAgainstCenter: 0,
+      totalUtilizedAgainstState: 0,
     };
+    const totalUtilizedAgainstCenter = ucShare.totalUtilizedAgainstCenter;
+    const totalUtilizedAgainstState = ucShare.totalUtilizedAgainstState;
+    const financialProgress = computeListByRoleFinancialProgressPercent(
+      centralShare,
+      totalUtilizedAgainstCenter
+    );
+    const stateFinancialProgress = computeListByRoleStateFinancialProgressPercent(
+      stateShare,
+      totalUtilizedAgainstState
+    );
 
     const item = {
       Id: project.Id,
@@ -2904,15 +3055,33 @@ const getProjectListByRole = async (
       projectUniqueId: project.projectUniqueId,
       unit_cost: toNumberOrNull(project.unit_cost),
       maxEligibleAmt,
+      // In lakhs, matching centralShare/stateShare's convention — the
+      // frontend's AllocateProjectModal multiplies by 100000 for display.
+      // maxEligibleAmt above already has this subtracted out; this is the
+      // same held_amount surfaced as its own field so "Amount on Hold
+      // (Pending Bills)" can show it instead of always reading 0.
+      heldAmount: toNumber(heldAmt),
       totalProjectCost,
       utilizationPercentage,
-      financialProgress: computeListByRoleFinancialProgressPercent(project.financialDetails),
+      financialProgress,
+      stateFinancialProgress,
+      totalUtilizedAgainstCenter,
+      totalUtilizedAgainstState,
       physicalProgress: computeListByRolePhysicalProgressPercent(
         totalCompletedUnitsForProject,
         totalEffectiveUnitsForProject
       ),
       sectorName: project?.sector?.name || null,
+      cgoId: project.cgoId || project.cgo?.Id || null,
+      cgo: project.cgo
+        ? { Id: project.cgo.Id, name: project.cgo.name }
+        : null,
       pqProjectTypeName: project.pqProjectType?.name || null,
+      hasActivePostSnaUc: Boolean(project.hasActivePostSnaUc),
+      hasActiveUcReconciliation: Boolean(project.hasActiveUcReconciliation),
+      hasActiveTenderReconciliation: Boolean(project.hasActiveTenderReconciliation),
+      hasActiveQprDrops: Boolean(project.hasActiveQprDrops),
+      hasActiveSparshBills: Boolean(project.hasActiveSparshBills),
       totalUnits,
       totalDroppedUnits: totalDroppedUnitsForProject,
       totalCompletedUnits: totalCompletedUnitsForProject,
@@ -3013,6 +3182,70 @@ if (shouldOnlyIncludeGeoTagEligibleProjects) {
   });
 }
 
+  // When onlyIncludeEligibleAmtProjects=true wipes a specific search down to
+  // zero results, "no results found" alone doesn't tell the user whether
+  // their project genuinely doesn't exist in this scope, or exists but was
+  // filtered out for having no remaining central headroom (a state they'd
+  // otherwise have to go dig up via a separate financial-info lookup). Only
+  // runs on this narrow, already-rare path (an explicit search that came up
+  // empty under the eligible-only filter) — a normal successful search never
+  // pays for this extra query.
+  let searchDiagnostic = null;
+  if (shouldOnlyIncludeEligible && totalProjects === 0 && searchPattern) {
+    const diagWhere = {
+      [db.Sequelize.Op.or]: [
+        { projectName: { [db.Sequelize.Op.iLike]: searchPattern } },
+        { projectUniqueId: { [db.Sequelize.Op.iLike]: searchPattern } },
+      ],
+    };
+    if (stateId) diagWhere.stateId = { [db.Sequelize.Op.in]: [stateId] };
+    if (districtId) diagWhere.districtId = { [db.Sequelize.Op.in]: [districtId] };
+
+    const diagProjects = await db.projects.findAll({
+      where: diagWhere,
+      attributes: ["Id", "projectUniqueId", "projectName"],
+      include: [{ model: db.projectFinancialDetails, as: "financialDetails" }],
+      limit: 5,
+    });
+
+    if (diagProjects.length === 0) {
+      searchDiagnostic = {
+        reason: "not_found",
+        message: `No project matching "${search}" was found in this state/district scope.`,
+      };
+    } else {
+      searchDiagnostic = {
+        reason: "not_eligible",
+        message: `${diagProjects.length} project(s) matched "${search}" but ${diagProjects.length > 1 ? "were" : "was"} excluded because ${diagProjects.length > 1 ? "they have" : "it has"} no remaining central eligibility (or another active filter). Details below.`,
+        projects: diagProjects.map((p) => {
+          const fin = p.financialDetails;
+          const centralSupportLakhs = D(fin?.centralSupport);
+          const ucReceivedLakhs = D(fin?.totalCentralUcReceived);
+          const centralBilledLakhs = rupeesToLakhs(fin?.central_share_bill);
+          const heldCentralLakhs = D(fin?.held_amount_central);
+          const remainingLakhs = sub(
+            centralSupportLakhs,
+            add(ucReceivedLakhs, centralBilledLakhs, heldCentralLakhs)
+          );
+          const remainingRupees = toNumber(mul(remainingLakhs, 100000));
+          const hasCentralSupport = fin?.centralSupport != null;
+          return {
+            projectUniqueId: p.projectUniqueId,
+            projectName: p.projectName,
+            centralSupportRupees: hasCentralSupport ? toNumber(mul(centralSupportLakhs, 100000)) : null,
+            committedRupees: toNumber(mul(add(ucReceivedLakhs, centralBilledLakhs, heldCentralLakhs), 100000)),
+            remainingEligibleAmtRupees: hasCentralSupport ? remainingRupees : null,
+            message: !hasCentralSupport
+              ? "Central Support is not set for this project — it can never show remaining eligibility until it is."
+              : remainingRupees <= 0
+                ? `This project's central commitments (UC received + billed + held) already exceed its Central Support ceiling by ₹${Math.abs(remainingRupees).toFixed(2)}.`
+                : `This project shows ₹${remainingRupees.toFixed(2)} of remaining central eligibility — if it's still excluded, another active filter (cost range, sector, UC-pending, etc.) is likely responsible.`,
+          };
+        }),
+      };
+    }
+  }
+
   const result = {
     data,
     page: pageNum,
@@ -3033,12 +3266,12 @@ if (shouldOnlyIncludeGeoTagEligibleProjects) {
       totalCompletedUnits,
       totalEffectiveUnits
     ),
-    averageFinancialProgress: computeListByRoleFinancialProgressPercent({
-      totalProjectCost: totalCostSum,
-      totalCentralUcReceived: totalCentralUcReceivedSum,
-      totalStateUcReceived: totalStateUcReceivedSum,
-    }),
+    averageFinancialProgress: computeListByRoleFinancialProgressPercent(
+      totalCentralSupportSum,
+      totalUtilizedAgainstCenterSum
+    ),
     ...officerAssignmentCounts,
+    ...(searchDiagnostic ? { searchDiagnostic } : {}),
   };
   await redisService.set(cacheKey, result, 3600);
   return result;
@@ -7629,10 +7862,19 @@ const applyProjectDisplayFallbacks = async (plainProject, { matchedUnitId = null
   }
   if (!plainProject.unitCount) {
     if (unitDetails.length > 0) {
-      // Count only non-dropped units directly from the loaded unit rows
-      plainProject.unitCount = unitDetails.filter(
+      const nonDroppedCount = unitDetails.filter(
         u => !u.droppedUnit || Number(u.droppedUnit) === 0
       ).length;
+      if (nonDroppedCount > 0) {
+        plainProject.unitCount = nonDroppedCount;
+      } else {
+        // All unit rows are legacy aggregate rows (droppedUnit > 0 on every row).
+        // Fall back to project-level nUnits - droppedUnitsNumber instead of
+        // treating the entire unit count as 0.
+        const sanctioned = plainProject.nUnits ? parseFloat(plainProject.nUnits) : null;
+        const dropped = parseFloat(plainProject.droppedUnitsNumber) || 0;
+        plainProject.unitCount = sanctioned != null ? Math.max(0, sanctioned - dropped) : unitDetails.length;
+      }
     } else {
       const sanctioned = plainProject.nUnits ? parseFloat(plainProject.nUnits) : null;
       const dropped = parseFloat(plainProject.droppedUnitsNumber) || 0;
@@ -8123,16 +8365,18 @@ const formatUnitWorkStatusLabel = (statusKey) =>
   UNIT_WORK_STATUS_LABELS[statusKey] || statusKey;
 
 const resolveUnitWorkStatusKey = (unit, project = null) => {
-  if (Number(unit.droppedUnit || 0) > 0) return "Dropped";
-
   const completed =
     Number(unit.noOfUnitsCompleted || 0) +
     Number(unit.noOfUnitsCompletedNotFunctional || 0) +
     Number(unit.noOfUnitsFunctional || 0);
   const wip = Number(unit.noOfUnitsWorkInProgress || 0);
 
+  // completed/WIP take priority over droppedUnit — legacy aggregate rows can have
+  // both dropped counts and active (completed/WIP) counts on the same row.
   if (completed > 0) return "Completed";
   if (wip > 0) return "WIP";
+
+  if (Number(unit.droppedUnit || 0) > 0) return "Dropped";
 
   // Nigrani legacy status and geotagging flag — authoritative status from projectUnitDetails
   const nigraniStatus = (unit.nigraniCurrentStatus || "").toLowerCase();
@@ -8168,7 +8412,6 @@ const resolveUnitWorkStatus = (unit, project = null) =>
 // QPR-specific variant: isGeotagged and lat/lng are intentionally NOT treated as WIP.
 // A unit that is geotagged but has no physical progress can still be dropped.
 const resolveQprWorkStatusKey = (unit) => {
-  if (Number(unit.droppedUnit || 0) > 0) return "Dropped";
   const completed =
     Number(unit.noOfUnitsCompleted || 0) +
     Number(unit.noOfUnitsCompletedNotFunctional || 0) +
@@ -8176,6 +8419,15 @@ const resolveQprWorkStatusKey = (unit) => {
   const wip = Number(unit.noOfUnitsWorkInProgress || 0);
   if (completed > 0) return "Completed";
   if (wip > 0) return "WIP";
+  if (Number(unit.droppedUnit || 0) > 0) {
+    // Non-infra: partial drops leave remaining droppable units — only "Dropped" when fully exhausted.
+    const projectNUnits = Number(unit.project?.nUnits || 0);
+    if (unit.project?.infrastructureType === "non-infra" && projectNUnits > Number(unit.droppedUnit || 0)) {
+      // Still has remaining droppable units — fall through to NotStarted
+    } else {
+      return "Dropped";
+    }
+  }
   const nigraniStatus = (unit.nigraniCurrentStatus || "").toLowerCase();
   if (nigraniStatus === "completed") return "Completed";
   if (nigraniStatus === "wip") return "WIP";
@@ -8472,6 +8724,8 @@ const buildProjectUnitAttachmentUsersPayload = async (projectId, options = {}) =
   if (!projectRecord) return null;
 
   const plainProject = projectRecord.get({ plain: true });
+  const ucShareSummary = await getUcShareSummariesByProjectId([projectId]);
+  const effectiveUnits = ucShareSummary.get(projectId)?.effectiveUnits ?? 0;
 
   const includeAllUnits = parseIncludeAllUnits(options.includeAllUnits);
   const { unitIds: selectedUnitIds } = await getAttachmentUsersUnitSelection(
@@ -8491,6 +8745,7 @@ const buildProjectUnitAttachmentUsersPayload = async (projectId, options = {}) =
       project: {
         ...project,
         sharingRatio,
+        effectiveUnits,
         status: resolveProjectWorkStatus(project),
       },
       ...emptyGroupedUnitsByStatus(),
@@ -8785,6 +9040,7 @@ const buildProjectUnitAttachmentUsersPayload = async (projectId, options = {}) =
     project: {
       ...project,
       sharingRatio,
+      effectiveUnits,
     },
     ...groupUnitsByWorkStatus(units, project),
   };
@@ -8958,7 +9214,15 @@ const getQprUnits = async (query, actorId) => {
     // units as-is regardless of current status).
     // Eligible = NotStarted (geotagged or not). WIP and Completed are blocked.
     baseWhere[db.Sequelize.Op.and].push(
-      { [db.Sequelize.Op.or]: [{ droppedUnit: null }, { droppedUnit: 0 }] },
+      // Allow infra units with droppedUnit=0, AND non-infra units that still have remaining droppable units
+      db.sequelize.literal(`(
+        "projectUnitDetails"."droppedUnit" IS NULL
+        OR "projectUnitDetails"."droppedUnit" = 0
+        OR (
+          "project"."infrastructureType" = 'non-infra'
+          AND COALESCE("projectUnitDetails"."droppedUnit", 0) < COALESCE("project"."nUnits", 0)
+        )
+      )`),
       { [db.Sequelize.Op.or]: [{ noOfUnitsCompleted: null }, { noOfUnitsCompleted: 0 }] },
       { [db.Sequelize.Op.or]: [{ noOfUnitsCompletedNotFunctional: null }, { noOfUnitsCompletedNotFunctional: 0 }] },
       { [db.Sequelize.Op.or]: [{ noOfUnitsFunctional: null }, { noOfUnitsFunctional: 0 }] },
@@ -8982,8 +9246,15 @@ const getQprUnits = async (query, actorId) => {
       model: db.projects,
       as: "project",
       required: true,
-      attributes: ["projectUniqueId", "projectName", "cgoId"],
+      attributes: ["projectUniqueId", "projectName", "cgoId", "infrastructureType", "nUnits"],
       include: [
+        {
+          model: db.refStatuses,
+          as: "refStatus",
+          required: true,
+          attributes: [],
+          where: { name: { [db.Sequelize.Op.in]: ["APPROVED", "APPROVED BY SLC"] } }
+        },
         {
           model: db.sectors,
           as: "sector",
@@ -9010,6 +9281,12 @@ const getQprUnits = async (query, actorId) => {
           as: "approvalFinancialYear",
           attributes: ["value"],
           required: false
+        },
+        {
+          model: db.pqProjectTypes,
+          as: "pqProjectType",
+          attributes: ["name"],
+          required: false,
         }
       ]
     },
@@ -9119,9 +9396,18 @@ const getQprUnits = async (query, actorId) => {
     const centralShareFormatted = formatRupeesVal(centralShareNumber);
     const stateShareFormatted = formatRupeesVal(stateShareNumber);
 
-    const totalProjectCostValue = toNumber(lakhsToRupees(totalProjectCost));
-    const centralSupportValue = toNumber(lakhsToRupees(centralSupport));
-    const stateSupportValue = toNumber(lakhsToRupees(stateSupport));
+    let totalProjectCostValue = toNumber(lakhsToRupees(totalProjectCost));
+    let centralSupportValue = toNumber(lakhsToRupees(centralSupport));
+    let stateSupportValue = toNumber(lakhsToRupees(stateSupport));
+
+    const _nUnits = u.project?.nUnits != null ? Number(u.project.nUnits) : 0;
+    const _droppedUnit = u.droppedUnit != null ? Number(u.droppedUnit) : 0;
+    if (u.project?.infrastructureType === "non-infra" && _nUnits > 0 && _droppedUnit > 0) {
+      const remainingFraction = Math.max(0, (_nUnits - _droppedUnit) / _nUnits);
+      totalProjectCostValue = Math.round(totalProjectCostValue * remainingFraction);
+      centralSupportValue = Math.round(centralSupportValue * remainingFraction);
+      stateSupportValue = Math.round(stateSupportValue * remainingFraction);
+    }
 
     const ucPct = gt(centralSupport, 0) ? Math.round(toNumber(mul(div(totalUcLakh, centralSupport), 100))) : 0;
     const statusKey = resolveQprWorkStatusKey(u);
@@ -9157,7 +9443,15 @@ const getQprUnits = async (query, actorId) => {
       stateShareFormatted: stateShareFormatted,
       workStatus: statusKey,
       isGeotagged: u.isGeotagged > 0,
-      ucReceivedLakh: toNumber(centralUcReceived)
+      ucReceivedLakh: toNumber(centralUcReceived),
+      pqProjectType: u.project?.pqProjectType?.name || null,
+      infrastructureType: u.project?.infrastructureType || null,
+      unitSanctioned: u.project?.nUnits != null ? Number(u.project.nUnits) : null,
+      noOfUnitsCompleted: u.noOfUnitsCompleted ?? null,
+      noOfUnitsWorkInProgress: u.noOfUnitsWorkInProgress ?? null,
+      noOfUnitsNotStarted: u.noOfUnitsNotStarted ?? null,
+      noOfUnitsTobedropped: u.noOfUnitsTobedropped ?? null,
+      unitDropped: u.droppedUnit ?? null,
     };
   });
 
@@ -9229,6 +9523,10 @@ const getQprProjectStats = async (query = {}, actorId) => {
     replacements.cgoId = String(query.cgoId).trim();
   }
 
+  if (parseBooleanQueryFilter(query.hideCgoProjects) === true) {
+    cgoIdFilter = `AND p."cgoId" IS NULL`;
+  }
+
   // Same hide flags as list-by-role / filterProjects.
   const hideFlagColumnMap = [
     ["hideActivePostSnaUcProjects", "hasActivePostSnaUc"],
@@ -9256,10 +9554,20 @@ const getQprProjectStats = async (query = {}, actorId) => {
     ${searchFilter}
     ${hideFlagsFilter}`;
 
-  // HAVING: only show projects that still have at least 1 non-dropped unit.
-  // When ministry approves a drop → droppedUnit=1 in PMS → project disappears here.
-  // When rejected → droppedUnit=0 restored → project reappears automatically.
-  const havingClause = `HAVING COUNT(CASE WHEN (pu."droppedUnit" IS NULL OR pu."droppedUnit" = 0) THEN 1 END) > 0`;
+  // HAVING: only show projects that still have at least 1 active unit.
+  // "Active" mirrors resolveQprWorkStatusKey: droppedUnit=0 is the normal case;
+  // legacy aggregate rows (droppedUnit>0 on a single row) are still active when
+  // they carry completed or WIP counts. When ministry approves an individual drop
+  // → droppedUnit=1 with no completion counts → disappears. Rejected → restored.
+  // Non-infra: a row with droppedUnit>0 is still active when nUnits-droppedUnit>0
+  // (more units remain to be dropped in a future batch).
+  const isActiveExpr = `(
+    (pu."droppedUnit" IS NULL OR pu."droppedUnit" = 0)
+    OR COALESCE(pu."noOfUnitsCompleted"::int,0)+COALESCE(pu."noOfUnitsCompletedNotFunctional"::int,0)+COALESCE(pu."noOfUnitsFunctional"::int,0) > 0
+    OR COALESCE(pu."noOfUnitsWorkInProgress"::int,0) > 0
+    OR (p."infrastructureType" = 'non-infra' AND COALESCE(pu."droppedUnit"::int,0) < COALESCE(p."nUnits"::int,0))
+  )`;
+  const havingClause = `HAVING COUNT(CASE WHEN ${isActiveExpr} THEN 1 END) > 0`;
 
   // Total count — subquery with HAVING to match the same visibility rules as the data query
   const countRows = await db.sequelize.query(
@@ -9267,6 +9575,7 @@ const getQprProjectStats = async (query = {}, actorId) => {
        SELECT pu."projectId"
        FROM "projectUnitDetails" pu
        INNER JOIN projects p ON pu."projectId" = p."Id"
+       INNER JOIN "refStatuses" rs ON p."refStatusId"::text = rs."Id"::text AND rs.name IN ('APPROVED', 'APPROVED BY SLC')
        WHERE ${baseFilter}
        GROUP BY pu."projectId"
        ${havingClause}
@@ -9283,6 +9592,15 @@ const getQprProjectStats = async (query = {}, actorId) => {
        pu."projectId",
        p."projectUniqueId"                                                                    AS "projectCode",
        p."projectName",
+       c."Id"                                                                                 AS "cgoId",
+       c."name"                                                                               AS "cgoName",
+       pqpt."name"                                                                            AS "pqProjectType",
+       p."infrastructureType",
+       p."hasActivePostSnaUc",
+       p."hasActiveUcReconciliation",
+       p."hasActiveTenderReconciliation",
+       p."hasActiveQprDrops",
+       p."hasActiveSparshBills",
        pfd."centralSupport",
        pfd."totalProjectCost",
        pfd."totalCentralUcReceived",
@@ -9292,17 +9610,15 @@ const getQprProjectStats = async (query = {}, actorId) => {
          NULLIF(TRIM(bd."districtName"), ''), bd."name"
        ), ',')                                                                                AS districts,
        COUNT(*)::int                                                                           AS "grandTotal",
-       COUNT(CASE WHEN (pu."droppedUnit" IS NULL OR pu."droppedUnit" = 0) THEN 1 END)::int    AS total,
-       COUNT(CASE WHEN (pu."droppedUnit" IS NOT NULL AND pu."droppedUnit" != 0) THEN 1 END)::int AS dropped,
-       COUNT(CASE WHEN
-         (pu."droppedUnit" IS NULL OR pu."droppedUnit" = 0) AND (
+       COUNT(CASE WHEN ${isActiveExpr} THEN 1 END)::int                                        AS total,
+       COUNT(CASE WHEN NOT ${isActiveExpr} THEN 1 END)::int                                   AS dropped,
+       COUNT(CASE WHEN ${isActiveExpr} AND (
            COALESCE(pu."noOfUnitsCompleted"::int, 0)
            + COALESCE(pu."noOfUnitsCompletedNotFunctional"::int, 0)
            + COALESCE(pu."noOfUnitsFunctional"::int, 0) > 0
            OR LOWER(COALESCE(pu."nigraniCurrentStatus", '')) = 'completed')
          THEN 1 END)::int                                                                      AS completed,
-       COUNT(CASE WHEN
-         (pu."droppedUnit" IS NULL OR pu."droppedUnit" = 0) AND (
+       COUNT(CASE WHEN ${isActiveExpr} AND (
            COALESCE(pu."noOfUnitsCompleted"::int, 0)
            + COALESCE(pu."noOfUnitsCompletedNotFunctional"::int, 0)
            + COALESCE(pu."noOfUnitsFunctional"::int, 0) = 0
@@ -9310,26 +9626,37 @@ const getQprProjectStats = async (query = {}, actorId) => {
            COALESCE(pu."noOfUnitsWorkInProgress"::int, 0) > 0
            OR LOWER(COALESCE(pu."nigraniCurrentStatus", '')) = 'wip')
          THEN 1 END)::int                                                                      AS wip,
-       COUNT(CASE WHEN
-         (pu."droppedUnit" IS NULL OR pu."droppedUnit" = 0) AND (
+       COUNT(CASE WHEN ${isActiveExpr} AND (
            COALESCE(pu."noOfUnitsCompleted"::int, 0)
            + COALESCE(pu."noOfUnitsCompletedNotFunctional"::int, 0)
            + COALESCE(pu."noOfUnitsFunctional"::int, 0) = 0
            AND COALESCE(pu."noOfUnitsWorkInProgress"::int, 0) = 0
            AND LOWER(COALESCE(pu."nigraniCurrentStatus", '')) NOT IN ('completed', 'wip'))
          THEN 1 END)::int                                                                      AS "notStarted",
-       COUNT(CASE WHEN
-         (pu."droppedUnit" IS NULL OR pu."droppedUnit" = 0)
+       COUNT(CASE WHEN ${isActiveExpr}
          AND COALESCE(pu."isGeotagged"::int, 0) > 0
-         THEN 1 END)::int                                                                      AS geotagged
+         THEN 1 END)::int                                                                      AS geotagged,
+       COALESCE(SUM(COALESCE(pu."noOfUnitsCompleted"::int, 0)), 0)::int                        AS "sumNoOfUnitsCompleted",
+       COALESCE(SUM(COALESCE(pu."noOfUnitsWorkInProgress"::int, 0)), 0)::int                   AS "sumNoOfUnitsWorkInProgress",
+       COALESCE(SUM(COALESCE(pu."noOfUnitsNotStarted"::int, 0)), 0)::int                       AS "sumNoOfUnitsNotStarted",
+       COALESCE(SUM(COALESCE(pu."noOfUnitsTobedropped"::int, 0)), 0)::int                      AS "sumNoOfUnitsTobedropped",
+       COALESCE(SUM(COALESCE(pu."droppedUnit"::int, 0)), 0)::int                               AS "sumDroppedUnit",
+       MAX(p."nUnits"::numeric)                                                                AS "nUnits"
      FROM "projectUnitDetails" pu
      INNER JOIN projects p ON pu."projectId" = p."Id"
+     INNER JOIN "refStatuses" rs ON p."refStatusId"::text = rs."Id"::text AND rs.name IN ('APPROVED', 'APPROVED BY SLC')
+     LEFT JOIN cgos c ON p."cgoId" = c."Id"
+     LEFT JOIN "pqProjectTypes" pqpt ON p."pqProjectTypeId" = pqpt."Id"
      LEFT JOIN "projectFinancialDetails" pfd ON p."Id" = pfd."projectId"
      LEFT JOIN districts d ON pu."districtId" = d."Id"
      LEFT JOIN blocks b ON pu."blockId" = b."Id"
      LEFT JOIN districts bd ON b."districtId" = bd."Id"
      WHERE ${baseFilter}
      GROUP BY pu."projectId", p."projectUniqueId", p."projectName",
+              c."Id", c."name", pqpt."name", p."infrastructureType",
+              p."hasActivePostSnaUc", p."hasActiveUcReconciliation",
+              p."hasActiveTenderReconciliation", p."hasActiveQprDrops",
+              p."hasActiveSparshBills",
               pfd."centralSupport", pfd."totalProjectCost",
               pfd."totalCentralUcReceived", pfd."central_share_bill"
      ${havingClause}
@@ -9357,7 +9684,20 @@ const getQprProjectStats = async (query = {}, actorId) => {
     const notStarted = toNumber(row.notStarted);
 
     let maxDroppable;
-    if (gt(grandTotal, 0) && gt(originalCs, 0)) {
+    if (row.infrastructureType === "non-infra") {
+      // Non-infra: same formula as infra — nUnits maps to grandTotal, (nUnits - dropped) maps to nonDropped.
+      const nUnits = D(row.nUnits ?? 0);
+      const actualDropped = D(row.sumDroppedUnit ?? 0);
+      const nonDropped = sub(nUnits, actualDropped);
+
+      if (gt(nUnits, 0) && gt(originalCs, 0)) {
+        const perUnitCostLakh = div(originalCs, nUnits);
+        const unitsCoveredByUc = Math.ceil(toNumber(div(totalUcLakh, perUnitCostLakh)));
+        maxDroppable = toNumber(max(0, sub(nonDropped, unitsCoveredByUc)));
+      } else {
+        maxDroppable = toNumber(nonDropped);
+      }
+    } else if (gt(grandTotal, 0) && gt(originalCs, 0)) {
       const perUnitCostLakh = div(originalCs, grandTotal);
       const unitsCoveredByUc = Math.ceil(toNumber(div(totalUcLakh, perUnitCostLakh)));
       maxDroppable = toNumber(max(0, sub(nonDropped, unitsCoveredByUc)));
@@ -9369,6 +9709,23 @@ const getQprProjectStats = async (query = {}, actorId) => {
       projectId: row.projectId,
       projectCode: row.projectCode || "N/A",
       projectName: row.projectName || "N/A",
+      pqProjectType: row.pqProjectType || null,
+      infrastructureType: row.infrastructureType || null,
+      unitSanctioned: row.nUnits != null ? Number(row.nUnits) : null,
+      sumNoOfUnitsCompleted: row.sumNoOfUnitsCompleted || 0,
+      sumNoOfUnitsWorkInProgress: row.sumNoOfUnitsWorkInProgress || 0,
+      sumNoOfUnitsNotStarted: row.sumNoOfUnitsNotStarted || 0,
+      sumNoOfUnitsTobedropped: row.sumNoOfUnitsTobedropped || 0,
+      sumUnitDropped: row.sumDroppedUnit || 0,
+      cgoId: row.cgoId || null,
+      cgo: row.cgoId
+        ? { Id: row.cgoId, name: row.cgoName || null }
+        : null,
+      hasActivePostSnaUc: Boolean(row.hasActivePostSnaUc),
+      hasActiveUcReconciliation: Boolean(row.hasActiveUcReconciliation),
+      hasActiveTenderReconciliation: Boolean(row.hasActiveTenderReconciliation),
+      hasActiveQprDrops: Boolean(row.hasActiveQprDrops),
+      hasActiveSparshBills: Boolean(row.hasActiveSparshBills),
       districts: row.districts ? row.districts.split(",").filter(Boolean) : [],
       centralSupportLakh: toNumber(cs),
       stateSupportLakh: toNumber(sub(totalCostLakh, cs)),
@@ -9431,16 +9788,16 @@ const redistributeProjectUnitCosts = async (unitIds) => {
   const { invalidateProjectCaches } = require("../utils/cacheInvalidation");
 
   for (const projectId of projectIds) {
-    const droppedCount = await db.projectUnitDetails.count({
+    // SUM(droppedUnit) works for both infra (each row = 1) and non-infra (single row = count)
+    const droppedSum = await db.projectUnitDetails.sum("droppedUnit", {
       where: {
         projectId,
-        droppedUnit: { [db.Sequelize.Op.gt]: 0 },
         [db.Sequelize.Op.or]: [{ isDeleted: 0 }, { isDeleted: null }],
       },
-    });
+    }) || 0;
 
     await db.projects.update(
-      { droppedUnitsNumber: droppedCount },
+      { droppedUnitsNumber: droppedSum },
       { where: { Id: projectId } }
     );
 

@@ -63,57 +63,40 @@ const {
 async function enrichProjectsWithDynamicUc(projects, transaction) {
   if (!Array.isArray(projects) || projects.length === 0) return;
 
-  const projectIds = projects.map((p) => p.Id).filter(Boolean);
   const legacyIds = projects.map((p) => p.legacyId).filter((v) => v != null);
-  const projectUniqueIdsList = projects.map((p) => p.projectUniqueId).filter(Boolean);
-  if (projectIds.length === 0) return;
+  if (legacyIds.length === 0) return;
 
-  const certRows = legacyIds.length
-    ? await db.sequelize.query(
-        `SELECT cert.pmjvk_uc_legacy_id AS legacy_id, COALESCE(SUM(CAST(cert.total_uc_received AS NUMERIC)), 0) AS sum
-         FROM msdp_uc_certificate cert
-         WHERE cert.pmjvk_uc_legacy_id IN (:legacyIds) AND cert.is_deleted = 0
-         GROUP BY cert.pmjvk_uc_legacy_id`,
-        { replacements: { legacyIds }, type: db.sequelize.QueryTypes.SELECT, transaction }
-      )
-    : [];
-
-  const sparshRows = projectUniqueIdsList.length
-    ? await db.sequelize.query(
-        `SELECT pf."projectId" AS project_id, COALESCE(SUM(CAST(pf."centerShareBill" AS NUMERIC)), 0) AS sum
-         FROM pmjvkfms."fmsSparshBill" pf
-         WHERE pf."projectId" IN (:projectUniqueIds)
-           AND pf.status = 3
-         GROUP BY pf."projectId"`,
-        {
-          replacements: { projectUniqueIds: projectUniqueIdsList },
-          type: db.sequelize.QueryTypes.SELECT,
-          transaction,
-        }
-      )
-    : [];
-
-  const pfmsDataRows = await db.sequelize.query(
-    `SELECT pfd."projectId" AS project_id, COALESCE(SUM(CAST(pfd.center_share_bill AS NUMERIC)), 0) AS sum
-     FROM "pfmsData" pfd
-     WHERE pfd."projectId" IN (:projectIds) AND pfd.status IN (3,10) AND pfd.old_approved_status IS DISTINCT FROM 3
-     GROUP BY pfd."projectId"`,
-    { replacements: { projectIds }, type: db.sequelize.QueryTypes.SELECT, transaction }
+  const certRows = await db.sequelize.query(
+    `SELECT cert.pmjvk_uc_legacy_id AS legacy_id, COALESCE(SUM(CAST(cert.total_uc_received AS NUMERIC)), 0) AS sum
+     FROM msdp_uc_certificate cert
+     WHERE cert.pmjvk_uc_legacy_id IN (:legacyIds) AND cert.is_deleted = 0
+     GROUP BY cert.pmjvk_uc_legacy_id`,
+    { replacements: { legacyIds }, type: db.sequelize.QueryTypes.SELECT, transaction }
   );
 
   const certMap = new Map(certRows.map((r) => [String(r.legacy_id), D(r.sum)]));
-  const sparshMap = new Map(sparshRows.map((r) => [r.project_id, D(r.sum)]));
-  const pfmsDataMap = new Map(pfmsDataRows.map((r) => [r.project_id, D(r.sum)]));
 
+  // Only UC certificates (msdp_uc_certificate) act as an "evidence" floor
+  // here — a genuinely independent data source from anything SPARSH-billed.
+  // This used to also fold in a live SUM of fmsSparshBill.centerShareBill
+  // (and its pfmsData legacy equivalent) as a second evidence source, on
+  // the theory that a cached totalCentralUcReceived might lag behind actual
+  // SPARSH billing. But central_share_bill on projectFinancialDetails now
+  // tracks that same SPARSH-billed money correctly and exactly (kept in
+  // sync on every PAO approval/reversal) — any caller that adds
+  // totalCentralUcReceived + central_share_bill together (as the SPARSH
+  // eligibility check does) was double-counting every closed bill's
+  // central share: once folded into this "evidence" UC override, and again
+  // via central_share_bill itself. Confirmed on a live case: a project
+  // with total central_share_bill of ₹2,99,031 had this override add that
+  // same ₹2,99,031 into totalCentralUcReceived too, computing a remaining
+  // eligible amount of −₹2,87,062 for a project that actually still had
+  // ₹11,969 of real headroom.
   for (const project of projects) {
     if (!project.financialDetails) continue;
     const certLakh = project.legacyId != null ? (certMap.get(String(project.legacyId)) || D(0)) : D(0);
-    const pfmsLakh = sparshMap.has(project.projectUniqueId)
-      ? rupeesToLakhs(sparshMap.get(project.projectUniqueId) || 0)
-      : rupeesToLakhs(pfmsDataMap.get(project.Id) || 0);
-    const evidenceLakh = add(certLakh, pfmsLakh);
     const cachedLakh = D(project.financialDetails.totalCentralUcReceived);
-    project.financialDetails.totalCentralUcReceived = toNumber(max(evidenceLakh, cachedLakh));
+    project.financialDetails.totalCentralUcReceived = toNumber(max(certLakh, cachedLakh));
   }
 }
 
@@ -140,6 +123,12 @@ router.post("/projects/batch", verifyServiceKey, async (req, res) => {
         {
           model: db.projectFinancialDetails,
           as: "financialDetails",
+        },
+        {
+          model: db.cgos,
+          as: "cgo",
+          attributes: ["Id", "name"],
+          required: false,
         },
         {
           model: db.sharingRatios,
@@ -1117,6 +1106,18 @@ router.patch("/projects/:projectId/billed-amount", verifyServiceKey, async (req,
     const newHeldRupees = gt(releaseRupees, 0) ? max(0, sub(previousHeldRupees, releaseRupees)) : previousHeldRupees;
     const newHeldLakhs = gt(releaseRupees, 0) ? max(0, sub(previousHeldLakhs, releaseLakhs)) : previousHeldLakhs;
 
+    // The bill's central share moves from held_amount_central to
+    // central_share_bill atomically with the gross release above — the
+    // central portion being released is exactly centralShareAmountRupees
+    // (the same central share simultaneously being added to
+    // central_share_bill), not the gross unholdAmountRupees, or the state's
+    // share would get double-released from the central-only hold total.
+    const previousHeldCentralRupees = D(fin.held_amount_central_rupees);
+    const previousHeldCentralLakhs = D(fin.held_amount_central);
+    const releaseCentralLakhs = rupeesToLakhs(centralShareAmountRupees);
+    const newHeldCentralRupees = gt(releaseRupees, 0) ? max(0, sub(previousHeldCentralRupees, centralShareAmountRupees)) : previousHeldCentralRupees;
+    const newHeldCentralLakhs = gt(releaseRupees, 0) ? max(0, sub(previousHeldCentralLakhs, releaseCentralLakhs)) : previousHeldCentralLakhs;
+
     await fin.update(
       {
         total_billed_amount_rupees: toNumber(newRupees),
@@ -1125,6 +1126,8 @@ router.patch("/projects/:projectId/billed-amount", verifyServiceKey, async (req,
         state_share_bill: toNumber(newStateShareRupees),
         held_amount_rupees: toNumber(newHeldRupees),
         held_amount: toNumber(newHeldLakhs),
+        held_amount_central_rupees: toNumber(newHeldCentralRupees),
+        held_amount_central: toNumber(newHeldCentralLakhs),
         updatedBy: updatedBy || null,
       },
       { transaction }
@@ -1173,7 +1176,7 @@ router.patch("/projects/:projectId/held-amount", verifyServiceKey, async (req, r
   const transaction = await db.sequelize.transaction();
   try {
     const { projectId } = req.params;
-    const { action, amountRupees = 0, updatedBy } = req.body || {};
+    const { action, amountRupees = 0, centralShareAmountRupees, updatedBy } = req.body || {};
 
     const amount = D(amountRupees);
     if (!gt(amount, 0)) {
@@ -1183,6 +1186,13 @@ router.patch("/projects/:projectId/held-amount", verifyServiceKey, async (req, r
         statusMessage: "amountRupees must be greater than 0",
       });
     }
+    // centralShareAmountRupees is the central-only slice of amountRupees
+    // (amountRupees itself is the bill's full gross central+state amount).
+    // Optional so existing callers that never split it out (vouchers, which
+    // have no central/state concept) keep working exactly as before — the
+    // whole amount is then treated as central, same as pre-existing
+    // behavior, so this change is a no-op for them.
+    const centralAmount = centralShareAmountRupees != null ? D(centralShareAmountRupees) : amount;
     if (action !== "hold" && action !== "unhold") {
       await transaction.rollback();
       return res.status(400).json({
@@ -1232,10 +1242,23 @@ router.patch("/projects/:projectId/held-amount", verifyServiceKey, async (req, r
       ? add(previousLakhs, deltaLakhs)
       : max(0, sub(previousLakhs, deltaLakhs));
 
+    const previousCentralRupees = D(fin.held_amount_central_rupees);
+    const previousCentralLakhs = D(fin.held_amount_central);
+    const deltaCentralLakhs = rupeesToLakhs(centralAmount);
+
+    const newCentralRupees = action === "hold"
+      ? add(previousCentralRupees, centralAmount)
+      : max(0, sub(previousCentralRupees, centralAmount));
+    const newCentralLakhs = action === "hold"
+      ? add(previousCentralLakhs, deltaCentralLakhs)
+      : max(0, sub(previousCentralLakhs, deltaCentralLakhs));
+
     await fin.update(
       {
         held_amount_rupees: toNumber(newRupees),
         held_amount: toNumber(newLakhs),
+        held_amount_central_rupees: toNumber(newCentralRupees),
+        held_amount_central: toNumber(newCentralLakhs),
         updatedBy: updatedBy || null,
       },
       { transaction }
@@ -1256,6 +1279,10 @@ router.patch("/projects/:projectId/held-amount", verifyServiceKey, async (req, r
         newRupees: toNumber(newRupees),
         previousLakhs: toNumber(previousLakhs),
         newLakhs: toNumber(newLakhs),
+        previousCentralRupees: toNumber(previousCentralRupees),
+        newCentralRupees: toNumber(newCentralRupees),
+        previousCentralLakhs: toNumber(previousCentralLakhs),
+        newCentralLakhs: toNumber(newCentralLakhs),
       },
     });
   } catch (error) {
@@ -1313,7 +1340,7 @@ router.post("/users/batch", verifyServiceKey, async (req, res) => {
 
     const usersList = await db.users.findAll({
       where: { Id: userIds },
-      attributes: ["Id", "name", "phoneNumber", "roleId", "stateId", "districtId"],
+      attributes: ["Id", "name", "phoneNumber", "roleId", "stateId", "districtId", "cgoId"],
       include: [
         { model: db.roles, as: "role", attributes: ["Id", "name", "label"] },
         { model: db.states, as: "state", attributes: ["Id", "name"] },
@@ -1670,6 +1697,79 @@ router.post("/qpr/update-dropped-status", verifyServiceKey, async (req, res) => 
     return res.status(200).json({ status: "success", message: "Dropped unit status updated in PMS" });
   } catch (error) {
     console.error("Internal API /qpr/update-dropped-status Error:", error.message);
+    return res.status(500).json({ status: "error", message: error.message });
+  }
+});
+
+// Route: POST /api/internal/qpr/update-non-infra-dropped-status
+// Non-infra QPR drop: adjusts noOfUnitsNotStarted, noOfUnitsWorkInProgress, and droppedUnit.
+// On drop  (reverse=false): decrement NS first, then WIP with remainder; droppedUnit += dropCount
+// On undo  (reverse=true):  decrement droppedUnit; restore back to NS first, remainder to WIP
+router.post("/qpr/update-non-infra-dropped-status", verifyServiceKey, async (req, res) => {
+  try {
+    const { unitId, dropCount, reverse = false } = req.body;
+    if (!unitId || !dropCount || typeof dropCount !== "number" || dropCount <= 0) {
+      return res.status(400).json({
+        status: "error",
+        message: "unitId and dropCount (positive integer) are required",
+      });
+    }
+
+    const unit = await db.projectUnitDetails.findOne({
+      where: { Id: unitId },
+      attributes: ["Id", "projectId", "noOfUnitsNotStarted", "noOfUnitsWorkInProgress", "droppedUnit"],
+    });
+    if (!unit) {
+      return res.status(404).json({ status: "error", message: `Unit ${unitId} not found` });
+    }
+
+    const currentNS = parseInt(unit.noOfUnitsNotStarted ?? 0, 10);
+    const currentWip = parseInt(unit.noOfUnitsWorkInProgress ?? 0, 10);
+    const currentDropped = parseInt(unit.droppedUnit ?? 0, 10);
+
+    // Fetch nUnits from the parent project to cap droppedUnit
+    const project = await db.projects.findOne({
+      where: { Id: unit.projectId },
+      attributes: ["nUnits"],
+    });
+    const nUnits = parseInt(project?.nUnits ?? 0, 10);
+
+    let newNS, newWip, newDropped;
+    if (reverse) {
+      // Restore: add back to NS first, remainder to WIP
+      newNS = currentNS + dropCount;
+      newWip = currentWip;
+      newDropped = Math.max(0, currentDropped - dropCount);
+    } else {
+      // Validate: cannot drop more units than sanctioned
+      if (nUnits > 0 && currentDropped + dropCount > nUnits) {
+        return res.status(400).json({
+          status: "error",
+          message: `Cannot drop ${dropCount} units: already dropped ${currentDropped}, total sanctioned is ${nUnits}.`,
+        });
+      }
+      // Drop: take from NS first, remainder from WIP
+      const fromNS = Math.min(dropCount, currentNS);
+      const fromWip = dropCount - fromNS;
+      newNS = currentNS - fromNS;
+      newWip = Math.max(0, currentWip - fromWip);
+      newDropped = currentDropped + dropCount;
+    }
+
+    await db.projectUnitDetails.update(
+      { noOfUnitsNotStarted: newNS, noOfUnitsWorkInProgress: newWip, droppedUnit: newDropped },
+      { where: { Id: unitId } }
+    );
+
+    await projectService.redistributeProjectUnitCosts([unitId]);
+
+    return res.status(200).json({
+      status: "success",
+      message: "Non-infra dropped unit status updated in PMS",
+      data: { unitId, dropCount, reverse, noOfUnitsNotStarted: newNS, noOfUnitsWorkInProgress: newWip, droppedUnit: newDropped },
+    });
+  } catch (error) {
+    console.error("Internal API /qpr/update-non-infra-dropped-status Error:", error.message);
     return res.status(500).json({ status: "error", message: error.message });
   }
 });

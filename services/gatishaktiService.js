@@ -26,8 +26,6 @@ const UNIT_LIST_WHERE = {
         AND a."lng" IS NOT NULL
     )`),
   ],
-  isPmjvk: 1,
-  infrastructureType: "infra",
 };
 
 const isEligibleGatishaktiProject = (project) => {
@@ -336,7 +334,17 @@ const getUnitList = async ({ page, size, baseUrl } = {}) => {
       "projectId",
       "createdAt",
     ],
-    include: [PROJECT_INCLUDE, PHOTO_ATTACHMENTS_INCLUDE],
+    include: [
+      {
+        ...PROJECT_INCLUDE,
+        required: true,
+        where: {
+          isPmjvk: 1,
+          infrastructureType: "infra",
+        },
+      },
+      PHOTO_ATTACHMENTS_INCLUDE,
+    ],
     order: [
       ["createdAt", "ASC"],
       ["Id", "ASC"],

@@ -8412,6 +8412,17 @@ const resolveUnitWorkStatus = (unit, project = null) =>
 // QPR-specific variant: isGeotagged and lat/lng are intentionally NOT treated as WIP.
 // A unit that is geotagged but has no physical progress can still be dropped.
 const resolveQprWorkStatusKey = (unit) => {
+  // Non-infra: eligibility is based on remaining droppable capacity (WIP + NotStarted),
+  // not on how many units are completed. A project with 6921 completed and 375 WIP
+  // should still show as droppable — "Completed" would wrongly block the 375 WIP units.
+  if (unit.project?.infrastructureType === "non-infra") {
+    const nUnits = Number(unit.project?.nUnits ?? 0);
+    const dropped = Number(unit.droppedUnit ?? 0);
+    if (nUnits > 0 && dropped >= nUnits) return "Dropped";
+    const wip = Number(unit.noOfUnitsWorkInProgress || 0);
+    return wip > 0 ? "WIP" : "NotStarted";
+  }
+
   const completed =
     Number(unit.noOfUnitsCompleted || 0) +
     Number(unit.noOfUnitsCompletedNotFunctional || 0) +
@@ -8419,15 +8430,7 @@ const resolveQprWorkStatusKey = (unit) => {
   const wip = Number(unit.noOfUnitsWorkInProgress || 0);
   if (completed > 0) return "Completed";
   if (wip > 0) return "WIP";
-  if (Number(unit.droppedUnit || 0) > 0) {
-    // Non-infra: partial drops leave remaining droppable units — only "Dropped" when fully exhausted.
-    const projectNUnits = Number(unit.project?.nUnits || 0);
-    if (unit.project?.infrastructureType === "non-infra" && projectNUnits > Number(unit.droppedUnit || 0)) {
-      // Still has remaining droppable units — fall through to NotStarted
-    } else {
-      return "Dropped";
-    }
-  }
+  if (Number(unit.droppedUnit || 0) > 0) return "Dropped";
   const nigraniStatus = (unit.nigraniCurrentStatus || "").toLowerCase();
   if (nigraniStatus === "completed") return "Completed";
   if (nigraniStatus === "wip") return "WIP";

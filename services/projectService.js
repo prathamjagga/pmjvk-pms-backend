@@ -312,6 +312,9 @@ const getUcShareSummariesByProjectId = async (projectIds = []) => {
     where: {
       projectId: { [Op.in]: ids },
       [Op.or]: [{ isDeleted: 0 }, { isDeleted: null }],
+      [Op.and]: [
+      { [Op.or]: [{ droppedUnit: 0 }, { droppedUnit: null }] },
+    ],
     },
   });
 
@@ -8371,12 +8374,14 @@ const resolveUnitWorkStatusKey = (unit, project = null) => {
     Number(unit.noOfUnitsFunctional || 0);
   const wip = Number(unit.noOfUnitsWorkInProgress || 0);
 
+  if (Number(unit.droppedUnit || 0) > 0) return "Dropped";
+
   // completed/WIP take priority over droppedUnit — legacy aggregate rows can have
   // both dropped counts and active (completed/WIP) counts on the same row.
   if (completed > 0) return "Completed";
   if (wip > 0) return "WIP";
 
-  if (Number(unit.droppedUnit || 0) > 0) return "Dropped";
+  
 
   // Nigrani legacy status and geotagging flag — authoritative status from projectUnitDetails
   const nigraniStatus = (unit.nigraniCurrentStatus || "").toLowerCase();
@@ -8622,6 +8627,9 @@ const getAttachmentUsersUnitSelection = async (
   const unitWhere = {
     projectId,
     [Op.or]: [{ isDeleted: 0 }, { isDeleted: null }],
+     [Op.and]: [
+      { [Op.or]: [{ droppedUnit: 0 }, { droppedUnit: null }] },
+    ],
   };
 
   const trimmedUnitCode = unitCode?.trim();
@@ -8728,6 +8736,7 @@ const buildProjectUnitAttachmentUsersPayload = async (projectId, options = {}) =
 
   const plainProject = projectRecord.get({ plain: true });
   const ucShareSummary = await getUcShareSummariesByProjectId([projectId]);
+  console.log("uc-------",ucShareSummary)
   const effectiveUnits = ucShareSummary.get(projectId)?.effectiveUnits ?? 0;
 
   const includeAllUnits = parseIncludeAllUnits(options.includeAllUnits);
@@ -9675,8 +9684,11 @@ const getQprProjectStats = async (query = {}, actorId) => {
     const nonDropped = D(row.total);
 
     const dropRatio = gt(grandTotal, 0) ? div(nonDropped, grandTotal) : D(1);
-    const cs = mul(originalCs, dropRatio);
-    const totalCostLakh = mul(originalTotalCost, dropRatio);
+    //const cs = mul(originalCs, dropRatio);
+    //const totalCostLakh = mul(originalTotalCost, dropRatio);
+    const cs = originalCs;
+    const totalCostLakh = originalTotalCost;
+    console.log("cs----",cs,row.projectCode,originalTotalCost,totalCostLakh)
 
     const snaUc = D(row.totalCentralUcReceived);
     // central_share_bill is the exact central-only portion of the billed
@@ -9686,28 +9698,47 @@ const getQprProjectStats = async (query = {}, actorId) => {
     const totalUcLakh = add(snaUc, sparshUc);
     const notStarted = toNumber(row.notStarted);
 
-    let maxDroppable;
+    let maxDroppable; 
+    let sumWipNs;  
     if (row.infrastructureType === "non-infra") {
+       sumWipNs = row?.sumNoOfUnitsWorkInProgress + row?.sumNoOfUnitsNotStarted;
+
       // Non-infra: same formula as infra — nUnits maps to grandTotal, (nUnits - dropped) maps to nonDropped.
       const nUnits = D(row.nUnits ?? 0);
       const actualDropped = D(row.sumDroppedUnit ?? 0);
       const nonDropped = sub(nUnits, actualDropped);
-
+      
       if (gt(nUnits, 0) && gt(originalCs, 0)) {
         const perUnitCostLakh = div(originalCs, nUnits);
         const unitsCoveredByUc = Math.ceil(toNumber(div(totalUcLakh, perUnitCostLakh)));
-        maxDroppable = toNumber(max(0, sub(nonDropped, unitsCoveredByUc)));
+        maxDroppable = toNumber(max(0, sub(nonDropped, unitsCoveredByUc))) > sumWipNs ? sumWipNs: toNumber(max(0, sub(nonDropped, unitsCoveredByUc)));
       } else {
-        maxDroppable = toNumber(nonDropped);
+        maxDroppable = toNumber(nonDropped) > sumWipNs ? sumWipNs:toNumber(nonDropped);
       }
     } else if (gt(grandTotal, 0) && gt(originalCs, 0)) {
+      sumWipNs = row?.wip + notStarted;
       const perUnitCostLakh = div(originalCs, grandTotal);
       const unitsCoveredByUc = Math.ceil(toNumber(div(totalUcLakh, perUnitCostLakh)));
-      maxDroppable = toNumber(max(0, sub(nonDropped, unitsCoveredByUc)));
+      maxDroppable = toNumber(max(0, sub(nonDropped, unitsCoveredByUc))) > sumWipNs ? sumWipNs : toNumber(max(0, sub(nonDropped, unitsCoveredByUc)));
     } else {
       maxDroppable = notStarted;
     }
-
+ console.log("maxDroppable-debug----", {
+  projectCode: row.projectCode,
+  infrastructureType: row.infrastructureType,
+  grandTotal: toNumber(grandTotal),
+  nonDropped: toNumber(nonDropped),
+  dropped: row.dropped,
+  sumNoOfUnitsWorkInProgress: row.sumNoOfUnitsWorkInProgress,
+  sumNoOfUnitsNotStarted: row.sumNoOfUnitsNotStarted,
+  sumWipNs,
+  sumDroppedUnit: row.sumDroppedUnit,
+  nUnits: row.nUnits,
+  originalCs: toNumber(originalCs),
+  totalUcLakh: toNumber(totalUcLakh),
+  snaUc: toNumber(snaUc),
+  sparshUc: toNumber(sparshUc),
+});
     return {
       projectId: row.projectId,
       projectCode: row.projectCode || "N/A",

@@ -301,6 +301,15 @@ const exportUnitQuestionnaire = async (req, res) => {
   } catch (error) {
     console.error(error);
     if (!res.headersSent) {
+      if (
+        error.message === "Questionnaire not submitted or questionnaire is empty"
+      ) {
+        return res.status(404).json({
+          error: error.message,
+          statusCode: 404,
+          statusMessage: "Questionnaire not submitted or questionnaire is empty",
+        });
+      }
       if (error.message === "Unit not found") {
         return resNotFound(res, error.message);
       }

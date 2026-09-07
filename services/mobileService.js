@@ -2018,11 +2018,9 @@ const formatQuestionnaireAnswer = (value) => {
 };
 
 const exportUnitQuestionnaireExcel = async (unitId) => {
-  const submittedQuestionnaire = await getUnitQuestionnaire(unitId);
-
   const unitDetails = await db.projectUnitDetails.findOne({
     where: { Id: unitId },
-    attributes: ["unitCode"],
+    attributes: ["unitCode", "submittedQuestionnaire"],
     include: [
       {
         model: db.projects,
@@ -2044,6 +2042,18 @@ const exportUnitQuestionnaireExcel = async (unitId) => {
   if (!unitDetails) {
     throw new Error("Unit not found");
   }
+
+  const storedQuestionnaire = unitDetails.submittedQuestionnaire;
+  if (
+    !storedQuestionnaire ||
+    typeof storedQuestionnaire !== "object" ||
+    Array.isArray(storedQuestionnaire) ||
+    Object.keys(storedQuestionnaire).length === 0
+  ) {
+    throw new Error("Questionnaire not submitted or questionnaire is empty");
+  }
+
+  const submittedQuestionnaire = await getUnitQuestionnaire(unitId);
 
   const unitCode = unitDetails.unitCode || unitId;
   const subTypeName = unitDetails.project?.projectSubType?.name;

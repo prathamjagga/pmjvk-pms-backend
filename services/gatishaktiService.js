@@ -146,7 +146,8 @@ const resolvePhotoPath = (path, baseUrl) => {
   if (!path) return null;
   if (String(path).startsWith("http")) return path;
   if (!baseUrl) return path;
-  return `${baseUrl}${path}`;
+  const normalizedPath = String(path).startsWith("/") ? path : `/${path}`;
+  return `${baseUrl}/api/v1/pms${normalizedPath}`;
 };
 
 const pickPhotos = (attachments = []) => {

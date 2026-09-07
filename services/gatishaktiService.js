@@ -26,6 +26,8 @@ const UNIT_LIST_WHERE = {
         AND a."lng" IS NOT NULL
     )`),
   ],
+  isPmjvk: 1,
+  infrastructureType: "infra",
 };
 
 const isEligibleGatishaktiProject = (project) => {

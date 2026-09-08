@@ -312,9 +312,9 @@ const getUcShareSummariesByProjectId = async (projectIds = []) => {
     where: {
       projectId: { [Op.in]: ids },
       [Op.or]: [{ isDeleted: 0 }, { isDeleted: null }],
-      [Op.and]: [
-      { [Op.or]: [{ droppedUnit: 0 }, { droppedUnit: null }] },
-    ],
+    //   [Op.and]: [
+    //   { [Op.or]: [{ droppedUnit: 0 }, { droppedUnit: null }] },
+    // ],
     },
   });
 
@@ -329,11 +329,12 @@ const getUcShareSummariesByProjectId = async (projectIds = []) => {
   for (const project of rows) {
     const nUnits = Number(project.nUnits) || 0;
     const droppedUnits = droppedByProjectId.get(project.Id) || 0;
+    console.log("EFFECTIVE UNITS CALC:", { projectId: project.Id, nUnits, droppedUnits, result: nUnits - droppedUnits });
     summaryById.set(project.Id, {
       ...buildUcShareSummaryFromProject(project, aggregatesById.get(project.Id)),
       effectiveUnits: Math.max(0, nUnits - droppedUnits),
     });
-  }
+}
 
   return summaryById;
 };
@@ -8367,7 +8368,76 @@ const UNIT_WORK_STATUS_LABELS = {
 const formatUnitWorkStatusLabel = (statusKey) =>
   UNIT_WORK_STATUS_LABELS[statusKey] || statusKey;
 
+// const resolveUnitWorkStatusKey = (unit, project = null) => {
+//   const completed =
+//     Number(unit.noOfUnitsCompleted || 0) +
+//     Number(unit.noOfUnitsCompletedNotFunctional || 0) +
+//     Number(unit.noOfUnitsFunctional || 0);
+//   const wip = Number(unit.noOfUnitsWorkInProgress || 0);
+
+  
+
+//   // completed/WIP take priority over droppedUnit — legacy aggregate rows can have
+//   // both dropped counts and active (completed/WIP) counts on the same row.
+//   if (completed > 0) return "Completed";
+//   if (wip > 0) return "WIP";
+
+//   if (Number(unit.droppedUnit || 0) > 0) return "Dropped";
+
+//   // Nigrani legacy status and geotagging flag — authoritative status from projectUnitDetails
+//   const nigraniStatus = (unit.nigraniCurrentStatus || "").toLowerCase();
+//   if (nigraniStatus === "completed") return "Completed";
+//   if (
+//     nigraniStatus === "wip" ||
+//     Number(unit.isGeotagged || 0) > 0 ||
+//     (unit.lat != null && unit.lng != null)  // lat/lng = field visited, consistent with getStatusAndScale
+//   ) return "WIP";
+//   // Bhuvan geotagging: PHOTO1/PHOTO2 attachments confirm field work started
+//   const hasBhuvanPhoto = (unit.attachments || []).some(
+//     (a) => a.attachmentType === "PHOTO1" || a.attachmentType === "PHOTO2"
+//   );
+//   if (hasBhuvanPhoto) return "WIP";
+
+//   if (project && completed === 0 && wip === 0) {
+//     const projectCompleted =
+//       Number(project.unitsCompleted || 0) +
+//       Number(project.unitsFunctional || 0) +
+//       Number(project.completedFunctionalUnits || 0) +
+//       Number(project.completedNotFunctionalUnits || 0);
+//     const projectWip = Number(project.workInProgressUnits || 0);
+//     if (projectCompleted > 0) return "Completed";
+//     if (projectWip > 0) return "WIP";
+//   }
+
+//   return "NotStarted";
+// };
+
 const resolveUnitWorkStatusKey = (unit, project = null) => {
+  const infrastructureType = unit.project?.infrastructureType ?? project?.infrastructureType;
+
+  if (infrastructureType === "non-infra") {
+    const nUnits = Number(unit.project?.nUnits ?? project?.nUnits ?? 0);
+    const dropped = Number(unit.droppedUnit || 0);
+
+    const completed =
+      Number(unit.noOfUnitsCompleted || 0) +
+      Number(unit.noOfUnitsCompletedNotFunctional || 0) +
+      Number(unit.noOfUnitsFunctional || 0);
+    const wip = Number(unit.noOfUnitsWorkInProgress || 0);
+
+    // Only "Dropped" once every unit on this aggregate row has been dropped
+    if (nUnits > 0 && dropped >= nUnits) return "Dropped";
+    if (completed > 0) return "Completed";
+    if (wip > 0) return "WIP";
+
+    const nigraniStatus = (unit.nigraniCurrentStatus || "").toLowerCase();
+    if (nigraniStatus === "completed") return "Completed";
+    if (nigraniStatus === "wip") return "WIP";
+
+    return "NotStarted";
+  }
+
+  // Infra: one row = one physical unit, droppedUnit > 0 means THIS unit is dropped
   const completed =
     Number(unit.noOfUnitsCompleted || 0) +
     Number(unit.noOfUnitsCompletedNotFunctional || 0) +
@@ -8375,23 +8445,16 @@ const resolveUnitWorkStatusKey = (unit, project = null) => {
   const wip = Number(unit.noOfUnitsWorkInProgress || 0);
 
   if (Number(unit.droppedUnit || 0) > 0) return "Dropped";
-
-  // completed/WIP take priority over droppedUnit — legacy aggregate rows can have
-  // both dropped counts and active (completed/WIP) counts on the same row.
   if (completed > 0) return "Completed";
   if (wip > 0) return "WIP";
 
-  
-
-  // Nigrani legacy status and geotagging flag — authoritative status from projectUnitDetails
   const nigraniStatus = (unit.nigraniCurrentStatus || "").toLowerCase();
   if (nigraniStatus === "completed") return "Completed";
   if (
     nigraniStatus === "wip" ||
     Number(unit.isGeotagged || 0) > 0 ||
-    (unit.lat != null && unit.lng != null)  // lat/lng = field visited, consistent with getStatusAndScale
+    (unit.lat != null && unit.lng != null)
   ) return "WIP";
-  // Bhuvan geotagging: PHOTO1/PHOTO2 attachments confirm field work started
   const hasBhuvanPhoto = (unit.attachments || []).some(
     (a) => a.attachmentType === "PHOTO1" || a.attachmentType === "PHOTO2"
   );
@@ -8410,7 +8473,6 @@ const resolveUnitWorkStatusKey = (unit, project = null) => {
 
   return "NotStarted";
 };
-
 const resolveUnitWorkStatus = (unit, project = null) =>
   formatUnitWorkStatusLabel(resolveUnitWorkStatusKey(unit, project));
 
@@ -8627,9 +8689,9 @@ const getAttachmentUsersUnitSelection = async (
   const unitWhere = {
     projectId,
     [Op.or]: [{ isDeleted: 0 }, { isDeleted: null }],
-     [Op.and]: [
-      { [Op.or]: [{ droppedUnit: 0 }, { droppedUnit: null }] },
-    ],
+    // [Op.and]: [
+    //   { [Op.or]: [{ droppedUnit: 0 }, { droppedUnit: null }] },
+    // ],
   };
 
   const trimmedUnitCode = unitCode?.trim();
@@ -9711,22 +9773,37 @@ const getQprProjectStats = async (query = {}, actorId) => {
       const nUnits = D(row.nUnits ?? 0);
       const actualDropped = D(row.sumDroppedUnit ?? 0);
       const nonDropped = sub(nUnits, actualDropped);
-      
+      console.log({
+        nUnits: toNumber(nUnits),
+        actualDropped: toNumber(actualDropped),
+        nonDropped: toNumber(nonDropped),
+        originalCs: toNumber(originalCs),
+        totalUcLakh: toNumber(totalUcLakh),
+      });
       if (gt(nUnits, 0) && gt(originalCs, 0)) {
+        console.log("hi3")
         const perUnitCostLakh = div(originalCs, nUnits);
         const unitsCoveredByUc = Math.ceil(toNumber(div(totalUcLakh, perUnitCostLakh)));
-        maxDroppable = toNumber(max(0, sub(nonDropped, unitsCoveredByUc))) > sumWipNs ? sumWipNs: toNumber(max(0, sub(nonDropped, unitsCoveredByUc)));
+        maxDroppable = toNumber(max(0, sub(nonDropped, unitsCoveredByUc))) > sumWipNs ? sumWipNs : toNumber(max(0, sub(nonDropped, unitsCoveredByUc)));
+          console.log({
+  perUnitCostLakh: toNumber(perUnitCostLakh),
+  unitsCoveredByUc,
+});
       } else {
-        maxDroppable = toNumber(nonDropped) > sumWipNs ? sumWipNs:toNumber(nonDropped);
+        console.log("hi2")
+        maxDroppable = toNumber(nonDropped) > sumWipNs ? sumWipNs : toNumber(nonDropped) > sumWipNs;
       }
     } else if (gt(grandTotal, 0) && gt(originalCs, 0)) {
+      console.log("hi1")
       sumWipNs = row?.wip + notStarted;
       const perUnitCostLakh = div(originalCs, grandTotal);
       const unitsCoveredByUc = Math.ceil(toNumber(div(totalUcLakh, perUnitCostLakh)));
       maxDroppable = toNumber(max(0, sub(nonDropped, unitsCoveredByUc))) > sumWipNs ? sumWipNs : toNumber(max(0, sub(nonDropped, unitsCoveredByUc)));
     } else {
+      console.log("hi")
       maxDroppable = notStarted;
     }
+    console.log("FINAL maxDroppable for this row:", maxDroppable);
  console.log("maxDroppable-debug----", {
   projectCode: row.projectCode,
   infrastructureType: row.infrastructureType,

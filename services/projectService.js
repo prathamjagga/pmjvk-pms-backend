@@ -9464,6 +9464,7 @@ const getQprUnits = async (query, actorId) => {
       noOfUnitsNotStarted: u.noOfUnitsNotStarted ?? null,
       noOfUnitsTobedropped: u.noOfUnitsTobedropped ?? null,
       unitDropped: u.droppedUnit ?? null,
+      sharingRatio: formatProjectSharingRatio(u.project?.sharingRatio) ?? null,
     };
   });
 
@@ -9653,13 +9654,16 @@ const getQprProjectStats = async (query = {}, actorId) => {
        COALESCE(SUM(COALESCE(pu."noOfUnitsNotStarted"::int, 0)), 0)::int                       AS "sumNoOfUnitsNotStarted",
        COALESCE(SUM(COALESCE(pu."noOfUnitsTobedropped"::int, 0)), 0)::int                      AS "sumNoOfUnitsTobedropped",
        COALESCE(SUM(COALESCE(pu."droppedUnit"::int, 0)), 0)::int                               AS "sumDroppedUnit",
-       MAX(p."nUnits"::numeric)                                                                AS "nUnits"
+       MAX(p."nUnits"::numeric)                                                                AS "nUnits",
+       MAX(sr."central_share"::numeric)                                                        AS "srCentral",
+       MAX(sr."state_share"::numeric)                                                          AS "srState"
      FROM "projectUnitDetails" pu
      INNER JOIN projects p ON pu."projectId" = p."Id"
      INNER JOIN "refStatuses" rs ON p."refStatusId"::text = rs."Id"::text AND rs.name IN ('APPROVED', 'APPROVED BY SLC')
      LEFT JOIN cgos c ON p."cgoId" = c."Id"
      LEFT JOIN "pqProjectTypes" pqpt ON p."pqProjectTypeId" = pqpt."Id"
      LEFT JOIN "projectFinancialDetails" pfd ON p."Id" = pfd."projectId"
+     LEFT JOIN "sharingRatios" sr ON p."sharingRatioId" = sr."Id"
      LEFT JOIN districts d ON pu."districtId" = d."Id"
      LEFT JOIN blocks b ON pu."blockId" = b."Id"
      LEFT JOIN districts bd ON b."districtId" = bd."Id"
@@ -9776,6 +9780,7 @@ const getQprProjectStats = async (query = {}, actorId) => {
       geotagged: row.geotagged || 0,
       eligible: notStarted,
       maxDroppable,
+      sharingRatio: formatProjectSharingRatio({ central_share: row.srCentral, state_share: row.srState }) ?? null,
     };
   });
 

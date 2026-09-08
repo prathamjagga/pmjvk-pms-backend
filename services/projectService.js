@@ -8686,12 +8686,15 @@ const getAttachmentUsersUnitSelection = async (
   projectId,
   { unitCode, includeAllUnits = false } = {}
 ) => {
+  // Fetch project info FIRST — needed for the drop-filter below
+  const projectRow = await projects.findByPk(projectId, {
+    attributes: ["projectUniqueId", "infrastructureType", "nUnits"],
+    raw: true,
+  });
+
   const unitWhere = {
     projectId,
     [Op.or]: [{ isDeleted: 0 }, { isDeleted: null }],
-    // [Op.and]: [
-    //   { [Op.or]: [{ droppedUnit: 0 }, { droppedUnit: null }] },
-    // ],
   };
 
   const trimmedUnitCode = unitCode?.trim();
@@ -8699,14 +8702,24 @@ const getAttachmentUsersUnitSelection = async (
     unitWhere.unitCode = trimmedUnitCode;
   }
 
-  const allUnits = await db.projectUnitDetails.findAll({
+  let allUnits = await db.projectUnitDetails.findAll({
     where: unitWhere,
-    attributes: ["Id", "unitCode", "unitId", "createdAt"],
+    attributes: ["Id", "unitCode", "unitId", "createdAt", "droppedUnit"],
     order: [
       ["createdAt", "ASC"],
       ["unitCode", "ASC"],
     ],
     raw: true,
+  });
+
+  const isNonInfra = projectRow?.infrastructureType === "non-infra";
+  const nUnits = Number(projectRow?.nUnits) || 0;
+
+  allUnits = allUnits.filter((unit) => {
+    const dropped = Number(unit.droppedUnit) || 0;
+    if (dropped === 0) return true;
+    if (isNonInfra) return dropped < nUnits;
+    return false;
   });
 
   if (includeAllUnits || allUnits.length === 0) {
@@ -8715,11 +8728,6 @@ const getAttachmentUsersUnitSelection = async (
 
   const unitIds = allUnits.map((unit) => unit.Id);
   const { entityIdToUnitId, entityIds } = buildUnitEntityIdLookup(allUnits);
-
-  const projectRow = await projects.findByPk(projectId, {
-    attributes: ["projectUniqueId"],
-    raw: true,
-  });
 
   const [unitsWithAttachmentsFromLookup, userProjectRows, officerRows] =
     await Promise.all([
@@ -8798,7 +8806,6 @@ const buildProjectUnitAttachmentUsersPayload = async (projectId, options = {}) =
 
   const plainProject = projectRecord.get({ plain: true });
   const ucShareSummary = await getUcShareSummariesByProjectId([projectId]);
-  console.log("uc-------",ucShareSummary)
   const effectiveUnits = ucShareSummary.get(projectId)?.effectiveUnits ?? 0;
 
   const includeAllUnits = parseIncludeAllUnits(options.includeAllUnits);
@@ -8850,6 +8857,33 @@ const buildProjectUnitAttachmentUsersPayload = async (projectId, options = {}) =
   const orderedUnitRecords = selectedUnitIds
     .map((unitId) => unitRecordById.get(unitId))
     .filter(Boolean);
+
+  // Infra: replace the stale project-level financialDetails totals with the
+  // sum of actual per-unit cost/share fields across the currently non-dropped
+  // units, so the "Overall Cost Details" card matches the live unit data
+  // instead of the original (pre-drop) stored total.
+  if (plainProject.infrastructureType === "infra" && plainProject.financialDetails) {
+    let totalCost = 0;
+    let totalCentral = 0;
+    let totalState = 0;
+
+    for (const unitRecord of orderedUnitRecords) {
+      const u = unitRecord.get ? unitRecord.get({ plain: true }) : unitRecord;
+      const centralShare = parseFloat(u.centralShare) || 0;
+      const stateShare = parseFloat(u.stateShare) || 0;
+      const unitCost = parseFloat(u.unitCost) || (centralShare + stateShare);
+
+      totalCost += unitCost;
+      totalCentral += centralShare;
+      totalState += stateShare;
+    }
+
+    plainProject.financialDetails.totalProjectCost = Number(totalCost.toFixed(2));
+    plainProject.financialDetails.centralSupport = Number(totalCentral.toFixed(2));
+    plainProject.financialDetails.stateSupport = Number(totalState.toFixed(2));
+    // totalCentralUcReceived / totalStateUcReceived left as-is — already-received
+    // UC is a real disbursed amount, not tied to remaining unit count.
+  }
 
   const unitIds = orderedUnitRecords.map((unit) => unit.Id);
   const { entityIdToUnitId, entityIds } =

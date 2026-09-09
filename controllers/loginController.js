@@ -667,7 +667,8 @@ const logout = async (req, res) => {
 const FORGOT_PASSWORD_GENERIC_MSG =
   "If an account is associated with this information, an OTP will be sent to the registered mobile number.";
 const PASSWORD_RESET_ALLOWED_TTL_SEC = 10 * 60;
-const passwordResetAllowedKey = (userId) => `pwdreset:allowed:${userId}`;
+// Stored in otps.phoneNumber (userId) + fixed 6-char otp marker — works without Redis.
+const PASSWORD_RESET_OTP_MARKER = "RESET0";
 
 // Resolve active user + decrypted phone from username or phone identifier.
 // Returns { user, phone } or null when not found / inactive / no phone.
@@ -725,18 +726,39 @@ const maybeDecryptPassword = async (rawPassword) => {
 };
 
 const markPasswordResetAllowed = async (userId) => {
-  await redisService.set(
-    passwordResetAllowedKey(userId),
-    1,
-    PASSWORD_RESET_ALLOWED_TTL_SEC
+  // Invalidate any prior unused reset allowances for this user
+  await db.otps.update(
+    { isUsed: true },
+    {
+      where: {
+        phoneNumber: String(userId),
+        otp: PASSWORD_RESET_OTP_MARKER,
+        isUsed: false,
+      },
+    }
   );
+  await db.otps.create({
+    phoneNumber: String(userId),
+    otp: PASSWORD_RESET_OTP_MARKER,
+    expiresAt: new Date(Date.now() + PASSWORD_RESET_ALLOWED_TTL_SEC * 1000),
+  });
 };
 
 const consumePasswordResetAllowed = async (userId) => {
-  const key = passwordResetAllowedKey(userId);
-  const allowed = await redisService.get(key);
-  if (!allowed) return false;
-  await redisService.del(key);
+  const allowance = await db.otps.findOne({
+    where: {
+      phoneNumber: String(userId),
+      otp: PASSWORD_RESET_OTP_MARKER,
+      isUsed: false,
+    },
+    order: [["createdAt", "DESC"]],
+  });
+  if (!allowance) return false;
+  if (allowance.expiresAt < new Date()) {
+    await consumeOtpRecord(allowance);
+    return false;
+  }
+  await consumeOtpRecord(allowance);
   return true;
 };
 

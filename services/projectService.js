@@ -10120,7 +10120,7 @@ const getQprProjectStats = async (query = {}, actorId) => {
        MAX(sr."state_share"::numeric)                                                          AS "srState"
      FROM "projectUnitDetails" pu
      INNER JOIN projects p ON pu."projectId" = p."Id"
-     INNER JOIN "refStatuses" rs ON p."refStatusId"::text = rs."Id"::text AND rs.name IN ('APPROVED', 'APPROVED BY SLC')
+     INNER JOIN "refStatuses" rs ON p."refStatusId"::text = rs."Id"::text AND rs.name IN ('APPROVED')
      LEFT JOIN cgos c ON p."cgoId" = c."Id"
      LEFT JOIN "pqProjectTypes" pqpt ON p."pqProjectTypeId" = pqpt."Id"
      LEFT JOIN "projectFinancialDetails" pfd ON p."Id" = pfd."projectId"
@@ -10153,7 +10153,6 @@ const getQprProjectStats = async (query = {}, actorId) => {
     //const totalCostLakh = mul(originalTotalCost, dropRatio);
     const cs = originalCs;
     const totalCostLakh = originalTotalCost;
-    console.log("cs----",cs,row.projectCode,originalTotalCost,totalCostLakh)
 
     const snaUc = D(row.totalCentralUcReceived);
     // central_share_bill is the exact central-only portion of the billed
@@ -10180,7 +10179,6 @@ const getQprProjectStats = async (query = {}, actorId) => {
         totalUcLakh: toNumber(totalUcLakh),
       });
       if (gt(nUnits, 0) && gt(originalCs, 0)) {
-        console.log("hi3")
         const perUnitCostLakh = div(originalCs, nUnits);
         const unitsCoveredByUc = Math.ceil(toNumber(div(totalUcLakh, perUnitCostLakh)));
         maxDroppable = toNumber(max(0, sub(nonDropped, unitsCoveredByUc))) > sumWipNs ? sumWipNs : toNumber(max(0, sub(nonDropped, unitsCoveredByUc)));
@@ -10189,36 +10187,16 @@ const getQprProjectStats = async (query = {}, actorId) => {
   unitsCoveredByUc,
 });
       } else {
-        console.log("hi2")
         maxDroppable = toNumber(nonDropped) > sumWipNs ? sumWipNs : toNumber(nonDropped) > sumWipNs;
       }
     } else if (gt(grandTotal, 0) && gt(originalCs, 0)) {
-      console.log("hi1")
       sumWipNs = row?.wip + notStarted;
       const perUnitCostLakh = div(originalCs, grandTotal);
       const unitsCoveredByUc = Math.ceil(toNumber(div(totalUcLakh, perUnitCostLakh)));
       maxDroppable = toNumber(max(0, sub(nonDropped, unitsCoveredByUc))) > sumWipNs ? sumWipNs : toNumber(max(0, sub(nonDropped, unitsCoveredByUc)));
     } else {
-      console.log("hi")
       maxDroppable = notStarted;
     }
-    console.log("FINAL maxDroppable for this row:", maxDroppable);
- console.log("maxDroppable-debug----", {
-  projectCode: row.projectCode,
-  infrastructureType: row.infrastructureType,
-  grandTotal: toNumber(grandTotal),
-  nonDropped: toNumber(nonDropped),
-  dropped: row.dropped,
-  sumNoOfUnitsWorkInProgress: row.sumNoOfUnitsWorkInProgress,
-  sumNoOfUnitsNotStarted: row.sumNoOfUnitsNotStarted,
-  sumWipNs,
-  sumDroppedUnit: row.sumDroppedUnit,
-  nUnits: row.nUnits,
-  originalCs: toNumber(originalCs),
-  totalUcLakh: toNumber(totalUcLakh),
-  snaUc: toNumber(snaUc),
-  sparshUc: toNumber(sparshUc),
-});
     return {
       projectId: row.projectId,
       projectCode: row.projectCode || "N/A",

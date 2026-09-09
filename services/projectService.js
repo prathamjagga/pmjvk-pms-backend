@@ -9244,7 +9244,361 @@ const getDefaultSharingRatioForState = (stateName) => {
   return { central: 60, state: 40 };
 };
 
+// const getQprUnits = async (query, actorId) => {
+//   console.log("hi")
+//   const { search = "", unitIds, page, limit, projectId } = query;
+//   const isBrowseMode = !unitIds;
+//   const isProjectFilter = !!projectId;
+
+//   let baseWhere = {
+//     [db.Sequelize.Op.and]: [
+//       { [db.Sequelize.Op.or]: [{ isDeleted: null }, { isDeleted: 0 }] }
+//     ]
+//   };
+
+//   if (actorId) {
+//     const actor = await db.users.findByPk(actorId, {
+//       attributes: ["stateId", "districtId", "cgoId"],
+//       include: [{ model: db.roles, as: "role", attributes: ["name"] }],
+//     });
+
+//     if (actor?.role?.name) {
+//       if (ROLE_BASED_LISTING_STATE_ROLES.includes(actor.role.name) && actor.stateId) {
+//         baseWhere.stateId = actor.stateId;
+//       } else if (ROLE_BASED_LISTING_DISTRICT_ROLES.includes(actor.role.name) && actor.districtId) {
+//         baseWhere.districtId = actor.districtId;
+//       }
+//       else if (ROLE_BASED_LISTING_CGO_ROLES.includes(actor.role.name) && actor.cgoId) {
+//         baseWhere[db.Sequelize.Op.and].push({
+//           "$project.cgoId$": actor.cgoId,
+//         });
+//       }
+//     }
+//   }
+
+//   if (unitIds) {
+//     baseWhere[db.Sequelize.Op.and].push({
+//       Id: { [db.Sequelize.Op.in]: unitIds.split(",") }
+//     });
+//   }
+
+//   if (projectId) {
+//     // Accept both numeric FK (projectId) and string project code (projectUniqueId)
+//     if (isNaN(projectId)) {
+//       baseWhere[db.Sequelize.Op.and].push({
+//         "$project.projectUniqueId$": projectId
+//       });
+//     } else {
+//       baseWhere[db.Sequelize.Op.and].push({ projectId });
+//     }
+//   }
+
+//   // The plain "list eligible candidates" browse (no search text) is the only
+//   // mode where eligibility is fully determined by these columns — searching
+//   // still needs ineligible matches back (to show why they're excluded), so it
+//   // must see every LEGACY_NULL-excluded row, not just the eligible ones.
+//   const isPaginatedEligibleListing = isBrowseMode && !search && !isProjectFilter;
+
+//   if (isBrowseMode) {
+//     // Legacy-migrated projects that never received a real project code are stored
+//     // with a "LEGACY_NULL_<id>" placeholder projectUniqueId (unitCode/unitId are
+//     // also blank). These aren't real, actionable units — exclude them from the
+//     // drop-candidate list. Drop validation / status-merge lookups (unitIds mode)
+//     // are untouched since a unit already tracked in qprUnitDrops must still resolve.
+//     baseWhere[db.Sequelize.Op.and].push({
+//       "$project.projectUniqueId$": { [db.Sequelize.Op.notILike]: "LEGACY_NULL%" }
+//     });
+//   }
+
+//   if (isPaginatedEligibleListing) {
+//     // Push the columns that resolveUnitWorkStatusKey() treats as an immediate
+//     // "Completed"/"WIP" short-circuit (and the isGeotagged/UC-ratio checks the
+//     // eligibility filter below applies directly) down into SQL. These are
+//     // strictly necessary conditions for a unit to end up "NotStarted" and
+//     // eligible, so this can only shrink the candidate set, never drop a unit
+//     // that would have been eligible — it just avoids loading/joining/computing
+//     // every Completed or WIP unit in the table (the vast majority of rows)
+//     // before filtering in JS. Only applied here (not for search, which needs
+//     // ineligible matches too) and not for unitIds mode (validation needs those
+//     // units as-is regardless of current status).
+//     // Eligible = NotStarted (geotagged or not). WIP and Completed are blocked.
+//     baseWhere[db.Sequelize.Op.and].push(
+//       // Allow infra units with droppedUnit=0, AND non-infra units that still have remaining droppable units
+//       db.sequelize.literal(`(
+//         "projectUnitDetails"."droppedUnit" IS NULL
+//         OR "projectUnitDetails"."droppedUnit" = 0
+//         OR (
+//           "project"."infrastructureType" = 'non-infra'
+//           AND COALESCE("projectUnitDetails"."droppedUnit", 0) < COALESCE("project"."nUnits", 0)
+//         )
+//       )`),
+//       { [db.Sequelize.Op.or]: [{ noOfUnitsCompleted: null }, { noOfUnitsCompleted: 0 }] },
+//       { [db.Sequelize.Op.or]: [{ noOfUnitsCompletedNotFunctional: null }, { noOfUnitsCompletedNotFunctional: 0 }] },
+//       { [db.Sequelize.Op.or]: [{ noOfUnitsFunctional: null }, { noOfUnitsFunctional: 0 }] },
+//       { [db.Sequelize.Op.or]: [{ noOfUnitsWorkInProgress: null }, { noOfUnitsWorkInProgress: 0 }] },
+//       { [db.Sequelize.Op.or]: [
+//           { nigraniCurrentStatus: null },
+//           db.sequelize.where(
+//             db.sequelize.fn("LOWER", db.sequelize.col("projectUnitDetails.nigraniCurrentStatus")),
+//             { [db.Sequelize.Op.notIn]: ["completed", "wip"] }
+//           )
+//         ] }
+//     );
+//     // NOTE: project-level completedFunctionalUnits / completedNotFunctionalUnits filters removed —
+//     // they incorrectly excluded ALL units of a project that had any aggregate completions reported,
+//     // even when individual units were genuinely NotStarted. Unit-level columns above are sufficient.
+//     // NOTE: isGeotagged and lat/lng filters removed — geotagged NotStarted units are eligible.
+//   }
+
+//   const includeBlock = [
+//     {
+//       model: db.projects,
+//       as: "project",
+//       required: true,
+//       attributes: ["projectUniqueId", "projectName", "cgoId", "infrastructureType", "nUnits"],
+//       include: [
+//         {
+//           model: db.refStatuses,
+//           as: "refStatus",
+//           required: true,
+//           attributes: [],
+//           where: { name: { [db.Sequelize.Op.in]: ["APPROVED", "APPROVED BY SLC"] } }
+//         },
+//         {
+//           model: db.sectors,
+//           as: "sector",
+//           attributes: ["name"]
+//         },
+//         {
+//           model: db.cgos,
+//           as: "cgo",
+//           attributes: ["Id", "name"],
+//           required: false,
+//         },
+//         {
+//           model: db.projectFinancialDetails,
+//           as: "financialDetails",
+//           attributes: ["centralSupport", "stateSupport", "totalProjectCost", "totalCentralUcReceived", "central_share_bill"]
+//         },
+//         {
+//           model: db.sharingRatios,
+//           as: "sharingRatio",
+//           attributes: ["central_share", "state_share"]
+//         },
+//         {
+//           model: db.financialYears,
+//           as: "approvalFinancialYear",
+//           attributes: ["value"],
+//           required: false
+//         },
+//         {
+//           model: db.pqProjectTypes,
+//           as: "pqProjectType",
+//           attributes: ["name"],
+//           required: false,
+//         }
+//       ]
+//     },
+//     {
+//       model: db.districts,
+//       as: "district",
+//       attributes: ["name", "districtName"]
+//     },
+//     {
+//       model: db.blocks,
+//       as: "block",
+//       attributes: ["name"],
+//       include: [{
+//         model: db.districts,
+//         as: "district",
+//         attributes: ["name", "districtName"],
+//         required: false
+//       }]
+//     },
+//     {
+//       model: db.states,
+//       as: "state",
+//       attributes: ["name"]
+//     }
+//   ];
+
+//   if (search) {
+//     const searchLower = search.toLowerCase();
+//     baseWhere[db.Sequelize.Op.or] = [
+//       db.sequelize.where(db.sequelize.fn("LOWER", db.sequelize.col("projectUnitDetails.unitId")), { [db.Sequelize.Op.like]: `%${searchLower}%` }),
+//       db.sequelize.where(db.sequelize.fn("LOWER", db.sequelize.col("projectUnitDetails.unitCode")), { [db.Sequelize.Op.like]: `%${searchLower}%` }),
+//       db.sequelize.where(db.sequelize.fn("LOWER", db.sequelize.col("projectUnitDetails.titleOrProjectName")), { [db.Sequelize.Op.like]: `%${searchLower}%` }),
+//       db.sequelize.where(db.sequelize.fn("LOWER", db.sequelize.col("project.projectUniqueId")), { [db.Sequelize.Op.like]: `%${searchLower}%` }),
+//       db.sequelize.where(db.sequelize.fn("LOWER", db.sequelize.col("projectUnitDetails.Id")), { [db.Sequelize.Op.like]: `%${searchLower}%` })
+//     ];
+//   }
+
+//   const parsedPage = parseInt(page) || 1;
+//   const parsedLimit = parseInt(limit) || (isProjectFilter ? 500 : 100);
+//   const offset = (parsedPage - 1) * parsedLimit;
+
+//   // The no-search "pending drop candidates" listing has its eligibility fully
+//   // expressed in baseWhere above, so SQL can paginate it directly. Search and
+//   // unitIds mode must NOT be limited here — search needs every matching unit
+//   // (eligible or not) back, and unitIds callers (drop validation / merging
+//   // drop status) rely on getting every requested unit back regardless of page.
+//   const units = await db.projectUnitDetails.findAll({
+//     where: baseWhere,
+//     include: includeBlock,
+//     ...(isPaginatedEligibleListing || isProjectFilter ? { limit: parsedLimit, offset } : {}),
+//     order: [["createdAt", "DESC"]]
+//   });
+
+//   const mapped = units.map(u => {
+//     let unitCostValue = D(0);
+//     if (u.unitCost) {
+//       unitCostValue = D(u.unitCost);
+//     }
+
+//     const isLakhs = lt(unitCostValue, 10000);
+//     if (isLakhs) {
+//       unitCostValue = lakhsToRupees(unitCostValue);
+//     }
+
+//     const fin = u.project?.financialDetails;
+//     const centralSupport = D(fin?.centralSupport);
+//     const stateSupport = D(fin?.stateSupport);
+//     const totalProjectCost = D(fin?.totalProjectCost);
+//     const centralUcReceived = D(fin?.totalCentralUcReceived);
+//     // central_share_bill is the exact central-only portion of the billed
+//     // amount already tracked on the project — not an approximation via the
+//     // centralSupport/totalProjectCost ratio applied to the gross total.
+//     const sparshCentralLakh = rupeesToLakhs(fin?.central_share_bill);
+//     const totalUcLakh = add(centralUcReceived, sparshCentralLakh);
+
+//     let centralShare = D(0);
+//     let stateShare = D(0);
+
+//     if (gt(totalProjectCost, 0) && (gt(centralSupport, 0) || gt(stateSupport, 0))) {
+//       centralShare = mul(unitCostValue, div(centralSupport, totalProjectCost));
+//       stateShare = mul(unitCostValue, div(stateSupport, totalProjectCost));
+//     } else {
+//       const sr = u.project?.sharingRatio;
+//       if (sr && sr.central_share !== null && sr.state_share !== null) {
+//         const totalShareRatio = add(sr.central_share, sr.state_share);
+//         if (gt(totalShareRatio, 0)) {
+//           centralShare = mul(unitCostValue, div(sr.central_share, totalShareRatio));
+//           stateShare = mul(unitCostValue, div(sr.state_share, totalShareRatio));
+//         }
+//       } else {
+//         const stateName = u.state?.name || "";
+//         const defaultRatio = getDefaultSharingRatioForState(stateName);
+//         const totalShareRatio = add(defaultRatio.central, defaultRatio.state);
+//         centralShare = mul(unitCostValue, div(defaultRatio.central, totalShareRatio));
+//         stateShare = mul(unitCostValue, div(defaultRatio.state, totalShareRatio));
+//       }
+//     }
+
+//     const formatRupeesVal = (val) => {
+//       return "₹" + toNumber(val).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+//     };
+
+//     const unitCostNumber = toNumber(unitCostValue);
+//     const centralShareNumber = toNumber(centralShare);
+//     const stateShareNumber = toNumber(stateShare);
+//     const costFormatted = formatRupeesVal(unitCostNumber);
+//     const centralShareFormatted = formatRupeesVal(centralShareNumber);
+//     const stateShareFormatted = formatRupeesVal(stateShareNumber);
+
+//     let totalProjectCostValue = toNumber(lakhsToRupees(totalProjectCost));
+//     let centralSupportValue = toNumber(lakhsToRupees(centralSupport));
+//     let stateSupportValue = toNumber(lakhsToRupees(stateSupport));
+
+//     const _nUnits = u.project?.nUnits != null ? Number(u.project.nUnits) : 0;
+//     const _droppedUnit = u.droppedUnit != null ? Number(u.droppedUnit) : 0;
+//     if (u.project?.infrastructureType === "non-infra" && _nUnits > 0 && _droppedUnit > 0) {
+//       const remainingFraction = Math.max(0, (_nUnits - _droppedUnit) / _nUnits);
+//       totalProjectCostValue = Math.round(totalProjectCostValue * remainingFraction);
+//       centralSupportValue = Math.round(centralSupportValue * remainingFraction);
+//       stateSupportValue = Math.round(stateSupportValue * remainingFraction);
+//     }
+
+//     const ucPct = gt(centralSupport, 0) ? Math.round(toNumber(mul(div(totalUcLakh, centralSupport), 100))) : 0;
+//     const statusKey = resolveQprWorkStatusKey(u);
+
+//     return {
+//       id: u.Id,
+//       unitId: u.unitId || u.unitCode || `U-${u.Id.substring(0, 6)}`,
+//       unitName: u.titleOrProjectName || "Unnamed Unit",
+//       projectId: u.projectId || null,
+//       projectCode: u.project?.projectUniqueId || "N/A",
+//       projectName: u.project?.projectName || u.titleOrProjectName || "N/A",
+//       financialYear: u.project?.approvalFinancialYear?.value || null,
+//       block: u.block?.name || u.blockTownName || "N/A",
+//       sector: u.project?.sector?.name || "N/A",
+//       district: u.district?.districtName || u.district?.name || u.block?.district?.districtName || u.block?.district?.name || "N/A",
+//       stateName: u.state?.name || "N/A",
+//       cgoId: u.project?.cgo?.Id || u.project?.cgoId || null,
+//       cgoName: u.project?.cgo?.name || null,
+//       executingAgency: u.nameOfTheExecutingDepartment || "N/A",
+//       workCompletedPct: ucPct,
+//       expectedDropDate: u.expectedDateOfCompletion || "",
+//       unitCost: costFormatted,
+//       unitCostValue: unitCostNumber,
+//       centralShare: centralShareNumber,
+//       stateShare: stateShareNumber,
+//       totalProjectCost: totalProjectCostValue,
+//       centralSupport: centralSupportValue,
+//       stateSupport: stateSupportValue,
+//       totalProjectCostFormatted: formatRupeesVal(totalProjectCostValue),
+//       centralSupportFormatted: formatRupeesVal(centralSupportValue),
+//       stateSupportFormatted: formatRupeesVal(stateSupportValue),
+//       centralShareFormatted: centralShareFormatted,
+//       stateShareFormatted: stateShareFormatted,
+//       workStatus: statusKey,
+//       isGeotagged: u.isGeotagged > 0,
+//       ucReceivedLakh: toNumber(centralUcReceived),
+//       pqProjectType: u.project?.pqProjectType?.name || null,
+//       infrastructureType: u.project?.infrastructureType || null,
+//       unitSanctioned: u.project?.nUnits != null ? Number(u.project.nUnits) : null,
+//       noOfUnitsCompleted: u.noOfUnitsCompleted ?? null,
+//       noOfUnitsWorkInProgress: u.noOfUnitsWorkInProgress ?? null,
+//       noOfUnitsNotStarted: u.noOfUnitsNotStarted ?? null,
+//       noOfUnitsTobedropped: u.noOfUnitsTobedropped ?? null,
+//       unitDropped: u.droppedUnit ?? null,
+//       sharingRatio: formatProjectSharingRatio(u.project?.sharingRatio) ?? null,
+//     };
+//   });
+
+//   if (isBrowseMode && !isProjectFilter) {
+//     // Eligible = NotStarted (geotagged allowed). WIP and Completed are not eligible.
+//     const isEligible = (u) => u.workStatus === "NotStarted";
+//     const getIneligibleReason = (u) => {
+//       if (u.workStatus === "Completed") return "Completed";
+//       if (u.workStatus === "WIP") return "Work In Progress";
+//       return null;
+//     };
+
+//     // When searching: return ALL matching units (eligible + ineligible) so the
+//     // frontend can show WHY a searched unit is not draggable.
+//     // Sort eligible units first so they appear on page 1 without the user needing
+//     // to page through Completed/WIP rows.
+//     if (search) {
+//       const withReason = mapped.map(u => ({
+//         ...u,
+//         ineligibleReason: isEligible(u) ? null : getIneligibleReason(u)
+//       }));
+//       withReason.sort((a, b) => {
+//         const aOrder = a.ineligibleReason ? 1 : 0;
+//         const bOrder = b.ineligibleReason ? 1 : 0;
+//         return aOrder - bOrder;
+//       });
+//       return withReason;
+//     }
+
+//     // No search: SQL already filtered to eligible candidates. Safety net only.
+//     return mapped.filter(isEligible);
+//   }
+
+//   return mapped;
+// };
 const getQprUnits = async (query, actorId) => {
+  console.log("hi")
   const { search = "", unitIds, page, limit, projectId } = query;
   const isBrowseMode = !unitIds;
   const isProjectFilter = !!projectId;
@@ -9282,7 +9636,6 @@ const getQprUnits = async (query, actorId) => {
   }
 
   if (projectId) {
-    // Accept both numeric FK (projectId) and string project code (projectUniqueId)
     if (isNaN(projectId)) {
       baseWhere[db.Sequelize.Op.and].push({
         "$project.projectUniqueId$": projectId
@@ -9292,37 +9645,16 @@ const getQprUnits = async (query, actorId) => {
     }
   }
 
-  // The plain "list eligible candidates" browse (no search text) is the only
-  // mode where eligibility is fully determined by these columns — searching
-  // still needs ineligible matches back (to show why they're excluded), so it
-  // must see every LEGACY_NULL-excluded row, not just the eligible ones.
   const isPaginatedEligibleListing = isBrowseMode && !search && !isProjectFilter;
 
   if (isBrowseMode) {
-    // Legacy-migrated projects that never received a real project code are stored
-    // with a "LEGACY_NULL_<id>" placeholder projectUniqueId (unitCode/unitId are
-    // also blank). These aren't real, actionable units — exclude them from the
-    // drop-candidate list. Drop validation / status-merge lookups (unitIds mode)
-    // are untouched since a unit already tracked in qprUnitDrops must still resolve.
     baseWhere[db.Sequelize.Op.and].push({
       "$project.projectUniqueId$": { [db.Sequelize.Op.notILike]: "LEGACY_NULL%" }
     });
   }
 
   if (isPaginatedEligibleListing) {
-    // Push the columns that resolveUnitWorkStatusKey() treats as an immediate
-    // "Completed"/"WIP" short-circuit (and the isGeotagged/UC-ratio checks the
-    // eligibility filter below applies directly) down into SQL. These are
-    // strictly necessary conditions for a unit to end up "NotStarted" and
-    // eligible, so this can only shrink the candidate set, never drop a unit
-    // that would have been eligible — it just avoids loading/joining/computing
-    // every Completed or WIP unit in the table (the vast majority of rows)
-    // before filtering in JS. Only applied here (not for search, which needs
-    // ineligible matches too) and not for unitIds mode (validation needs those
-    // units as-is regardless of current status).
-    // Eligible = NotStarted (geotagged or not). WIP and Completed are blocked.
     baseWhere[db.Sequelize.Op.and].push(
-      // Allow infra units with droppedUnit=0, AND non-infra units that still have remaining droppable units
       db.sequelize.literal(`(
         "projectUnitDetails"."droppedUnit" IS NULL
         OR "projectUnitDetails"."droppedUnit" = 0
@@ -9343,10 +9675,6 @@ const getQprUnits = async (query, actorId) => {
           )
         ] }
     );
-    // NOTE: project-level completedFunctionalUnits / completedNotFunctionalUnits filters removed —
-    // they incorrectly excluded ALL units of a project that had any aggregate completions reported,
-    // even when individual units were genuinely NotStarted. Unit-level columns above are sufficient.
-    // NOTE: isGeotagged and lat/lng filters removed — geotagged NotStarted units are eligible.
   }
 
   const includeBlock = [
@@ -9436,17 +9764,55 @@ const getQprUnits = async (query, actorId) => {
   const parsedLimit = parseInt(limit) || (isProjectFilter ? 500 : 100);
   const offset = (parsedPage - 1) * parsedLimit;
 
-  // The no-search "pending drop candidates" listing has its eligibility fully
-  // expressed in baseWhere above, so SQL can paginate it directly. Search and
-  // unitIds mode must NOT be limited here — search needs every matching unit
-  // (eligible or not) back, and unitIds callers (drop validation / merging
-  // drop status) rely on getting every requested unit back regardless of page.
   const units = await db.projectUnitDetails.findAll({
     where: baseWhere,
     include: includeBlock,
     ...(isPaginatedEligibleListing || isProjectFilter ? { limit: parsedLimit, offset } : {}),
     order: [["createdAt", "DESC"]]
   });
+
+  // NEW: for infra projects, compute effective (non-dropped) cost totals live
+  // from all of the project's units — financialDetails on the project record
+  // is stale (reflects the original, pre-drop total). Batched once per query
+  // across all distinct infra project IDs present in this result set.
+  const infraProjectIds = [
+    ...new Set(
+      units
+        .filter((u) => u.project?.infrastructureType === "infra" && u.projectId)
+        .map((u) => u.projectId)
+    ),
+  ];
+
+  const effectiveFinancialByProjectId = new Map();
+  if (infraProjectIds.length) {
+    const infraUnitRows = await db.projectUnitDetails.findAll({
+      where: {
+        projectId: { [db.Sequelize.Op.in]: infraProjectIds },
+        [db.Sequelize.Op.or]: [{ isDeleted: 0 }, { isDeleted: null }],
+        [db.Sequelize.Op.and]: [
+          { [db.Sequelize.Op.or]: [{ droppedUnit: 0 }, { droppedUnit: null }] },
+        ],
+      },
+      attributes: ["projectId", "centralShare", "stateShare", "unitCost"],
+      raw: true,
+    });
+
+    for (const row of infraUnitRows) {
+      const centralShare = parseFloat(row.centralShare) || 0;
+      const stateShare = parseFloat(row.stateShare) || 0;
+      const unitCost = parseFloat(row.unitCost) || (centralShare + stateShare);
+
+      const existing = effectiveFinancialByProjectId.get(row.projectId) || {
+        totalProjectCost: 0,
+        centralSupport: 0,
+        stateSupport: 0,
+      };
+      existing.totalProjectCost += unitCost;
+      existing.centralSupport += centralShare;
+      existing.stateSupport += stateShare;
+      effectiveFinancialByProjectId.set(row.projectId, existing);
+    }
+  }
 
   const mapped = units.map(u => {
     let unitCostValue = D(0);
@@ -9459,15 +9825,20 @@ const getQprUnits = async (query, actorId) => {
       unitCostValue = lakhsToRupees(unitCostValue);
     }
 
-    const fin = u.project?.financialDetails;
+    // Use live-computed effective totals for infra projects; non-infra keeps
+    // reading raw financialDetails (already correct, untouched).
+    const effective = u.project?.infrastructureType === "infra"
+      ? effectiveFinancialByProjectId.get(u.projectId)
+      : null;
+    const fin = effective || u.project?.financialDetails;
+
     const centralSupport = D(fin?.centralSupport);
     const stateSupport = D(fin?.stateSupport);
     const totalProjectCost = D(fin?.totalProjectCost);
-    const centralUcReceived = D(fin?.totalCentralUcReceived);
-    // central_share_bill is the exact central-only portion of the billed
-    // amount already tracked on the project — not an approximation via the
-    // centralSupport/totalProjectCost ratio applied to the gross total.
-    const sparshCentralLakh = rupeesToLakhs(fin?.central_share_bill);
+    // UC received always comes from raw financialDetails — real disbursed
+    // amount, not derived from live unit sums.
+    const centralUcReceived = D(u.project?.financialDetails?.totalCentralUcReceived);
+    const sparshCentralLakh = rupeesToLakhs(u.project?.financialDetails?.central_share_bill);
     const totalUcLakh = add(centralUcReceived, sparshCentralLakh);
 
     let centralShare = D(0);
@@ -9508,6 +9879,7 @@ const getQprUnits = async (query, actorId) => {
     let centralSupportValue = toNumber(lakhsToRupees(centralSupport));
     let stateSupportValue = toNumber(lakhsToRupees(stateSupport));
 
+    // Non-infra ratio adjustment stays exactly as before, unaffected by the infra change above.
     const _nUnits = u.project?.nUnits != null ? Number(u.project.nUnits) : 0;
     const _droppedUnit = u.droppedUnit != null ? Number(u.droppedUnit) : 0;
     if (u.project?.infrastructureType === "non-infra" && _nUnits > 0 && _droppedUnit > 0) {
@@ -9565,7 +9937,6 @@ const getQprUnits = async (query, actorId) => {
   });
 
   if (isBrowseMode && !isProjectFilter) {
-    // Eligible = NotStarted (geotagged allowed). WIP and Completed are not eligible.
     const isEligible = (u) => u.workStatus === "NotStarted";
     const getIneligibleReason = (u) => {
       if (u.workStatus === "Completed") return "Completed";
@@ -9573,10 +9944,6 @@ const getQprUnits = async (query, actorId) => {
       return null;
     };
 
-    // When searching: return ALL matching units (eligible + ineligible) so the
-    // frontend can show WHY a searched unit is not draggable.
-    // Sort eligible units first so they appear on page 1 without the user needing
-    // to page through Completed/WIP rows.
     if (search) {
       const withReason = mapped.map(u => ({
         ...u,
@@ -9590,13 +9957,11 @@ const getQprUnits = async (query, actorId) => {
       return withReason;
     }
 
-    // No search: SQL already filtered to eligible candidates. Safety net only.
     return mapped.filter(isEligible);
   }
 
   return mapped;
 };
-
 const getQprProjectStats = async (query = {}, actorId) => {
   const parsedPage = Math.max(1, parseInt(query.page) || 1);
   const parsedLimit = Math.min(200, Math.max(1, parseInt(query.limit) || 100));

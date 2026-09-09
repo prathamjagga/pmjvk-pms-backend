@@ -2684,7 +2684,7 @@ const getProjectListByRole = async (
     {
       model: db.projectFinancialDetails,
       as: "financialDetails",
-      attributes: ["centralSupport", "stateSupport", "totalCentralUcReceived", "totalStateUcReceived", "central_share_bill", "totalProjectCost", "held_amount"],
+      attributes: ["centralSupport", "stateSupport", "totalCentralUcReceived", "totalStateUcReceived", "central_share_bill", "totalProjectCost", "held_amount", "held_amount_central"],
       required: requiresFinancialDetailsJoin,
     },
     {

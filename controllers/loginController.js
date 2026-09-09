@@ -664,60 +664,204 @@ const logout = async (req, res) => {
   }
 };
 
+const FORGOT_PASSWORD_GENERIC_MSG =
+  "If an account is associated with this information, an OTP will be sent to the registered mobile number.";
+const PASSWORD_RESET_ALLOWED_TTL_SEC = 10 * 60;
+// Stored in otps.phoneNumber (userId) + fixed 6-char otp marker — works without Redis.
+const PASSWORD_RESET_OTP_MARKER = "RESET0";
+
+// Resolve active user + decrypted phone from username or phone identifier.
+// Returns { user, phone } or null when not found / inactive / no phone.
+const resolveUserAndPhoneFromIdentifier = async (rawIdentifier) => {
+  const trimmed = String(rawIdentifier || "").trim();
+  if (!trimmed) return null;
+
+  let user = null;
+  if (/^\d{10,15}$/.test(trimmed)) {
+    user = await findUserByDecryptedField("phoneNumber", trimmed);
+  }
+  if (!user) {
+    user = await findUserByDecryptedField("username", trimmed);
+  }
+  if (!user || !user.isActive) return null;
+
+  const rawPhone = String(user.phoneNumber || "");
+  let phone = rawPhone;
+  if (rawPhone.startsWith("eyJ")) {
+    try {
+      phone = await decryptStringWithPrivateKey(
+        rawPhone,
+        process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
+      );
+    } catch {
+      return null;
+    }
+  }
+  if (!phone) return null;
+  return { user, phone };
+};
+
+const findUnusedOtp = (phone, otp) =>
+  db.otps.findOne({
+    where: { phoneNumber: phone, otp: String(otp), isUsed: false },
+    order: [["createdAt", "DESC"]],
+  });
+
+const consumeOtpRecord = async (otpRecord) => {
+  otpRecord.isUsed = true;
+  await otpRecord.save();
+};
+
+const maybeDecryptPassword = async (rawPassword) => {
+  if (
+    typeof rawPassword === "string" &&
+    (rawPassword.startsWith("eyJ") || rawPassword.startsWith("forge:"))
+  ) {
+    return decryptStringWithPrivateKey(
+      rawPassword,
+      process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
+    );
+  }
+  return rawPassword;
+};
+
+const markPasswordResetAllowed = async (userId) => {
+  // Invalidate any prior unused reset allowances for this user
+  await db.otps.update(
+    { isUsed: true },
+    {
+      where: {
+        phoneNumber: String(userId),
+        otp: PASSWORD_RESET_OTP_MARKER,
+        isUsed: false,
+      },
+    }
+  );
+  await db.otps.create({
+    phoneNumber: String(userId),
+    otp: PASSWORD_RESET_OTP_MARKER,
+    expiresAt: new Date(Date.now() + PASSWORD_RESET_ALLOWED_TTL_SEC * 1000),
+  });
+};
+
+const consumePasswordResetAllowed = async (userId) => {
+  const allowance = await db.otps.findOne({
+    where: {
+      phoneNumber: String(userId),
+      otp: PASSWORD_RESET_OTP_MARKER,
+      isUsed: false,
+    },
+    order: [["createdAt", "DESC"]],
+  });
+  if (!allowance) return false;
+  if (allowance.expiresAt < new Date()) {
+    await consumeOtpRecord(allowance);
+    return false;
+  }
+  await consumeOtpRecord(allowance);
+  return true;
+};
+
+const updateUserPassword = async (user, newPassword) => {
+  const contextErr = checkContextualPassword(newPassword, null);
+  if (contextErr) return contextErr;
+
+  const allHashes = [
+    user.passwordHash,
+    ...(Array.isArray(user.passwordHistory) ? user.passwordHistory : []),
+  ];
+  if (await isPasswordReused(newPassword, allHashes)) {
+    return "You cannot reuse any of your last 5 passwords.";
+  }
+
+  const newHash = await bcrypt.hash(newPassword, 10);
+  const updatedHistory = buildUpdatedHistory(user.passwordHash, user.passwordHistory);
+  await user.update({ passwordHash: newHash, passwordHistory: updatedHistory });
+  await redisService.set(
+    `user:pw_changed:${user.Id}`,
+    Math.floor(Date.now() / 1000),
+    86400
+  );
+  return null;
+};
+
 const forgotPassword = async (req, res) => {
   // CWE-203: always return the same 200 response regardless of whether the account
   // exists — prevents user enumeration via different messages or status codes.
-  const GENERIC_FORGOT_MSG =
-    "If an account is associated with this information, an OTP will be sent to the registered mobile number.";
-
   try {
     const { identifier } = req.body;
     if (!identifier) return resReqError(res, "Username or mobile number is required");
 
-    const trimmed = String(identifier).trim();
-
-    let user = null;
-    if (/^\d{10,15}$/.test(trimmed)) {
-      user = await findUserByDecryptedField("phoneNumber", trimmed);
-    }
-    if (!user) {
-      user = await findUserByDecryptedField("username", trimmed);
-    }
-
-    // CWE-203: return generic success — never reveal account existence
-    if (!user || !user.isActive) {
-      return resFound(res, { message: GENERIC_FORGOT_MSG });
+    const resolved = await resolveUserAndPhoneFromIdentifier(identifier);
+    if (resolved) {
+      const generatedOtp = generateSecureOtp(resolved.phone);
+      await db.otps.create({
+        phoneNumber: resolved.phone,
+        otp: generatedOtp,
+        expiresAt: new Date(Date.now() + PASSWORD_RESET_ALLOWED_TTL_SEC * 1000),
+      });
     }
 
-    const rawPhone = String(user.phoneNumber || "");
-    let decryptedPhone = rawPhone;
-    if (rawPhone.startsWith("eyJ")) {
-      try {
-        decryptedPhone = await decryptStringWithPrivateKey(rawPhone, process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY);
-      } catch (e) {
-        // Don't reveal the error — return generic message
-        console.error("[forgotPassword] phone decryption error:", e.message);
-        return resFound(res, { message: GENERIC_FORGOT_MSG });
-      }
+    return resFound(res, { message: FORGOT_PASSWORD_GENERIC_MSG });
+  } catch (error) {
+    console.error(error);
+    return resServerError(res, error);
+  }
+};
+
+// Forgot-password OTP verify (separate from login /verifyOtp).
+// On success: consumes OTP and stores a short-lived server-side reset allowance (no token in response).
+const verifyForgotPasswordOtp = async (req, res) => {
+  try {
+    const { identifier, phoneNumber: legacyPhoneNumber, otp } = req.body;
+    const rawIdentifier = (identifier || legacyPhoneNumber || "").trim();
+
+    if (!rawIdentifier || !otp) {
+      return resReqError(res, "Identifier (username or mobile) and OTP are required");
     }
 
-    // CWE-203: if no phone registered, still return generic message — don't leak that
-    // the account exists but has no phone number
-    if (!decryptedPhone) {
-      return resFound(res, { message: GENERIC_FORGOT_MSG });
+    const resolved = await resolveUserAndPhoneFromIdentifier(rawIdentifier);
+    if (!resolved) return resReqError(res, "Invalid OTP");
+
+    const { user, phone } = resolved;
+
+    if (await checkOtpLockout(phone)) {
+      return res.status(429).json({
+        statusCode: "429",
+        statusMessage:
+          "Account temporarily locked due to too many failed attempts. Please try again after 30 minutes.",
+        error: "Account locked",
+      });
     }
 
-    const generatedOtp = generateSecureOtp(decryptedPhone);
+    const otpRecord = await findUnusedOtp(phone, otp);
+    if (!otpRecord) {
+      const locked = await recordFailedOtpAttempt(phone);
+      const msg = locked
+        ? "Too many failed attempts. Account locked for 30 minutes."
+        : "Invalid OTP";
+      auditLog("FORGOT_OTP_FAIL", {
+        ip: req.ip,
+        meta: { reason: locked ? "account_locked" : "invalid_otp" },
+      });
+      return locked
+        ? res.status(429).json({ statusCode: "429", statusMessage: msg, error: msg })
+        : resReqError(res, msg);
+    }
 
-    await db.otps.create({
-      phoneNumber: decryptedPhone,
-      otp: generatedOtp,
-      expiresAt: new Date(Date.now() + 10 * 60 * 1000),
+    if (otpRecord.expiresAt < new Date()) {
+      auditLog("FORGOT_OTP_FAIL", { ip: req.ip, meta: { reason: "otp_expired" } });
+      return resReqError(res, "OTP has expired. Please request a new one.");
+    }
+
+    await consumeOtpRecord(otpRecord);
+    await clearOtpAttempts(phone);
+    await markPasswordResetAllowed(user.Id);
+
+    auditLog("FORGOT_OTP_SUCCESS", { userId: user.Id, ip: req.ip });
+    return resFound(res, {
+      message: "OTP verified successfully. You can now set a new password.",
     });
-
-    // CWE-203: don't return the phone number — it confirms account existence and
-    // reveals a PII field to anyone who supplies a valid username
-    return resFound(res, { message: GENERIC_FORGOT_MSG });
   } catch (error) {
     console.error(error);
     return resServerError(res, error);
@@ -726,76 +870,35 @@ const forgotPassword = async (req, res) => {
 
 const resetPassword = async (req, res) => {
   try {
-    // Accept `identifier` (the username or phone the user entered in forgotPassword)
-    // OR legacy `phoneNumber` for older mobile clients that pass it directly.
-    const { identifier, phoneNumber: legacyPhoneNumber, otp, newPassword: rawNewPassword } = req.body;
+    const { identifier, phoneNumber: legacyPhoneNumber, newPassword: rawNewPassword } = req.body;
     const rawIdentifier = (identifier || legacyPhoneNumber || "").trim();
 
-    if (!rawIdentifier || !otp || !rawNewPassword) {
-      return resReqError(res, "Identifier, OTP, and new password are required");
+    if (!rawIdentifier || !rawNewPassword) {
+      return resReqError(res, "Identifier and new password are required");
     }
-    const needsDecrypt = (s) => typeof s === "string" && (s.startsWith("eyJ") || s.startsWith("forge:"));
-    const newPassword = needsDecrypt(rawNewPassword)
-      ? await decryptStringWithPrivateKey(rawNewPassword, process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY)
-      : rawNewPassword;
-    if (newPassword.length < 8) return resReqError(res, "Password must be at least 8 characters");
 
-    // Resolve the user from the identifier (never trust the frontend to supply the phone number)
-    let user = null;
-    if (/^\d{10,15}$/.test(rawIdentifier)) {
-      user = await findUserByDecryptedField("phoneNumber", rawIdentifier);
+    const newPassword = await maybeDecryptPassword(rawNewPassword);
+    if (newPassword.length < 8) {
+      return resReqError(res, "Password must be at least 8 characters");
     }
-    if (!user) {
-      user = await findUserByDecryptedField("username", rawIdentifier);
-    }
-    if (!user || !user.isActive) return resReqError(res, "Invalid OTP");
 
-    // Decrypt the user's registered phone number — needed to look up the OTP record
-    const rawPhone = String(user.phoneNumber || "");
-    let resolvedPhone = rawPhone;
-    if (rawPhone.startsWith("eyJ")) {
-      try {
-        resolvedPhone = await decryptStringWithPrivateKey(rawPhone, process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY);
-      } catch {
-        return resReqError(res, "Invalid OTP");
-      }
+    const resolved = await resolveUserAndPhoneFromIdentifier(rawIdentifier);
+    if (!resolved) {
+      return resReqError(res, "OTP verification required before resetting password.");
     }
-    if (!resolvedPhone) return resReqError(res, "Invalid OTP");
 
-    const otpRecord = await db.otps.findOne({
-      where: { phoneNumber: resolvedPhone, otp, isUsed: false },
-      order: [["createdAt", "DESC"]],
+    const allowed = await consumePasswordResetAllowed(resolved.user.Id);
+    if (!allowed) {
+      return resReqError(res, "OTP verification required before resetting password.");
+    }
+
+    const policyErr = await updateUserPassword(resolved.user, newPassword);
+    if (policyErr) return resReqError(res, policyErr);
+
+    auditLog("PASSWORD_RESET", { userId: resolved.user.Id, ip: req.ip });
+    return resFound(res, {
+      message: "Password reset successfully. You can now sign in with your new password.",
     });
-
-    if (!otpRecord) return resReqError(res, "Invalid OTP");
-    if (otpRecord.expiresAt < new Date()) return resReqError(res, "OTP has expired. Please request a new one.");
-
-    // Case XI: contextual string check
-    const contextErr = checkContextualPassword(newPassword, null);
-    if (contextErr) return resReqError(res, contextErr);
-
-    // Case XI: password reuse check — current hash + last 5 history hashes
-    const allHashes = [
-      user.passwordHash,
-      ...(Array.isArray(user.passwordHistory) ? user.passwordHistory : []),
-    ];
-    if (await isPasswordReused(newPassword, allHashes)) {
-      return resReqError(res, "You cannot reuse any of your last 5 passwords.");
-    }
-
-    const newHash = await bcrypt.hash(newPassword, 10);
-    const updatedHistory = buildUpdatedHistory(user.passwordHash, user.passwordHistory);
-    await user.update({ passwordHash: newHash, passwordHistory: updatedHistory });
-
-    otpRecord.isUsed = true;
-    await otpRecord.save();
-
-    // Invalidate all existing sessions for this user across all devices
-    const pwChangeTtl = 86400; // 24 h — covers the maximum JWT lifetime
-    await redisService.set(`user:pw_changed:${user.Id}`, Math.floor(Date.now() / 1000), pwChangeTtl);
-
-    auditLog("PASSWORD_RESET", { userId: user.Id, ip: req.ip });
-    return resFound(res, { message: "Password reset successfully. You can now sign in with your new password." });
   } catch (error) {
     console.error(error);
     return resServerError(res, error);
@@ -858,6 +961,7 @@ module.exports = {
   magicLogin,
   logout,
   forgotPassword,
+  verifyForgotPasswordOtp,
   resetPassword,
   getPublicKey,
   getLoginNonce,

@@ -15,6 +15,22 @@ module.exports = (sequelize, DataTypes) => {
         foreignKey: "userId",
         as: "userProjects"
       });
+
+      users.hasMany(
+        models.tpqcProjectAllocations,
+        {
+          foreignKey: "userId",
+          as: "tpqcProjectAllocations",
+        }
+      );
+
+      users.hasMany(
+        models.tpqcProjectAllocations,
+        {
+          foreignKey: "assignedBy",
+          as: "tpqcAssignedProjects",
+        }
+      );
       users.hasMany(models.projectUnitOfficers, {
         foreignKey: "officerId",
         as: "projectUnitOfficerAssignments",

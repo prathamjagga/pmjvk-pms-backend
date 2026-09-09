@@ -131,7 +131,7 @@ const getRoleFullMatrix = async (roleId) => {
     const matrix = config.map(mod => {
         const modJson = mod.toJSON();
         const modAssignments = assignments.filter(a => a.moduleId === mod.Id);
-        
+
         // Screen Access: True if there is at least one entry for this module
         const hasScreenAccess = modAssignments.length > 0;
 
@@ -205,7 +205,7 @@ const updateRolePermissions = async (roleId, data, actorId) => {
 
         const actualModuleId = mod.Id;
         resolvedModuleIds.add(actualModuleId);
-        
+
         const moduleSummary = {
             module: mod.name,
             moduleId: mod.Id,
@@ -215,24 +215,24 @@ const updateRolePermissions = async (roleId, data, actorId) => {
         if (item.screenAccess) {
             if (item.permissionIds && item.permissionIds.length > 0) {
                 for (const permId of item.permissionIds) {
-                    let perm = await appPermissions.findOne({ 
-                        where: { 
+                    let perm = await appPermissions.findOne({
+                        where: {
                             moduleId: actualModuleId,
                             [Op.or]: [
                                 { Id: permId },
                                 { slug: permId },
                                 { name: permId },
                             ],
-                        } 
+                        }
                     });
-                    
+
                     if (!perm) {
                         throw new Error(`Permission ID ${permId} not found or doesn't belong to module ${mod.name}`);
                     }
-                    
-                    targetPermissions.push({ 
-                        roleId, 
-                        moduleId: actualModuleId, 
+
+                    targetPermissions.push({
+                        roleId,
+                        moduleId: actualModuleId,
                         permissionId: perm.Id,
                         permissionName: perm.name // helper for summary
                     });
@@ -240,10 +240,10 @@ const updateRolePermissions = async (roleId, data, actorId) => {
                 }
             } else {
                 // Screen-only access
-                targetPermissions.push({ 
-                    roleId, 
-                    moduleId: actualModuleId, 
-                    permissionId: null 
+                targetPermissions.push({
+                    roleId,
+                    moduleId: actualModuleId,
+                    permissionId: null
                 });
             }
             modulesBeingUpdated.push(moduleSummary);
@@ -266,11 +266,11 @@ const updateRolePermissions = async (roleId, data, actorId) => {
 
     // Find permissions to add
     for (const target of targetPermissions) {
-        const alreadyExists = existingPermissions.find(exist => 
-            exist.moduleId === target.moduleId && 
+        const alreadyExists = existingPermissions.find(exist =>
+            exist.moduleId === target.moduleId &&
             exist.permissionId === target.permissionId
         );
-        
+
         if (!alreadyExists) {
             toAdd.push({
                 Id: utils.genrateUUI(),
@@ -283,11 +283,11 @@ const updateRolePermissions = async (roleId, data, actorId) => {
 
     // Find permissions to remove
     for (const exist of existingPermissions) {
-        const stillShouldExist = targetPermissions.find(target => 
-            target.moduleId === exist.moduleId && 
+        const stillShouldExist = targetPermissions.find(target =>
+            target.moduleId === exist.moduleId &&
             target.permissionId === exist.permissionId
         );
-        
+
         if (!stillShouldExist) {
             toRemoveIds.push(exist.Id);
         }
@@ -302,8 +302,8 @@ const updateRolePermissions = async (roleId, data, actorId) => {
         await rolePermissions.bulkCreate(toAdd);
     }
 
-    return { 
-        message: "Role permissions updated successfully", 
+    return {
+        message: "Role permissions updated successfully",
         recordCount: targetPermissions.length,
         changes: {
             added: toAdd.length,
@@ -498,7 +498,7 @@ const getUserPermissions = async (userId) => {
     }
 
     const roleData = await roles.findByPk(user.roleId);
-    
+
     // Fetch all assignments for this role
     const assignments = await rolePermissions.findAll({
         where: { roleId: user.roleId },
@@ -513,7 +513,7 @@ const getUserPermissions = async (userId) => {
 
     for (const a of assignments) {
         if (!a.module) continue;
-        
+
         if (!moduleMap.has(a.moduleId)) {
             moduleMap.set(a.moduleId, {
                 moduleName: a.module.name,
@@ -539,6 +539,74 @@ const getUserPermissions = async (userId) => {
         },
         permissions: Array.from(moduleMap.values())
     };
+};
+
+/**
+ * Check whether a user has a specific permission.
+ *
+ * Permission is resolved through:
+ *
+ * users.roleId
+ *     ↓
+ * rolePermissions.roleId
+ *     ↓
+ * rolePermissions.permissionId
+ *     ↓
+ * appPermissions.slug
+ *
+ * No role name is hard-coded here.
+ */
+const hasPermission = async (
+    userId,
+    permissionSlug
+) => {
+
+    if (!userId || !permissionSlug) {
+        return false;
+    }
+
+    const user = await users.findByPk(
+        userId,
+        {
+            attributes: ["Id", "roleId", "isActive"],
+        }
+    );
+
+    if (!user || user.isActive === false || !user.roleId) {
+        return false;
+    }
+
+    const permission =
+        await appPermissions.findOne({
+            where: {
+                slug: permissionSlug,
+                isActive: true,
+            },
+            include: [
+                {
+                    model: appModules,
+                    as: "module",
+                    where: {
+                        isActive: true,
+                    },
+                    required: true,
+                },
+            ],
+        });
+
+    if (!permission) {
+        return false;
+    }
+
+    const assignment =
+        await rolePermissions.findOne({
+            where: {
+                roleId: user.roleId,
+                permissionId: permission.Id,
+            },
+        });
+
+    return !!assignment;
 };
 
 const getAllRolesUnfiltered = async () => {
@@ -655,6 +723,7 @@ module.exports = {
     getRolePermissions,
     updateRolePermissions,
     getUserPermissions,
+    hasPermission,
     createModule,
     createPermission,
     getAllRoles,

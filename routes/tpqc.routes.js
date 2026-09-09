@@ -1,0 +1,300 @@
+"use strict";
+
+const express = require("express");
+
+const router = express.Router();
+
+const authMiddleware = require("../middlewares/authMiddleware");
+const tpqcTestUser = require("../middlewares/tpqcTestUser");
+
+const adminQuestionnaireController = require(
+  "../controllers/tpqc/adminQuestionnaireController"
+);
+
+const questionnaireController = require(
+  "../controllers/tpqc/questionnaireController"
+);
+
+const assessmentController = require(
+  "../controllers/tpqc/assessmentController"
+);
+
+const projectAllocationController = require(
+  "../controllers/tpqc/projectAllocationController"
+);
+
+
+// ==========================================================================
+// Authentication
+// ==========================================================================
+
+const useTpqcTestAuth =
+  process.env.TPQC_NO_AUTH === "true" &&
+  new Set(["local", "development", "dev", "qa", "staging"])
+    .has((process.env.NODE_ENV || "development").toLowerCase());
+
+router.use(useTpqcTestAuth ? tpqcTestUser : authMiddleware);
+
+
+/*
+|--------------------------------------------------------------------------
+| Authentication
+|--------------------------------------------------------------------------
+|
+| Later replace temporary test authentication with actual NIGRANI
+| authentication middleware.
+|
+*/
+
+// const authMiddleware = require("../middlewares/authMiddleware");
+// router.use(authMiddleware);
+
+
+// ==========================================================================
+// ADMIN - QUESTIONNAIRE
+// ==========================================================================
+
+router.post(
+  "/questionnaires",
+  questionnaireController.createQuestionnaire
+);
+
+router.get(
+  "/questionnaires",
+  questionnaireController.getQuestionnaires
+);
+
+router.get(
+  "/questionnaires/:id",
+  questionnaireController.getQuestionnaire
+);
+
+router.post(
+  "/questionnaires/:id/publish",
+  questionnaireController.publishQuestionnaire
+);
+
+router.post(
+  "/questionnaires/:id/deactivate",
+  questionnaireController.deactivateQuestionnaire
+);
+
+
+// ==========================================================================
+// ADMIN - QUESTIONNAIRE BUILDER
+// ==========================================================================
+
+// Update questionnaire
+router.put(
+  "/questionnaires/:id",
+  adminQuestionnaireController.updateQuestionnaire
+);
+
+
+// Delete / deactivate questionnaire
+router.delete(
+  "/questionnaires/:id",
+  adminQuestionnaireController.deleteQuestionnaire
+);
+
+
+// Clone questionnaire / create new version
+router.post(
+  "/questionnaires/:id/clone",
+  adminQuestionnaireController.cloneQuestionnaire
+);
+
+
+// ==========================================================================
+// HEADINGS
+// ==========================================================================
+
+// Add heading
+router.post(
+  "/questionnaires/:questionnaireId/headings",
+  adminQuestionnaireController.addHeading
+);
+
+
+// Edit heading
+router.put(
+  "/headings/:id",
+  adminQuestionnaireController.updateHeading
+);
+
+
+// Delete heading
+router.delete(
+  "/headings/:id",
+  adminQuestionnaireController.deleteHeading
+);
+
+
+// Reorder headings
+router.put(
+  "/questionnaires/:questionnaireId/headings/reorder",
+  adminQuestionnaireController.reorderHeadings
+);
+
+
+// ==========================================================================
+// QUESTIONS
+// ==========================================================================
+
+// Add question
+router.post(
+  "/headings/:headingId/questions",
+  adminQuestionnaireController.addQuestion
+);
+
+
+// Edit question
+router.put(
+  "/questions/:id",
+  adminQuestionnaireController.updateQuestion
+);
+
+
+// Delete question
+router.delete(
+  "/questions/:id",
+  adminQuestionnaireController.deleteQuestion
+);
+
+
+// Reorder questions
+router.put(
+  "/headings/:headingId/questions/reorder",
+  adminQuestionnaireController.reorderQuestions
+);
+
+
+// ==========================================================================
+// DROPDOWN OPTIONS
+// ==========================================================================
+
+// Add option
+router.post(
+  "/questions/:questionId/options",
+  adminQuestionnaireController.addOption
+);
+
+
+// Edit option
+router.put(
+  "/options/:id",
+  adminQuestionnaireController.updateOption
+);
+
+
+// Delete option
+router.delete(
+  "/options/:id",
+  adminQuestionnaireController.deleteOption
+);
+
+
+// Reorder options
+router.put(
+  "/questions/:questionId/options/reorder",
+  adminQuestionnaireController.reorderOptions
+);
+
+
+// ==========================================================================
+// ADMIN - PROJECT ALLOCATION
+// ==========================================================================
+
+// Allocate project to user
+//
+// POST
+// /api/tpqc/project-allocations
+//
+// Body:
+//
+// {
+//     "userId": "USER_ID",
+//     "projectId": "PROJECT_ID",
+//     "role": "FO"
+// }
+
+router.post(
+  "/project-allocations",
+  projectAllocationController.allocateProject
+);
+
+
+// Get all project allocations
+//
+router.delete(
+  "/project-allocations/:allocationId",
+  projectAllocationController.deallocateProject
+);
+
+
+// ==========================================================================
+// USER - PROJECTS
+// ==========================================================================
+
+// Get projects allocated to logged-in user
+//
+//
+// Sector
+// Archetype
+// PQ Project Type
+//
+// Then loads matching published questionnaire.
+
+router.get(
+  "/my-projects",
+  assessmentController.getMyProjects
+);
+
+router.get(
+  "/projects/:projectId/questionnaire",
+  assessmentController.getProjectQuestionnaire
+);
+
+
+// ==========================================================================
+// ASSESSMENT
+// ==========================================================================
+
+// Create assessment draft
+router.post(
+  "/assessments",
+  assessmentController.createAssessment
+);
+
+
+// Get logged-in user's assessments
+router.get(
+  "/assessments",
+  assessmentController.getMyAssessments
+);
+
+
+// Get assessment by ID
+router.get(
+  "/assessments/:id",
+  assessmentController.getAssessment
+);
+
+
+// Save assessment responses
+router.put(
+  "/assessments/:id/responses",
+  assessmentController.saveResponses
+);
+
+
+// Submit assessment
+router.post(
+  "/assessments/:id/submit",
+  assessmentController.submitAssessment
+);
+
+
+// ==========================================================================
+
+module.exports = router;

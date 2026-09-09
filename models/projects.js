@@ -108,6 +108,13 @@ module.exports = (sequelize, DataTypes) => {
         foreignKey: "yearApproval",
         as: "approvalFinancialYear",
       });
+      projects.hasMany(
+        models.tpqcProjectAllocations,
+        {
+          foreignKey: "projectId",
+          as: "tpqcProjectAllocations",
+        }
+      );
     }
   }
   projects.init(

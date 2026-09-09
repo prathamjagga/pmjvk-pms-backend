@@ -42,20 +42,20 @@ app.use(
   helmet({
     contentSecurityPolicy: {
       directives: {
-        defaultSrc:     ["'self'"],
-        baseUri:        ["'self'"],
-        formAction:     ["'self'"],
+        defaultSrc: ["'self'"],
+        baseUri: ["'self'"],
+        formAction: ["'self'"],
         frameAncestors: ["'none'"],
-        scriptSrc:      ["'self'"],
-        scriptSrcAttr:  ["'none'"],
+        scriptSrc: ["'self'"],
+        scriptSrcAttr: ["'none'"],
         // 'unsafe-inline' removed — API responses are JSON, not HTML pages.
         // No inline styles are ever rendered from this server's responses.
-        styleSrc:       ["'self'"],
-        imgSrc:         ["'self'", "data:"],
-        connectSrc:     ["'self'"],
-        fontSrc:        ["'self'", "https:", "data:"],
-        objectSrc:      ["'none'"],
-        frameSrc:       ["'none'"],
+        styleSrc: ["'self'"],
+        imgSrc: ["'self'", "data:"],
+        connectSrc: ["'self'"],
+        fontSrc: ["'self'", "https:", "data:"],
+        objectSrc: ["'none'"],
+        frameSrc: ["'none'"],
         upgradeInsecureRequests: [],
       },
     },
@@ -65,12 +65,12 @@ app.use(
       includeSubDomains: true,
       preload: true,
     },
-    referrerPolicy:           { policy: "strict-origin-when-cross-origin" },
+    referrerPolicy: { policy: "strict-origin-when-cross-origin" },
     permittedCrossDomainPolicies: false,
-    xContentTypeOptions:      true,
-    xFrameOptions:            { action: "deny" },
-    crossOriginOpenerPolicy:  { policy: "same-origin" },
-    crossOriginResourcePolicy:{ policy: "same-origin" },
+    xContentTypeOptions: true,
+    xFrameOptions: { action: "deny" },
+    crossOriginOpenerPolicy: { policy: "same-origin" },
+    crossOriginResourcePolicy: { policy: "same-origin" },
   })
 );
 
@@ -126,7 +126,7 @@ app.use(morgan("combined"));
 const ALLOWED_ORIGINS = process.env.CORS_ALLOWED_ORIGINS
   ? process.env.CORS_ALLOWED_ORIGINS.split(",").map((o) => o.trim()).filter(Boolean)
   : ["http://localhost:5173", "http://localhost:3000", "http://localhost:3001",
-     "http://127.0.0.1:5173", "http://127.0.0.1:3000"];
+    "http://127.0.0.1:5173", "http://127.0.0.1:3000"];
 
 if (!process.env.CORS_ALLOWED_ORIGINS) {
   console.warn(
@@ -199,6 +199,12 @@ app.use("/api/v1/pms/notification", routes.notifications);
 app.use("/api/v1/pms/gatishakti", routes.gatishakti);
 app.use("/api/v1/pms/audit-logs", routes.auditLogs);
 app.use("/api/v1/pms", routes.financeAdmin);
+
+
+// TPQC
+const tpqcRoutes = require("./routes/tpqc.routes");
+
+app.use("/api/tpqc", tpqcRoutes);
 
 const roleMappingPage = path.join(__dirname, "public/admin/role-to-role-mapping.html");
 app.get("/api/v1/pms/role-to-role-mapping", (req, res) => {

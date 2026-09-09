@@ -1,5 +1,5 @@
 const db = require("../models");
-const { Op ,QueryTypes} = require("sequelize");
+const { Op, QueryTypes } = require("sequelize");
 const { resFound, resNotFound, resErrorOccured } = require("../utils/response");
 const ExcelJS = require("exceljs");
 const {
@@ -17,32 +17,32 @@ const os = require("os");
 const FILE_SERVER_URL = process.env.FILE_SERVER_URL;
 const { invalidateProjectCaches } = require("../utils/cacheInvalidation");
 
-const getDashboardData = async (req, userId,res) => {
+const getDashboardData = async (req, userId, res) => {
   const baseUrl = `${req.protocol}://${req.get("host")}`;
 
   const totalAssigned = await db.userProjects.count({
     where: { userId },
   });
   const totalAssignedProposals = await db.userProjects.count({
-  where: { userId },
-  include: [
-    {
-      model: db.projectUnitDetails,
-      as:"unitDetails",
-      required: true,
-      include: [
-        {
-          model: db.projects,
-          as:"project",
-          required: true,
-          where: {
-            isProposal: true,
+    where: { userId },
+    include: [
+      {
+        model: db.projectUnitDetails,
+        as: "unitDetails",
+        required: true,
+        include: [
+          {
+            model: db.projects,
+            as: "project",
+            required: true,
+            where: {
+              isProposal: true,
+            },
           },
-        },
-      ],
-    },
-  ],
-});
+        ],
+      },
+    ],
+  });
 
   const inProgress = await db.userProjects.count({
     where: { userId, status: "In Progress" },
@@ -57,11 +57,11 @@ const getDashboardData = async (req, userId,res) => {
   });
 
   const totalFunctional = await db.userProjects.count({
-    where: { userId, status: "Completed",isFunctional: true },
+    where: { userId, status: "Completed", isFunctional: true },
   });
 
   const totalNonFunctional = await db.userProjects.count({
-    where: { userId,status: "Completed", isFunctional: false },
+    where: { userId, status: "Completed", isFunctional: false },
   });
 
   const geoTagged = await db.userProjects.count({
@@ -69,12 +69,12 @@ const getDashboardData = async (req, userId,res) => {
     include: [
       {
         model: db.projectUnitDetails,
-        as:"unitDetails",
+        as: "unitDetails",
         required: true,
         where: {
           // lat: { [Op.ne]: null },
           // lng: { [Op.ne]: null },
-          isGeotagged:1
+          isGeotagged: 1
         },
       },
     ],
@@ -84,20 +84,20 @@ const getDashboardData = async (req, userId,res) => {
     where: { userId },
     include: [
       {
-       model: db.projectUnitDetails,
-        as:"unitDetails",
+        model: db.projectUnitDetails,
+        as: "unitDetails",
         required: true,
         where: {
           // [Op.or]: [{ lat: null }, { lng: null }],
-          isGeotagged:0
+          isGeotagged: 0
         },
       },
     ],
   });
 
   // Projects not visited for more than 3 months
- const notVisitedResult = await db.sequelize.query(
-  `
+  const notVisitedResult = await db.sequelize.query(
+    `
   SELECT COUNT(DISTINCT up."projectId") AS count
   FROM "userProjects" up
   LEFT JOIN (
@@ -115,114 +115,114 @@ const getDashboardData = async (req, userId,res) => {
       OR visits."lastVisit" < NOW() - INTERVAL '3 months'
     )
   `,
-  {
-    replacements: { userId },
-    type: QueryTypes.SELECT,
-  }
-);
+    {
+      replacements: { userId },
+      type: QueryTypes.SELECT,
+    }
+  );
 
-const projectsNotVisitedFor3Months = Number(
-  notVisitedResult[0]?.count || 0
-);
+  const projectsNotVisitedFor3Months = Number(
+    notVisitedResult[0]?.count || 0
+  );
 
   const userData = await db.users.findOne({
-  where: { Id: userId },
-  attributes: { exclude: ["passwordHash"] },
-  include: [
-    {
-      model: db.states,
-      as: "state"
-    },
-     {
-      model: db.districts,
-      as: "district"
-    },
-    {
-      model: db.roles,
-      as: "role",
-      attributes:["Id","name"]
-    }
-  ]
-});
-let totalAssignedFieldOfficers = 0;
-if(userData?.role?.name == 'State Officer'){
- totalAssignedFieldOfficers = await db.users.count({
-  where: {
-    stateId: userData?.state?.Id
-  },
-  include: {
-    model: db.roles,
-    as: "role",
-    where: {
-      name: "Field Officer"
-    },
-    required: true
-  }
-});
-}
-if(userData?.role?.name == 'District Officer'){
-  if(!userData?.district?.Id) return resNotFound(res,"Distrct is Missing")
- totalAssignedFieldOfficers = await db.users.count({
-  where: {
-    districtId: userData?.district?.Id
-  },
-  include: {
-    model: db.roles,
-    as: "role",
-    where: {
-      name: "Field Officer"
-    },
-    required: true
-  }
-});
-}
-let fieldOfficersNotVisited = [];
-
-if (userData?.role?.name === 'State Officer') {
-  const activeOfficerIds = await db.attachments.findAll({
-    attributes: [[db.Sequelize.fn('DISTINCT', db.Sequelize.col('createdBy')), 'createdBy']],
-    where: {
-      entityType: 'PROJECT_UNIT_IMAGE',
-      createdAt: {
-        [Op.gte]: new Date(new Date() - 30 * 24 * 60 * 60 * 1000)
+    where: { Id: userId },
+    attributes: { exclude: ["passwordHash"] },
+    include: [
+      {
+        model: db.states,
+        as: "state"
       },
-      createdBy: {
-        [Op.ne]: null
+      {
+        model: db.districts,
+        as: "district"
+      },
+      {
+        model: db.roles,
+        as: "role",
+        attributes: ["Id", "name"]
       }
-    },
-    raw: true
+    ]
   });
-
-  const activeIds = activeOfficerIds.map(a => a.createdBy);
-
-  const rawOfficers = await db.users.findAll({
-    where: {
-      stateId: userData?.state?.Id,
-      Id: {
-        [Op.notIn]: activeIds.length > 0 ? activeIds : ['']
-      }
-    },
-    attributes: ['Id', 'firstName', 'lastName', 'name', 'username', 'email', 'phoneNumber'],
-    include: {
-      model: db.roles,
-      as: 'role',
+  let totalAssignedFieldOfficers = 0;
+  if (userData?.role?.name == 'State Officer') {
+    totalAssignedFieldOfficers = await db.users.count({
       where: {
-        name: 'Field Officer'
+        stateId: userData?.state?.Id
       },
-      required: true,
-      attributes: []
-    }
-  });
+      include: {
+        model: db.roles,
+        as: "role",
+        where: {
+          name: "Field Officer"
+        },
+        required: true
+      }
+    });
+  }
+  if (userData?.role?.name == 'District Officer') {
+    if (!userData?.district?.Id) return resNotFound(res, "Distrct is Missing")
+    totalAssignedFieldOfficers = await db.users.count({
+      where: {
+        districtId: userData?.district?.Id
+      },
+      include: {
+        model: db.roles,
+        as: "role",
+        where: {
+          name: "Field Officer"
+        },
+        required: true
+      }
+    });
+  }
+  let fieldOfficersNotVisited = [];
 
-  fieldOfficersNotVisited = await Promise.all(
-    rawOfficers.map((officer) => decryptUserFieldsForResponse(officer.toJSON()))
-  );
-}
+  if (userData?.role?.name === 'State Officer') {
+    const activeOfficerIds = await db.attachments.findAll({
+      attributes: [[db.Sequelize.fn('DISTINCT', db.Sequelize.col('createdBy')), 'createdBy']],
+      where: {
+        entityType: 'PROJECT_UNIT_IMAGE',
+        createdAt: {
+          [Op.gte]: new Date(new Date() - 30 * 24 * 60 * 60 * 1000)
+        },
+        createdBy: {
+          [Op.ne]: null
+        }
+      },
+      raw: true
+    });
+
+    const activeIds = activeOfficerIds.map(a => a.createdBy);
+
+    const rawOfficers = await db.users.findAll({
+      where: {
+        stateId: userData?.state?.Id,
+        Id: {
+          [Op.notIn]: activeIds.length > 0 ? activeIds : ['']
+        }
+      },
+      attributes: ['Id', 'firstName', 'lastName', 'name', 'username', 'email', 'phoneNumber'],
+      include: {
+        model: db.roles,
+        as: 'role',
+        where: {
+          name: 'Field Officer'
+        },
+        required: true,
+        attributes: []
+      }
+    });
+
+    fieldOfficersNotVisited = await Promise.all(
+      rawOfficers.map((officer) => decryptUserFieldsForResponse(officer.toJSON()))
+    );
+  }
   const profilePath = userData?.profilePath
     ? userData?.profilePath.replace(
-        "/home/sadmin/pmjvk-pms-backend",
-        baseUrl
-      )
+      "/home/sadmin/pmjvk-pms-backend",
+      baseUrl
+    )
     : null;
 
   const user = await decryptUserFieldsForResponse({
@@ -236,7 +236,7 @@ if (userData?.role?.name === 'State Officer') {
     isActive: userData?.isActive,
     roleId: userData?.roleId,
     stateId: userData?.stateId,
-    state:userData?.state?.name,
+    state: userData?.state?.name,
     districtId: userData?.districtId,
     blockId: userData?.blockId,
     profilePath,
@@ -259,7 +259,7 @@ if (userData?.role?.name === 'State Officer') {
   };
 };
 
-const getStateDashboardData = async (req, userId,res) => {
+const getStateDashboardData = async (req, userId, res) => {
   const baseUrl = `${req.protocol}://${req.get("host")}`;
 
   const totalAssigned = await db.userProjects.count({
@@ -278,12 +278,12 @@ const getStateDashboardData = async (req, userId,res) => {
     where: { userId, status: "Completed" },
   });
   const totalFunctional = await db.userProjects.count({
-      where: { userId, status: "Completed",isFunctional: true },
-    });
+    where: { userId, status: "Completed", isFunctional: true },
+  });
 
   const totalNonFunctional = await db.userProjects.count({
-      where: { userId, status: "Completed",isFunctional: false },
-    });
+    where: { userId, status: "Completed", isFunctional: false },
+  });
   const geoTagged = await db.userProjects.count({
     where: { userId },
     include: [
@@ -294,7 +294,7 @@ const getStateDashboardData = async (req, userId,res) => {
         where: {
           // lat: { [Op.ne]: null },
           // lng: { [Op.ne]: null },
-          isGeotagged:1
+          isGeotagged: 1
         },
       },
     ],
@@ -309,7 +309,7 @@ const getStateDashboardData = async (req, userId,res) => {
         required: true,
         where: {
           // [Op.or]: [{ lat: null }, { lng: null }],
-          isGeotagged:0
+          isGeotagged: 0
         },
       },
     ],
@@ -324,9 +324,9 @@ const getStateDashboardData = async (req, userId,res) => {
         as: "state",
       },
       {
-      model: db.districts,
-      as: "district"
-    },
+        model: db.districts,
+        as: "district"
+      },
       {
         model: db.roles,
         as: "role",
@@ -352,22 +352,22 @@ const getStateDashboardData = async (req, userId,res) => {
       },
     });
   }
-if(userData?.role?.name == 'District Officer'){
-  if(!userData?.district?.Id) return resNotFound(res,"Distrct is Missing")
- totalAssignedFieldOfficers = await db.users.count({
-  where: {
-    districtId: userData?.district?.Id
-  },
-  include: {
-    model: db.roles,
-    as: "role",
-    where: {
-      name: "Field Officer"
-    },
-    required: true
+  if (userData?.role?.name == 'District Officer') {
+    if (!userData?.district?.Id) return resNotFound(res, "Distrct is Missing")
+    totalAssignedFieldOfficers = await db.users.count({
+      where: {
+        districtId: userData?.district?.Id
+      },
+      include: {
+        model: db.roles,
+        as: "role",
+        where: {
+          name: "Field Officer"
+        },
+        required: true
+      }
+    });
   }
-});
-}
   let fieldOfficersNotVisited = [];
 
   if (userData?.role?.name === "State Officer") {
@@ -484,9 +484,9 @@ if(userData?.role?.name == 'District Officer'){
 
   const profilePath = userData?.profilePath
     ? userData.profilePath.replace(
-        "/home/sadmin/pmjvk-pms-backend",
-        baseUrl
-      )
+      "/home/sadmin/pmjvk-pms-backend",
+      baseUrl
+    )
     : null;
 
   const user = await decryptUserFieldsForResponse({
@@ -620,11 +620,11 @@ const getFieldOfficerDetails = async (userId) => {
     const lastVisitedDate =
       attachments.length > 0
         ? attachments.reduce((latest, current) => {
-            return new Date(current.createdAt) >
-              new Date(latest)
-              ? current.createdAt
-              : latest;
-          }, attachments[0].createdAt)
+          return new Date(current.createdAt) >
+            new Date(latest)
+            ? current.createdAt
+            : latest;
+        }, attachments[0].createdAt)
         : "";
 
     const attachmentsWithUploader = attachments.map(
@@ -986,28 +986,28 @@ const getProjectsByStatus = async (userId, query, protocol, host) => {
   const unitWhere = {};
 
   if (status && status.toLowerCase() !== "all") {
-  const statusValue = status.toLowerCase();
+    const statusValue = status.toLowerCase();
 
-  switch (statusValue) {
-    case "proposal":
-      projectWhere.isProposal = true;
-      break;
+    switch (statusValue) {
+      case "proposal":
+        projectWhere.isProposal = true;
+        break;
 
-    case "functional":
-      userProjectWhere.isFunctional = true;
-      userProjectWhere.status = "Completed";
-      break;
+      case "functional":
+        userProjectWhere.isFunctional = true;
+        userProjectWhere.status = "Completed";
+        break;
 
-    case "not functional":
-      userProjectWhere.isFunctional = false;
-      userProjectWhere.status = "Completed";
-      break;
+      case "not functional":
+        userProjectWhere.isFunctional = false;
+        userProjectWhere.status = "Completed";
+        break;
 
-    default:
-      userProjectWhere.status = status;
-      break;
+      default:
+        userProjectWhere.status = status;
+        break;
+    }
   }
-}
 
   if (geoTagged === "true") {
     unitWhere.lat = { [Op.ne]: null };
@@ -1046,6 +1046,13 @@ const getProjectsByStatus = async (userId, query, protocol, host) => {
             as: "project",
             required: true,
             where: projectWhere,
+            include: [
+              {
+                model: db.sectors,
+                as: "sector",
+                attributes: ["Id", "name"],
+              },
+            ],
           },
           {
             model: db.attachments,
@@ -1068,6 +1075,10 @@ const getProjectsByStatus = async (userId, query, protocol, host) => {
     const unit = userProject.projectUnitDetail;
 
     if (!unit) return;
+
+    if (unit.project) {
+      unit.project.setDataValue("sectorName", unit.project.sector?.name || null);
+    }
 
     const imageMap = {};
     const audioMap = {};
@@ -1129,8 +1140,8 @@ const getProjectsByStatus = async (userId, query, protocol, host) => {
       geoTagged === "true"
         ? true
         : geoTagged === "false"
-        ? false
-        : null,
+          ? false
+          : null,
     status: status || "All",
     sectorId: sectorId || null,
     projectUniqueId: projectUniqueId || null,
@@ -1158,87 +1169,87 @@ const getStateProjectsByStatus = async (userId, query, protocol, host) => {
           model: db.states,
           as: "state",
         },
-          {
+        {
           model: db.districts,
           as: "district"
         },
-          {
-            model: db.roles,
-            as: "role",
-            attributes: ["Id", "name"],
-          },
+        {
+          model: db.roles,
+          as: "role",
+          attributes: ["Id", "name"],
+        },
       ],
     });
     let fieldOfficers;
 
     if (userData?.role?.name === "State Officer") {
-     fieldOfficers = await db.users.findAll({
-      where: {
-        stateId: userData?.state?.Id,
-      },
-      attributes: { exclude: ["passwordHash"] },
-      include: [
-        {
-          model: db.roles,
-          as: "role",
-          where: {
-            name: "Field Officer",
-          },
-          required: true,
-          attributes: ["Id", "name"],
-        },
-        {
-          model: db.states,
-          as: "state",
-          attributes: ["name"],
-        },
-        {
-          model: db.districts,
-          as: "district",
-          attributes: ["name"],
-        },
-        {
-          model: db.blocks,
-          as: "block",
-          attributes: ["name"],
-        },
-      ],
-    });
-  }
-  if (userData?.role?.name === "District Officer") {
       fieldOfficers = await db.users.findAll({
-      where: {
-        districtId: userData?.district?.Id,
-      },
-      attributes: { exclude: ["passwordHash"] },
-      include: [
-        {
-          model: db.roles,
-          as: "role",
-          where: {
-            name: "Field Officer",
+        where: {
+          stateId: userData?.state?.Id,
+        },
+        attributes: { exclude: ["passwordHash"] },
+        include: [
+          {
+            model: db.roles,
+            as: "role",
+            where: {
+              name: "Field Officer",
+            },
+            required: true,
+            attributes: ["Id", "name"],
           },
-          required: true,
-          attributes: ["Id", "name"],
+          {
+            model: db.states,
+            as: "state",
+            attributes: ["name"],
+          },
+          {
+            model: db.districts,
+            as: "district",
+            attributes: ["name"],
+          },
+          {
+            model: db.blocks,
+            as: "block",
+            attributes: ["name"],
+          },
+        ],
+      });
+    }
+    if (userData?.role?.name === "District Officer") {
+      fieldOfficers = await db.users.findAll({
+        where: {
+          districtId: userData?.district?.Id,
         },
-        {
-          model: db.states,
-          as: "state",
-          attributes: ["name"],
-        },
-        {
-          model: db.districts,
-          as: "district",
-          attributes: ["name"],
-        },
-        {
-          model: db.blocks,
-          as: "block",
-          attributes: ["name"],
-        },
-      ],
-    });
-  }
+        attributes: { exclude: ["passwordHash"] },
+        include: [
+          {
+            model: db.roles,
+            as: "role",
+            where: {
+              name: "Field Officer",
+            },
+            required: true,
+            attributes: ["Id", "name"],
+          },
+          {
+            model: db.states,
+            as: "state",
+            attributes: ["name"],
+          },
+          {
+            model: db.districts,
+            as: "district",
+            attributes: ["name"],
+          },
+          {
+            model: db.blocks,
+            as: "block",
+            attributes: ["name"],
+          },
+        ],
+      });
+    }
 
     const decryptedOfficers = await Promise.all(
       fieldOfficers.map(async (officer) => {
@@ -1246,9 +1257,9 @@ const getStateProjectsByStatus = async (userId, query, protocol, host) => {
 
         const profilePath = officerJson.profilePath
           ? officerJson.profilePath.replace(
-              "/home/sadmin/pmjvk-pms-backend",
-              BASE_URL
-            )
+            "/home/sadmin/pmjvk-pms-backend",
+            BASE_URL
+          )
           : null;
 
         const decrypted = await decryptUserFieldsForResponse({
@@ -1310,8 +1321,8 @@ const getAllAssignedProjects = async (
           {
             model: db.attachments,
             as: "attachments",
-            where:{
-            entityType:"PROJECT_UNIT_IMAGE"
+            where: {
+              entityType: "PROJECT_UNIT_IMAGE"
             },
             required: false,
           },
@@ -1373,8 +1384,8 @@ const getAllAssignedProjects = async (
       geoTagged === "true"
         ? true
         : geoTagged === "false"
-        ? false
-        : null,
+          ? false
+          : null,
 
     status: status || null,
     sectorId: sectorId || null,
@@ -1515,7 +1526,7 @@ const updateProposalLatLng = async (body, res) => {
 
   const project = await db.projectUnitDetails.findOne({ where: { Id: projectId } });
   if (!project) return resErrorOccured(res, { message: "Project not found" });
- 
+
   await project.update({ lat, lng });
   await invalidateProjectCaches();
 
@@ -1684,35 +1695,35 @@ const projectsNotVisited = async (userId) => {
     )
 `;
 
-const projectIds = await db.sequelize.query(query, {
-  replacements: { userId },
-  type: db.Sequelize.QueryTypes.SELECT,
-});
+  const projectIds = await db.sequelize.query(query, {
+    replacements: { userId },
+    type: db.Sequelize.QueryTypes.SELECT,
+  });
 
-const projects = await db.projectUnitDetails.findAll({
-  where: {
-    Id: projectIds.map((p) => p.Id),
-  },
-  include: [
-    {
-      model: db.projects,
-      as:"project"
+  const projects = await db.projectUnitDetails.findAll({
+    where: {
+      Id: projectIds.map((p) => p.Id),
     },
-    {
-      model: db.attachments,
-      as:"attachments",
-      required: false,
-      where: {
-        entityType: "PROJECT_UNIT_IMAGE",
+    include: [
+      {
+        model: db.projects,
+        as: "project"
       },
-    },
-  ],
-});
+      {
+        model: db.attachments,
+        as: "attachments",
+        required: false,
+        where: {
+          entityType: "PROJECT_UNIT_IMAGE",
+        },
+      },
+    ],
+  });
 
-return {
-  count: projects.length,
-  projects,
-};
+  return {
+    count: projects.length,
+    projects,
+  };
 };
 
 const saveUnitQuestionnaire = async (unitId, body) => {
@@ -1782,8 +1793,8 @@ const getUnitQuestionnaire = async (unitId) => {
 
   const stored =
     unitDetails.submittedQuestionnaire &&
-    typeof unitDetails.submittedQuestionnaire === "object" &&
-    !Array.isArray(unitDetails.submittedQuestionnaire)
+      typeof unitDetails.submittedQuestionnaire === "object" &&
+      !Array.isArray(unitDetails.submittedQuestionnaire)
       ? unitDetails.submittedQuestionnaire
       : {};
 
@@ -1828,17 +1839,17 @@ const getUnitQuestionnaire = async (unitId) => {
 };
 
 module.exports = {
-    getDashboardData,
-    getProjectsByStatus,
-    getAllAssignedProjects,
-    uploadMilestoneFiles,
-    updateProposalLatLng,
-    projectsNotVisited,
-    getFieldOfficerDetails,
-    getStateDashboardData,
-    getStateProjectsByStatus,
-    updateFunctionality,
-    exportAssignedProjects,
-    saveUnitQuestionnaire,
-    getUnitQuestionnaire,
+  getDashboardData,
+  getProjectsByStatus,
+  getAllAssignedProjects,
+  uploadMilestoneFiles,
+  updateProposalLatLng,
+  projectsNotVisited,
+  getFieldOfficerDetails,
+  getStateDashboardData,
+  getStateProjectsByStatus,
+  updateFunctionality,
+  exportAssignedProjects,
+  saveUnitQuestionnaire,
+  getUnitQuestionnaire,
 };

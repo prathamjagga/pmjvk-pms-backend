@@ -10049,7 +10049,7 @@ const getQprProjectStats = async (query = {}, actorId) => {
        SELECT pu."projectId"
        FROM "projectUnitDetails" pu
        INNER JOIN projects p ON pu."projectId" = p."Id"
-       INNER JOIN "refStatuses" rs ON p."refStatusId"::text = rs."Id"::text AND rs.name IN ('APPROVED', 'APPROVED BY SLC')
+       INNER JOIN "refStatuses" rs ON p."refStatusId"::text = rs."Id"::text AND rs.name IN ('APPROVED')
        WHERE ${baseFilter}
        GROUP BY pu."projectId"
        ${havingClause}

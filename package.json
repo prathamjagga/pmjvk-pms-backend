@@ -11,6 +11,7 @@
     "seed:navigation-modules": "npx sequelize-cli db:seed --seed 20260725190000-seed-navigation-modules-and-permissions.js",
     "seed:sparsh-view-financial-transaction": "npx sequelize-cli db:seed --seed 20260726160000-add-sparsh-view-financial-transaction-permission.js",
     "seed:chatbot-module": "npx sequelize-cli db:seed --seed 20260807120000-add-chatbot-module-permission.js",
+    "seed:drop-audit-voucher-batch-permissions": "npx sequelize-cli db:seed --seed 20260902120000-add-drop-audit-voucher-batch-permissions.js",
     "hash:user-sensitive-fields": "node scripts/hashExistingUserSensitiveFields.js",
     "mark:aspirational-blocks": "node scripts/markAspirationalBlocks.js",
     "backfill:project-block-ids": "node scripts/backfillProjectBlockIds.js",
@@ -35,6 +36,7 @@
     "axios": "^1.18.1",
     "bcrypt": "^6.0.0",
     "bcryptjs": "^3.0.3",
+    "cookie-parser": "^1.4.7",
     "cors": "^2.8.6",
     "csv-parser": "^3.2.0",
     "decimal.js": "^10.6.0",
@@ -85,5 +87,8 @@
   "bugs": {
     "url": "https://github.com/Cubastion/pmjvk-pms-backend/issues"
   },
-  "homepage": "https://github.com/Cubastion/pmjvk-pms-backend#readme"
+  "homepage": "https://github.com/Cubastion/pmjvk-pms-backend#readme",
+  "devDependencies": {
+    "@types/cookie-parser": "^1.4.10"
+  }
 }

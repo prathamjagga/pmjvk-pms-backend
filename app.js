@@ -6,6 +6,7 @@ const express = require("express");
 const cors = require("cors");
 const helmet = require("helmet");
 const morgan = require("morgan");
+const cookieParser = require("cookie-parser");
 const { initRedis } = require("./utils/redisService");
 const { startDbCacheListener } = require("./utils/dbCacheListener");
 
@@ -125,8 +126,9 @@ app.use(morgan("combined"));
 // When the env var is absent the server falls back to localhost-only (dev safety net).
 const ALLOWED_ORIGINS = process.env.CORS_ALLOWED_ORIGINS
   ? process.env.CORS_ALLOWED_ORIGINS.split(",").map((o) => o.trim()).filter(Boolean)
-  : ["http://localhost:5173", "http://localhost:3000", "http://localhost:3001",
-    "http://127.0.0.1:5173", "http://127.0.0.1:3000"];
+  : ["http://localhost:5173", "http://localhost:8080", "http://localhost:3000",
+     "http://localhost:3001", "http://127.0.0.1:5173", "http://127.0.0.1:8080",
+     "http://127.0.0.1:3000"];
 
 if (!process.env.CORS_ALLOWED_ORIGINS) {
   console.warn(
@@ -168,14 +170,24 @@ app.use((req, res, next) => {
   next();
 });
 
+// Case I: parse cookies so authMiddleware can read the httpOnly auth_token cookie
+app.use(cookieParser());
+
 app.set("view engine", "ejs");
 app.use(express.json({ limit: "10mb" }));
 app.use(express.urlencoded({ limit: "10mb", extended: true }));
 
 // Case IX: strip HTML tags and null bytes from all incoming request bodies
 app.use(sanitizeBody);
-app.use("/uploads", express.static(path.join(__dirname, "uploads")));
-app.use("/api/v1/pms/uploads", express.static(path.join(__dirname, "uploads")));
+// Force download for all uploaded files — prevents browser from rendering XSS-injected content
+const uploadStaticOpts = {
+  setHeaders: (res) => {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Content-Disposition", "attachment");
+  },
+};
+app.use("/uploads", express.static(path.join(__dirname, "uploads"), uploadStaticOpts));
+app.use("/api/v1/pms/uploads", express.static(path.join(__dirname, "uploads"), uploadStaticOpts));
 
 // Case XIX: automatic audit logging for all authenticated requests
 const auditMiddleware = require("./middlewares/auditMiddleware");
@@ -205,20 +217,37 @@ app.use("/api/v1/pms", routes.financeAdmin);
 const tpqcRoutes = require("./routes/tpqc.routes");
 
 app.use("/api/tpqc", tpqcRoutes);
+// These HTML admin pages use inline <style> and <script>. The global Helmet CSP
+// only allows 'self' (it assumes JSON API responses), so override here.
+// upgrade-insecure-requests is omitted so http://localhost fetches are not
+// forced to https.
+const sendAdminHtmlPage = (filePath) => (req, res) => {
+  res.setHeader(
+    "Content-Security-Policy",
+    [
+      "default-src 'self'",
+      "base-uri 'self'",
+      "form-action 'self'",
+      "frame-ancestors 'none'",
+      "script-src 'self' 'unsafe-inline'",
+      "style-src 'self' 'unsafe-inline'",
+      "img-src 'self' data:",
+      "connect-src 'self'",
+      "font-src 'self' https: data:",
+      "object-src 'none'",
+      "frame-src 'none'",
+    ].join("; ")
+  );
+  res.sendFile(filePath);
+};
 
 const roleMappingPage = path.join(__dirname, "public/admin/role-to-role-mapping.html");
-app.get("/api/v1/pms/role-to-role-mapping", (req, res) => {
-  res.sendFile(roleMappingPage);
-});
+app.get("/api/v1/pms/role-to-role-mapping", sendAdminHtmlPage(roleMappingPage));
 
 if (isDevAdminEnabled()) {
   const adminPage = path.join(__dirname, "public/admin/role-permissions.html");
-  app.get("/dev-admin", devAdminOnly, (req, res) => {
-    res.sendFile(adminPage);
-  });
-  app.get("/dev-admin/", devAdminOnly, (req, res) => {
-    res.sendFile(adminPage);
-  });
+  app.get("/dev-admin", devAdminOnly, sendAdminHtmlPage(adminPage));
+  app.get("/dev-admin/", devAdminOnly, sendAdminHtmlPage(adminPage));
 }
 
 // Return 405 Method Not Allowed for any API request that no route handled.
@@ -244,6 +273,17 @@ app.use((err, req, res, next) => {
     return res.status(400).json({
       statusCode: "400",
       statusMessage: "Invalid request format.",
+      error: [],
+    });
+  }
+
+  // CWE-434: multer upload validation errors (bad extension, MIME, filename, size)
+  const multer = require("multer");
+  if (err instanceof multer.MulterError || err?.code?.startsWith?.("UPLOAD_") ||
+      /not allowed|not permitted|Invalid filename|File type|MIME type|file size/i.test(err?.message || "")) {
+    return res.status(400).json({
+      statusCode: "400",
+      statusMessage: err.message || "File upload validation failed.",
       error: [],
     });
   }

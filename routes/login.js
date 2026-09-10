@@ -16,6 +16,7 @@ routes.post("/webLogin", webLoginLimiter, loginController.webLogin);
 routes.post("/verifyOtp", loginController.verifyOtp);
 routes.post("/generateCaptcha", loginController.generateCaptcha);
 routes.post("/forgotPassword", loginController.forgotPassword);
+routes.post("/verifyForgotPasswordOtp", loginController.verifyForgotPasswordOtp);
 routes.post("/resetPassword", loginController.resetPassword);
 routes.post(
   "/generateMagicLink",
@@ -29,5 +30,10 @@ routes.get("/magicLogin", loginController.magicLogin);
 // No authMiddleware — inactivity timeout must not block logout so the token always gets
 // blacklisted. JWT signature is verified inside the controller instead.
 routes.post("/logout", loginController.logout);
+
+// Case I Part 2: returns the current user from DB using the JWT's userId.
+// Frontend calls this immediately after login and on every page load to populate
+// pmjvk_user from a server-authenticated source (not the manipulable response body).
+routes.get("/me", authMiddleware, loginController.getMe);
 
 module.exports = routes;

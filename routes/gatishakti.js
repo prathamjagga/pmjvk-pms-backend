@@ -1,6 +1,7 @@
 "use strict";
 
 const routes = require("express").Router();
+const authMiddleware = require("../middlewares/authMiddleware");
 const gatishaktiController = require("../controllers/gatishaktiController");
 
 routes.get("/unit-list", gatishaktiController.getUnitList);

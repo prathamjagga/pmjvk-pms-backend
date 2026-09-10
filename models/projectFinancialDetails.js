@@ -75,6 +75,12 @@ module.exports = (sequelize, DataTypes) => {
       // reject, or converted into total_billed_amount on PAO's final approval.
       held_amount_rupees: DataTypes.FLOAT,
       held_amount: DataTypes.FLOAT,
+      // Central-only slice of held_amount/held_amount_rupees (which are the
+      // bill's full gross central+state amount) — eligibility checks against
+      // centralSupport (central-only) must use this, not the gross figure,
+      // or the state's share gets counted against the central ceiling too.
+      held_amount_central_rupees: DataTypes.FLOAT,
+      held_amount_central: DataTypes.FLOAT,
       central_share_bill: DataTypes.NUMERIC,
       state_share_bill: DataTypes.NUMERIC,
       centralShareApproved: DataTypes.DECIMAL(20, 4),
@@ -84,6 +90,10 @@ module.exports = (sequelize, DataTypes) => {
       financialPlanning: DataTypes.JSON,
       total_uc_pending: DataTypes.NUMERIC,
       legacyId: DataTypes.INTEGER,
+
+      // PFMS payment file — budget allocation head code per project
+      // Example: "4225041022719530531VN"  Set by admin; used by FMS batch payment file generator.
+      stateBudgetHead: DataTypes.STRING(100),
 
       // Audit
       createdBy: DataTypes.STRING(15),

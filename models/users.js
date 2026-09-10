@@ -35,6 +35,10 @@ module.exports = (sequelize, DataTypes) => {
         foreignKey: "officerId",
         as: "projectUnitOfficerAssignments",
       });
+      users.belongsTo(models.cgos, {
+        foreignKey: "cgoId",
+        as: "cgo",
+      });
     }
   }
 
@@ -123,6 +127,14 @@ module.exports = (sequelize, DataTypes) => {
           key: "Id",
         },
       },
+      cgoId: {
+        type: DataTypes.STRING(15),
+        allowNull: true,
+        references: {
+          model: "cgos",
+          key: "Id",
+        },
+      },
       profilePath: {
         type: DataTypes.TEXT,
         allowNull: true,
@@ -135,6 +147,12 @@ module.exports = (sequelize, DataTypes) => {
         type: DataTypes.JSONB,
         allowNull: true,
         defaultValue: null,
+      },
+      // Case II: incremented on logout to invalidate all previously issued JWTs
+      tokenVersion: {
+        type: DataTypes.INTEGER,
+        allowNull: false,
+        defaultValue: 1,
       },
     },
     {

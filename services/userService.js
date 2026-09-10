@@ -35,13 +35,27 @@ const parseIsActiveFilter = (value) => {
 
 const parseOfficerFilter = parseIsActiveFilter;
 
+let cachedOfficerRoleIds = null;
+let cachedOfficerRoleIdsAt = 0;
+const OFFICER_ROLE_IDS_TTL_MS = 5 * 60 * 1000;
+
 const getOfficerRoleIds = async () => {
+  const now = Date.now();
+  if (
+    cachedOfficerRoleIds &&
+    now - cachedOfficerRoleIdsAt < OFFICER_ROLE_IDS_TTL_MS
+  ) {
+    return cachedOfficerRoleIds;
+  }
+
   const officerRoles = await db.roles.findAll({
     where: { name: { [Op.in]: OFFICER_ROLE_NAMES } },
     attributes: ["Id"],
   });
 
-  return officerRoles.map((role) => role.Id);
+  cachedOfficerRoleIds = officerRoles.map((role) => role.Id);
+  cachedOfficerRoleIdsAt = now;
+  return cachedOfficerRoleIds;
 };
 
 const buildOfficerRoleIdFilter = async (officer) => {
@@ -62,51 +76,45 @@ const buildOfficerRoleIdFilter = async (officer) => {
   return { roleId: { [Op.notIn]: officerRoleIds } };
 };
 
-// const ELIGIBLE_PROJECT_WHERE = {
-//   refStatusId: 1,
-//   [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }],
-// };
-
-const ELIGIBLE_PROJECT_WHERE = {
-  [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }],
-  // refStatusId: 1
-};
-
 const getAssignedProjectCountsByUserId = async (userIds) => {
   if (!userIds.length) {
     return new Map();
   }
 
-  const rows = await db.sequelize.query(
-    `
-    SELECT
-      up."userId",
-      COUNT(DISTINCT pud."projectId")::int AS "totalAssignedProjects"
-    FROM "userProjects" up
-    INNER JOIN "projectUnitDetails" pud ON up."projectId" = pud."Id"
-    WHERE up."userId" IN (:userIds)
-      AND up."isActive" = true
-    GROUP BY up."userId"
-    `,
-    {
-      replacements: { userIds },
-      type: db.Sequelize.QueryTypes.SELECT,
-    }
-  );
+  const rows = await db.userProjects.findAll({
+    attributes: [
+      "userId",
+      [
+        db.sequelize.fn(
+          "COUNT",
+          db.sequelize.fn("DISTINCT", db.sequelize.col("unitDetails.projectId"))
+        ),
+        "totalAssignedProjects",
+      ],
+    ],
+    where: {
+      userId: { [Op.in]: userIds },
+      isActive: true,
+    },
+    include: [
+      {
+        model: db.projectUnitDetails,
+        as: "unitDetails",
+        attributes: [],
+        required: true,
+      },
+    ],
+    group: ["userProjects.userId"],
+    raw: true,
+  });
 
   return new Map(
-    rows.map((row) => [row.userId, Number(row.totalAssignedProjects || 0)])
+    rows.map((row) => {
+      const key =
+        userIds.find((id) => String(id) === String(row.userId)) ?? row.userId;
+      return [key, Number(row.totalAssignedProjects || 0)];
+    })
   );
-};
-
-const EMPTY_GEO_PROJECT_STATS = {
-  totalProjects: 0,
-  totalFieldOfficerAssignedProjects: 0,
-  totalDistrictOfficerAssignedProjects: 0,
-  totalStateOfficerAssignedProjects: 0,
-  totalFieldOfficerUnassignedProjects: 0,
-  totalDistrictOfficerUnassignedProjects: 0,
-  totalStateOfficerUnassignedProjects: 0,
 };
 
 /** Projects with at least one active Nigrani unit (isNigrani = 1). */
@@ -120,7 +128,11 @@ const GEO_TAG_ELIGIBLE_UNIT_EXISTS_SQL = `
   )
 `;
 
-const buildOfficerAssignedProjectCountAttribute = (roleName, alias) => [
+const ELIGIBLE_PROJECT_WHERE = {
+  [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }],
+};
+
+const FIELD_OFFICER_ASSIGNED_COUNT_ATTR = [
   db.sequelize.literal(`
     COUNT(DISTINCT CASE
       WHEN EXISTS (
@@ -132,110 +144,67 @@ const buildOfficerAssignedProjectCountAttribute = (roleName, alias) => [
         WHERE pud."projectId" = "projects"."Id"
           AND up."isActive" = true
           AND COALESCE(pud."isNigrani", 0) = 1
-          AND r."name" = '${roleName.replace(/'/g, "''")}'
+          AND r."name" = '${FIELD_OFFICER_ROLE_NAME.replace(/'/g, "''")}'
       ) THEN "projects"."Id"
     END)
   `),
-  alias,
+  "totalFieldOfficerAssignedProjects",
 ];
 
-const buildGeoProjectStats = (row) => {
-  const totalProjects = Number(row.totalProjects || 0);
-  const totalFieldOfficerAssignedProjects = Number(
-    row.totalFieldOfficerAssignedProjects || 0
-  );
-  const totalDistrictOfficerAssignedProjects = Number(
-    row.totalDistrictOfficerAssignedProjects || 0
-  );
-  const totalStateOfficerAssignedProjects = Number(
-    row.totalStateOfficerAssignedProjects || 0
-  );
-
-  return {
-    totalProjects,
-    totalFieldOfficerAssignedProjects,
-    totalDistrictOfficerAssignedProjects,
-    totalStateOfficerAssignedProjects,
-    totalFieldOfficerUnassignedProjects: Math.max(
-      0,
-      totalProjects - totalFieldOfficerAssignedProjects
-    ),
-    totalDistrictOfficerUnassignedProjects: Math.max(
-      0,
-      totalProjects - totalDistrictOfficerAssignedProjects
-    ),
-    totalStateOfficerUnassignedProjects: Math.max(
-      0,
-      totalProjects - totalStateOfficerAssignedProjects
-    ),
-  };
-};
-
-const mapGeoOfficerStatsToUserFields = (stats, scope) => ({
-  [`totalProjectsIn${scope}FieldOfficerAssigned`]:
-    stats.totalFieldOfficerAssignedProjects,
-  [`totalProjectsIn${scope}FieldOfficerUnassigned`]:
-    stats.totalFieldOfficerUnassignedProjects,
-  [`totalProjectsIn${scope}DistrictOfficerAssigned`]:
-    stats.totalDistrictOfficerAssignedProjects,
-  [`totalProjectsIn${scope}DistrictOfficerUnassigned`]:
-    stats.totalDistrictOfficerUnassignedProjects,
-  [`totalProjectsIn${scope}StateOfficerAssigned`]:
-    stats.totalStateOfficerAssignedProjects,
-  [`totalProjectsIn${scope}StateOfficerUnassigned`]:
-    stats.totalStateOfficerUnassignedProjects,
-});
-
-const getEligibleProjectCountsByGeoIds = async (fieldName, geoIds) => {
+/**
+ * Eligible project totals by districtId/stateId.
+ * Optionally include Field Officer assignment count (only needed for FO card unassigned).
+ */
+const getEligibleProjectTotalsByGeoIds = async (
+  fieldName,
+  geoIds,
+  { includeFieldOfficerAssigned = false } = {}
+) => {
   const uniqueIds = [...new Set(geoIds.filter(Boolean))];
   if (!uniqueIds.length) {
     return new Map();
   }
 
-  const where = {
-    [fieldName]: { [Op.in]: uniqueIds },
-    ...ELIGIBLE_PROJECT_WHERE,
-    [Op.and]: [db.sequelize.literal(GEO_TAG_ELIGIBLE_UNIT_EXISTS_SQL)],
-  };
+  const attributes = [
+    fieldName,
+    [db.sequelize.fn("COUNT", db.sequelize.col("projects.Id")), "totalProjects"],
+  ];
+  if (includeFieldOfficerAssigned) {
+    attributes.push(FIELD_OFFICER_ASSIGNED_COUNT_ATTR);
+  }
 
   const rows = await db.projects.findAll({
-    attributes: [
-      fieldName,
-      [db.sequelize.fn("COUNT", db.sequelize.col("projects.Id")), "totalProjects"],
-      buildOfficerAssignedProjectCountAttribute(
-        FIELD_OFFICER_ROLE_NAME,
-        "totalFieldOfficerAssignedProjects"
-      ),
-      buildOfficerAssignedProjectCountAttribute(
-        DISTRICT_OFFICER_ROLE_NAME,
-        "totalDistrictOfficerAssignedProjects"
-      ),
-      buildOfficerAssignedProjectCountAttribute(
-        STATE_OFFICER_ROLE_NAME,
-        "totalStateOfficerAssignedProjects"
-      ),
-    ],
-    where,
+    attributes,
+    where: {
+      [fieldName]: { [Op.in]: uniqueIds },
+      ...ELIGIBLE_PROJECT_WHERE,
+      [Op.and]: [db.sequelize.literal(GEO_TAG_ELIGIBLE_UNIT_EXISTS_SQL)],
+    },
     include: [
       {
         model: db.refStatuses,
         as: "refStatus",
         attributes: [],
         required: true,
-        where: {
-          name: "APPROVED",
-        },
+        where: { name: "APPROVED" },
       },
     ],
     group: [fieldName],
     raw: true,
   });
 
-  const counts = new Map(
-    uniqueIds.map((id) => [id, { ...EMPTY_GEO_PROJECT_STATS }])
-  );
+  const counts = new Map(uniqueIds.map((id) => [id, { totalProjects: 0, totalFieldOfficerAssignedProjects: 0 }]));
   for (const row of rows) {
-    counts.set(row[fieldName], buildGeoProjectStats(row));
+    const key =
+      uniqueIds.find((id) => String(id) === String(row[fieldName])) ??
+      row[fieldName];
+    const totalProjects = Number(row.totalProjects || 0);
+    counts.set(key, {
+      totalProjects,
+      totalFieldOfficerAssignedProjects: Number(
+        row.totalFieldOfficerAssignedProjects || 0
+      ),
+    });
   }
 
   return counts;
@@ -565,6 +534,22 @@ const decryptFieldIfEncrypted = async (value) => {
   }
 };
 
+const createDecryptMemo = () => {
+  const cache = new Map();
+  return async (value) => {
+    if (value === null || value === undefined || value === "") {
+      return value;
+    }
+    const key = String(value);
+    if (cache.has(key)) {
+      return cache.get(key);
+    }
+    const promise = decryptFieldIfEncrypted(value);
+    cache.set(key, promise);
+    return promise;
+  };
+};
+
 class UserService {
   async findUserByUniqueField(fieldName, plainValue, excludeUserId = null) {
     const normalized = normalize(plainValue);
@@ -623,6 +608,7 @@ class UserService {
       stateId,
       districtId,
       blockId,
+      cgoId,
       username,
     } = payload;
 
@@ -657,6 +643,14 @@ class UserService {
       }
     }
 
+    const existingPhone = await this.findUserByUniqueField(
+      "phoneNumber",
+      phoneNumber
+    );
+    if (existingPhone) {
+      throw makeValidationError("Phone number already exists");
+    }
+
     const existingUsername = await this.findUserByUniqueField(
       "username",
       resolvedUsername
@@ -672,13 +666,7 @@ class UserService {
       }
     }
 
-    const existingPhone = await this.findUserByUniqueField(
-      "phoneNumber",
-      phoneNumber
-    );
-    if (existingPhone) {
-      throw makeValidationError("Phone number already exists");
-    }
+
 
     const passwordHash = await hashPassword(password);
     const fullName = `${firstName || ""} ${lastName || ""}`.trim() || null;
@@ -706,6 +694,7 @@ class UserService {
           stateId,
           districtId,
           blockId: isOfficer ? blockId ?? null : blockId,
+          cgoId: cgoId ?? null,
           username: encryptedUsername,
         },
         { transaction }
@@ -755,6 +744,7 @@ class UserService {
       stateId,
       districtId,
       blockId,
+      cgoId,
       username,
     } = payload;
 
@@ -835,6 +825,9 @@ class UserService {
       user.roleId = roleId;
       user.stateId = stateId;
       user.districtId = districtId;
+      if (cgoId !== undefined) {
+        user.cgoId = cgoId;
+      }
       if (isOfficer) {
         user.blockId = blockId ?? null;
       } else {
@@ -937,8 +930,9 @@ class UserService {
     const limit = parseInt(size, 10) || 10;
     const currentPage = parseInt(page, 10) || 1;
     const offset = (currentPage - 1) * limit;
+    const officerOnly = parseOfficerFilter(officer) === true;
 
-    const cacheKey = `pms:users:list:${actorId || "anon"}:p${currentPage}:sz${limit}:s${(search || "").trim()}:r${roleId || ""}:st${stateId || ""}:d${districtId || ""}:a${isActive || ""}:o${officer || ""}`;
+    const cacheKey = `pms:users:list:v3:${actorId || "anon"}:p${currentPage}:sz${limit}:s${(search || "").trim()}:r${roleId || ""}:st${stateId || ""}:d${districtId || ""}:a${isActive || ""}:o${officer || ""}`;
     const cached = await redisService.get(cacheKey);
     if (cached) return cached;
 
@@ -993,12 +987,9 @@ class UserService {
     const where =
       andConditions.length === 1 ? andConditions[0] : { [Op.and]: andConditions };
 
-    const activeWhere = { [Op.and]: [...baseConditions, { isActive: true }] };
-
-    const [rows, total, totalActiveUsers] = await Promise.all([
-      db.users.findAll({
-        where,
-        attributes: [
+    const userAttributes = officerOnly
+      ? ["Id", "firstName", "lastName", "name", "isActive", "stateId", "districtId", "createdAt", "updatedAt"]
+      : [
           "Id",
           "firstName",
           "lastName",
@@ -1009,123 +1000,118 @@ class UserService {
           "stateId",
           "districtId",
           "blockId",
+          "cgoId",
           "createdAt",
           "updatedAt",
-          [
-            db.sequelize.fn(
-              "COUNT",
-              db.sequelize.fn(
-                "DISTINCT",
-                db.sequelize.col("userProjects->unitDetails.projectId")
-              )
-            ),
-            "totalAssignedProjects",
-          ],
-        ],
-        include: [
-          {
-            model: db.roles,
-            as: "role",
-            attributes: ["name"],
-          },
-          {
-            model: db.states,
-            as: "state",
-            attributes: ["name"],
-          },
-          {
-            model: db.districts,
-            as: "district",
-            attributes: ["name"],
-          },
-          {
-            model: db.blocks,
-            as: "block",
-            attributes: ["name"],
-          },
-          {
-            model: db.userProjects,
-            as: "userProjects",
-            attributes: [],
-            where: { isActive: true },
-            required: false,
-            include: [
-              {
-                model: db.projectUnitDetails,
-                as: "unitDetails",
-                attributes: [],
-                required: true,
-              },
-            ],
-          },
-        ],
-        group: [
-          "users.Id",
-          "users.firstName",
-          "users.lastName",
-          "users.name",
-          "users.isActive",
-          "users.email",
-          "users.phoneNumber",
-          "users.stateId",
-          "users.districtId",
-          "users.blockId",
-          "users.createdAt",
-          "users.updatedAt",
-          "role.Id",
-          "role.name",
-          "state.Id",
-          "state.name",
-          "district.Id",
-          "district.name",
-          "block.Id",
-          "block.name",
-        ],
-        order: [["createdAt", "DESC"]],
-        limit,
-        offset,
-        subQuery: false,
-      }),
-      db.users.count({ where }),
-      db.users.count({ where: activeWhere }),
+        ];
+
+    const includes = [
+      { model: db.roles, as: "role", attributes: ["name"] },
+      { model: db.states, as: "state", attributes: ["name"] },
+      { model: db.districts, as: "district", attributes: ["name"] },
+    ];
+    if (!officerOnly) {
+      includes.push({ model: db.blocks, as: "block", attributes: ["name"] });
+    }
+
+    const listPromise = db.users.findAll({
+      where,
+      attributes: userAttributes,
+      include: includes,
+      order: [["createdAt", "DESC"]],
+      limit,
+      offset,
+    });
+
+    const totalPromise = db.users.count({ where });
+    // Officer assignment UI only needs `total`; skip extra active count.
+    const activePromise = officerOnly
+      ? Promise.resolve(null)
+      : db.users.count({
+          where: { [Op.and]: [...baseConditions, { isActive: true }] },
+        });
+
+    const [rows, total, totalActiveUsers] = await Promise.all([
+      listPromise,
+      totalPromise,
+      activePromise,
     ]);
 
-    const [districtProjectCounts, stateProjectCounts] =
-      await Promise.all([
-        getEligibleProjectCountsByGeoIds(
+    const decrypt = createDecryptMemo();
+    let assignedProjectCounts = new Map();
+    let districtTotals = new Map();
+    let stateTotals = new Map();
+
+    if (officerOnly && rows.length) {
+      [assignedProjectCounts, districtTotals, stateTotals] = await Promise.all([
+        getAssignedProjectCountsByUserId(rows.map((user) => user.Id)),
+        getEligibleProjectTotalsByGeoIds(
           "districtId",
-          rows.map((user) => user.districtId)
+          rows.map((user) => user.districtId),
+          { includeFieldOfficerAssigned: true }
         ),
-        getEligibleProjectCountsByGeoIds(
+        getEligibleProjectTotalsByGeoIds(
           "stateId",
-          rows.map((user) => user.stateId)
+          rows.map((user) => user.stateId),
+          { includeFieldOfficerAssigned: false }
         ),
       ]);
-
+    }
 
     const data = await Promise.all(
       rows.map(async (user) => {
-        const roleName = await decryptFieldIfEncrypted(user.role ? user.role.name : null);
-        const totalAssignedProjects = Number(user.getDataValue("totalAssignedProjects") || 0);
+        const roleName = await decrypt(user.role ? user.role.name : null);
+        const base = {
+          Id: user.Id,
+          firstName: user.firstName,
+          lastName: user.lastName,
+          name: user.name,
+          isActive: user.isActive,
+          roleName,
+          stateId: user.stateId,
+          districtId: user.districtId,
+          state: await decrypt(user.state ? user.state.name : null),
+          district: await decrypt(user.district ? user.district.name : null),
+          createdAt: user.createdAt,
+          updatedAt: user.updatedAt,
+        };
+
+        if (!officerOnly) {
+          return {
+            ...base,
+            email: await decrypt(user.email),
+            phoneNumber: await decrypt(user.phoneNumber),
+            block: await decrypt(user.block ? user.block.name : null),
+            cgoId: user.cgoId,
+          };
+        }
+
+        const totalAssignedProjects = assignedProjectCounts.get(user.Id) || 0;
         const districtStats = user.districtId
-          ? districtProjectCounts.get(user.districtId) || EMPTY_GEO_PROJECT_STATS
-          : EMPTY_GEO_PROJECT_STATS;
+          ? districtTotals.get(user.districtId) || {
+              totalProjects: 0,
+              totalFieldOfficerAssignedProjects: 0,
+            }
+          : { totalProjects: 0, totalFieldOfficerAssignedProjects: 0 };
         const stateStats = user.stateId
-          ? stateProjectCounts.get(user.stateId) || EMPTY_GEO_PROJECT_STATS
-          : EMPTY_GEO_PROJECT_STATS;
+          ? stateTotals.get(user.stateId) || {
+              totalProjects: 0,
+              totalFieldOfficerAssignedProjects: 0,
+            }
+          : { totalProjects: 0, totalFieldOfficerAssignedProjects: 0 };
+
         const totalProjectsInDistrict = districtStats.totalProjects;
         const totalProjectsInState = stateStats.totalProjects;
-
         let totalAssignableProjects = 0;
         let totalUnassignedProjects = 0;
 
-        if (roleName === "Field Officer" || roleName === "District Officer") {
+        if (roleName === FIELD_OFFICER_ROLE_NAME || roleName === DISTRICT_OFFICER_ROLE_NAME) {
           totalAssignableProjects = totalProjectsInDistrict;
           totalUnassignedProjects = Math.max(
             0,
             totalProjectsInDistrict - totalAssignedProjects
           );
-        } else if (roleName === "State Officer") {
+        } else if (roleName === STATE_OFFICER_ROLE_NAME) {
           totalAssignableProjects = totalProjectsInState;
           totalUnassignedProjects = Math.max(
             0,
@@ -1134,26 +1120,16 @@ class UserService {
         }
 
         return {
-          firstName: user.firstName,
-          lastName: user.lastName,
-          name: user.name,
-          isActive: user.isActive,
-          roleName,
-          email: await decryptFieldIfEncrypted(user.email),
-          phoneNumber: await decryptFieldIfEncrypted(user.phoneNumber),
-          state: await decryptFieldIfEncrypted(user.state ? user.state.name : null),
-          district: await decryptFieldIfEncrypted(user.district ? user.district.name : null),
-          block: await decryptFieldIfEncrypted(user.block ? user.block.name : null),
+          ...base,
           totalAssignedProjects,
           totalProjectsInDistrict,
           totalProjectsInState,
-          ...mapGeoOfficerStatsToUserFields(districtStats, "District"),
-          ...mapGeoOfficerStatsToUserFields(stateStats, "State"),
           totalAssignableProjects,
           totalUnassignedProjects,
-          createdAt: user.createdAt,
-          updatedAt: user.updatedAt,
-          Id: user.Id,
+          totalProjectsInDistrictFieldOfficerUnassigned: Math.max(
+            0,
+            totalProjectsInDistrict - districtStats.totalFieldOfficerAssignedProjects
+          ),
         };
       })
     );
@@ -1161,12 +1137,12 @@ class UserService {
     const result = {
       data,
       total,
-      totalActiveUsers,
+      totalActiveUsers: totalActiveUsers ?? total,
       page: currentPage,
       size: limit,
     };
 
-    await redisService.set(cacheKey, result, 60);
+    await redisService.set(cacheKey, result, officerOnly ? 120 : 60);
     return result;
   }
 
@@ -1193,6 +1169,11 @@ class UserService {
           as: "block",
           attributes: ["name"],
         },
+        {
+          model: db.cgos,
+          as: "cgo",
+          attributes: ["Id", "name"],
+        },
       ],
     });
 
@@ -1213,10 +1194,12 @@ class UserService {
       stateId: user.stateId,
       districtId: user.districtId,
       blockId: user.blockId,
+      cgoId: user.cgoId,
       role: user.role || null,
       state: user.state || null,
       district: user.district || null,
       block: user.block || null,
+      cgo: user.cgo || null,
       createdAt: user.createdAt,
       updatedAt: user.updatedAt,
     });

@@ -201,6 +201,28 @@ const uploadMilestoneFiles = async (req, res) => {
 }
 };
 
+const uploadMilestoneFiles1 = async (req, res) => {
+  try {
+    const files = req.files;
+
+    // Service handles the logic, controller handles response
+    const savedAttachments = await mobileService.uploadMilestoneFiles1(files, req);
+
+    return resDocCreated(res, {
+      message: "Files uploaded successfully",
+      totalFiles: savedAttachments.length,
+      data: savedAttachments
+    });
+  } catch (error) {
+  console.error(error);
+  const badRequest = ["User is required", "projectId is required", "No files uploaded"];
+  if (badRequest.includes(error.message)) {
+    return res.status(400).json({ message: error.message });
+  }
+  return resServerError(res, "Server Error");
+}
+};
+
 const updateLatLng = async (req, res) => {
   try {
     const result = await mobileService.updateProposalLatLng(req.body, res);
@@ -265,4 +287,42 @@ const getUnitQuestionnaire = async (req, res) => {
   }
 };
 
-module.exports = { getDashboard, getStateDashboard,getProjectsByStatus,getStateProjectsByStatus,getFieldOfficerDetails, getAllAssignedProjects, uploadMilestoneFiles,updateLatLng,projectsNotVisitedFor3Months,exportAssignedProjects,updateFunctionality, saveUnitQuestionnaire, getUnitQuestionnaire };
+const exportUnitQuestionnaire = async (req, res) => {
+  try {
+    const { buffer, fileName, contentType } =
+      await mobileService.exportUnitQuestionnaireExcel(req.params.unitId);
+
+    res.setHeader("Content-Type", contentType);
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="${fileName}"`
+    );
+    return res.send(buffer);
+  } catch (error) {
+    console.error(error);
+    if (!res.headersSent) {
+      if (
+        error.message === "Questionnaire not submitted or questionnaire is empty"
+      ) {
+        return res.status(404).json({
+          error: error.message,
+          statusCode: 404,
+          statusMessage: "Questionnaire not submitted or questionnaire is empty",
+        });
+      }
+      if (error.message === "Unit not found") {
+        return resNotFound(res, error.message);
+      }
+      if (
+        error.message === "Project sub type not found" ||
+        error.message.startsWith("No questionnaire mapped") ||
+        error.message.startsWith("Questionnaire not found")
+      ) {
+        return resReqError(res, error.message);
+      }
+      return resServerError(res, error);
+    }
+  }
+};
+
+module.exports = { getDashboard, getStateDashboard,getProjectsByStatus,getStateProjectsByStatus,getFieldOfficerDetails, getAllAssignedProjects, uploadMilestoneFiles,uploadMilestoneFiles1,updateLatLng,projectsNotVisitedFor3Months,exportAssignedProjects,updateFunctionality, saveUnitQuestionnaire, getUnitQuestionnaire, exportUnitQuestionnaire };

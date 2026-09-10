@@ -98,6 +98,7 @@ const getProjectListByRole = async (req, res) => {
       stateName,
       stateId,
       districtId,
+      cgoId,
       billDate,
       amount,
       bypassCache = "false",
@@ -122,6 +123,7 @@ const getProjectListByRole = async (req, res) => {
       hideActiveTenderReconciliationProjects,
       hideActiveQprDropsProjects,
       hideActiveSparshBillsProjects,
+      hideCgoProjects,
       postSnaPage,
       sortKey,
       sortOrder,
@@ -140,6 +142,7 @@ const getProjectListByRole = async (req, res) => {
       stateName,
       stateId,
       districtId,
+      cgoId,
       billDate,
       amount,
       bypassCache,
@@ -172,6 +175,7 @@ const getProjectListByRole = async (req, res) => {
       hideActiveTenderReconciliationProjects,
       hideActiveQprDropsProjects,
       hideActiveSparshBillsProjects,
+      hideCgoProjects,
       postSnaPage
     );
     if (result?.isExport) {
@@ -458,33 +462,35 @@ const getProjectFinancialInfo = async (req, res) => {
 
     const finDetails = project.financialDetails || {};
 
-    const stateShare = finDetails.stateSupport || 0;
-    const centralShare = finDetails.centralSupport || 0;
-    const totalCost = finDetails.totalProjectCost || 0;
+    // DB stores share/cost/UC fields in Lakhs; total_billed_amount is in Rupees.
+    // Convert everything to Rupees before computation.
+    const LAKH = 100_000;
+    const stateShareRs        = (finDetails.stateSupport            || 0) * LAKH;
+    const centralShareRs      = (finDetails.centralSupport          || 0) * LAKH;
+    const totalCostRs         = (finDetails.totalProjectCost        || 0) * LAKH;
+    const totalCentralUcRs    = (finDetails.totalCentralUcReceived  || 0) * LAKH;
+    const totalStateUcRs      = (finDetails.totalStateUcReceived    || 0) * LAKH;
+    // total_billed_amount is the combined central+state gross billed total —
+    // comparing that against centralShareRs (central-only) or stateShareRs
+    // (state-only) double-counts the other side's share against this side's
+    // ceiling. central_share_bill/state_share_bill are the actual per-side
+    // splits (also plain Rupees, same as total_billed_amount). Likewise
+    // held_amount is the bill's full gross held amount — held_amount_central
+    // is its central-only slice (in Lakhs, needs the same *LAKH conversion).
+    const centralShareBillRs  = finDetails.central_share_bill       || 0;  // already Rupees
+    const stateShareBillRs    = finDetails.state_share_bill         || 0;  // already Rupees
+    const heldAmountCentralRs = (finDetails.held_amount_central     || 0) * LAKH;
 
-    // Central side
-    const totalCentralUcReceived = finDetails.totalCentralUcReceived || 0;
-    const totalBilledAmount = finDetails.total_billed_amount || 0;
-    const centralShareReleased = finDetails.total_central_release || 0;
+    // Remaining = Share − UC Received − Billed (all in Rupees)
+    const centralRemainingFund = centralShareRs - totalCentralUcRs - centralShareBillRs;
+    const stateRemainingFund   = stateShareRs   - totalStateUcRs   - stateShareBillRs;
 
-    // State side
-    const totalStateUcReceived = finDetails.totalStateUcReceived || 0;
-    const stateShareReleased = finDetails.total_state_release || 0;
-
-    // Central Remaining Fund = centralSupport - totalCentralUcReceived - totalBilledAmount
-    const centralRemainingFund = centralShare - totalCentralUcReceived - totalBilledAmount;
-
-    // State Remaining Fund = stateSupport - totalStateUcReceived - totalBilledAmount
-    const stateRemainingFund = stateShare - totalStateUcReceived - totalBilledAmount;
-
-    // Central Utilization Percentage — against total central share
-    const centralUtilizationPercentage = centralShare > 0
-      ? Math.min(100, (totalCentralUcReceived / centralShare) * 100)
+    // Utilization % — same formula as Sparsh: (ucReceived + totalBilled + held) / centralShare
+    const centralUtilizationPercentage = centralShareRs > 0
+      ? Math.min(100, ((totalCentralUcRs + centralShareBillRs + heldAmountCentralRs) / centralShareRs) * 100)
       : 0;
-
-    // State Utilization Percentage — against total state share
-    const stateUtilizationPercentage = stateShare > 0
-      ? Math.min(100, (totalStateUcReceived / stateShare) * 100)
+    const stateUtilizationPercentage = stateShareRs > 0
+      ? Math.min(100, (totalStateUcRs / stateShareRs) * 100)
       : 0;
 
     // Extra fields
@@ -507,15 +513,17 @@ const getProjectFinancialInfo = async (req, res) => {
     }
 
     const data = {
-      stateShare,
-      centralShare,
-      totalCost,
+      stateShare: stateShareRs,
+      centralShare: centralShareRs,
+      totalCost: totalCostRs,
       centralRemainingFund,
       centralUtilizationPercentage,
       stateRemainingFund,
       stateUtilizationPercentage,
-      totalCentralUcReceived,
-      totalStateUcReceived,
+      totalCentralUcReceived: totalCentralUcRs,
+      totalStateUcReceived: totalStateUcRs,
+      totalBilledAmount,
+      heldAmount: heldAmountRs,
       stateName,
       districtName,
       yearOfApproval,
@@ -1096,6 +1104,7 @@ const searchProjects = async (req, res) => {
       search,
       stateId,
       districtId,
+      cgoId,
       sectorId,
       projectType,
       yearApproval,
@@ -1106,6 +1115,7 @@ const searchProjects = async (req, res) => {
       hideActiveTenderReconciliationProjects,
       hideActiveQprDropsProjects,
       hideActiveSparshBillsProjects,
+      hideCgoProjects,
       excludeCgoProjects,
       page = 1,
       size = 100,
@@ -1138,6 +1148,10 @@ const searchProjects = async (req, res) => {
       excludeCgoProjects === true ||
       excludeCgoProjects === "true" ||
       excludeCgoProjects === "1";
+    const shouldHideCgoProjects =
+      hideCgoProjects === true ||
+      hideCgoProjects === "true" ||
+      hideCgoProjects === "1";
 
     if (!trimmedSearch && !hasUcFilter) {
       return resReqError(
@@ -1150,6 +1164,7 @@ const searchProjects = async (req, res) => {
       search: trimmedSearch,
       stateId,
       districtId,
+      cgoId,
       sectorId,
       projectType,
       yearApproval,
@@ -1162,6 +1177,7 @@ const searchProjects = async (req, res) => {
         shouldHideActiveTenderReconciliationProjects,
       hideActiveQprDropsProjects: shouldHideActiveQprDropsProjects,
       hideActiveSparshBillsProjects: shouldHideActiveSparshBillsProjects,
+      hideCgoProjects: shouldHideCgoProjects,
       excludeCgoProjects: shouldExcludeCgoProjects,
       page,
       size,
@@ -1205,7 +1221,6 @@ const getProjectUnitAttachments = async (req, res) => {
       unitCode,
       includeAllUnits,
     });
-
     if (result?.error === "MISSING_SEARCH_PARAMS") {
       return resReqError(
         res,

@@ -7500,9 +7500,9 @@
     ]
   },
   {
-    "Name": "Sh. Gawa Singai Negi",
-    "Mobile": "8219669719",
-    "Email": "dwo-sir-hp@nic.in",
+    "Name": "Ms. Suman Sharma",
+    "Mobile": "9736671566",
+    "Email": "twoopaonta@gmail.com",
     "Designation": "Field Officer",
     "State": "HIMACHAL PRADESH",
     "District": "SIRMAUR",
@@ -16459,6 +16459,41 @@
     "JurisdictionMapping": [
       {
         "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20140171/1",
+        "State": "TRIPURA",
+        "District": "Dhalai",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20140186/1",
+        "State": "TRIPURA",
+        "District": "Dhalai",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20140186/2",
+        "State": "TRIPURA",
+        "District": "Dhalai",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20140187/1",
+        "State": "TRIPURA",
+        "District": "Dhalai",
+        "Block": "Dumburnagar"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20140187/2",
+        "State": "TRIPURA",
+        "District": "Dhalai",
+        "Block": "Dumburnagar"
+      },
+      {
+        "Jurisdiction_Type": "Project",
         "ProjectName": "TRED20150210/1",
         "State": "TRIPURA",
         "District": "Dhalai",
@@ -16470,6 +16505,83 @@
         "State": "TRIPURA",
         "District": "Dhalai",
         "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20160231/1",
+        "State": "TRIPURA",
+        "District": "Dhalai",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20160231/2",
+        "State": "TRIPURA",
+        "District": "Dhalai",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20160231/3",
+        "State": "TRIPURA",
+        "District": "Dhalai",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20170065/1",
+        "State": "TRIPURA",
+        "District": "Dhalai",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20170066/1",
+        "State": "TRIPURA",
+        "District": "Dhalai",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20170067/1",
+        "State": "TRIPURA",
+        "District": "Dhalai",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20170068/1",
+        "State": "TRIPURA",
+        "District": "Dhalai",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20170104/1",
+        "State": "TRIPURA",
+        "District": "Dhalai",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20170111/1",
+        "State": "TRIPURA",
+        "District": "Dhalai",
+        "Block": "Dumburnagar"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20170112/1",
+        "State": "TRIPURA",
+        "District": "Dhalai",
+        "Block": "Dumburnagar"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20170160/1",
+        "State": "TRIPURA",
+        "District": "Dhalai",
+        "Block": "Dumburnagar"
       },
       {
         "Jurisdiction_Type": "Project",
@@ -16510,6 +16622,104 @@
     "District": "Gomati",
     "Block": null,
     "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20140184/1",
+        "State": "TRIPURA",
+        "District": "Gomati",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20140184/2",
+        "State": "TRIPURA",
+        "District": "Gomati",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20140205/1",
+        "State": "TRIPURA",
+        "District": "Gomati",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20140205/2",
+        "State": "TRIPURA",
+        "District": "Gomati",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20140205/3",
+        "State": "TRIPURA",
+        "District": "Gomati",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20140205/4",
+        "State": "TRIPURA",
+        "District": "Gomati",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20160203/1",
+        "State": "TRIPURA",
+        "District": "Gomati",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20160203/2",
+        "State": "TRIPURA",
+        "District": "Gomati",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20160203/3",
+        "State": "TRIPURA",
+        "District": "Gomati",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20170192/1",
+        "State": "TRIPURA",
+        "District": "Gomati",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20170193/1",
+        "State": "TRIPURA",
+        "District": "Gomati",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20170194/1",
+        "State": "TRIPURA",
+        "District": "Gomati",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20170195/1",
+        "State": "TRIPURA",
+        "District": "Gomati",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20170196/1",
+        "State": "TRIPURA",
+        "District": "Gomati",
+        "Block": ""
+      },
       {
         "Jurisdiction_Type": "Project",
         "ProjectName": "TRED20190244/1",
@@ -16691,6 +16901,76 @@
     "JurisdictionMapping": [
       {
         "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20140098/1",
+        "State": "TRIPURA",
+        "District": "South Tripura",
+        "Block": "Rupaichari"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20140185/1",
+        "State": "TRIPURA",
+        "District": "South Tripura",
+        "Block": "Rupaichari"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20140185/2",
+        "State": "TRIPURA",
+        "District": "South Tripura",
+        "Block": "Rupaichari"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20140228/1",
+        "State": "TRIPURA",
+        "District": "South Tripura",
+        "Block": "Rupaichari"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20140228/2",
+        "State": "TRIPURA",
+        "District": "South Tripura",
+        "Block": "Rupaichari"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20140228/3",
+        "State": "TRIPURA",
+        "District": "South Tripura",
+        "Block": "Rupaichari"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20140228/4",
+        "State": "TRIPURA",
+        "District": "South Tripura",
+        "Block": "Rupaichari"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20140228/5",
+        "State": "TRIPURA",
+        "District": "South Tripura",
+        "Block": "Rupaichari"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20150073/1",
+        "State": "TRIPURA",
+        "District": "South Tripura",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20160253/1",
+        "State": "TRIPURA",
+        "District": "South Tripura",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
         "ProjectName": "TRED20190208/1",
         "State": "TRIPURA",
         "District": "South Tripura",
@@ -16809,6 +17089,13 @@
     "District": "Sepahijala",
     "Block": null,
     "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20150276/1",
+        "State": "TRIPURA",
+        "District": "Sepahijala",
+        "Block": "Boxanagar"
+      },
       {
         "Jurisdiction_Type": "Project",
         "ProjectName": "TRED20190025/1",
@@ -17174,6 +17461,41 @@
       },
       {
         "Jurisdiction_Type": "Project",
+        "ProjectName": "MZED20200085/1",
+        "State": "Mizoram",
+        "District": "",
+        "Block": "LAWNGTLAI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MZED20200085/2",
+        "State": "Mizoram",
+        "District": "",
+        "Block": "LAWNGTLAI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MZED20200085/3",
+        "State": "Mizoram",
+        "District": "",
+        "Block": "LAWNGTLAI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MZED20200085/4",
+        "State": "Mizoram",
+        "District": "",
+        "Block": "LAWNGTLAI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MZED20200085/5",
+        "State": "Mizoram",
+        "District": "",
+        "Block": "LAWNGTLAI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
         "ProjectName": "MZED20200086/1",
         "State": "Mizoram",
         "District": "",
@@ -17234,6 +17556,20 @@
         "State": "Mizoram",
         "District": "",
         "Block": "ZAWLNUAM"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MZSP20210109/1",
+        "State": "Mizoram",
+        "District": "",
+        "Block": "LAWNGTLAI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MZSP20210115/1",
+        "State": "Mizoram",
+        "District": "",
+        "Block": "LAWNGTLAI"
       },
       {
         "Jurisdiction_Type": "Project",
@@ -22508,9 +22844,9 @@
     ]
   },
   {
-    "Name": "Shanil P",
-    "Mobile": "9495589874",
-    "Email": "shanil@cukerala.ac.in",
+    "Name": "SREEKANTH V K",
+    "Mobile": "980992270",
+    "Email": "sreekanth.vk@cukerala.ac.in",
     "Designation": "Field Officer",
     "State": "Kerala Central Univesity",
     "District": "KASARAGOD",
@@ -29414,8 +29750,8 @@
     ]
   },
   {
-    "Name": "Sri Praveen Gagrai",
-    "Mobile": "9263161196",
+    "Name": "Sri Anil Kumar",
+    "Mobile": "8102697171",
     "Email": "meso.latehar@gmail.com",
     "Designation": "Field Officer",
     "State": "Jharkhand",
@@ -32031,6 +32367,24 @@
       {
         "Jurisdiction_Type": "Project",
         "ProjectName": "PBED202538596/1",
+        "State": "NITJalandhar",
+        "District": "JALANDHAR",
+        "Block": ""
+      }
+    ]
+  },
+  {
+    "Name": "Dr Vijay Kumar",
+    "Mobile": "707316961",
+    "Email": "vijayk@nitj.ac.in",
+    "Designation": "Field Officer",
+    "State": "NITJalandhar",
+    "District": "JALANDHAR",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "PBED202538595/1",
         "State": "NITJalandhar",
         "District": "JALANDHAR",
         "Block": ""
@@ -35550,7 +35904,7 @@
     ]
   },
   {
-    "Name": "Raj Bahadur",
+    "Name": "Sh. Raj Bahadur",
     "Mobile": "8219052385",
     "Email": "twosalooni3@gmail.com",
     "Designation": "Field Officer",
@@ -35575,9 +35929,9 @@
     ]
   },
   {
-    "Name": "Nitin Rana",
-    "Mobile": "7018143532",
-    "Email": "dwokinnaur049@gmail.com",
+    "Name": "Sh. Manoj Negi",
+    "Mobile": "8894359765",
+    "Email": "twopooh049@gmail.com",
     "Designation": "Field Officer",
     "State": "Himachal Pradesh",
     "District": "KINNAUR",
@@ -35600,7 +35954,7 @@
     ]
   },
   {
-    "Name": "Susheel",
+    "Name": "Sh. Susheel",
     "Mobile": "9459781746",
     "Email": "dwokeylong@gmail.com",
     "Designation": "Field Officer",
@@ -35625,468 +35979,6 @@
       {
         "Jurisdiction_Type": "Project",
         "ProjectName": "HPED202430945/2",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424524/1",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424524/2",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424524/3",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424524/4",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424524/5",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424524/6",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424526/1",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424526/2",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424526/3",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424526/4",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424526/5",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424526/6",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424526/7",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424526/8",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424526/9",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424526/10",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424526/11",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424526/12",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424526/13",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424526/14",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424526/15",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424526/16",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424526/17",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424526/18",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424526/19",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424526/20",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424526/21",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424526/22",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424526/23",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424526/24",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424526/25",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424526/26",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424526/27",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424526/28",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424526/29",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424526/30",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424526/31",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424526/32",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424526/33",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424526/34",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424526/35",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424526/36",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424526/37",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424526/38",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424526/39",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424526/40",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424526/41",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424526/42",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424526/43",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424526/44",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424526/45",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424526/46",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424526/47",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424526/48",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424526/49",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424526/50",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424526/51",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424526/52",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424526/53",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424526/54",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424526/55",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424526/56",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424526/57",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424526/58",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424526/59",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPRE202424526/60",
         "State": "Himachal Pradesh",
         "District": "LAHUL AND SPITI",
         "Block": "Khawas"
@@ -36121,34 +36013,6 @@
       },
       {
         "Jurisdiction_Type": "Project",
-        "ProjectName": "HPTO202424527/1",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": ""
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPTO202424527/2",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": ""
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPTO202424527/3",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": ""
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "HPTO202424529/1",
-        "State": "Himachal Pradesh",
-        "District": "LAHUL AND SPITI",
-        "Block": "Khawas"
-      },
-      {
-        "Jurisdiction_Type": "Project",
         "ProjectName": "HPWC202424522/1",
         "State": "Himachal Pradesh",
         "District": "LAHUL AND SPITI",
@@ -36157,9 +36021,9 @@
     ]
   },
   {
-    "Name": "Vivek Arora",
-    "Mobile": "9857235247",
-    "Email": "dwo.solan@hp.gov.in",
+    "Name": "Sh. Balbir Singh",
+    "Mobile": "8219255153",
+    "Email": "twosolan1999@gmail.com",
     "Designation": "Field Officer",
     "State": "Himachal Pradesh",
     "District": "SOLAN",
@@ -36175,9 +36039,9 @@
     ]
   },
   {
-    "Name": "Awas Pandit",
-    "Mobile": "7876227978",
-    "Email": "unadwo@gmail.com",
+    "Name": "Sh. Jatinder Kumar",
+    "Mobile": "9418693910",
+    "Email": "twoharoli@gmail.com",
     "Designation": "Field Officer",
     "State": "Himachal Pradesh",
     "District": "UNA",
@@ -37250,6 +37114,122 @@
     ]
   },
   {
+    "Name": "Chandra Prakash Singh Rawat",
+    "Mobile": "9690084631",
+    "Email": "cpsrawat2122@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Uttarakhand",
+    "District": "HARIDWAR",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "UKDW20190139/0001",
+        "State": "Uttarakhand",
+        "District": "HARIDWAR",
+        "Block": "ROORKEE"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "UKED20100004/1",
+        "State": "Uttarakhand",
+        "District": "HARIDWAR",
+        "Block": "BHAGWANPUR"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "UKED20140018/1",
+        "State": "Uttarakhand",
+        "District": "HARIDWAR",
+        "Block": "ROORKEE"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "UKED20160036/1",
+        "State": "Uttarakhand",
+        "District": "HARIDWAR",
+        "Block": "ROORKEE"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "UKED20160049/1",
+        "State": "Uttarakhand",
+        "District": "HARIDWAR",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "UKED20190130/1",
+        "State": "Uttarakhand",
+        "District": "HARIDWAR",
+        "Block": "ROORKEE"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "UKED20190131/1",
+        "State": "Uttarakhand",
+        "District": "HARIDWAR",
+        "Block": "ROORKEE"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "UKHL20100013/1",
+        "State": "Uttarakhand",
+        "District": "HARIDWAR",
+        "Block": "BHAGWANPUR"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "UKHL20190133/1",
+        "State": "Uttarakhand",
+        "District": "HARIDWAR",
+        "Block": "LAKSAR"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "UKHL20200155/1",
+        "State": "Uttarakhand",
+        "District": "HARIDWAR",
+        "Block": "ROORKEE"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "UKIN20170050/1",
+        "State": "Uttarakhand",
+        "District": "HARIDWAR",
+        "Block": "ROORKEE"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "UKIN20170051/1",
+        "State": "Uttarakhand",
+        "District": "HARIDWAR",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "UKIN20170057/1",
+        "State": "Uttarakhand",
+        "District": "HARIDWAR",
+        "Block": "LAKSAR"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "UKSK20100014/1",
+        "State": "Uttarakhand",
+        "District": "HARIDWAR",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "UKSK20110015/1",
+        "State": "Uttarakhand",
+        "District": "HARIDWAR",
+        "Block": "LAKSAR"
+      }
+    ]
+  },
+  {
     "Name": "Preeti Negi",
     "Mobile": "8859081845",
     "Email": "preetidishu2111@gmail.com",
@@ -37384,196 +37364,6 @@
         "State": "Uttarakhand",
         "District": "NAINITAL",
         "Block": "GONIANA"
-      }
-    ]
-  },
-  {
-    "Name": "Boby Kumar",
-    "Mobile": "9897813060",
-    "Email": "bobyk101@gmail.com",
-    "Designation": "Field Officer",
-    "State": "Uttarakhand",
-    "District": "HARIDWAR",
-    "Block": null,
-    "JurisdictionMapping": [
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "UKDW20190139/0001",
-        "State": "Uttarakhand",
-        "District": "HARIDWAR",
-        "Block": "ROORKEE"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "UKED20100004/1",
-        "State": "Uttarakhand",
-        "District": "HARIDWAR",
-        "Block": "BHAGWANPUR"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "UKED20140018/1",
-        "State": "Uttarakhand",
-        "District": "HARIDWAR",
-        "Block": "ROORKEE"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "UKED20160036/1",
-        "State": "Uttarakhand",
-        "District": "HARIDWAR",
-        "Block": "ROORKEE"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "UKED20160040/1",
-        "State": "Uttarakhand",
-        "District": "HARIDWAR",
-        "Block": "LAKSAR"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "UKED20190130/1",
-        "State": "Uttarakhand",
-        "District": "HARIDWAR",
-        "Block": "ROORKEE"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "UKED20190131/1",
-        "State": "Uttarakhand",
-        "District": "HARIDWAR",
-        "Block": "ROORKEE"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "UKHL20140027/1",
-        "State": "Uttarakhand",
-        "District": "HARIDWAR",
-        "Block": "LAKSAR"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "UKHL20190133/1",
-        "State": "Uttarakhand",
-        "District": "HARIDWAR",
-        "Block": "LAKSAR"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "UKHL20200155/1",
-        "State": "Uttarakhand",
-        "District": "HARIDWAR",
-        "Block": "ROORKEE"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "UKIN20170050/1",
-        "State": "Uttarakhand",
-        "District": "HARIDWAR",
-        "Block": "ROORKEE"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "UKIN20170057/1",
-        "State": "Uttarakhand",
-        "District": "HARIDWAR",
-        "Block": "LAKSAR"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "UKSK20110015/1",
-        "State": "Uttarakhand",
-        "District": "HARIDWAR",
-        "Block": "LAKSAR"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "UKSK20120016/0001",
-        "State": "Uttarakhand",
-        "District": "HARIDWAR",
-        "Block": "LAKSAR"
-      }
-    ]
-  },
-  {
-    "Name": "Tanuj Lohni",
-    "Mobile": "8476086323",
-    "Email": "lohanitanuj47@gmail.com",
-    "Designation": "Field Officer",
-    "State": "Uttarakhand",
-    "District": "HARIDWAR",
-    "Block": null,
-    "JurisdictionMapping": [
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "UKDW20180119/0001",
-        "State": "Uttarakhand",
-        "District": "HARIDWAR",
-        "Block": ""
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "UKDW20190142/0001",
-        "State": "Uttarakhand",
-        "District": "HARIDWAR",
-        "Block": ""
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "UKED20140025/1",
-        "State": "Uttarakhand",
-        "District": "HARIDWAR",
-        "Block": ""
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "UKED20140026/1",
-        "State": "Uttarakhand",
-        "District": "HARIDWAR",
-        "Block": ""
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "UKED20160028/1",
-        "State": "Uttarakhand",
-        "District": "HARIDWAR",
-        "Block": ""
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "UKED20160049/1",
-        "State": "Uttarakhand",
-        "District": "HARIDWAR",
-        "Block": ""
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "UKHL20100013/1",
-        "State": "Uttarakhand",
-        "District": "HARIDWAR",
-        "Block": "BHAGWANPUR"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "UKHL20200154/1",
-        "State": "Uttarakhand",
-        "District": "HARIDWAR",
-        "Block": "VIKASNAGAR"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "UKIN20170051/1",
-        "State": "Uttarakhand",
-        "District": "HARIDWAR",
-        "Block": ""
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "UKSK20100014/1",
-        "State": "Uttarakhand",
-        "District": "HARIDWAR",
-        "Block": ""
       }
     ]
   },
@@ -40031,7 +39821,7 @@
     ]
   },
   {
-    "Name": "Ashok Kumar",
+    "Name": "Sh. Ashok Kumar",
     "Mobile": "8219776040",
     "Email": "twokaza50@gmail.com",
     "Designation": "Field Officer",
@@ -43754,41 +43544,6 @@
     "JurisdictionMapping": [
       {
         "Jurisdiction_Type": "Project",
-        "ProjectName": "MZED20200085/1",
-        "State": "Mizoram",
-        "District": "",
-        "Block": "LAWNGTLAI"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "MZED20200085/2",
-        "State": "Mizoram",
-        "District": "",
-        "Block": "LAWNGTLAI"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "MZED20200085/3",
-        "State": "Mizoram",
-        "District": "",
-        "Block": "LAWNGTLAI"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "MZED20200085/4",
-        "State": "Mizoram",
-        "District": "",
-        "Block": "LAWNGTLAI"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "MZED20200085/5",
-        "State": "Mizoram",
-        "District": "",
-        "Block": "LAWNGTLAI"
-      },
-      {
-        "Jurisdiction_Type": "Project",
         "ProjectName": "MZED20200095/1",
         "State": "Mizoram",
         "District": "",
@@ -43964,13 +43719,6 @@
       },
       {
         "Jurisdiction_Type": "Project",
-        "ProjectName": "MZSP20210109/1",
-        "State": "Mizoram",
-        "District": "",
-        "Block": "LAWNGTLAI"
-      },
-      {
-        "Jurisdiction_Type": "Project",
         "ProjectName": "MZSP20210110/1",
         "State": "Mizoram",
         "District": "",
@@ -43993,13 +43741,6 @@
       {
         "Jurisdiction_Type": "Project",
         "ProjectName": "MZSP20210114/1",
-        "State": "Mizoram",
-        "District": "",
-        "Block": "LAWNGTLAI"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "MZSP20210115/1",
         "State": "Mizoram",
         "District": "",
         "Block": "LAWNGTLAI"
@@ -44506,10 +44247,346 @@
     "JurisdictionMapping": [
       {
         "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20140175/1",
+        "State": "Tripura",
+        "District": "West Tripura",
+        "Block": "Boxanagar"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20140175/2",
+        "State": "Tripura",
+        "District": "West Tripura",
+        "Block": "Boxanagar"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20140176/1",
+        "State": "Tripura",
+        "District": "West Tripura",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20140177/1",
+        "State": "Tripura",
+        "District": "West Tripura",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20140178/1",
+        "State": "Tripura",
+        "District": "West Tripura",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20140179/1",
+        "State": "Tripura",
+        "District": "West Tripura",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20140180/1",
+        "State": "Tripura",
+        "District": "West Tripura",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20140230/1",
+        "State": "Tripura",
+        "District": "West Tripura",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20140230/2",
+        "State": "Tripura",
+        "District": "West Tripura",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20140230/3",
+        "State": "Tripura",
+        "District": "West Tripura",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20140230/4",
+        "State": "Tripura",
+        "District": "West Tripura",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20150095/1",
+        "State": "Tripura",
+        "District": "West Tripura",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20150096/1",
+        "State": "Tripura",
+        "District": "West Tripura",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20150106/1",
+        "State": "Tripura",
+        "District": "West Tripura",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20150181/1",
+        "State": "Tripura",
+        "District": "West Tripura",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20150182/1",
+        "State": "Tripura",
+        "District": "West Tripura",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20150213/1",
+        "State": "Tripura",
+        "District": "West Tripura",
+        "Block": "Boxanagar"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20150229/1",
+        "State": "Tripura",
+        "District": "West Tripura",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20150246/1",
+        "State": "Tripura",
+        "District": "West Tripura",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20160089/1",
+        "State": "Tripura",
+        "District": "West Tripura",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20160097/1",
+        "State": "Tripura",
+        "District": "West Tripura",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20160183/1",
+        "State": "Tripura",
+        "District": "West Tripura",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20160183/2",
+        "State": "Tripura",
+        "District": "West Tripura",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20160183/3",
+        "State": "Tripura",
+        "District": "West Tripura",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20160204/1",
+        "State": "Tripura",
+        "District": "West Tripura",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20160204/2",
+        "State": "Tripura",
+        "District": "West Tripura",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20160219/1",
+        "State": "Tripura",
+        "District": "West Tripura",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20160219/2",
+        "State": "Tripura",
+        "District": "West Tripura",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
         "ProjectName": "TRED20160249/1",
         "State": "Tripura",
         "District": "West Tripura",
         "Block": "Boxanagar"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20160250/1",
+        "State": "Tripura",
+        "District": "West Tripura",
+        "Block": "Boxanagar"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20160250/2",
+        "State": "Tripura",
+        "District": "West Tripura",
+        "Block": "Boxanagar"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20160250/3",
+        "State": "Tripura",
+        "District": "West Tripura",
+        "Block": "Boxanagar"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20160250/4",
+        "State": "Tripura",
+        "District": "West Tripura",
+        "Block": "Boxanagar"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20160251/1",
+        "State": "Tripura",
+        "District": "West Tripura",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20160252/1",
+        "State": "Tripura",
+        "District": "West Tripura",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20160266/1",
+        "State": "Tripura",
+        "District": "West Tripura",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20160278/1",
+        "State": "Tripura",
+        "District": "West Tripura",
+        "Block": "Boxanagar"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20160278/2",
+        "State": "Tripura",
+        "District": "West Tripura",
+        "Block": "Boxanagar"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20160278/3",
+        "State": "Tripura",
+        "District": "West Tripura",
+        "Block": "Boxanagar"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20160278/4",
+        "State": "Tripura",
+        "District": "West Tripura",
+        "Block": "Boxanagar"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20160278/5",
+        "State": "Tripura",
+        "District": "West Tripura",
+        "Block": "Boxanagar"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20160278/6",
+        "State": "Tripura",
+        "District": "West Tripura",
+        "Block": "Boxanagar"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20170064/1",
+        "State": "Tripura",
+        "District": "West Tripura",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRHL20150273/1",
+        "State": "Tripura",
+        "District": "West Tripura",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRHL20150274/1",
+        "State": "Tripura",
+        "District": "West Tripura",
+        "Block": "Boxanagar"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRHL20160087/1",
+        "State": "Tripura",
+        "District": "West Tripura",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRHL20160088/1",
+        "State": "Tripura",
+        "District": "West Tripura",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRHL20170080/1",
+        "State": "Tripura",
+        "District": "West Tripura",
+        "Block": "Boxanagar"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRHL20170081/1",
+        "State": "Tripura",
+        "District": "West Tripura",
+        "Block": ""
       }
     ]
   },
@@ -44967,7 +45044,7 @@
     ]
   },
   {
-    "Name": "Surjeet Singh",
+    "Name": "Sh. Surjeet Singh",
     "Mobile": "9625538919",
     "Email": "twochurah@gmail.com",
     "Designation": "Field Officer",
@@ -96458,8 +96535,8 @@
     ]
   },
   {
-    "Name": "Kartick Chandra Das (District)",
-    "Mobile": "8370926464",
+    "Name": "MD Abdul Kalam Azad",
+    "Mobile": "8017170910",
     "Email": "minorityaffairs12@gmail.com",
     "Designation": "Field Officer",
     "State": "West Bengal",
@@ -113135,6 +113212,13 @@
     "JurisdictionMapping": [
       {
         "Jurisdiction_Type": "Project",
+        "ProjectName": "UKDW20180119/0001",
+        "State": "Uttarakhand",
+        "District": "HARIDWAR",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
         "ProjectName": "UKDW20190137/0001",
         "State": "Uttarakhand",
         "District": "HARIDWAR",
@@ -113163,6 +113247,13 @@
       },
       {
         "Jurisdiction_Type": "Project",
+        "ProjectName": "UKDW20190142/0001",
+        "State": "Uttarakhand",
+        "District": "HARIDWAR",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
         "ProjectName": "UKED20100003/1",
         "State": "Uttarakhand",
         "District": "HARIDWAR",
@@ -113174,6 +113265,34 @@
         "State": "Uttarakhand",
         "District": "HARIDWAR",
         "Block": "NARSAN"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "UKED20140025/1",
+        "State": "Uttarakhand",
+        "District": "HARIDWAR",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "UKED20140026/1",
+        "State": "Uttarakhand",
+        "District": "HARIDWAR",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "UKED20160028/1",
+        "State": "Uttarakhand",
+        "District": "HARIDWAR",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "UKED20160040/1",
+        "State": "Uttarakhand",
+        "District": "HARIDWAR",
+        "Block": "LAKSAR"
       },
       {
         "Jurisdiction_Type": "Project",
@@ -113212,10 +113331,24 @@
       },
       {
         "Jurisdiction_Type": "Project",
+        "ProjectName": "UKHL20140027/1",
+        "State": "Uttarakhand",
+        "District": "HARIDWAR",
+        "Block": "LAKSAR"
+      },
+      {
+        "Jurisdiction_Type": "Project",
         "ProjectName": "UKHL20200153/1",
         "State": "Uttarakhand",
         "District": "HARIDWAR",
         "Block": "RUDRAPUR"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "UKHL20200154/1",
+        "State": "Uttarakhand",
+        "District": "HARIDWAR",
+        "Block": "VIKASNAGAR"
       },
       {
         "Jurisdiction_Type": "Project",
@@ -113230,6 +113363,13 @@
         "State": "Uttarakhand",
         "District": "HARIDWAR",
         "Block": "BHAGWANPUR"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "UKSK20120016/0001",
+        "State": "Uttarakhand",
+        "District": "HARIDWAR",
+        "Block": "LAKSAR"
       },
       {
         "Jurisdiction_Type": "Project",
@@ -122032,6 +122172,4612 @@
     ]
   },
   {
+    "Name": "Sanjay Pandurang Karwande",
+    "Mobile": "9284475133",
+    "Email": "dponagar@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "AHMEDNAGAR",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210276/1",
+        "State": "Maharashtra",
+        "District": "AHMEDNAGAR",
+        "Block": "SHRIRAMPUR"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210276/2",
+        "State": "Maharashtra",
+        "District": "AHMEDNAGAR",
+        "Block": "SHRIRAMPUR"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210277/1",
+        "State": "Maharashtra",
+        "District": "AHMEDNAGAR",
+        "Block": "SHRIRAMPUR"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210277/2",
+        "State": "Maharashtra",
+        "District": "AHMEDNAGAR",
+        "Block": "SHRIRAMPUR"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210278/1",
+        "State": "Maharashtra",
+        "District": "AHMEDNAGAR",
+        "Block": "SHRIRAMPUR"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210278/2",
+        "State": "Maharashtra",
+        "District": "AHMEDNAGAR",
+        "Block": "SHRIRAMPUR"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210279/1",
+        "State": "Maharashtra",
+        "District": "AHMEDNAGAR",
+        "Block": "SHRIRAMPUR"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210279/2",
+        "State": "Maharashtra",
+        "District": "AHMEDNAGAR",
+        "Block": "SHRIRAMPUR"
+      }
+    ]
+  },
+  {
+    "Name": "Pradipkumar Subhashrao Vibhute",
+    "Mobile": "9011999996",
+    "Email": "svibes701@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "BEED",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20150022/1",
+        "State": "Maharashtra",
+        "District": "BEED",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20150023/1",
+        "State": "Maharashtra",
+        "District": "BEED",
+        "Block": ""
+      }
+    ]
+  },
+  {
+    "Name": "Sh. Rohin",
+    "Mobile": "7876093419",
+    "Email": "rohanpujara159@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Himachal Pradesh",
+    "District": "LAHUL AND SPITI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424524/1",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424524/2",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424524/3",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424524/4",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424524/5",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424524/6",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      }
+    ]
+  },
+  {
+    "Name": "Sh. Ajeet Kumar",
+    "Mobile": "9418241826",
+    "Email": "shanshaprincipal@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Himachal Pradesh",
+    "District": "LAHUL AND SPITI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424526/1",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424526/2",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424526/3",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424526/4",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424526/5",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424526/6",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424526/7",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424526/8",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424526/9",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424526/10",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424526/11",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424526/12",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424526/13",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424526/14",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424526/15",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424526/16",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424526/17",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424526/18",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424526/19",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424526/20",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424526/21",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424526/22",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424526/23",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424526/24",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424526/25",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424526/26",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424526/27",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424526/28",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424526/29",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424526/30",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424526/31",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424526/32",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424526/33",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424526/34",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424526/35",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424526/36",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424526/37",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424526/38",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424526/39",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424526/40",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424526/41",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424526/42",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424526/43",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424526/44",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424526/45",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424526/46",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424526/47",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424526/48",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424526/49",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424526/50",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424526/51",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424526/52",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424526/53",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424526/54",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424526/55",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424526/56",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424526/57",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424526/58",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424526/59",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPRE202424526/60",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      }
+    ]
+  },
+  {
+    "Name": "Sh. Lot Ram",
+    "Mobile": "9805870645",
+    "Email": "udaipurrfo@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Himachal Pradesh",
+    "District": "LAHUL AND SPITI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPTO202424527/1",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPTO202424527/2",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPTO202424527/3",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": ""
+      }
+    ]
+  },
+  {
+    "Name": "Sh. Sanjay Thakur",
+    "Mobile": "8627860942",
+    "Email": "keylongrfo@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Himachal Pradesh",
+    "District": "LAHUL AND SPITI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "HPTO202424529/1",
+        "State": "Himachal Pradesh",
+        "District": "LAHUL AND SPITI",
+        "Block": "Khawas"
+      }
+    ]
+  },
+  {
+    "Name": "Nitin Araj",
+    "Mobile": "9730825001",
+    "Email": "dpobuldanadpc@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "BULDHANA",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210587/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "SHEGAON"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210587/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "SHEGAON"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210588/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "SHEGAON"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210588/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "SHEGAON"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210589/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "SHEGAON"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210589/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "SHEGAON"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210590/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210590/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210591/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210591/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210592/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210592/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210593/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210593/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210594/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210594/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210595/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210595/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210596/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210596/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210597/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "MOTALA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210597/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "MOTALA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210598/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "MOTALA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210598/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "MOTALA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210599/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "MOTALA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210599/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "MOTALA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210600/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210600/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210601/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210601/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210602/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210602/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210603/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210603/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210604/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210604/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210605/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210605/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210606/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210606/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210607/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210607/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210608/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210608/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210609/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "MOTALA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210609/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "MOTALA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210610/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "MOTALA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210610/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "MOTALA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210611/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210611/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210612/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210612/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210613/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210613/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210614/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210614/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210615/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210615/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210616/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210616/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210617/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210617/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210618/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210618/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210619/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210619/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210620/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "NANDURA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210620/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "NANDURA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210621/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210621/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210622/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210622/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210623/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210623/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210624/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210624/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210625/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210625/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210626/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210626/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210627/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210627/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210628/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "SHEGAON"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210628/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "SHEGAON"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210629/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210629/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210630/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210630/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210631/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210631/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210632/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210632/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210633/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210633/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210634/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210634/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210635/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "MOTALA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210635/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "MOTALA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210636/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210636/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210637/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210637/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210638/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "SHEGAON"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210638/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "SHEGAON"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210639/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "MOTALA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210639/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "MOTALA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210640/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210640/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210641/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210641/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210642/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210642/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210643/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210643/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210644/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210644/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210645/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210645/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210646/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "NANDURA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210646/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "NANDURA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210647/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210647/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210648/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210648/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210649/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210649/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210650/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210650/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210651/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210651/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210652/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210652/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210653/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210653/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210654/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "MOTALA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210654/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "MOTALA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210655/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210655/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210656/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210656/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210657/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "MOTALA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210657/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "MOTALA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210658/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210658/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210659/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210659/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210660/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "MOTALA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210660/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "MOTALA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210661/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "NANDURA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210661/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "NANDURA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210662/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210662/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210663/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "MOTALA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210663/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "MOTALA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210664/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "NANDURA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210664/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "NANDURA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210665/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210665/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210666/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "MOTALA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210666/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "MOTALA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210667/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210667/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210668/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "NANDURA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210668/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "NANDURA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210669/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210669/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210670/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210670/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210671/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210671/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210672/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210672/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210673/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210673/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210674/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210674/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210675/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "MOTALA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210675/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "MOTALA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210676/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "MOTALA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210676/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "MOTALA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210677/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210677/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210678/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210678/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210679/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210679/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210680/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210680/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210681/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "MOTALA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210681/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "MOTALA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210682/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210682/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210683/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210683/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210684/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210684/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210685/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "NANDURA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210685/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "NANDURA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210686/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210686/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210687/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210687/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210688/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210688/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210689/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210689/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210690/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210690/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210691/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210691/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210692/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210692/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210693/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210693/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210694/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210694/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210695/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210695/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210696/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210696/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210697/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "MOTALA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210697/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "MOTALA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210698/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "NANDURA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210698/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "NANDURA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210699/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210699/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210700/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "SHEGAON"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210700/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "SHEGAON"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210701/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "NANDURA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210701/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "NANDURA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210702/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210702/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210703/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "MOTALA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210703/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "MOTALA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210704/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210704/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210705/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210705/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210706/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "SHEGAON"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210706/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "SHEGAON"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210707/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "NANDURA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210707/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "NANDURA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210708/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "SHEGAON"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210708/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "SHEGAON"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210709/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210709/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210710/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210710/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210711/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210711/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210712/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210712/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210714/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210714/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210715/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "NANDURA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210715/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "NANDURA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210716/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210716/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210717/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210717/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210718/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "SHEGAON"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210718/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "SHEGAON"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210719/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210719/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210720/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210720/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210721/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210721/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210722/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210722/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210723/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210723/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210724/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210724/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210725/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210725/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210726/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "MOTALA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210726/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "MOTALA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210727/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210727/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210728/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210728/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210729/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210729/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210730/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "NANDURA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210730/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "NANDURA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210731/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "NANDURA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210731/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "NANDURA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210732/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210732/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210733/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210733/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210734/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210734/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210735/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "SHEGAON"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210735/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "SHEGAON"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210736/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210736/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210737/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210737/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210738/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "MOTALA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210738/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "MOTALA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210739/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "NANDURA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210739/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "NANDURA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210740/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210740/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210741/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210741/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210742/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210742/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210743/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210743/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210744/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210744/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210745/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210745/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210746/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "SHEGAON"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210746/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "SHEGAON"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210747/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210747/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210748/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210748/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210749/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210749/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210750/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210750/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210751/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210751/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210752/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210752/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210753/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "SHEGAON"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210753/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "SHEGAON"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210754/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210754/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210755/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210755/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210756/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "SHEGAON"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210756/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "SHEGAON"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210757/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "MOTALA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210757/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "MOTALA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210758/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210758/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210759/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "SHEGAON"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210759/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "SHEGAON"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210760/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "MOTALA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210760/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "MOTALA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210761/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "SHEGAON"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210761/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "SHEGAON"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210762/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "NANDURA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210762/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "NANDURA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210763/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210763/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210764/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210764/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210765/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210765/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210766/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "MOTALA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210766/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "MOTALA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210767/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210767/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210768/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210768/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210769/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "MOTALA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210769/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "MOTALA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210770/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210770/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210771/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "MOTALA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210771/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "MOTALA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210772/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "SHEGAON"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210772/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "SHEGAON"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210773/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210773/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210774/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "NANDURA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210774/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "NANDURA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210775/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "NANDURA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210775/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "NANDURA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210776/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210776/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210777/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210777/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210778/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "MOTALA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210778/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "MOTALA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210779/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210779/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210780/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210780/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210781/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210781/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210782/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "NANDURA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210782/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "NANDURA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210783/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210783/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210784/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210784/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210785/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "MOTALA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210785/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "MOTALA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210786/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "MOTALA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210786/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "MOTALA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210787/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "NANDURA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210787/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "NANDURA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210788/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210788/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210789/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210789/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210790/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "SHEGAON"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210790/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "SHEGAON"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210791/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210791/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210792/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210792/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210793/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210793/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210794/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "MOTALA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210794/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "MOTALA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210795/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "NANDURA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210795/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "NANDURA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210796/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "NANDURA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210796/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "NANDURA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210797/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "NANDURA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210797/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "NANDURA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210798/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210798/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210799/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210799/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210800/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210800/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210801/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210801/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210802/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210802/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      }
+    ]
+  },
+  {
+    "Name": "pravin pundkar",
+    "Mobile": "9970097225",
+    "Email": "dpobuldanadpc@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "BULDHANA",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20160061/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20160086/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      }
+    ]
+  },
+  {
+    "Name": "Sunil gawande",
+    "Mobile": "9420338720",
+    "Email": "dpobuldanadpc@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "BULDHANA",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20200111/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20200111/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20200111/3",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20200111/4",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20200111/5",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20200111/6",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20200111/7",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20200112/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20200112/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20200112/3",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20200112/4",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20200112/5",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20200112/6",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20200112/7",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20200114/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "MOTALA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20200114/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "MOTALA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20200114/3",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "MOTALA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20200114/4",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "MOTALA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20200114/5",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "MOTALA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20200114/6",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "MOTALA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210124/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210124/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210124/3",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210124/4",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210124/5",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210181/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210182/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210182/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210183/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210183/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "BULDANA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210185/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210186/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210186/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210186/3",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210187/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "MOTALA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210234/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210235/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210241/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210242/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210257/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210258/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210258/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210258/3",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210265/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210266/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210266/2",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "CHIKHALI"
+      }
+    ]
+  },
+  {
+    "Name": " dipali bhayekar",
+    "Mobile": "7507475575",
+    "Email": "dpobuldanadpc@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "BULDHANA",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHHL20160076/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": "SHEGAON"
+      }
+    ]
+  },
+  {
+    "Name": "Sachin tayade",
+    "Mobile": "9604275175",
+    "Email": "dpobuldanadpc@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "BULDHANA",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHSK20200108/1",
+        "State": "Maharashtra",
+        "District": "BULDHANA",
+        "Block": ""
+      }
+    ]
+  },
+  {
+    "Name": "Pranjal  Jinturkar",
+    "Mobile": "9028952020",
+    "Email": "idwnhmwashim@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "WASHIM",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHHL20160094/1",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHHL20160094/2",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHHL20160095/1",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": "MANGRULPIR"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHHL20160098/1",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": "MANGRULPIR"
+      }
+    ]
+  },
+  {
+    "Name": "Vaibhav P Deole",
+    "Mobile": "8999477381",
+    "Email": "vpdeole25@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "WASHIM",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210215/1",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210215/2",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210216/1",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210217/1",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": "MANGRULPIR"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210218/1",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210218/2",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210220/1",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210221/1",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210222/1",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210224/1",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": "MANGRULPIR"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210227/1",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": "MANGRULPIR"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210977/1",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": "WASHIM"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210977/2",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": "WASHIM"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210978/1",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": "MANGRULPIR"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210978/2",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": "MANGRULPIR"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210979/1",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": "WASHIM"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210979/2",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": "WASHIM"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210980/1",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210980/2",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210981/1",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210981/2",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210982/1",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210982/2",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210983/1",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210983/2",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210984/1",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210984/2",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210985/1",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": "MANGRULPIR"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210985/2",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": "MANGRULPIR"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210986/1",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210986/2",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210987/1",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": "MANGRULPIR"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210987/2",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": "MANGRULPIR"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210988/1",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210988/2",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210989/1",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": "MANGRULPIR"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210989/2",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": "MANGRULPIR"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210990/1",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210990/2",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210991/1",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210991/2",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210992/1",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210992/2",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210993/1",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210993/2",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210994/1",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": "MANGRULPIR"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210994/2",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": "MANGRULPIR"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210995/1",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210995/2",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210996/1",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210996/2",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210997/1",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": "MANGRULPIR"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210997/2",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": "MANGRULPIR"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210998/1",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": "MANGRULPIR"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210998/2",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": "MANGRULPIR"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210999/1",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210999/2",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20211000/1",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20211000/2",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20211001/1",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20211001/2",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20211002/1",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": "MANGRULPIR"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20211002/2",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": "MANGRULPIR"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20211003/1",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20211003/2",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20211004/1",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20211004/2",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20211005/1",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20211005/2",
+        "State": "Maharashtra",
+        "District": "WASHIM",
+        "Block": ""
+      }
+    ]
+  },
+  {
+    "Name": "Shaikh Naeem Shaikh Muneer",
+    "Mobile": "9011640662",
+    "Email": "nmshaikh85@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "PARBHANI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210236/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "JINTUR"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210259/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "JINTUR"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210267/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "JINTUR"
+      }
+    ]
+  },
+  {
     "Name": "Manjul Thakur",
     "Mobile": "9418186280",
     "Email": "dwochamba220195@gmail.com",
@@ -124714,9 +129460,9 @@
     ]
   },
   {
-    "Name": "Arup Deka",
-    "Mobile": "9854515572",
-    "Email": "shivconstruction05@gmail.com",
+    "Name": "Bhaben Borah",
+    "Mobile": "9435100658",
+    "Email": "bhabenbora11@gmai.com",
     "Designation": "District Officer",
     "State": "ASSAM",
     "District": "MARIGAON",
@@ -126874,9 +131620,9 @@
     ]
   },
   {
-    "Name": "Rupjyoti Bhuyan",
-    "Mobile": "9101040882",
-    "Email": "rupjyotibprd76@gmail.com",
+    "Name": "iiiii",
+    "Mobile": "8756456789",
+    "Email": "",
     "Designation": "District Officer",
     "State": "ASSAM",
     "District": "BONGAIGAON",
@@ -127126,9 +131872,9 @@
     ]
   },
   {
-    "Name": "Jituraj Gogoi",
-    "Mobile": "9101702719",
-    "Email": "jitu123gogoi@gmail.com",
+    "Name": "Rupjyoti Bhuyan",
+    "Mobile": "910140882",
+    "Email": "rupjyotibprd76@gmail.com",
     "Designation": "District Officer",
     "State": "ASSAM",
     "District": "BAKSA",
@@ -127162,9 +131908,9 @@
     ]
   },
   {
-    "Name": "Nagen Chandra Das",
-    "Mobile": "9435758095",
-    "Email": "dasnagen1968@gmail.com",
+    "Name": "Hanif Uddin Ahmed",
+    "Mobile": "9859327945",
+    "Email": "hanifuddinahmed79@gmail.com",
     "Designation": "District Officer",
     "State": "ASSAM",
     "District": "BARPETA",
@@ -127409,6 +132155,42 @@
         "ProjectName": "",
         "State": "GUJARAT",
         "District": "KACHCHH",
+        "Block": ""
+      }
+    ]
+  },
+  {
+    "Name": "Deepak Datir",
+    "Mobile": "9834973273",
+    "Email": "dponagar@gmail.com",
+    "Designation": "District Officer",
+    "State": "MAHARASHTRA",
+    "District": "AHMEDNAGAR",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "District",
+        "ProjectName": "",
+        "State": "MAHARASHTRA",
+        "District": "AHMEDNAGAR",
+        "Block": ""
+      }
+    ]
+  },
+  {
+    "Name": "Omar Faruque",
+    "Mobile": "7002373495",
+    "Email": "faruque555omar@gmail.com",
+    "Designation": "District Officer",
+    "State": "ASSAM",
+    "District": "DHUBRI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "District",
+        "ProjectName": "",
+        "State": "ASSAM",
+        "District": "DHUBRI",
         "Block": ""
       }
     ]

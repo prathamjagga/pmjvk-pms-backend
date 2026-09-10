@@ -43,6 +43,7 @@ module.exports = (sequelize, DataTypes) => {
       remarks: DataTypes.TEXT,
       financialYear: DataTypes.STRING(15),
       status: DataTypes.STRING(15),
+      legacyId: DataTypes.INTEGER,
       createdBy: DataTypes.STRING(15),
       updatedBy: DataTypes.STRING(15),
     },

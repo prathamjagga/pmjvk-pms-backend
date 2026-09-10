@@ -108,13 +108,10 @@ module.exports = (sequelize, DataTypes) => {
         foreignKey: "yearApproval",
         as: "approvalFinancialYear",
       });
-      projects.hasMany(
-        models.tpqcProjectAllocations,
-        {
-          foreignKey: "projectId",
-          as: "tpqcProjectAllocations",
-        }
-      );
+      projects.belongsTo(models.cgos, {
+        foreignKey: "cgoId",
+        as: "cgo",
+      });
     }
   }
   projects.init(
@@ -147,6 +144,7 @@ module.exports = (sequelize, DataTypes) => {
       pqProjectTypeId: DataTypes.STRING(15),
       projectSubTypeId: DataTypes.STRING(15),
       contractorId: DataTypes.STRING(15),
+      cgoId: DataTypes.STRING(15),
 
       // Core project details
       status: DataTypes.STRING(25),

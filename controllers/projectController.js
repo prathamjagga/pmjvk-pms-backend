@@ -486,15 +486,19 @@ const getProjectFinancialInfo = async (req, res) => {
     const centralRemainingFund = centralShareRs - totalCentralUcRs - centralShareBillRs;
     const stateRemainingFund   = stateShareRs   - totalStateUcRs   - stateShareBillRs;
 
-    // Cap held_amount_central at the gross held amount — the central slice
-    // can never physically exceed the combined central+state total.
-    // Guards against DB data corruption where the two got out of sync.
-    const heldAmountCentralRaw = (finDetails.held_amount_central || 0) * LAKH;
-    const heldAmountCentralRs  = Math.min(heldAmountCentralRaw, heldAmountRs);
-
-    // Utilization % — same formula as Sparsh: (ucReceived + totalBilled + held) / centralShare
-    const centralUtilizationPercentage = centralShareRs > 0
-      ? Math.min(100, ((totalCentralUcRs + centralShareBillRs + heldAmountCentralRs) / centralShareRs) * 100)
+    // Utilization — compute in Lakhs (same formula as project list in projectService.js)
+    // to avoid unit-conversion bugs with held_amount_central.
+    // Cap held_amount_central at held_amount (gross) to guard against DB corruption
+    // where the central slice was stored larger than the combined total.
+    const centralSupportLakhs = finDetails.centralSupport || 0;
+    const ucLakhs             = finDetails.totalCentralUcReceived || 0;
+    const billLakhs           = (finDetails.central_share_bill || 0) / LAKH;
+    const heldCentralLakhs    = Math.min(
+      finDetails.held_amount_central || 0,
+      finDetails.held_amount         || 0,
+    );
+    const centralUtilizationPercentage = centralSupportLakhs > 0
+      ? Math.min(100, ((ucLakhs + billLakhs + heldCentralLakhs) / centralSupportLakhs) * 100)
       : 0;
     const stateUtilizationPercentage = stateShareRs > 0
       ? Math.min(100, (totalStateUcRs / stateShareRs) * 100)

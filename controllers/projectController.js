@@ -479,11 +479,18 @@ const getProjectFinancialInfo = async (req, res) => {
     // is its central-only slice (in Lakhs, needs the same *LAKH conversion).
     const centralShareBillRs  = finDetails.central_share_bill       || 0;  // already Rupees
     const stateShareBillRs    = finDetails.state_share_bill         || 0;  // already Rupees
-    const heldAmountCentralRs = (finDetails.held_amount_central     || 0) * LAKH;
+    const heldAmountRs        = finDetails.held_amount_rupees       || (finDetails.held_amount || 0) * LAKH;
+    const totalBilledAmount   = finDetails.total_billed_amount      || 0;  // already Rupees per DB comment
 
     // Remaining = Share − UC Received − Billed (all in Rupees)
     const centralRemainingFund = centralShareRs - totalCentralUcRs - centralShareBillRs;
     const stateRemainingFund   = stateShareRs   - totalStateUcRs   - stateShareBillRs;
+
+    // Cap held_amount_central at the gross held amount — the central slice
+    // can never physically exceed the combined central+state total.
+    // Guards against DB data corruption where the two got out of sync.
+    const heldAmountCentralRaw = (finDetails.held_amount_central || 0) * LAKH;
+    const heldAmountCentralRs  = Math.min(heldAmountCentralRaw, heldAmountRs);
 
     // Utilization % — same formula as Sparsh: (ucReceived + totalBilled + held) / centralShare
     const centralUtilizationPercentage = centralShareRs > 0
@@ -531,7 +538,7 @@ const getProjectFinancialInfo = async (req, res) => {
       sharingRatio: sharingRatioStr
     };
 
-    await redisService.set(cacheKey, data, 600);
+    await redisService.set(cacheKey, data, 60);
     return resFound(res, data);
 
   } catch (error) {

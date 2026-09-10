@@ -1221,8 +1221,6 @@ const getProjectUnitAttachments = async (req, res) => {
       unitCode,
       includeAllUnits,
     });
-
-    console.log("res----------",result)
     if (result?.error === "MISSING_SEARCH_PARAMS") {
       return resReqError(
         res,

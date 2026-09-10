@@ -3061,10 +3061,14 @@ const getProjectListByRole = async (
       maxEligibleAmt,
       // In lakhs, matching centralShare/stateShare's convention — the
       // frontend's AllocateProjectModal multiplies by 100000 for display.
-      // maxEligibleAmt above already has this subtracted out; this is the
-      // same held_amount surfaced as its own field so "Amount on Hold
-      // (Pending Bills)" can show it instead of always reading 0.
+      // maxEligibleAmt above already has this subtracted out.
+      // heldAmount = the bill's full gross (central+state) reserved amount;
+      // heldAmountCentral = its central-only slice, which is what actually
+      // reduces maxEligibleAmt (state's share doesn't count against the
+      // central ceiling). The UI shows heldAmountCentral as "Amount on Hold"
+      // so the figure lines up with how much maxEligibleAmt actually dropped.
       heldAmount: toNumber(heldAmt),
+      heldAmountCentral: toNumber(heldAmtCentral),
       totalProjectCost,
       utilizationPercentage,
       financialProgress,

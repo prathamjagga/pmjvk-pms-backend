@@ -2905,6 +2905,7 @@ const getNigraniLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
 
   const baseUnitWhereConditions = [
     { isDeleted: 0 },
+    { droppedUnit: 0 },
     nigraniSourcedUnitWhere(),
     { projectId: { [db.Sequelize.Op.in]: matchingProjectIds } },
   ];

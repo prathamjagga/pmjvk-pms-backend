@@ -248,6 +248,7 @@ const buildNigraniUnitDetailsInclude = (filters = {}) => {
       `("unitDetails"."isDeleted" IS NULL OR "unitDetails"."isDeleted" = '0')`
     ),
     { isNigrani: 1 },
+    { droppedUnit: 0 },
   ];
   if (hasFilterValue(filters.organization)) {
     whereConditions.push({ organization: String(filters.organization).trim() });

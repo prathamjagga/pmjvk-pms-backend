@@ -8808,6 +8808,39 @@ const buildProjectUnitAttachmentUsersPayload = async (projectId, options = {}) =
   const ucShareSummary = await getUcShareSummariesByProjectId([projectId]);
   const effectiveUnits = ucShareSummary.get(projectId)?.effectiveUnits ?? 0;
 
+  // Infra: replace the stale project-level financialDetails totals with the
+  // sum of actual per-unit cost/share fields across the currently non-dropped
+  // units, so the "Overall Cost Details" card matches the live unit data
+  // instead of the original (pre-drop) stored total.
+  const isInfraLike = plainProject.infrastructureType === "infra" || plainProject.infrastructureType === "central";
+  if (isInfraLike && plainProject.financialDetails) {
+    const costUnitRows = await db.projectUnitDetails.findAll({
+      where: {
+        projectId,
+        [Op.or]: [{ isDeleted: 0 }, { isDeleted: null }],
+        [Op.and]: [{ [Op.or]: [{ droppedUnit: 0 }, { droppedUnit: null }] }],
+      },
+      attributes: ["centralShare", "stateShare", "unitCost"],
+      raw: true,
+    });
+
+    let totalCost = 0;
+    let totalCentral = 0;
+    let totalState = 0;
+    for (const u of costUnitRows) {
+      const centralShare = parseFloat(u.centralShare) || 0;
+      const stateShare = parseFloat(u.stateShare) || 0;
+      const unitCost = parseFloat(u.unitCost) || (centralShare + stateShare);
+      totalCost += unitCost;
+      totalCentral += centralShare;
+      totalState += stateShare;
+    }
+
+    plainProject.financialDetails.totalProjectCost = Number(totalCost.toFixed(2));
+    plainProject.financialDetails.centralSupport = Number(totalCentral.toFixed(2));
+    plainProject.financialDetails.stateSupport = Number(totalState.toFixed(2));
+  }
+
   const includeAllUnits = parseIncludeAllUnits(options.includeAllUnits);
   const { unitIds: selectedUnitIds } = await getAttachmentUsersUnitSelection(
     projectId,
@@ -8852,38 +8885,10 @@ const buildProjectUnitAttachmentUsersPayload = async (projectId, options = {}) =
       },
     ],
   });
-
   const unitRecordById = new Map(unitRecords.map((unit) => [unit.Id, unit]));
   const orderedUnitRecords = selectedUnitIds
     .map((unitId) => unitRecordById.get(unitId))
     .filter(Boolean);
-
-  // Infra: replace the stale project-level financialDetails totals with the
-  // sum of actual per-unit cost/share fields across the currently non-dropped
-  // units, so the "Overall Cost Details" card matches the live unit data
-  // instead of the original (pre-drop) stored total.
-  if (plainProject.infrastructureType === "infra" && plainProject.financialDetails) {
-    let totalCost = 0;
-    let totalCentral = 0;
-    let totalState = 0;
-
-    for (const unitRecord of orderedUnitRecords) {
-      const u = unitRecord.get ? unitRecord.get({ plain: true }) : unitRecord;
-      const centralShare = parseFloat(u.centralShare) || 0;
-      const stateShare = parseFloat(u.stateShare) || 0;
-      const unitCost = parseFloat(u.unitCost) || (centralShare + stateShare);
-
-      totalCost += unitCost;
-      totalCentral += centralShare;
-      totalState += stateShare;
-    }
-
-    plainProject.financialDetails.totalProjectCost = Number(totalCost.toFixed(2));
-    plainProject.financialDetails.centralSupport = Number(totalCentral.toFixed(2));
-    plainProject.financialDetails.stateSupport = Number(totalState.toFixed(2));
-    // totalCentralUcReceived / totalStateUcReceived left as-is — already-received
-    // UC is a real disbursed amount, not tied to remaining unit count.
-  }
 
   const unitIds = orderedUnitRecords.map((unit) => unit.Id);
   const { entityIdToUnitId, entityIds } =
@@ -10049,7 +10054,6 @@ const getQprProjectStats = async (query = {}, actorId) => {
        SELECT pu."projectId"
        FROM "projectUnitDetails" pu
        INNER JOIN projects p ON pu."projectId" = p."Id"
-       INNER JOIN "refStatuses" rs ON p."refStatusId"::text = rs."Id"::text AND rs.name IN ('APPROVED')
        WHERE ${baseFilter}
        GROUP BY pu."projectId"
        ${havingClause}
@@ -10120,7 +10124,6 @@ const getQprProjectStats = async (query = {}, actorId) => {
        MAX(sr."state_share"::numeric)                                                          AS "srState"
      FROM "projectUnitDetails" pu
      INNER JOIN projects p ON pu."projectId" = p."Id"
-     INNER JOIN "refStatuses" rs ON p."refStatusId"::text = rs."Id"::text AND rs.name IN ('APPROVED')
      LEFT JOIN cgos c ON p."cgoId" = c."Id"
      LEFT JOIN "pqProjectTypes" pqpt ON p."pqProjectTypeId" = pqpt."Id"
      LEFT JOIN "projectFinancialDetails" pfd ON p."Id" = pfd."projectId"

@@ -43,20 +43,20 @@ app.use(
   helmet({
     contentSecurityPolicy: {
       directives: {
-        defaultSrc:     ["'self'"],
-        baseUri:        ["'self'"],
-        formAction:     ["'self'"],
+        defaultSrc: ["'self'"],
+        baseUri: ["'self'"],
+        formAction: ["'self'"],
         frameAncestors: ["'none'"],
-        scriptSrc:      ["'self'"],
-        scriptSrcAttr:  ["'none'"],
+        scriptSrc: ["'self'"],
+        scriptSrcAttr: ["'none'"],
         // 'unsafe-inline' removed — API responses are JSON, not HTML pages.
         // No inline styles are ever rendered from this server's responses.
-        styleSrc:       ["'self'"],
-        imgSrc:         ["'self'", "data:"],
-        connectSrc:     ["'self'"],
-        fontSrc:        ["'self'", "https:", "data:"],
-        objectSrc:      ["'none'"],
-        frameSrc:       ["'none'"],
+        styleSrc: ["'self'"],
+        imgSrc: ["'self'", "data:"],
+        connectSrc: ["'self'"],
+        fontSrc: ["'self'", "https:", "data:"],
+        objectSrc: ["'none'"],
+        frameSrc: ["'none'"],
         upgradeInsecureRequests: [],
       },
     },
@@ -66,12 +66,12 @@ app.use(
       includeSubDomains: true,
       preload: true,
     },
-    referrerPolicy:           { policy: "strict-origin-when-cross-origin" },
+    referrerPolicy: { policy: "strict-origin-when-cross-origin" },
     permittedCrossDomainPolicies: false,
-    xContentTypeOptions:      true,
-    xFrameOptions:            { action: "deny" },
-    crossOriginOpenerPolicy:  { policy: "same-origin" },
-    crossOriginResourcePolicy:{ policy: "same-origin" },
+    xContentTypeOptions: true,
+    xFrameOptions: { action: "deny" },
+    crossOriginOpenerPolicy: { policy: "same-origin" },
+    crossOriginResourcePolicy: { policy: "same-origin" },
   })
 );
 
@@ -212,6 +212,11 @@ app.use("/api/v1/pms/gatishakti", routes.gatishakti);
 app.use("/api/v1/pms/audit-logs", routes.auditLogs);
 app.use("/api/v1/pms", routes.financeAdmin);
 
+
+// TPQC
+const tpqcRoutes = require("./routes/tpqc.routes");
+
+app.use("/api/tpqc", tpqcRoutes);
 // These HTML admin pages use inline <style> and <script>. The global Helmet CSP
 // only allows 'self' (it assumes JSON API responses), so override here.
 // upgrade-insecure-requests is omitted so http://localhost fetches are not

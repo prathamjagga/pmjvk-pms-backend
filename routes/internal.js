@@ -752,7 +752,8 @@ router.get("/projects/:projectId", verifyServiceKey, async (req, res) => {
 });
 
 // Route: PATCH /api/internal/projects/:projectId/uc-reconciliation
-// Called by FMS on UC reconciliation submit to update projectFinancialDetails UC amounts (₹ Lakhs).
+// Called by FMS on UC reconciliation submit to overwrite UC amounts (₹ Lakhs) on
+// projectFinancialDetails and the first active msdp_uc_certificate row.
 router.patch("/projects/:projectId/uc-reconciliation", verifyServiceKey, async (req, res) => {
   const transaction = await db.sequelize.transaction();
   try {
@@ -849,11 +850,38 @@ router.patch("/projects/:projectId/uc-reconciliation", verifyServiceKey, async (
       });
     }
 
+    const certificate = await db.msdpUcCertificate.findOne({
+      where: {
+        project_id: project.Id,
+        is_deleted: 0,
+      },
+      order: [["id", "ASC"]],
+      transaction,
+      lock: transaction.LOCK.UPDATE,
+    });
+
+    if (!certificate) {
+      await transaction.rollback();
+      return res.status(404).json({
+        status: "error",
+        statusMessage: `msdp_uc_certificate not found for project_id ${project.Id}`,
+      });
+    }
+
     await fin.update(
       {
         totalCentralUcReceived: toNumber(newCentralUc),
         totalStateUcReceived: toNumber(newStateUc),
         updatedBy: updatedBy || null,
+      },
+      { transaction }
+    );
+
+    await certificate.update(
+      {
+        total_uc_received: toNumber(newCentralUc),
+        total_uc_received_state: toNumber(newStateUc),
+        updated_by: updatedBy || null,
       },
       { transaction }
     );
@@ -874,6 +902,12 @@ router.patch("/projects/:projectId/uc-reconciliation", verifyServiceKey, async (
         previousStateUc: toNumber(previousStateUc),
         newStateUc: toNumber(newStateUc),
         updatedUcAmount: toNumber(centralAdd),
+        msdpUcCertificate: {
+          id: certificate.id,
+          total_uc_received: toNumber(newCentralUc),
+          total_uc_received_state: toNumber(newStateUc),
+          updated_by: updatedBy || null,
+        },
       },
     });
   } catch (error) {

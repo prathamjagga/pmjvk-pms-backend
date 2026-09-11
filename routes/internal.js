@@ -37,69 +37,6 @@ const {
   rupeesToLakhs,
 } = require("../utils/decimalMath");
 
-/**
- * Recomputes totalCentralUcReceived from cert total (summed, not just the first
- * row) + approved PFMS/SPARSH bills. pmjvk_bills is not summed here — those
- * rows now live in fmsSparshBill / pfmsData.
- *
- * The SPARSH migration from the old pfmsData table to fms-ms's
- * pmjvkfms.fmsSparshBill is incomplete — many projects still have their only
- * approved-bill UC sitting in pfmsData with zero rows in fmsSparshBill. Falls
- * back to pfmsData (oldApprovedStatus guard prevents double counting with
- * bills already reconciled through the pre-migration path) whenever
- * fmsSparshBill has no rows for a project.
- *
- * The evidence-based sum (cert+pfms/sparsh) can UNDERSHOOT the cached
- * totalCentralUcReceived once a UC reconciliation has actually been approved
- * (PATCH /projects/:id/uc-reconciliation below overwrites the cached column
- * directly — that write doesn't create any new cert/bill/sparsh row for this
- * recomputation to pick up). Take the max of the two so an approved
- * reconciliation is never "lost" here, while newly-accrued bill/cert
- * evidence between reconciliations still gets picked up.
- *
- * fmsSparshBill.projectId and pfmsData.projectId store different things:
- * fmsSparshBill uses projects.projectUniqueId, pfmsData uses the internal Id.
- */
-async function enrichProjectsWithDynamicUc(projects, transaction) {
-  if (!Array.isArray(projects) || projects.length === 0) return;
-
-  const legacyIds = projects.map((p) => p.legacyId).filter((v) => v != null);
-  if (legacyIds.length === 0) return;
-
-  const certRows = await db.sequelize.query(
-    `SELECT cert.pmjvk_uc_legacy_id AS legacy_id, COALESCE(SUM(CAST(cert.total_uc_received AS NUMERIC)), 0) AS sum
-     FROM msdp_uc_certificate cert
-     WHERE cert.pmjvk_uc_legacy_id IN (:legacyIds) AND cert.is_deleted = 0
-     GROUP BY cert.pmjvk_uc_legacy_id`,
-    { replacements: { legacyIds }, type: db.sequelize.QueryTypes.SELECT, transaction }
-  );
-
-  const certMap = new Map(certRows.map((r) => [String(r.legacy_id), D(r.sum)]));
-
-  // Only UC certificates (msdp_uc_certificate) act as an "evidence" floor
-  // here — a genuinely independent data source from anything SPARSH-billed.
-  // This used to also fold in a live SUM of fmsSparshBill.centerShareBill
-  // (and its pfmsData legacy equivalent) as a second evidence source, on
-  // the theory that a cached totalCentralUcReceived might lag behind actual
-  // SPARSH billing. But central_share_bill on projectFinancialDetails now
-  // tracks that same SPARSH-billed money correctly and exactly (kept in
-  // sync on every PAO approval/reversal) — any caller that adds
-  // totalCentralUcReceived + central_share_bill together (as the SPARSH
-  // eligibility check does) was double-counting every closed bill's
-  // central share: once folded into this "evidence" UC override, and again
-  // via central_share_bill itself. Confirmed on a live case: a project
-  // with total central_share_bill of ₹2,99,031 had this override add that
-  // same ₹2,99,031 into totalCentralUcReceived too, computing a remaining
-  // eligible amount of −₹2,87,062 for a project that actually still had
-  // ₹11,969 of real headroom.
-  for (const project of projects) {
-    if (!project.financialDetails) continue;
-    const certLakh = project.legacyId != null ? (certMap.get(String(project.legacyId)) || D(0)) : D(0);
-    const cachedLakh = D(project.financialDetails.totalCentralUcReceived);
-    project.financialDetails.totalCentralUcReceived = toNumber(max(certLakh, cachedLakh));
-  }
-}
-
 // Route: POST /api/internal/projects/batch
 // Fetches batch of projects with district, state, block, unit, and financial details.
 // Also attaches per-project UC share summary (lakhs), including cert vs billed splits:
@@ -178,7 +115,6 @@ router.post("/projects/batch", verifyServiceKey, async (req, res) => {
     });
 
     const projectsJson = projects.map((p) => p.get({ plain: true }));
-    await enrichProjectsWithDynamicUc(projectsJson);
 
     const resolvedProjectIds = projectsJson.map((p) => p.Id);
     const projectService = require("../services/projectService");
@@ -688,7 +624,6 @@ router.get("/projects/all-financials", verifyServiceKey, async (req, res) => {
     });
 
     const projectsJson = projects.map((p) => p.get({ plain: true }));
-    await enrichProjectsWithDynamicUc(projectsJson);
 
     return res.status(200).json({
       status: "success",
@@ -736,7 +671,6 @@ router.get("/projects/:projectId", verifyServiceKey, async (req, res) => {
     }
 
     const projectJson = project.get({ plain: true });
-    await enrichProjectsWithDynamicUc([projectJson]);
 
     return res.status(200).json({
       status: "success",
@@ -807,9 +741,8 @@ router.patch("/projects/:projectId/uc-reconciliation", verifyServiceKey, async (
       });
     }
 
-    // Previous central UC in Lakhs = the already-migrated static value
-    // (msdp_uc_certificate's totals are baked directly into
-    // totalCentralUcReceived) plus approved SPARSH bills in
+    // Previous central UC in Lakhs = totalCentralUcReceived (kept in sync with
+    // msdp_uc_certificate) plus approved SPARSH bills in
     // pmjvkfms."fmsSparshBill". pmjvk_bills is not added here — those
     // rows now live in fmsSparshBill / pfmsData.
     const baseUcLakhs = D(fin.totalCentralUcReceived);

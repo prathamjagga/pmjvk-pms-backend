@@ -34,10 +34,9 @@ const {
   LAKHS_TO_RUPEES,
 } = require("../utils/decimalMath");
 
-/* UC "received" is not just financialDetails.totalCentralUcReceived (a cached column that only
-   takes the FIRST msdp_uc_certificate row per project) — it also includes approved
-   PFMS/SPARSH bills, the bill-based UC-reconciliation path that is primary for post-2018
-   projects. pmjvk_bills is no longer summed here: those rows now live in fmsSparshBill /
+/* UC "received" = projectFinancialDetails.totalCentralUcReceived/totalStateUcReceived
+   plus approved PFMS/SPARSH bills (bill-based path for post-2018 projects).
+   pmjvk_bills is no longer summed here: those rows now live in fmsSparshBill /
    pfmsData. Dashboard still reads pmjvk_bills separately.
    Fetched via Sequelize models/aggregate queries (fetchUcAggregatesForProjects below), not raw SQL. */
 
@@ -47,23 +46,10 @@ const {
    counting with bills already reconciled through the pre-migration path) whenever
    fmsSparshBill has no rows for a project — verified no project has rows in both tables. */
 const fetchUcAggregatesForProjects = async (projectRows) => {
-  const legacyIds = [...new Set(projectRows.map((p) => p.legacyId).filter((v) => v != null))];
   const internalIds = [...new Set(projectRows.map((p) => p.Id).filter(Boolean))];
   const projectUniqueIds = [...new Set(projectRows.map((p) => p.projectUniqueId).filter(Boolean))];
 
-  const [certRows, sparshRows, pfmsDataRows] = await Promise.all([
-    legacyIds.length
-      ? db.msdpUcCertificate.findAll({
-          attributes: [
-            "pmjvk_uc_legacy_id",
-            [db.Sequelize.fn("SUM", db.Sequelize.literal('CAST("total_uc_received" AS NUMERIC)')), "sum"],
-            [db.Sequelize.fn("SUM", db.Sequelize.literal('CAST("total_uc_received_state" AS NUMERIC)')), "sumState"],
-          ],
-          where: { pmjvk_uc_legacy_id: { [Op.in]: legacyIds }, is_deleted: 0 },
-          group: ["pmjvk_uc_legacy_id"],
-          raw: true,
-        })
-      : [],
+  const [sparshRows, pfmsDataRows] = await Promise.all([
     projectUniqueIds.length
       ? db.fmsSparshBill.findAll({
           attributes: [
@@ -94,45 +80,41 @@ const fetchUcAggregatesForProjects = async (projectRows) => {
       : [],
   ]);
 
-  const certMap = new Map(certRows.map((r) => [String(r.pmjvk_uc_legacy_id), r]));
   const sparshMap = new Map(sparshRows.map((r) => [r.projectId, r]));
   const pfmsDataMap = new Map(pfmsDataRows.map((r) => [r.projectId, r]));
 
   const aggregatesById = new Map();
   for (const p of projectRows) {
-    const cert = p.legacyId != null ? certMap.get(String(p.legacyId)) : null;
     const pfms = sparshMap.has(p.projectUniqueId)
       ? sparshMap.get(p.projectUniqueId)
       : pfmsDataMap.get(p.Id);
+    const cachedCentralLakh = D(p.financialDetails?.totalCentralUcReceived);
+    const cachedStateLakh = D(p.financialDetails?.totalStateUcReceived);
 
     aggregatesById.set(p.Id, {
-      certLakh: D(cert?.sum),
-      certStateLakh: D(cert?.sumState),
+      // Same values previously read from msdp_uc_certificate.total_uc_received /
+      // total_uc_received_state — kept in sync on projectFinancialDetails.
+      certLakh: cachedCentralLakh,
+      certStateLakh: cachedStateLakh,
       billsLakh: D(0),
       billsStateLakh: D(0),
       pfmsLakh: rupeesToLakhs(pfms?.sum),
       pfmsStateLakh: rupeesToLakhs(pfms?.sumState),
-      // A UC reconciliation PATCH (routes/internal.js) overwrites
-      // financialDetails.totalCentralUcReceived/totalStateUcReceived directly —
-      // it doesn't create any new cert/bill/sparsh row for the sums above to pick
-      // up. Floor the totals at these cached values so an approved reconciliation
-      // is never "lost" from this project's UC%, while evidence accrued since the
-      // last reconciliation (new bills/certs/sparsh) still raises it above them.
-      cachedCentralLakh: D(p.financialDetails?.totalCentralUcReceived),
-      cachedStateLakh: D(p.financialDetails?.totalStateUcReceived),
+      cachedCentralLakh,
+      cachedStateLakh,
     });
   }
   return aggregatesById;
 };
 
-// Cert + SPARSH/PFMS bills (lakhs), same components as
+// financialDetails UC + SPARSH/PFMS bills (lakhs), same components as
 // buildUcShareSummaryFromProject → totalUtilizedAgainstCenter/State.
 const SQL_TOTAL_UTILIZED_AGAINST_CENTER = `
   COALESCE((
-      SELECT SUM(CAST(cert.total_uc_received AS NUMERIC))
-      FROM msdp_uc_certificate cert
-      WHERE cert.is_deleted = 0
-        AND cert.pmjvk_uc_legacy_id = "projects"."legacyId"
+      SELECT CAST(fd."totalCentralUcReceived" AS NUMERIC)
+      FROM "projectFinancialDetails" fd
+      WHERE fd."projectId" = "projects"."Id"
+      LIMIT 1
     ), 0)
   + CASE
       WHEN EXISTS (
@@ -158,10 +140,10 @@ const SQL_TOTAL_UTILIZED_AGAINST_CENTER = `
 
 const SQL_TOTAL_UTILIZED_AGAINST_STATE = `
   COALESCE((
-      SELECT SUM(CAST(cert.total_uc_received_state AS NUMERIC))
-      FROM msdp_uc_certificate cert
-      WHERE cert.is_deleted = 0
-        AND cert.pmjvk_uc_legacy_id = "projects"."legacyId"
+      SELECT CAST(fd."totalStateUcReceived" AS NUMERIC)
+      FROM "projectFinancialDetails" fd
+      WHERE fd."projectId" = "projects"."Id"
+      LIMIT 1
     ), 0)
   + CASE
       WHEN EXISTS (
@@ -225,9 +207,9 @@ const LIST_BY_ROLE_STATE_UC_NOT_PENDING_SQL = `(
 )`;
 
 // Post SNA page: remaining central UC > 0
-// (centralSupport − cert − SPARSH/PFMS bills, all in lakhs).
+// (centralSupport − financialDetails UC − SPARSH/PFMS bills, all in lakhs).
 // Correlated per candidate project so Postgres can use indexes instead of
-// aggregating every cert/bill row in an IN-subquery (that version made
+// aggregating every bill row in an IN-subquery (that version made
 // list-by-role unusable once postSnaPage=true). Same SPARSH-vs-legacy-PFMS
 // fallback as fetchUcAggregatesForProjects.
 const POST_SNA_HAS_REMAINING_CENTRAL_UC_SQL = `
@@ -293,7 +275,7 @@ const getUcShareSummariesByProjectId = async (projectIds = []) => {
   if (!ids.length) return summaryById;
 
   const rows = await db.projects.findAll({
-    attributes: ["Id", "nUnits", "legacyId", "projectUniqueId"],
+    attributes: ["Id", "nUnits", "projectUniqueId"],
     include: [
       {
         model: db.projectFinancialDetails,
@@ -862,7 +844,6 @@ const searchProjects = async (options = {}) => {
       "districtId",
       "cgoId",
       "nUnits",
-      "legacyId",
       "hasActivePostSnaUc",
       "hasActiveUcReconciliation",
       "hasActiveTenderReconciliation",
@@ -922,7 +903,7 @@ const searchProjects = async (options = {}) => {
   const getUcReceivedLakh = (project) => {
     const agg = aggregatesById.get(project.Id) || {};
     // Match buildUcShareSummaryFromProject / batch totalUtilizedAgainstCenter:
-    // cert + SPARSH/PFMS bills only (no financialDetails cached floor).
+    // financialDetails UC + SPARSH/PFMS bills.
     return add(getCertUcLakhFromAgg(agg), getBillAmountAgainstCenterLakhFromAgg(agg));
   };
   const getStateUcReceivedLakh = (project) => getStateUcReceivedLakhFromAgg(aggregatesById.get(project.Id));

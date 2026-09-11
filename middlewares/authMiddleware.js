@@ -80,15 +80,28 @@ const verifyTokenVersion = async (decoded) => {
 
 // Case VIII: sliding-window inactivity check.
 // On every authenticated request the TTL for the activity key is refreshed.
-// A missing key means the session timed out due to inactivity.
-const checkAndRefreshActivity = async (tokenHash) => {
+// If the key is missing (Redis flush / restart), we re-seed it from the JWT's
+// remaining TTL so a redis flushall does not log everyone out.
+const checkAndRefreshActivity = async (tokenHash, decoded) => {
   if (!redisService.isConnected()) return true; // Redis unavailable → don't block
 
   const key = `session:activity:${tokenHash}`;
   try {
     const isActive = await redisService.get(key);
-    if (!isActive) return false; // key expired → inactivity timeout
-    await redisService.set(key, 1, getInactivityTtl()); // slide the window
+    const inactivityTtl = getInactivityTtl();
+
+    if (!isActive) {
+      // Key missing — Redis was flushed or restarted.
+      // Re-seed from the shorter of: inactivity window vs JWT remaining life.
+      const jwtRemaining = decoded.exp
+        ? decoded.exp - Math.floor(Date.now() / 1000)
+        : inactivityTtl;
+      if (jwtRemaining <= 0) return false; // JWT itself expired — reject
+      await redisService.set(key, 1, Math.min(inactivityTtl, jwtRemaining));
+      return true;
+    }
+
+    await redisService.set(key, 1, inactivityTtl); // slide the window
     return true;
   } catch {
     return true; // Redis error → fail open
@@ -133,7 +146,7 @@ const authMiddleware = async (req, res, next) => {
     }
 
     // Case VIII: enforce inactivity timeout
-    const stillActive = await checkAndRefreshActivity(tokenHash);
+    const stillActive = await checkAndRefreshActivity(tokenHash, decoded);
     if (!stillActive) {
       return unauthenticatedResponse(
         res,

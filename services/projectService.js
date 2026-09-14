@@ -6699,9 +6699,7 @@ const getEligibleProjectIdsByScope = async ({ stateId, districtId }, transaction
     { [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }] },
 
     db.sequelize.literal(`
-      "projects"."projectName" IS NOT NULL
-      AND TRIM("projects"."projectName") <> ''
-      AND "projects"."typeString" NOT ILIKE 'central%'
+      "projects"."typeString" NOT ILIKE 'central%'
     `),
 
     db.sequelize.literal(NIGRANI_UNIT_EXISTS_FOR_ASSIGNMENT_SQL),
@@ -6761,6 +6759,155 @@ const getProjectUnitsForProjects = async (projectIds, transaction) => {
     allUnitIds: allUnits.map((unit) => unit.Id),
     eligibleUnitIds: eligibleUnits.map((unit) => unit.Id),
   };
+};
+
+/**
+ * Units that assignOfficer can create assignments for on a project
+ * (same filters as getProjectUnitsForProjects eligibleUnitIds).
+ */
+const getAssignableUnitsForProject = async (projectId) => {
+  if (!projectId) {
+    const error = new Error("projectId is required");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const project = await projects.findByPk(projectId, {
+    attributes: ["Id"],
+  });
+  if (!project) {
+    const error = new Error("Project not found");
+    error.statusCode = 404;
+    throw error;
+  }
+
+  const units = await db.projectUnitDetails.findAll({
+    where: {
+      projectId,
+      isNigrani: 1,
+      [Op.and]: [
+        { [Op.or]: [{ droppedUnit: null }, { droppedUnit: { [Op.lte]: 0 } }] },
+        { [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }] },
+      ],
+    },
+    attributes: ["Id", "titleOrProjectName", "unitCode"],
+    order: [
+      ["titleOrProjectName", "ASC"],
+      ["unitCode", "ASC"],
+    ],
+  });
+
+  return {
+    projectId,
+    data: units.map((unit) => ({
+      Id: unit.Id,
+      titleOrProjectName: unit.titleOrProjectName,
+      unitCode: unit.unitCode,
+    })),
+  };
+};
+
+/**
+ * Same eligible Nigrani unit set as getProjectUnitsForProjects, optionally
+ * restricted per project via projectsToUnits (explicit projectIds path only).
+ * Missing project keys keep all units; present keys use only listed unit ids.
+ */
+const getAssignOfficerUnitIds = async (
+  projectIds,
+  projectsToUnits = {},
+  transaction
+) => {
+  if (!projectIds.length) {
+    return { allUnitIds: [], eligibleUnitIds: [] };
+  }
+
+  const mappedEntries = Object.entries(projectsToUnits || {}).filter(([projectId]) =>
+    projectIds.includes(projectId)
+  );
+
+  if (mappedEntries.length === 0) {
+    return getProjectUnitsForProjects(projectIds, transaction);
+  }
+
+  for (const [projectId, unitIds] of mappedEntries) {
+    if (!Array.isArray(unitIds)) {
+      const error = new Error(
+        `projectsToUnits["${projectId}"] must be an array of unit ids`
+      );
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const requestedUnitIds = [...new Set(unitIds.filter(Boolean))];
+    if (requestedUnitIds.length === 0) {
+      continue;
+    }
+
+    const foundUnits = await db.projectUnitDetails.findAll({
+      where: {
+        Id: { [Op.in]: requestedUnitIds },
+        projectId,
+      },
+      attributes: ["Id"],
+      transaction,
+    });
+
+    if (foundUnits.length !== requestedUnitIds.length) {
+      const foundIds = new Set(foundUnits.map((unit) => unit.Id));
+      const missingIds = requestedUnitIds.filter((id) => !foundIds.has(id));
+      const error = new Error(
+        `Unit(s) not found under project ${projectId}: ${missingIds.join(", ")}`
+      );
+      error.statusCode = 400;
+      throw error;
+    }
+  }
+
+  const allUnits = await db.projectUnitDetails.findAll({
+    where: {
+      projectId: { [Op.in]: projectIds },
+      isNigrani: 1,
+    },
+    attributes: ["Id", "projectId", "droppedUnit", "isDeleted"],
+    transaction,
+  });
+
+  const unitsByProjectId = new Map();
+  for (const unit of allUnits) {
+    if (!unitsByProjectId.has(unit.projectId)) {
+      unitsByProjectId.set(unit.projectId, []);
+    }
+    unitsByProjectId.get(unit.projectId).push(unit);
+  }
+
+  const allUnitIds = [];
+  const eligibleUnitIds = [];
+
+  for (const projectId of projectIds) {
+    const projectUnits = unitsByProjectId.get(projectId) || [];
+    const hasMappedUnits = Object.prototype.hasOwnProperty.call(
+      projectsToUnits,
+      projectId
+    );
+    const allowedUnitIds = hasMappedUnits
+      ? new Set((projectsToUnits[projectId] || []).filter(Boolean))
+      : null;
+
+    for (const unit of projectUnits) {
+      if (allowedUnitIds && !allowedUnitIds.has(unit.Id)) {
+        continue;
+      }
+      allUnitIds.push(unit.Id);
+      if (
+        (unit.droppedUnit == null || Number(unit.droppedUnit) <= 0) &&
+        (unit.isDeleted == null || unit.isDeleted === 0)
+      ) {
+        eligibleUnitIds.push(unit.Id);
+      }
+    }
+  }
+
+  return { allUnitIds, eligibleUnitIds };
 };
 
 const deactivateAssignmentsForUserOnUnits = async (userId, unitIds, transaction) => {
@@ -6829,12 +6976,23 @@ const assignOfficer = async ({
   projectIds,
   userId,
   remarks,
+  projectsToUnits = {},
   actorId = null,
   transaction: externalTransaction = null,
   trigger = null,
 }) => {
   if (!userId) {
     const error = new Error("userId is required");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  if (
+    projectsToUnits !== undefined &&
+    projectsToUnits !== null &&
+    (typeof projectsToUnits !== "object" || Array.isArray(projectsToUnits))
+  ) {
+    const error = new Error("projectsToUnits must be an object");
     error.statusCode = 400;
     throw error;
   }
@@ -6989,8 +7147,9 @@ const assignOfficer = async ({
       }
     }
 
-    const { allUnitIds, eligibleUnitIds } = await getProjectUnitsForProjects(
+    const { allUnitIds, eligibleUnitIds } = await getAssignOfficerUnitIds(
       projectIdsToUse,
+      hasExplicitProjects ? projectsToUnits || {} : {},
       transaction
     );
 
@@ -7091,6 +7250,92 @@ const removeOfficers = async ({ projectIds, userIds }) => {
     return {
       projectIds: ids,
       userIds: officerUserIds,
+      deactivatedCount,
+    };
+  } catch (error) {
+    await transaction.rollback();
+    throw error;
+  }
+};
+
+const removeFieldOfficerAssignmentsForProject = async (projectId) => {
+  if (!projectId) {
+    const error = new Error("projectId is required");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const project = await projects.findByPk(projectId, {
+    attributes: ["Id"],
+  });
+  if (!project) {
+    const error = new Error("Project not found");
+    error.statusCode = 404;
+    throw error;
+  }
+
+  const transaction = await db.sequelize.transaction();
+  try {
+    const units = await db.projectUnitDetails.findAll({
+      where: { projectId },
+      attributes: ["Id"],
+      transaction,
+    });
+    const unitIds = units.map((unit) => unit.Id);
+    const deactivatedCount = await softDeleteFieldOfficerAssignmentsForUnits(
+      unitIds,
+      transaction
+    );
+
+    await transaction.commit();
+    await Promise.all([
+      invalidateProjectCache(projectId),
+      redisService.delPattern("pms:users:*"),
+    ]);
+
+    return {
+      projectId,
+      unitIds,
+      deactivatedCount,
+    };
+  } catch (error) {
+    await transaction.rollback();
+    throw error;
+  }
+};
+
+const removeFieldOfficerAssignmentsForUnit = async (unitId) => {
+  if (!unitId) {
+    const error = new Error("unitId is required");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const unit = await db.projectUnitDetails.findByPk(unitId, {
+    attributes: ["Id", "projectId"],
+  });
+  if (!unit) {
+    const error = new Error("Unit not found");
+    error.statusCode = 404;
+    throw error;
+  }
+
+  const transaction = await db.sequelize.transaction();
+  try {
+    const deactivatedCount = await softDeleteFieldOfficerAssignmentsForUnits(
+      [unitId],
+      transaction
+    );
+
+    await transaction.commit();
+    await Promise.all([
+      unit.projectId ? invalidateProjectCache(unit.projectId) : Promise.resolve(),
+      redisService.delPattern("pms:users:*"),
+    ]);
+
+    return {
+      unitId,
+      projectId: unit.projectId,
       deactivatedCount,
     };
   } catch (error) {
@@ -10337,6 +10582,9 @@ module.exports = {
   assignOfficer,
   CREATE_USER_API_TRIGGER,
   removeOfficers,
+  removeFieldOfficerAssignmentsForProject,
+  removeFieldOfficerAssignmentsForUnit,
+  getAssignableUnitsForProject,
   assignFieldOfficer,
   editFieldOfficer,
   getProjectAssignments,

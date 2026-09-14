@@ -887,7 +887,7 @@ const assignFieldOfficer = async (req, res) => {
 
 const assignOfficer = async (req, res) => {
   try {
-    const { projectIds, userId, remarks } = req.body || {};
+    const { projectIds, userId, remarks, projectsToUnits = {} } = req.body || {};
 
     if (!userId) {
       return resReqError(res, "userId is required");
@@ -897,11 +897,20 @@ const assignOfficer = async (req, res) => {
       return resReqError(res, "projectIds must be an array when provided");
     }
 
+    if (
+      projectsToUnits === null ||
+      typeof projectsToUnits !== "object" ||
+      Array.isArray(projectsToUnits)
+    ) {
+      return resReqError(res, "projectsToUnits must be an object");
+    }
+
     const actorId = resolveActorId(req);
     const result = await projectService.assignOfficer({
       projectIds,
       userId,
       remarks,
+      projectsToUnits,
       actorId,
     });
 
@@ -937,6 +946,53 @@ const removeOfficers = async (req, res) => {
     });
 
     return resDocUpdated(res, result);
+  } catch (error) {
+    if (error.statusCode === 400) return resReqError(res, error.message);
+    if (error.statusCode === 404) return resNotFound(res, error.message);
+    return resServerError(res, error);
+  }
+};
+
+const removeFieldOfficerAssignmentsForProject = async (req, res) => {
+  try {
+    const { projectId } = req.query;
+    if (!projectId) {
+      return resReqError(res, "projectId is required");
+    }
+    const result =
+      await projectService.removeFieldOfficerAssignmentsForProject(projectId);
+    return resDocUpdated(res, result);
+  } catch (error) {
+    if (error.statusCode === 400) return resReqError(res, error.message);
+    if (error.statusCode === 404) return resNotFound(res, error.message);
+    return resServerError(res, error);
+  }
+};
+
+const removeFieldOfficerAssignmentsForUnit = async (req, res) => {
+  try {
+    const { unitId } = req.query;
+    if (!unitId) {
+      return resReqError(res, "unitId is required");
+    }
+    const result =
+      await projectService.removeFieldOfficerAssignmentsForUnit(unitId);
+    return resDocUpdated(res, result);
+  } catch (error) {
+    if (error.statusCode === 400) return resReqError(res, error.message);
+    if (error.statusCode === 404) return resNotFound(res, error.message);
+    return resServerError(res, error);
+  }
+};
+
+const getAssignableUnitsForProject = async (req, res) => {
+  try {
+    const { projectId } = req.query;
+    if (!projectId) {
+      return resReqError(res, "projectId is required");
+    }
+    const result = await projectService.getAssignableUnitsForProject(projectId);
+    return resFound(res, result);
   } catch (error) {
     if (error.statusCode === 400) return resReqError(res, error.message);
     if (error.statusCode === 404) return resNotFound(res, error.message);
@@ -1289,6 +1345,9 @@ module.exports = {
   getMilestoneList,
   assignOfficer,
   removeOfficers,
+  removeFieldOfficerAssignmentsForProject,
+  removeFieldOfficerAssignmentsForUnit,
+  getAssignableUnitsForProject,
   assignFieldOfficer,
   editFieldOfficer,
   getProjectAssignments,

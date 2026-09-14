@@ -122,6 +122,21 @@ routes.post(
   projectController.removeOfficers
 );
 routes.post(
+  "/remove-field-officer-assignments-for-project",
+  checkPermission("officer-assignment", "project_assignment"),
+  projectController.removeFieldOfficerAssignmentsForProject
+);
+routes.post(
+  "/remove-field-officer-assignments-for-unit",
+  checkPermission("officer-assignment", "project_assignment"),
+  projectController.removeFieldOfficerAssignmentsForUnit
+);
+routes.get(
+  "/assignable-units",
+  checkPermission("officer-assignment", "project_assignment"),
+  projectController.getAssignableUnitsForProject
+);
+routes.post(
   "/assign-field-officer",
   checkPermission("officer-assignment", "project_assignment"),
   projectController.assignFieldOfficer

@@ -9893,6 +9893,7 @@ const getQprUnits = async (query, actorId) => {
       block: u.block?.name || u.blockTownName || "N/A",
       sector: u.project?.sector?.name || "N/A",
       district: u.district?.districtName || u.district?.name || u.block?.district?.districtName || u.block?.district?.name || "N/A",
+      stateId: u.stateId || null,
       stateName: u.state?.name || "N/A",
       cgoId: u.project?.cgo?.Id || u.project?.cgoId || null,
       cgoName: u.project?.cgo?.name || null,

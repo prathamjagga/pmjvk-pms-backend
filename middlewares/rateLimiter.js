@@ -27,18 +27,18 @@ const createIpRateLimiter = ({ windowSec, max, keyPrefix, message }) => {
   };
 };
 
-// 10 login attempts per IP per 10 minutes
+// Login attempts per IP per 10 minutes (override via RATE_LIMIT_LOGIN_MAX)
 const webLoginLimiter = createIpRateLimiter({
   windowSec: 10 * 60,
-  max: 10,
+  max: parseInt(process.env.RATE_LIMIT_LOGIN_MAX || "10", 10),
   keyPrefix: "login",
   message: "Too many login attempts. Please try again after 10 minutes.",
 });
 
-// 5 OTP requests per IP per 10 minutes
+// OTP requests per IP per 10 minutes (override via RATE_LIMIT_OTP_MAX)
 const otpRequestIpLimiter = createIpRateLimiter({
   windowSec: 10 * 60,
-  max: 5,
+  max: parseInt(process.env.RATE_LIMIT_OTP_MAX || "5", 10),
   keyPrefix: "otp_req",
   message: "Too many OTP requests. Please try again after 10 minutes.",
 });

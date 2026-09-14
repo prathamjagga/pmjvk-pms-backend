@@ -612,6 +612,424 @@ const getMyProjects = async (userId) => {
 };
 
 
+const formatQuestionsForDeveloperApi = (
+    questionnaire,
+    responses = []
+) => {
+
+    const responseMap = new Map(
+        responses.map((item) => [
+            String(item.questionId),
+            item,
+        ])
+    );
+
+    const data = [];
+
+    let displayOrder = 1;
+
+    for (
+        const heading of questionnaire.headings || []
+    ) {
+
+        /*
+        |--------------------------------------------------------------------------
+        | Heading as a UI item
+        |--------------------------------------------------------------------------
+        */
+
+        data.push({
+            questionId:
+                `heading_${heading.Id}`,
+
+            questionText:
+                heading.headingName,
+
+            questionType:
+                "HEADING",
+
+            isMandatory:
+                false,
+
+            applicableRole:
+                null,
+
+            answer:
+                null,
+
+            displayOrder:
+                displayOrder++,
+
+            maxLength:
+                null,
+
+            visibleWhen:
+                null,
+
+            dateFormat:
+                null,
+        });
+
+
+        /*
+        |--------------------------------------------------------------------------
+        | Questions under heading
+        |--------------------------------------------------------------------------
+        */
+
+        for (
+            const question of
+            heading.questions || []
+        ) {
+
+            const savedResponse =
+                responseMap.get(
+                    String(question.Id)
+                );
+
+
+            let answer = null;
+
+            if (savedResponse) {
+
+                switch (
+                question.questionType
+                ) {
+
+                    case "YES_NO":
+
+                        answer =
+                            savedResponse.responseBoolean;
+
+                        break;
+
+
+                    case "INTEGER":
+
+                        answer =
+                            savedResponse.responseInteger;
+
+                        break;
+
+
+                    case "TEXT":
+                    case "DATE":
+
+                        answer =
+                            savedResponse.responseText;
+
+                        break;
+
+
+                    case "DROPDOWN":
+
+                        answer =
+                            savedResponse.selectedOptionId
+                                ? (
+                                    question.options || []
+                                ).find(
+                                    (option) =>
+                                        String(
+                                            option.Id
+                                        ) ===
+                                        String(
+                                            savedResponse.selectedOptionId
+                                        )
+                                )?.optionValue || null
+                                : null;
+
+                        break;
+
+
+                    default:
+
+                        answer = null;
+                }
+            }
+
+
+            data.push({
+
+                questionId:
+                    question.Id,
+
+                questionText:
+                    question.questionText,
+
+                questionType:
+                    question.questionType,
+
+                isMandatory:
+                    Boolean(
+                        question.isMandatory
+                    ),
+
+                applicableRole:
+                    question.applicableRole,
+
+                answer,
+
+                displayOrder:
+                    displayOrder++,
+
+                maxLength:
+                    question.maxLength ??
+                    null,
+
+                visibleWhen:
+                    question.visibleWhen ??
+                    null,
+
+                dateFormat:
+                    question.dateFormat ??
+                    null,
+
+                ...(question.questionType ===
+                    "DROPDOWN"
+                    ? {
+                        option:
+                            (
+                                question.options ||
+                                []
+                            ).map(
+                                (option, index) => ({
+                                    optionId:
+                                        option.Id,
+
+                                    optionValue:
+                                        option.optionValue,
+
+                                    displayOrder:
+                                        option.displayOrder ??
+                                        index + 1,
+                                })
+                            ),
+                    }
+                    : {}),
+            });
+        }
+    }
+
+
+    return data;
+};
+
+
+const getProjectQuestions = async (
+    projectIdentifier,
+    userId
+) => {
+
+    const project =
+        await findProject(
+            projectIdentifier
+        );
+
+    const assignment = await assertProjectAccess(
+        userId,
+        project.Id
+    );
+
+    const questionnaire =
+        await getPublishedQuestionnaireForProject(
+            project
+        );
+
+    const filtered =
+        filterQuestionnaireForRole(
+            questionnaire,
+            assignment.role
+        );
+
+    /*
+    |--------------------------------------------------------------------------
+    | If assessment already exists, return saved answers
+    |--------------------------------------------------------------------------
+    */
+
+    const assessment =
+        await db.tpqcAssessments.findOne({
+            where: {
+                projectId: project.Id,
+                questionnaireId:
+                    questionnaire.Id,
+                userId,
+            },
+
+            order: [
+                ["createdAt", "DESC"],
+            ],
+        });
+
+
+    const responses =
+        assessment
+            ? await db.tpqcAssessmentResponses.findAll({
+                where: {
+                    assessmentId:
+                        assessment.Id,
+                },
+            })
+            : [];
+
+
+    return formatQuestionsForDeveloperApi(
+        filtered,
+        responses
+    );
+};
+
+
+const saveDeveloperQuestionnaire = async (
+    payload,
+    userId
+) => {
+
+    const {
+        projectId,
+        assetId,
+        assessment,
+    } = payload || {};
+
+
+    if (!projectId) {
+        throw createError(
+            "projectId is required"
+        );
+    }
+
+
+    if (!Array.isArray(assessment)) {
+        throw createError(
+            "assessment must be an array"
+        );
+    }
+
+
+    const project =
+        await findProject(
+            projectId
+        );
+
+
+    await assertProjectAccess(
+        userId,
+        project.Id
+    );
+
+
+    const questionnaire =
+        await getPublishedQuestionnaireForProject(
+            project
+        );
+
+
+    let currentAssessment =
+        await db.tpqcAssessments.findOne({
+            where: {
+                projectId: project.Id,
+                questionnaireId:
+                    questionnaire.Id,
+                userId,
+                status: "DRAFT",
+            },
+
+            order: [
+                ["createdAt", "DESC"],
+            ],
+        });
+
+
+    if (!currentAssessment) {
+
+        const context =
+            await getCurrentUserContext(
+                userId
+            );
+
+
+        currentAssessment =
+            await db.tpqcAssessments.create({
+
+                Id: generateId(),
+
+                projectId:
+                    project.Id,
+
+                questionnaireId:
+                    questionnaire.Id,
+
+                userId,
+
+                role:
+                    String(
+                        context.applicationRole || ""
+                    )
+                        .trim()
+                        .toUpperCase(),
+
+                assessmentDate:
+                    new Date(),
+
+                status:
+                    "DRAFT",
+
+                lastSyncedAt:
+                    new Date(),
+
+            });
+    }
+
+
+    const responses = assessment.map(
+        (item) => {
+
+            return {
+                questionId:
+                    item.questionId,
+
+                response:
+                    item.answer,
+
+                noReason:
+                    item.noReason ??
+                    null,
+
+                selectedOptionId:
+                    item.selectedOptionId ??
+                    null,
+            };
+        }
+    );
+
+
+    const result =
+        await saveResponses(
+            currentAssessment.Id,
+            {
+                responses,
+            },
+            userId
+        );
+
+
+    return {
+        projectId:
+            project.Id,
+
+        assetId:
+            assetId ?? null,
+
+        assessmentId:
+            currentAssessment.Id,
+
+        status:
+            currentAssessment.status || "DRAFT",
+
+        result,
+    };
+};
+
 
 const createAssessment = async (
 
@@ -1187,6 +1605,20 @@ const validateResponse = (
 
     }
 
+    if (type === "DATE") {
+        const dateRegex =
+            /^\d{2}-\d{2}-\d{4}$/;
+
+        if (
+            typeof response !== "string" ||
+            !dateRegex.test(response)
+        ) {
+            throw createError(
+                `Date must be in dd-MM-yyyy format for: ${question.questionText}`
+            );
+        }
+    }
+
 
 
     if (type === "DROPDOWN") {
@@ -1548,6 +1980,7 @@ const saveResponses = async (
             switch (question.questionType) {
 
                 case "TEXT":
+                case "DATE":
 
                     values.responseText =
 
@@ -2210,6 +2643,10 @@ module.exports = {
     getMyProjects,
 
     getProjectQuestionnaire,
+
+    getProjectQuestions,
+
+    saveDeveloperQuestionnaire,
 
     createAssessment,
 

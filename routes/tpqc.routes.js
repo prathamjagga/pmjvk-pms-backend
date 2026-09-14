@@ -267,6 +267,13 @@ router.post(
 );
 
 
+// Developer-compatible questionnaire save adapter
+router.post(
+  "/questionnaire",
+  assessmentController.saveDeveloperQuestionnaire
+);
+
+
 // Get logged-in user's assessments
 router.get(
   "/assessments",
@@ -294,6 +301,11 @@ router.post(
   assessmentController.submitAssessment
 );
 
+
+router.get(
+  "/projects/:projectId/questions",
+  assessmentController.getProjectQuestions
+);
 
 // ==========================================================================
 

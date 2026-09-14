@@ -912,7 +912,8 @@ const searchProjects = async (options = {}) => {
     const centralShare = D(project.financialDetails?.centralSupport);
     if (!gt(centralShare, 0)) return 0;
     const rawPct = mul(div(getUcReceivedLakh(project), centralShare), 100);
-    return Math.round(toNumber(rawPct) * 100) / 100;
+    // Truncate (not round) to 2 decimals: 98.769 → 98.76
+    return toNumber(D(rawPct).toDecimalPlaces(2, 1)); // 1 = Decimal.ROUND_DOWN
   };
 
   const buildFinancialSummary = (project) => {

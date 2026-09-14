@@ -33,7 +33,11 @@ const IMAGE_MIMES = new Set([
   "image/gif",
   "image/webp"
 ]);
-
+const TEXT_SCANNABLE_EXTS = new Set([
+  ".html", ".htm", ".svg", ".xml",
+  ".pdf",
+  ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx",
+]);
 const VIDEO_EXTS = new Set([
   ".mp4",
   ".webm",
@@ -423,7 +427,7 @@ const withMagicValidation = (multerMiddleware) => (req, res, next) => {
       const fullBuf = readFullFile(file);
 
       // Layer 6a: HTML/JS injection (Burp-intercepted upload attack)
-      if (hasScriptInjection(fullBuf)) {
+      if (TEXT_SCANNABLE_EXTS.has(ext) && hasScriptInjection(fullBuf)) {
         deleteFile();
         return res.status(400).json({
           statusCode: "400",
@@ -451,7 +455,7 @@ const withMagicValidation = (multerMiddleware) => (req, res, next) => {
 
       // Layer 6d: PHP/server-side script in metadata or content body
       // (covers EXIF Comment/Author fields, PDF Info dictionary, DOCX docProps, raw body)
-      if (hasPhpInjection(fullBuf)) {
+      if (TEXT_SCANNABLE_EXTS.has(ext) && hasPhpInjection(fullBuf)) {
         deleteFile();
         return res.status(400).json({
           statusCode: "400",

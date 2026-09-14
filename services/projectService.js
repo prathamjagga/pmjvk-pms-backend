@@ -4511,8 +4511,10 @@ const buildUnitsListByRoleScope = async ({
 /**
  * Same filter universe as units-list-by-role (state/district/role/search/etc.).
  * Nigrani metrics always force isNigrani=1 on top of that scope.
- * India-wide (no filters / no role geo-scope): totalUnits keeps dashboard KPI.
- * Scoped: totalUnits = matching unit-row count under the same filters.
+ * India-wide (no filters / no role geo-scope): totalUnits keeps dashboard totalUnits;
+ * totalInfraUnits keeps dashboard infraUnits (same project loop, infra subset).
+ * Scoped: totalUnits = matching unit-row count; totalInfraUnits is that count
+ * excluding pqProjectType "Non Civil works- Bicycle/ furniture/ Equipment/ Training".
  */
 const getGeotaggingEligibleUnitsSummary = async (filters = {}, actorId = null) => {
   const {
@@ -4588,15 +4590,29 @@ const getGeotaggingEligibleUnitsSummary = async (filters = {}, actorId = null) =
       col: "Id",
     });
 
-  const computeDashboardStyleTotalUnits = async () => {
+  const NON_CIVIL_PQ_PROJECT_TYPE_NAME =
+    "Non Civil works- Bicycle/ furniture/ Equipment/ Training";
+  // Same infra/non-infra split as getPmjvkLegacyDashboard.infraUnits.
+  const NON_INFRA_LEGACY_SUB_ITEM_IDS = new Set([
+    121, 118, 56, 61, 113, 117, 116, 40, 60, 55, 7, 129,
+  ]);
+  const isNonInfraProject = (p) =>
+    NON_INFRA_LEGACY_SUB_ITEM_IDS.has(parseInt(p.refSubItemsLegacyId, 10)) &&
+    String(p.infrastructureType || "").toLowerCase() !== "infra";
+
+  const computeDashboardStyleTotals = async () => {
     const projects = await getPmjvkBaseStatsData({});
     let liveTotalUnits = 0;
+    let liveInfraUnits = 0;
     let totalDroppedUnits = 0;
 
     for (const p of projects) {
       const { matchesFilter, statusUnits } = getStatusAndScale(p, null);
       if (!matchesFilter) continue;
       liveTotalUnits += statusUnits;
+      if (!isNonInfraProject(p)) {
+        liveInfraUnits += statusUnits;
+      }
       totalDroppedUnits += parseFloat(
         p.droppedUnitsNumber || p.droppedUnits || 0
       );
@@ -4604,7 +4620,10 @@ const getGeotaggingEligibleUnitsSummary = async (filters = {}, actorId = null) =
 
     const legacyDropsIndiaWide = await getLegacyDropsIndiaWideTotal();
     const adjustment = Math.max(0, legacyDropsIndiaWide - totalDroppedUnits);
-    return Math.max(0, liveTotalUnits - (adjustment > 0 ? adjustment : 0));
+    return {
+      totalUnits: Math.max(0, liveTotalUnits - (adjustment > 0 ? adjustment : 0)),
+      totalInfraUnits: liveInfraUnits,
+    };
   };
 
   const countEligibleStates = async () => {
@@ -4642,21 +4661,51 @@ const getGeotaggingEligibleUnitsSummary = async (filters = {}, actorId = null) =
     return rows.filter((row) => row.stateId != null).length;
   };
 
+  const infraProjectInclude = {
+    ...totalScope.projectInclude,
+    include: (totalScope.projectInclude.include || []).map((inc) =>
+      inc.as === "pqProjectType"
+        ? {
+            ...inc,
+            required: true,
+            where: {
+              ...(inc.where || {}),
+              name: { [Op.ne]: NON_CIVIL_PQ_PROJECT_TYPE_NAME },
+            },
+          }
+        : inc
+    ),
+  };
+
+  const dashboardStyleTotalsPromise = metricScope.isIndiaWideUnfiltered
+    ? computeDashboardStyleTotals()
+    : Promise.resolve(null);
+
   const [
     totalGeotaggingEligibleUnits,
     geotaggedUnits,
     nonGeotaggedUnits,
     totalGeotaggingEligibleUnitsStates,
-    totalUnits,
+    scopedTotalUnits,
+    scopedInfraUnits,
+    dashboardStyleTotals,
   ] = await Promise.all([
     countScopedUnits(eligibleWhere, metricScope.projectInclude),
     countScopedUnits(geotaggedWhere, metricScope.projectInclude),
     countScopedUnits(nonGeotaggedWhere, metricScope.projectInclude),
     countEligibleStates(),
     metricScope.isIndiaWideUnfiltered
-      ? computeDashboardStyleTotalUnits()
+      ? Promise.resolve(null)
       : countScopedUnits(totalScope.unitWhere, totalScope.projectInclude),
+    metricScope.isIndiaWideUnfiltered
+      ? Promise.resolve(null)
+      : countScopedUnits(totalScope.unitWhere, infraProjectInclude),
+    dashboardStyleTotalsPromise,
   ]);
+
+  const totalUnits = dashboardStyleTotals?.totalUnits ?? scopedTotalUnits;
+  const totalInfraUnits =
+    dashboardStyleTotals?.totalInfraUnits ?? scopedInfraUnits;
 
   return {
     totalGeotaggingEligibleUnits,
@@ -4664,6 +4713,7 @@ const getGeotaggingEligibleUnitsSummary = async (filters = {}, actorId = null) =
     nonGeotaggedUnits,
     totalGeotaggingEligibleUnitsStates,
     totalUnits,
+    totalInfraUnits,
     totalUnitsNotEligibleForGeotagging:
       totalUnits - totalGeotaggingEligibleUnits,
   };

@@ -3300,6 +3300,7 @@ const getUnitsListByRole = async (
   sortOrder = null,
   onlySelectIds = "false",
   fetchAllMatchingIds = "false",
+  hideNonInfraProjects = "false",
   exportFlag = "false",
   exportFormat = "excel"
 ) => {
@@ -3308,6 +3309,7 @@ const getUnitsListByRole = async (
   const shouldFetchAllMatchingIds = isTruthyFlag(fetchAllMatchingIds);
   const shouldApplyRoleBasedListing = roleBasedListing === "true";
   const shouldOnlyIncludeGeoTagEligibleProjects = onlyIncludeGeoTagEligibleProjects === "true";
+  const shouldHideNonInfraProjects = hideNonInfraProjects === "true";
   const resolvedMinCost = normalizeProjectCostFilter(minCost);
   const resolvedMaxCost = normalizeProjectCostFilter(maxCost);
   const resolvedMinUnitCost = normalizeProjectCostFilter(minUnitCost);
@@ -3334,7 +3336,7 @@ const getUnitsListByRole = async (
     throw error;
   }
 
-  const cacheKey = `pms:project:unitslistbyrole:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${billDate || ""}:${amount || ""}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${resolvedSectorIds.join(",")}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${minUnitCost ?? ""}:${maxUnitCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${isEligibleForGeotagging ?? ""}:${isNigrani ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}`;
+  const cacheKey = `pms:project:unitslistbyrole:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${billDate || ""}:${amount || ""}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${resolvedSectorIds.join(",")}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${minUnitCost ?? ""}:${maxUnitCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${isEligibleForGeotagging ?? ""}:${isNigrani ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}:${shouldHideNonInfraProjects}`;
   let cached = null;
   if (!isExport && bypassCache !== "true") {
     cached = await redisService.get(cacheKey);
@@ -3608,7 +3610,15 @@ const getUnitsListByRole = async (
         model: db.pqProjectTypes,
         as: "pqProjectType",
         attributes: ["name"],
-        required: false,
+        required: shouldHideNonInfraProjects,
+        where: shouldHideNonInfraProjects
+          ? {
+              name: {
+                [Op.ne]:
+                  "Non Civil works- Bicycle/ furniture/ Equipment/ Training",
+              },
+            }
+          : undefined,
       },
       {
         model: db.projectFinancialDetails,

@@ -225,6 +225,7 @@ const getUnitsListByRole = async (req, res) => {
       exportFormat,
       onlySelectIds,
       fetchAllMatchingIds,
+      hideNonInfraProjects = "false",
     } = req.query;
     const roleBasedListing = "true";
     const actorId = resolveActorId(req);
@@ -261,6 +262,7 @@ const getUnitsListByRole = async (req, res) => {
       sortOrder,
       onlySelectIds,
       fetchAllMatchingIds,
+      hideNonInfraProjects,
       exportFlag,
       exportFormat
     );

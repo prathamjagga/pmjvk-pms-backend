@@ -654,15 +654,12 @@ const UC_SEARCH_STATE_SCOPED_ROLES = new Set([
   "State Agency",
   "State Officer",
   "Implementing Agency",
-  "PMU State Agency",
-  "PMU Implementing Agency",
 ]);
 
 const UC_SEARCH_DISTRICT_SCOPED_ROLES = new Set([
   "District Officer",
   "Field Officer",
   "District Agency",
-  "PMU District Agency",
 ]);
 
 const resolveUcSearchStateId = async ({ stateId = null, actorId = null } = {}) => {
@@ -1293,8 +1290,8 @@ const PROJECT_UNIT_OFFICER_TYPE_TO_ROLE = {
   [PROJECT_UNIT_OFFICER_TYPES.DISTRICT_OFFICER]: DISTRICT_OFFICER_ROLE_NAME,
   [PROJECT_UNIT_OFFICER_TYPES.FIELD_OFFICER]: FIELD_OFFICER_ROLE_NAME,
 };
-const ROLE_BASED_LISTING_STATE_ROLES = [STATE_AGENCY_ROLE_NAME, STATE_OFFICER_ROLE_NAME, "Implementing Agency", "PMU State Agency", "PMU Implementing Agency"];
-const ROLE_BASED_LISTING_DISTRICT_ROLES = [DISTRICT_OFFICER_ROLE_NAME, FIELD_OFFICER_ROLE_NAME, DISTRICT_AGENCY_ROLE_NAME, "PMU District Agency"];
+const ROLE_BASED_LISTING_STATE_ROLES = [STATE_AGENCY_ROLE_NAME, STATE_OFFICER_ROLE_NAME, "Implementing Agency"];
+const ROLE_BASED_LISTING_DISTRICT_ROLES = [DISTRICT_OFFICER_ROLE_NAME, FIELD_OFFICER_ROLE_NAME, DISTRICT_AGENCY_ROLE_NAME];
 const ROLE_BASED_LISTING_CGO_ROLES = ["CGO( Central Government Organization)"];
 
 const buildOfficerAssignmentExistsSql = (roleName) => `

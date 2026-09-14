@@ -23,7 +23,6 @@ const ENTITY_TYPES = {
 const INTEREST_REMIT_MINISTRY_ROLES = [
   "Ministry Agency",
   "Ministry Admin",
-  "PMU Ministry Agency",
 ];
 
 const USER_ATTRIBUTES = ["Id", "name", "firstName", "lastName", "phoneNumber", "email"];
@@ -804,7 +803,7 @@ const actionInterestRemit = async ({ id, type, actorId }) => {
   const roleName = await getActorRoleNameByUserId(actorId);
   if (!isInterestRemitMinistryRole(roleName)) {
     throw forbiddenError(
-      "Only Ministry Agency, Ministry Admin, or PMU Ministry Agency can approve or reject interest remit"
+      "Only Ministry Agency or Ministry Admin can approve or reject interest remit"
     );
   }
 

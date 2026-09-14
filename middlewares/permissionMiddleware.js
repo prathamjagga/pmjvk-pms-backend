@@ -61,7 +61,7 @@ const checkPermission = (moduleSlug, permissionSlug = null) => {
 
 /**
  * Allow the request if the role has any one of the given module+permission pairs.
- * @param {Array<[string, string]>} pairs - e.g. [["project-onboarding", "view_projects_onboarding"], ["state-analytics", "export_reports_analytics"]]
+ * @param {Array<[string, string]>} pairs - e.g. [["vouchers", "add_voucher"], ["vouchers", "edit_voucher"]]
  */
 const checkAnyPermission = (pairs) => {
   return async (req, res, next) => {

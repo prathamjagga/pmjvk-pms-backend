@@ -4511,17 +4511,13 @@ const buildUnitsListByRoleScope = async ({
 /**
  * Same filter universe as units-list-by-role (state/district/role/search/etc.).
  * Nigrani metrics always force isNigrani=1 on top of that scope.
- * India-wide (no filters / no role geo-scope): totalUnits keeps dashboard totalUnits;
- * totalInfraUnits keeps dashboard infraUnits (same project loop, infra subset).
+ * India-wide (no filters / no role geo-scope): totalUnits / totalInfraUnits
+ * come from getPmjvkDashboard (totalUnits / infraUnits).
  * Scoped: totalUnits = matching unit-row count; totalInfraUnits is that count
  * excluding pqProjectType "Non Civil works- Bicycle/ furniture/ Equipment/ Training".
  */
 const getGeotaggingEligibleUnitsSummary = async (filters = {}, actorId = null) => {
-  const {
-    getPmjvkBaseStatsData,
-    getStatusAndScale,
-    getLegacyDropsIndiaWideTotal,
-  } = require("./dashboard/baseStats");
+  const { getPmjvkDashboard } = require("./dashboardService");
 
   const scopeArgs = {
     search: filters.search || "",
@@ -4592,37 +4588,12 @@ const getGeotaggingEligibleUnitsSummary = async (filters = {}, actorId = null) =
 
   const NON_CIVIL_PQ_PROJECT_TYPE_NAME =
     "Non Civil works- Bicycle/ furniture/ Equipment/ Training";
-  // Same infra/non-infra split as getPmjvkLegacyDashboard.infraUnits.
-  const NON_INFRA_LEGACY_SUB_ITEM_IDS = new Set([
-    121, 118, 56, 61, 113, 117, 116, 40, 60, 55, 7, 129,
-  ]);
-  const isNonInfraProject = (p) =>
-    NON_INFRA_LEGACY_SUB_ITEM_IDS.has(parseInt(p.refSubItemsLegacyId, 10)) &&
-    String(p.infrastructureType || "").toLowerCase() !== "infra";
 
   const computeDashboardStyleTotals = async () => {
-    const projects = await getPmjvkBaseStatsData({});
-    let liveTotalUnits = 0;
-    let liveInfraUnits = 0;
-    let totalDroppedUnits = 0;
-
-    for (const p of projects) {
-      const { matchesFilter, statusUnits } = getStatusAndScale(p, null);
-      if (!matchesFilter) continue;
-      liveTotalUnits += statusUnits;
-      if (!isNonInfraProject(p)) {
-        liveInfraUnits += statusUnits;
-      }
-      totalDroppedUnits += parseFloat(
-        p.droppedUnitsNumber || p.droppedUnits || 0
-      );
-    }
-
-    const legacyDropsIndiaWide = await getLegacyDropsIndiaWideTotal();
-    const adjustment = Math.max(0, legacyDropsIndiaWide - totalDroppedUnits);
+    const dashboard = await getPmjvkDashboard({});
     return {
-      totalUnits: Math.max(0, liveTotalUnits - (adjustment > 0 ? adjustment : 0)),
-      totalInfraUnits: liveInfraUnits,
+      totalUnits: dashboard.totalUnits,
+      totalInfraUnits: dashboard.infraUnits,
     };
   };
 

@@ -6791,19 +6791,148 @@ const getAssignableUnitsForProject = async (projectId) => {
       ],
     },
     attributes: ["Id", "titleOrProjectName", "unitCode"],
+    include: [
+      {
+        model: db.userProjects,
+        as: "userProjects",
+        required: false,
+        where: { isActive: true },
+        attributes: ["Id", "userId", "status", "createdAt"],
+        include: [
+          {
+            model: db.users,
+            attributes: [
+              "Id",
+              "firstName",
+              "lastName",
+              "name",
+              "email",
+              "phoneNumber",
+              "username",
+            ],
+            required: true,
+            include: [
+              {
+                model: db.roles,
+                as: "role",
+                attributes: ["name"],
+                required: true,
+                where: { name: FIELD_OFFICER_ROLE_NAME },
+              },
+            ],
+          },
+        ],
+      },
+    ],
     order: [
       ["titleOrProjectName", "ASC"],
       ["unitCode", "ASC"],
     ],
   });
 
+  const data = await Promise.all(
+    units.map(async (unit) => {
+      const plain = unit.get ? unit.get({ plain: true }) : unit;
+      const foAssignment = (plain.userProjects || [])[0] || null;
+      const foUser = foAssignment?.user || null;
+
+      let fieldOfficer = null;
+      if (foUser) {
+        fieldOfficer = {
+          Id: foUser.Id,
+          firstName: await userService.decryptFieldIfEncrypted(foUser.firstName),
+          lastName: await userService.decryptFieldIfEncrypted(foUser.lastName),
+          name: await userService.decryptFieldIfEncrypted(foUser.name),
+          email: await userService.decryptFieldIfEncrypted(foUser.email),
+          phoneNumber: await userService.decryptFieldIfEncrypted(
+            foUser.phoneNumber
+          ),
+          username: await userService.decryptFieldIfEncrypted(foUser.username),
+          roleName: FIELD_OFFICER_ROLE_NAME,
+          assignmentId: foAssignment.Id,
+          assignedAt: foAssignment.createdAt,
+        };
+      }
+
+      return {
+        Id: plain.Id,
+        titleOrProjectName: plain.titleOrProjectName,
+        unitCode: plain.unitCode,
+        fieldOfficerAssigned: Boolean(fieldOfficer),
+        fieldOfficer,
+      };
+    })
+  );
+
   return {
     projectId,
-    data: units.map((unit) => ({
-      Id: unit.Id,
-      titleOrProjectName: unit.titleOrProjectName,
-      unitCode: unit.unitCode,
-    })),
+    data,
+  };
+};
+
+/**
+ * Paginated active unit assignments for a user.
+ * Returns unit Id / titleOrProjectName / unitCode only.
+ */
+const getAssignedUnitsForUser = async ({
+  userId,
+  page = 1,
+  limit = 20,
+} = {}) => {
+  if (!userId) {
+    const error = new Error("userId is required");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const user = await db.users.findByPk(userId, { attributes: ["Id"] });
+  if (!user) {
+    const error = new Error("User not found");
+    error.statusCode = 404;
+    throw error;
+  }
+
+  const pageNum = Math.max(1, parseInt(page, 10) || 1);
+  const limitNum = Math.max(1, parseInt(limit, 10) || 20);
+  const offset = (pageNum - 1) * limitNum;
+
+  const { count, rows } = await db.userProjects.findAndCountAll({
+    where: {
+      userId,
+      isActive: true,
+    },
+    include: [
+      {
+        model: db.projectUnitDetails,
+        as: "unitDetails",
+        required: true,
+        attributes: ["Id", "titleOrProjectName", "unitCode"],
+      },
+    ],
+    order: [
+      [{ model: db.projectUnitDetails, as: "unitDetails" }, "titleOrProjectName", "ASC"],
+      [{ model: db.projectUnitDetails, as: "unitDetails" }, "unitCode", "ASC"],
+    ],
+    limit: limitNum,
+    offset,
+    distinct: true,
+    col: "Id",
+  });
+
+  return {
+    userId,
+    data: rows.map((row) => {
+      const unit = row.unitDetails || {};
+      return {
+        Id: unit.Id,
+        titleOrProjectName: unit.titleOrProjectName,
+        unitCode: unit.unitCode,
+      };
+    }),
+    page: pageNum,
+    limit: limitNum,
+    total: count,
+    totalPages: Math.ceil(count / limitNum),
   };
 };
 
@@ -10585,6 +10714,7 @@ module.exports = {
   removeFieldOfficerAssignmentsForProject,
   removeFieldOfficerAssignmentsForUnit,
   getAssignableUnitsForProject,
+  getAssignedUnitsForUser,
   assignFieldOfficer,
   editFieldOfficer,
   getProjectAssignments,

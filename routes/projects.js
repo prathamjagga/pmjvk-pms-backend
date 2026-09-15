@@ -136,6 +136,11 @@ routes.get(
   checkPermission("officer-assignment", "project_assignment"),
   projectController.getAssignableUnitsForProject
 );
+routes.get(
+  "/assigned-units",
+  checkPermission("officer-assignment", "project_assignment"),
+  projectController.getAssignedUnitsForUser
+);
 routes.post(
   "/assign-field-officer",
   checkPermission("officer-assignment", "project_assignment"),

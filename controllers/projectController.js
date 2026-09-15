@@ -1000,6 +1000,25 @@ const getAssignableUnitsForProject = async (req, res) => {
   }
 };
 
+const getAssignedUnitsForUser = async (req, res) => {
+  try {
+    const { userId, page = 1, limit = 20 } = req.query;
+    if (!userId) {
+      return resReqError(res, "userId is required");
+    }
+    const result = await projectService.getAssignedUnitsForUser({
+      userId,
+      page,
+      limit,
+    });
+    return resFound(res, result);
+  } catch (error) {
+    if (error.statusCode === 400) return resReqError(res, error.message);
+    if (error.statusCode === 404) return resNotFound(res, error.message);
+    return resServerError(res, error);
+  }
+};
+
 const editFieldOfficer = async (req, res) => {
   try {
     const { projectId, userId, remarks } = req.body || {};
@@ -1348,6 +1367,7 @@ module.exports = {
   removeFieldOfficerAssignmentsForProject,
   removeFieldOfficerAssignmentsForUnit,
   getAssignableUnitsForProject,
+  getAssignedUnitsForUser,
   assignFieldOfficer,
   editFieldOfficer,
   getProjectAssignments,

@@ -76,7 +76,26 @@ const buildOfficerRoleIdFilter = async (officer) => {
   return { roleId: { [Op.notIn]: officerRoleIds } };
 };
 
-const getAssignedProjectCountsByUserId = async (userIds) => {
+/** Same unit eligibility as assignOfficer eligibleUnitIds. */
+const ASSIGNMENT_ELIGIBLE_UNIT_WHERE = {
+  isNigrani: 1,
+  [Op.and]: [
+    { [Op.or]: [{ droppedUnit: null }, { droppedUnit: { [Op.lte]: 0 } }] },
+    { [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }] },
+  ],
+};
+
+/** Same project eligibility as assignOfficer getEligibleProjectIdsByScope. */
+const buildAssignmentEligibleProjectWhere = (projectTableAlias) => ({
+  [Op.and]: [
+    { [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }] },
+    db.sequelize.literal(`
+      ${projectTableAlias}."typeString" NOT ILIKE 'central%'
+    `),
+  ],
+});
+
+const getAssignedUnitCountsByUserId = async (userIds) => {
   if (!userIds.length) {
     return new Map();
   }
@@ -87,9 +106,9 @@ const getAssignedProjectCountsByUserId = async (userIds) => {
       [
         db.sequelize.fn(
           "COUNT",
-          db.sequelize.fn("DISTINCT", db.sequelize.col("unitDetails.projectId"))
+          db.sequelize.fn("DISTINCT", db.sequelize.col("userProjects.projectId"))
         ),
-        "totalAssignedProjects",
+        "totalAssignedUnits",
       ],
     ],
     where: {
@@ -102,9 +121,22 @@ const getAssignedProjectCountsByUserId = async (userIds) => {
         as: "unitDetails",
         attributes: [],
         required: true,
+        where: ASSIGNMENT_ELIGIBLE_UNIT_WHERE,
+        include: [
+          {
+            model: db.projects,
+            as: "project",
+            attributes: [],
+            required: true,
+            where: buildAssignmentEligibleProjectWhere(
+              '"unitDetails->project"'
+            ),
+          },
+        ],
       },
     ],
     group: ["userProjects.userId"],
+    subQuery: false,
     raw: true,
   });
 
@@ -112,27 +144,12 @@ const getAssignedProjectCountsByUserId = async (userIds) => {
     rows.map((row) => {
       const key =
         userIds.find((id) => String(id) === String(row.userId)) ?? row.userId;
-      return [key, Number(row.totalAssignedProjects || 0)];
+      return [key, Number(row.totalAssignedUnits || 0)];
     })
   );
 };
 
-/** Projects with at least one active Nigrani unit (isNigrani = 1). */
-const GEO_TAG_ELIGIBLE_UNIT_EXISTS_SQL = `
-  EXISTS (
-    SELECT 1
-    FROM "projectUnitDetails" pud
-    WHERE pud."projectId" = "projects"."Id"
-      AND COALESCE(pud."isNigrani", 0) = 1
-      AND (pud."isDeleted" IS NULL OR pud."isDeleted" = 0)
-  )
-`;
-
-const ELIGIBLE_PROJECT_WHERE = {
-  [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }],
-};
-
-const FIELD_OFFICER_ASSIGNED_COUNT_ATTR = [
+const FIELD_OFFICER_ASSIGNED_UNIT_COUNT_ATTR = [
   db.sequelize.literal(`
     COUNT(DISTINCT CASE
       WHEN EXISTS (
@@ -140,22 +157,20 @@ const FIELD_OFFICER_ASSIGNED_COUNT_ATTR = [
         FROM "userProjects" up
         INNER JOIN "users" u ON u."Id" = up."userId"
         INNER JOIN "roles" r ON r."Id" = u."roleId"
-        INNER JOIN "projectUnitDetails" pud ON up."projectId" = pud."Id"
-        WHERE pud."projectId" = "projects"."Id"
+        WHERE up."projectId" = "projectUnitDetails"."Id"
           AND up."isActive" = true
-          AND COALESCE(pud."isNigrani", 0) = 1
           AND r."name" = '${FIELD_OFFICER_ROLE_NAME.replace(/'/g, "''")}'
-      ) THEN "projects"."Id"
+      ) THEN "projectUnitDetails"."Id"
     END)
   `),
-  "totalFieldOfficerAssignedProjects",
+  "totalFieldOfficerAssignedUnits",
 ];
 
 /**
- * Eligible project totals by districtId/stateId.
+ * Unit totals matching assignOfficer eligibility, by project districtId/stateId.
  * Optionally include Field Officer assignment count (only needed for FO card unassigned).
  */
-const getEligibleProjectTotalsByGeoIds = async (
+const getEligibleUnitTotalsByGeoIds = async (
   fieldName,
   geoIds,
   { includeFieldOfficerAssigned = false } = {}
@@ -166,43 +181,51 @@ const getEligibleProjectTotalsByGeoIds = async (
   }
 
   const attributes = [
-    fieldName,
-    [db.sequelize.fn("COUNT", db.sequelize.col("projects.Id")), "totalProjects"],
+    [db.sequelize.col(`project.${fieldName}`), fieldName],
+    [
+      db.sequelize.fn("COUNT", db.sequelize.col("projectUnitDetails.Id")),
+      "totalUnits",
+    ],
   ];
   if (includeFieldOfficerAssigned) {
-    attributes.push(FIELD_OFFICER_ASSIGNED_COUNT_ATTR);
+    attributes.push(FIELD_OFFICER_ASSIGNED_UNIT_COUNT_ATTR);
   }
 
-  const rows = await db.projects.findAll({
+  const rows = await db.projectUnitDetails.findAll({
     attributes,
-    where: {
-      [fieldName]: { [Op.in]: uniqueIds },
-      ...ELIGIBLE_PROJECT_WHERE,
-      [Op.and]: [db.sequelize.literal(GEO_TAG_ELIGIBLE_UNIT_EXISTS_SQL)],
-    },
+    where: ASSIGNMENT_ELIGIBLE_UNIT_WHERE,
     include: [
       {
-        model: db.refStatuses,
-        as: "refStatus",
+        model: db.projects,
+        as: "project",
         attributes: [],
         required: true,
-        where: { name: "APPROVED" },
+        where: {
+          [fieldName]: { [Op.in]: uniqueIds },
+          ...buildAssignmentEligibleProjectWhere('"project"'),
+        },
       },
     ],
-    group: [fieldName],
+    group: [db.sequelize.col(`project.${fieldName}`)],
+    subQuery: false,
     raw: true,
   });
 
-  const counts = new Map(uniqueIds.map((id) => [id, { totalProjects: 0, totalFieldOfficerAssignedProjects: 0 }]));
+  const counts = new Map(
+    uniqueIds.map((id) => [
+      id,
+      { totalUnits: 0, totalFieldOfficerAssignedUnits: 0 },
+    ])
+  );
   for (const row of rows) {
     const key =
       uniqueIds.find((id) => String(id) === String(row[fieldName])) ??
       row[fieldName];
-    const totalProjects = Number(row.totalProjects || 0);
+    const totalUnits = Number(row.totalUnits || 0);
     counts.set(key, {
-      totalProjects,
-      totalFieldOfficerAssignedProjects: Number(
-        row.totalFieldOfficerAssignedProjects || 0
+      totalUnits,
+      totalFieldOfficerAssignedUnits: Number(
+        row.totalFieldOfficerAssignedUnits || 0
       ),
     });
   }
@@ -932,7 +955,7 @@ class UserService {
     const offset = (currentPage - 1) * limit;
     const officerOnly = parseOfficerFilter(officer) === true;
 
-    const cacheKey = `pms:users:list:v3:${actorId || "anon"}:p${currentPage}:sz${limit}:s${(search || "").trim()}:r${roleId || ""}:st${stateId || ""}:d${districtId || ""}:a${isActive || ""}:o${officer || ""}`;
+    const cacheKey = `pms:users:list:v6:${actorId || "anon"}:p${currentPage}:sz${limit}:s${(search || "").trim()}:r${roleId || ""}:st${stateId || ""}:d${districtId || ""}:a${isActive || ""}:o${officer || ""}`;
     const cached = await redisService.get(cacheKey);
     if (cached) return cached;
 
@@ -1038,19 +1061,19 @@ class UserService {
     ]);
 
     const decrypt = createDecryptMemo();
-    let assignedProjectCounts = new Map();
+    let assignedUnitCounts = new Map();
     let districtTotals = new Map();
     let stateTotals = new Map();
 
     if (officerOnly && rows.length) {
-      [assignedProjectCounts, districtTotals, stateTotals] = await Promise.all([
-        getAssignedProjectCountsByUserId(rows.map((user) => user.Id)),
-        getEligibleProjectTotalsByGeoIds(
+      [assignedUnitCounts, districtTotals, stateTotals] = await Promise.all([
+        getAssignedUnitCountsByUserId(rows.map((user) => user.Id)),
+        getEligibleUnitTotalsByGeoIds(
           "districtId",
           rows.map((user) => user.districtId),
           { includeFieldOfficerAssigned: true }
         ),
-        getEligibleProjectTotalsByGeoIds(
+        getEligibleUnitTotalsByGeoIds(
           "stateId",
           rows.map((user) => user.stateId),
           { includeFieldOfficerAssigned: false }
@@ -1086,49 +1109,49 @@ class UserService {
           };
         }
 
-        const totalAssignedProjects = assignedProjectCounts.get(user.Id) || 0;
+        const totalAssignedUnits = assignedUnitCounts.get(user.Id) || 0;
         const districtStats = user.districtId
           ? districtTotals.get(user.districtId) || {
-              totalProjects: 0,
-              totalFieldOfficerAssignedProjects: 0,
+              totalUnits: 0,
+              totalFieldOfficerAssignedUnits: 0,
             }
-          : { totalProjects: 0, totalFieldOfficerAssignedProjects: 0 };
+          : { totalUnits: 0, totalFieldOfficerAssignedUnits: 0 };
         const stateStats = user.stateId
           ? stateTotals.get(user.stateId) || {
-              totalProjects: 0,
-              totalFieldOfficerAssignedProjects: 0,
+              totalUnits: 0,
+              totalFieldOfficerAssignedUnits: 0,
             }
-          : { totalProjects: 0, totalFieldOfficerAssignedProjects: 0 };
+          : { totalUnits: 0, totalFieldOfficerAssignedUnits: 0 };
 
-        const totalProjectsInDistrict = districtStats.totalProjects;
-        const totalProjectsInState = stateStats.totalProjects;
-        let totalAssignableProjects = 0;
-        let totalUnassignedProjects = 0;
+        const totalUnitsInDistrict = districtStats.totalUnits;
+        const totalUnitsInState = stateStats.totalUnits;
+        let totalAssignableUnits = 0;
+        let totalUnassignedUnits = 0;
 
         if (roleName === FIELD_OFFICER_ROLE_NAME || roleName === DISTRICT_OFFICER_ROLE_NAME) {
-          totalAssignableProjects = totalProjectsInDistrict;
-          totalUnassignedProjects = Math.max(
+          totalAssignableUnits = totalUnitsInDistrict;
+          totalUnassignedUnits = Math.max(
             0,
-            totalProjectsInDistrict - totalAssignedProjects
+            totalUnitsInDistrict - totalAssignedUnits
           );
         } else if (roleName === STATE_OFFICER_ROLE_NAME) {
-          totalAssignableProjects = totalProjectsInState;
-          totalUnassignedProjects = Math.max(
+          totalAssignableUnits = totalUnitsInState;
+          totalUnassignedUnits = Math.max(
             0,
-            totalProjectsInState - totalAssignedProjects
+            totalUnitsInState - totalAssignedUnits
           );
         }
 
         return {
           ...base,
-          totalAssignedProjects,
-          totalProjectsInDistrict,
-          totalProjectsInState,
-          totalAssignableProjects,
-          totalUnassignedProjects,
-          totalProjectsInDistrictFieldOfficerUnassigned: Math.max(
+          totalAssignedUnits,
+          totalUnitsInDistrict,
+          totalUnitsInState,
+          totalAssignableUnits,
+          totalUnassignedUnits,
+          totalUnitsInDistrictFieldOfficerUnassigned: Math.max(
             0,
-            totalProjectsInDistrict - districtStats.totalFieldOfficerAssignedProjects
+            totalUnitsInDistrict - districtStats.totalFieldOfficerAssignedUnits
           ),
         };
       })

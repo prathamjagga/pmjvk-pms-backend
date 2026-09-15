@@ -3297,6 +3297,7 @@ const getUnitsListByRole = async (
   sortOrder = null,
   onlySelectIds = "false",
   fetchAllMatchingIds = "false",
+  hideNonInfraProjects = "false",
   exportFlag = "false",
   exportFormat = "excel"
 ) => {
@@ -3305,6 +3306,7 @@ const getUnitsListByRole = async (
   const shouldFetchAllMatchingIds = isTruthyFlag(fetchAllMatchingIds);
   const shouldApplyRoleBasedListing = roleBasedListing === "true";
   const shouldOnlyIncludeGeoTagEligibleProjects = onlyIncludeGeoTagEligibleProjects === "true";
+  const shouldHideNonInfraProjects = hideNonInfraProjects === "true";
   const resolvedMinCost = normalizeProjectCostFilter(minCost);
   const resolvedMaxCost = normalizeProjectCostFilter(maxCost);
   const resolvedMinUnitCost = normalizeProjectCostFilter(minUnitCost);
@@ -3331,7 +3333,7 @@ const getUnitsListByRole = async (
     throw error;
   }
 
-  const cacheKey = `pms:project:unitslistbyrole:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${billDate || ""}:${amount || ""}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${resolvedSectorIds.join(",")}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${minUnitCost ?? ""}:${maxUnitCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${isEligibleForGeotagging ?? ""}:${isNigrani ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}`;
+  const cacheKey = `pms:project:unitslistbyrole:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${billDate || ""}:${amount || ""}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${resolvedSectorIds.join(",")}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${minUnitCost ?? ""}:${maxUnitCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${isEligibleForGeotagging ?? ""}:${isNigrani ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}:${shouldHideNonInfraProjects}`;
   let cached = null;
   if (!isExport && bypassCache !== "true") {
     cached = await redisService.get(cacheKey);
@@ -3605,7 +3607,15 @@ const getUnitsListByRole = async (
         model: db.pqProjectTypes,
         as: "pqProjectType",
         attributes: ["name"],
-        required: false,
+        required: shouldHideNonInfraProjects,
+        where: shouldHideNonInfraProjects
+          ? {
+              name: {
+                [Op.ne]:
+                  "Non Civil works- Bicycle/ furniture/ Equipment/ Training",
+              },
+            }
+          : undefined,
       },
       {
         model: db.projectFinancialDetails,
@@ -4508,15 +4518,13 @@ const buildUnitsListByRoleScope = async ({
 /**
  * Same filter universe as units-list-by-role (state/district/role/search/etc.).
  * Nigrani metrics always force isNigrani=1 on top of that scope.
- * India-wide (no filters / no role geo-scope): totalUnits keeps dashboard KPI.
- * Scoped: totalUnits = matching unit-row count under the same filters.
+ * India-wide (no filters / no role geo-scope): totalUnits / totalInfraUnits
+ * come from getPmjvkDashboard (totalUnits / infraUnits).
+ * Scoped: totalUnits = matching unit-row count; totalInfraUnits is that count
+ * excluding pqProjectType "Non Civil works- Bicycle/ furniture/ Equipment/ Training".
  */
 const getGeotaggingEligibleUnitsSummary = async (filters = {}, actorId = null) => {
-  const {
-    getPmjvkBaseStatsData,
-    getStatusAndScale,
-    getLegacyDropsIndiaWideTotal,
-  } = require("./dashboard/baseStats");
+  const { getPmjvkDashboard } = require("./dashboardService");
 
   const scopeArgs = {
     search: filters.search || "",
@@ -4585,23 +4593,15 @@ const getGeotaggingEligibleUnitsSummary = async (filters = {}, actorId = null) =
       col: "Id",
     });
 
-  const computeDashboardStyleTotalUnits = async () => {
-    const projects = await getPmjvkBaseStatsData({});
-    let liveTotalUnits = 0;
-    let totalDroppedUnits = 0;
+  const NON_CIVIL_PQ_PROJECT_TYPE_NAME =
+    "Non Civil works- Bicycle/ furniture/ Equipment/ Training";
 
-    for (const p of projects) {
-      const { matchesFilter, statusUnits } = getStatusAndScale(p, null);
-      if (!matchesFilter) continue;
-      liveTotalUnits += statusUnits;
-      totalDroppedUnits += parseFloat(
-        p.droppedUnitsNumber || p.droppedUnits || 0
-      );
-    }
-
-    const legacyDropsIndiaWide = await getLegacyDropsIndiaWideTotal();
-    const adjustment = Math.max(0, legacyDropsIndiaWide - totalDroppedUnits);
-    return Math.max(0, liveTotalUnits - (adjustment > 0 ? adjustment : 0));
+  const computeDashboardStyleTotals = async () => {
+    const dashboard = await getPmjvkDashboard({});
+    return {
+      totalUnits: dashboard.totalUnits,
+      totalInfraUnits: dashboard.infraUnits,
+    };
   };
 
   const countEligibleStates = async () => {
@@ -4639,21 +4639,51 @@ const getGeotaggingEligibleUnitsSummary = async (filters = {}, actorId = null) =
     return rows.filter((row) => row.stateId != null).length;
   };
 
+  const infraProjectInclude = {
+    ...totalScope.projectInclude,
+    include: (totalScope.projectInclude.include || []).map((inc) =>
+      inc.as === "pqProjectType"
+        ? {
+            ...inc,
+            required: true,
+            where: {
+              ...(inc.where || {}),
+              name: { [Op.ne]: NON_CIVIL_PQ_PROJECT_TYPE_NAME },
+            },
+          }
+        : inc
+    ),
+  };
+
+  const dashboardStyleTotalsPromise = metricScope.isIndiaWideUnfiltered
+    ? computeDashboardStyleTotals()
+    : Promise.resolve(null);
+
   const [
     totalGeotaggingEligibleUnits,
     geotaggedUnits,
     nonGeotaggedUnits,
     totalGeotaggingEligibleUnitsStates,
-    totalUnits,
+    scopedTotalUnits,
+    scopedInfraUnits,
+    dashboardStyleTotals,
   ] = await Promise.all([
     countScopedUnits(eligibleWhere, metricScope.projectInclude),
     countScopedUnits(geotaggedWhere, metricScope.projectInclude),
     countScopedUnits(nonGeotaggedWhere, metricScope.projectInclude),
     countEligibleStates(),
     metricScope.isIndiaWideUnfiltered
-      ? computeDashboardStyleTotalUnits()
+      ? Promise.resolve(null)
       : countScopedUnits(totalScope.unitWhere, totalScope.projectInclude),
+    metricScope.isIndiaWideUnfiltered
+      ? Promise.resolve(null)
+      : countScopedUnits(totalScope.unitWhere, infraProjectInclude),
+    dashboardStyleTotalsPromise,
   ]);
+
+  const totalUnits = dashboardStyleTotals?.totalUnits ?? scopedTotalUnits;
+  const totalInfraUnits =
+    dashboardStyleTotals?.totalInfraUnits ?? scopedInfraUnits;
 
   return {
     totalGeotaggingEligibleUnits,
@@ -4661,6 +4691,7 @@ const getGeotaggingEligibleUnitsSummary = async (filters = {}, actorId = null) =
     nonGeotaggedUnits,
     totalGeotaggingEligibleUnitsStates,
     totalUnits,
+    totalInfraUnits,
     totalUnitsNotEligibleForGeotagging:
       totalUnits - totalGeotaggingEligibleUnits,
   };
@@ -6665,9 +6696,7 @@ const getEligibleProjectIdsByScope = async ({ stateId, districtId }, transaction
     { [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }] },
 
     db.sequelize.literal(`
-      "projects"."projectName" IS NOT NULL
-      AND TRIM("projects"."projectName") <> ''
-      AND "projects"."typeString" NOT ILIKE 'central%'
+      "projects"."typeString" NOT ILIKE 'central%'
     `),
 
     db.sequelize.literal(NIGRANI_UNIT_EXISTS_FOR_ASSIGNMENT_SQL),
@@ -6727,6 +6756,284 @@ const getProjectUnitsForProjects = async (projectIds, transaction) => {
     allUnitIds: allUnits.map((unit) => unit.Id),
     eligibleUnitIds: eligibleUnits.map((unit) => unit.Id),
   };
+};
+
+/**
+ * Units that assignOfficer can create assignments for on a project
+ * (same filters as getProjectUnitsForProjects eligibleUnitIds).
+ */
+const getAssignableUnitsForProject = async (projectId) => {
+  if (!projectId) {
+    const error = new Error("projectId is required");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const project = await projects.findByPk(projectId, {
+    attributes: ["Id"],
+  });
+  if (!project) {
+    const error = new Error("Project not found");
+    error.statusCode = 404;
+    throw error;
+  }
+
+  const units = await db.projectUnitDetails.findAll({
+    where: {
+      projectId,
+      isNigrani: 1,
+      [Op.and]: [
+        { [Op.or]: [{ droppedUnit: null }, { droppedUnit: { [Op.lte]: 0 } }] },
+        { [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }] },
+      ],
+    },
+    attributes: ["Id", "titleOrProjectName", "unitCode"],
+    include: [
+      {
+        model: db.userProjects,
+        as: "userProjects",
+        required: false,
+        where: { isActive: true },
+        attributes: ["Id", "userId", "status", "createdAt"],
+        include: [
+          {
+            model: db.users,
+            attributes: [
+              "Id",
+              "firstName",
+              "lastName",
+              "name",
+              "email",
+              "phoneNumber",
+              "username",
+            ],
+            required: true,
+            include: [
+              {
+                model: db.roles,
+                as: "role",
+                attributes: ["name"],
+                required: true,
+                where: { name: FIELD_OFFICER_ROLE_NAME },
+              },
+            ],
+          },
+        ],
+      },
+    ],
+    order: [
+      ["titleOrProjectName", "ASC"],
+      ["unitCode", "ASC"],
+    ],
+  });
+
+  const data = await Promise.all(
+    units.map(async (unit) => {
+      const plain = unit.get ? unit.get({ plain: true }) : unit;
+      const foAssignment = (plain.userProjects || [])[0] || null;
+      const foUser = foAssignment?.user || null;
+
+      let fieldOfficer = null;
+      if (foUser) {
+        fieldOfficer = {
+          Id: foUser.Id,
+          firstName: await userService.decryptFieldIfEncrypted(foUser.firstName),
+          lastName: await userService.decryptFieldIfEncrypted(foUser.lastName),
+          name: await userService.decryptFieldIfEncrypted(foUser.name),
+          email: await userService.decryptFieldIfEncrypted(foUser.email),
+          phoneNumber: await userService.decryptFieldIfEncrypted(
+            foUser.phoneNumber
+          ),
+          username: await userService.decryptFieldIfEncrypted(foUser.username),
+          roleName: FIELD_OFFICER_ROLE_NAME,
+          assignmentId: foAssignment.Id,
+          assignedAt: foAssignment.createdAt,
+        };
+      }
+
+      return {
+        Id: plain.Id,
+        titleOrProjectName: plain.titleOrProjectName,
+        unitCode: plain.unitCode,
+        fieldOfficerAssigned: Boolean(fieldOfficer),
+        fieldOfficer,
+      };
+    })
+  );
+
+  return {
+    projectId,
+    data,
+  };
+};
+
+/**
+ * Paginated active unit assignments for a user.
+ * Returns unit Id / titleOrProjectName / unitCode only.
+ */
+const getAssignedUnitsForUser = async ({
+  userId,
+  page = 1,
+  limit = 20,
+} = {}) => {
+  if (!userId) {
+    const error = new Error("userId is required");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const user = await db.users.findByPk(userId, { attributes: ["Id"] });
+  if (!user) {
+    const error = new Error("User not found");
+    error.statusCode = 404;
+    throw error;
+  }
+
+  const pageNum = Math.max(1, parseInt(page, 10) || 1);
+  const limitNum = Math.max(1, parseInt(limit, 10) || 20);
+  const offset = (pageNum - 1) * limitNum;
+
+  const { count, rows } = await db.userProjects.findAndCountAll({
+    where: {
+      userId,
+      isActive: true,
+    },
+    include: [
+      {
+        model: db.projectUnitDetails,
+        as: "unitDetails",
+        required: true,
+        attributes: ["Id", "titleOrProjectName", "unitCode"],
+      },
+    ],
+    order: [
+      [{ model: db.projectUnitDetails, as: "unitDetails" }, "titleOrProjectName", "ASC"],
+      [{ model: db.projectUnitDetails, as: "unitDetails" }, "unitCode", "ASC"],
+    ],
+    limit: limitNum,
+    offset,
+    distinct: true,
+    col: "Id",
+  });
+
+  return {
+    userId,
+    data: rows.map((row) => {
+      const unit = row.unitDetails || {};
+      return {
+        Id: unit.Id,
+        titleOrProjectName: unit.titleOrProjectName,
+        unitCode: unit.unitCode,
+      };
+    }),
+    page: pageNum,
+    limit: limitNum,
+    total: count,
+    totalPages: Math.ceil(count / limitNum),
+  };
+};
+
+/**
+ * Same eligible Nigrani unit set as getProjectUnitsForProjects, optionally
+ * restricted per project via projectsToUnits (explicit projectIds path only).
+ * Missing project keys keep all units; present keys use only listed unit ids.
+ */
+const getAssignOfficerUnitIds = async (
+  projectIds,
+  projectsToUnits = {},
+  transaction
+) => {
+  if (!projectIds.length) {
+    return { allUnitIds: [], eligibleUnitIds: [] };
+  }
+
+  const mappedEntries = Object.entries(projectsToUnits || {}).filter(([projectId]) =>
+    projectIds.includes(projectId)
+  );
+
+  if (mappedEntries.length === 0) {
+    return getProjectUnitsForProjects(projectIds, transaction);
+  }
+
+  for (const [projectId, unitIds] of mappedEntries) {
+    if (!Array.isArray(unitIds)) {
+      const error = new Error(
+        `projectsToUnits["${projectId}"] must be an array of unit ids`
+      );
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const requestedUnitIds = [...new Set(unitIds.filter(Boolean))];
+    if (requestedUnitIds.length === 0) {
+      continue;
+    }
+
+    const foundUnits = await db.projectUnitDetails.findAll({
+      where: {
+        Id: { [Op.in]: requestedUnitIds },
+        projectId,
+      },
+      attributes: ["Id"],
+      transaction,
+    });
+
+    if (foundUnits.length !== requestedUnitIds.length) {
+      const foundIds = new Set(foundUnits.map((unit) => unit.Id));
+      const missingIds = requestedUnitIds.filter((id) => !foundIds.has(id));
+      const error = new Error(
+        `Unit(s) not found under project ${projectId}: ${missingIds.join(", ")}`
+      );
+      error.statusCode = 400;
+      throw error;
+    }
+  }
+
+  const allUnits = await db.projectUnitDetails.findAll({
+    where: {
+      projectId: { [Op.in]: projectIds },
+      isNigrani: 1,
+    },
+    attributes: ["Id", "projectId", "droppedUnit", "isDeleted"],
+    transaction,
+  });
+
+  const unitsByProjectId = new Map();
+  for (const unit of allUnits) {
+    if (!unitsByProjectId.has(unit.projectId)) {
+      unitsByProjectId.set(unit.projectId, []);
+    }
+    unitsByProjectId.get(unit.projectId).push(unit);
+  }
+
+  const allUnitIds = [];
+  const eligibleUnitIds = [];
+
+  for (const projectId of projectIds) {
+    const projectUnits = unitsByProjectId.get(projectId) || [];
+    const hasMappedUnits = Object.prototype.hasOwnProperty.call(
+      projectsToUnits,
+      projectId
+    );
+    const allowedUnitIds = hasMappedUnits
+      ? new Set((projectsToUnits[projectId] || []).filter(Boolean))
+      : null;
+
+    for (const unit of projectUnits) {
+      if (allowedUnitIds && !allowedUnitIds.has(unit.Id)) {
+        continue;
+      }
+      allUnitIds.push(unit.Id);
+      if (
+        (unit.droppedUnit == null || Number(unit.droppedUnit) <= 0) &&
+        (unit.isDeleted == null || unit.isDeleted === 0)
+      ) {
+        eligibleUnitIds.push(unit.Id);
+      }
+    }
+  }
+
+  return { allUnitIds, eligibleUnitIds };
 };
 
 const deactivateAssignmentsForUserOnUnits = async (userId, unitIds, transaction) => {
@@ -6795,12 +7102,23 @@ const assignOfficer = async ({
   projectIds,
   userId,
   remarks,
+  projectsToUnits = {},
   actorId = null,
   transaction: externalTransaction = null,
   trigger = null,
 }) => {
   if (!userId) {
     const error = new Error("userId is required");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  if (
+    projectsToUnits !== undefined &&
+    projectsToUnits !== null &&
+    (typeof projectsToUnits !== "object" || Array.isArray(projectsToUnits))
+  ) {
+    const error = new Error("projectsToUnits must be an object");
     error.statusCode = 400;
     throw error;
   }
@@ -6955,8 +7273,9 @@ const assignOfficer = async ({
       }
     }
 
-    const { allUnitIds, eligibleUnitIds } = await getProjectUnitsForProjects(
+    const { allUnitIds, eligibleUnitIds } = await getAssignOfficerUnitIds(
       projectIdsToUse,
+      hasExplicitProjects ? projectsToUnits || {} : {},
       transaction
     );
 
@@ -7057,6 +7376,92 @@ const removeOfficers = async ({ projectIds, userIds }) => {
     return {
       projectIds: ids,
       userIds: officerUserIds,
+      deactivatedCount,
+    };
+  } catch (error) {
+    await transaction.rollback();
+    throw error;
+  }
+};
+
+const removeFieldOfficerAssignmentsForProject = async (projectId) => {
+  if (!projectId) {
+    const error = new Error("projectId is required");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const project = await projects.findByPk(projectId, {
+    attributes: ["Id"],
+  });
+  if (!project) {
+    const error = new Error("Project not found");
+    error.statusCode = 404;
+    throw error;
+  }
+
+  const transaction = await db.sequelize.transaction();
+  try {
+    const units = await db.projectUnitDetails.findAll({
+      where: { projectId },
+      attributes: ["Id"],
+      transaction,
+    });
+    const unitIds = units.map((unit) => unit.Id);
+    const deactivatedCount = await softDeleteFieldOfficerAssignmentsForUnits(
+      unitIds,
+      transaction
+    );
+
+    await transaction.commit();
+    await Promise.all([
+      invalidateProjectCache(projectId),
+      redisService.delPattern("pms:users:*"),
+    ]);
+
+    return {
+      projectId,
+      unitIds,
+      deactivatedCount,
+    };
+  } catch (error) {
+    await transaction.rollback();
+    throw error;
+  }
+};
+
+const removeFieldOfficerAssignmentsForUnit = async (unitId) => {
+  if (!unitId) {
+    const error = new Error("unitId is required");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const unit = await db.projectUnitDetails.findByPk(unitId, {
+    attributes: ["Id", "projectId"],
+  });
+  if (!unit) {
+    const error = new Error("Unit not found");
+    error.statusCode = 404;
+    throw error;
+  }
+
+  const transaction = await db.sequelize.transaction();
+  try {
+    const deactivatedCount = await softDeleteFieldOfficerAssignmentsForUnits(
+      [unitId],
+      transaction
+    );
+
+    await transaction.commit();
+    await Promise.all([
+      unit.projectId ? invalidateProjectCache(unit.projectId) : Promise.resolve(),
+      redisService.delPattern("pms:users:*"),
+    ]);
+
+    return {
+      unitId,
+      projectId: unit.projectId,
       deactivatedCount,
     };
   } catch (error) {
@@ -10304,6 +10709,10 @@ module.exports = {
   assignOfficer,
   CREATE_USER_API_TRIGGER,
   removeOfficers,
+  removeFieldOfficerAssignmentsForProject,
+  removeFieldOfficerAssignmentsForUnit,
+  getAssignableUnitsForProject,
+  getAssignedUnitsForUser,
   assignFieldOfficer,
   editFieldOfficer,
   getProjectAssignments,

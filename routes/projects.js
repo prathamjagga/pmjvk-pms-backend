@@ -42,6 +42,26 @@ routes.get("/milestones/list", projectController.getMilestoneList);
 routes.post("/assign-officer", projectController.assignOfficer);
 routes.post("/remove-officers", requireOfficerAssignment, projectController.removeOfficers);
 routes.post(
+  "/remove-field-officer-assignments-for-project",
+  checkPermission("officer-assignment", "project_assignment"),
+  projectController.removeFieldOfficerAssignmentsForProject
+);
+routes.post(
+  "/remove-field-officer-assignments-for-unit",
+  checkPermission("officer-assignment", "project_assignment"),
+  projectController.removeFieldOfficerAssignmentsForUnit
+);
+routes.get(
+  "/assignable-units",
+  checkPermission("officer-assignment", "project_assignment"),
+  projectController.getAssignableUnitsForProject
+);
+routes.get(
+  "/assigned-units",
+  checkPermission("officer-assignment", "project_assignment"),
+  projectController.getAssignedUnitsForUser
+);
+routes.post(
   "/assign-field-officer",
   requireOfficerAssignment,
   projectController.assignFieldOfficer

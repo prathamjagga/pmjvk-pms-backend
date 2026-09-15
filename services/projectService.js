@@ -6762,12 +6762,54 @@ const getProjectUnitsForProjects = async (projectIds, transaction) => {
  * Units that assignOfficer can create assignments for on a project
  * (same filters as getProjectUnitsForProjects eligibleUnitIds).
  */
-const getAssignableUnitsForProject = async (projectId) => {
+const parseFieldOfficerAssignedFilter = (value) => {
+  if (value === undefined || value === null || value === "") return null;
+  if (
+    value === true ||
+    value === 1 ||
+    value === "1" ||
+    String(value).toLowerCase() === "true"
+  ) {
+    return true;
+  }
+  if (
+    value === false ||
+    value === 0 ||
+    value === "0" ||
+    String(value).toLowerCase() === "false"
+  ) {
+    return false;
+  }
+  const error = new Error(
+    "fieldOfficerAssigned must be true/false or 1/0 when provided"
+  );
+  error.statusCode = 400;
+  throw error;
+};
+
+const UNIT_FIELD_OFFICER_ASSIGNED_EXISTS_SQL = `
+  EXISTS (
+    SELECT 1
+    FROM "userProjects" up
+    INNER JOIN "users" u ON u."Id" = up."userId"
+    INNER JOIN "roles" r ON r."Id" = u."roleId"
+    WHERE up."projectId" = "projectUnitDetails"."Id"
+      AND r."name" = '${FIELD_OFFICER_ROLE_NAME}'
+      AND up."isActive" = true
+  )
+`;
+
+const getAssignableUnitsForProject = async (
+  projectId,
+  { fieldOfficerAssigned = null } = {}
+) => {
   if (!projectId) {
     const error = new Error("projectId is required");
     error.statusCode = 400;
     throw error;
   }
+
+  const foAssignedFilter = parseFieldOfficerAssignedFilter(fieldOfficerAssigned);
 
   const project = await projects.findByPk(projectId, {
     attributes: ["Id"],
@@ -6778,14 +6820,24 @@ const getAssignableUnitsForProject = async (projectId) => {
     throw error;
   }
 
+  const whereAnd = [
+    { [Op.or]: [{ droppedUnit: null }, { droppedUnit: { [Op.lte]: 0 } }] },
+    { [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }] },
+  ];
+
+  if (foAssignedFilter === true) {
+    whereAnd.push(db.Sequelize.literal(UNIT_FIELD_OFFICER_ASSIGNED_EXISTS_SQL));
+  } else if (foAssignedFilter === false) {
+    whereAnd.push(
+      db.Sequelize.literal(`NOT ${UNIT_FIELD_OFFICER_ASSIGNED_EXISTS_SQL.trim()}`)
+    );
+  }
+
   const units = await db.projectUnitDetails.findAll({
     where: {
       projectId,
       isNigrani: 1,
-      [Op.and]: [
-        { [Op.or]: [{ droppedUnit: null }, { droppedUnit: { [Op.lte]: 0 } }] },
-        { [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }] },
-      ],
+      [Op.and]: whereAnd,
     },
     attributes: ["Id", "titleOrProjectName", "unitCode"],
     include: [

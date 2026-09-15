@@ -19,10 +19,6 @@ const assessmentController = require(
   "../controllers/tpqc/assessmentController"
 );
 
-const projectAllocationController = require(
-  "../controllers/tpqc/projectAllocationController"
-);
-
 
 // ==========================================================================
 // Authentication
@@ -198,37 +194,6 @@ router.delete(
 router.put(
   "/questions/:questionId/options/reorder",
   adminQuestionnaireController.reorderOptions
-);
-
-
-// ==========================================================================
-// ADMIN - PROJECT ALLOCATION
-// ==========================================================================
-
-// Allocate project to user
-//
-// POST
-// /api/tpqc/project-allocations
-//
-// Body:
-//
-// {
-//     "userId": "USER_ID",
-//     "projectId": "PROJECT_ID",
-//     "role": "FO"
-// }
-
-router.post(
-  "/project-allocations",
-  projectAllocationController.allocateProject
-);
-
-
-// Get all project allocations
-//
-router.delete(
-  "/project-allocations/:allocationId",
-  projectAllocationController.deallocateProject
 );
 
 

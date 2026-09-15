@@ -99,6 +99,7 @@ const VALID_QUESTION_TYPES = [
     "INTEGER",
     "YES_NO",
     "DROPDOWN",
+    "DATE"
 ];
 
 const VALID_QUESTION_ROLES = [

@@ -1310,13 +1310,14 @@ const addQuestion = async ({
             "INTEGER",
             "YES_NO",
             "DROPDOWN",
+            "DATE",
         ];
 
         if (
             !allowedTypes.includes(questionType)
         ) {
             throw new Error(
-                "Invalid questionType. Allowed: TEXT, INTEGER, YES_NO, DROPDOWN"
+                "Invalid questionType. Allowed: TEXT, INTEGER, YES_NO, DROPDOWN, DATE"
             );
         }
 
@@ -1618,6 +1619,7 @@ const updateQuestion = async ({
                 "INTEGER",
                 "YES_NO",
                 "DROPDOWN",
+                "DATE",
             ];
 
             if (
@@ -1626,7 +1628,7 @@ const updateQuestion = async ({
                 )
             ) {
                 throw new Error(
-                    "Invalid questionType"
+                    "Invalid questionType. Allowed: TEXT, INTEGER, YES_NO, DROPDOWN, DATE"
                 );
             }
 

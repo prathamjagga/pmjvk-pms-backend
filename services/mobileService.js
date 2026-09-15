@@ -15,6 +15,7 @@ const fs = require("fs");
 const os = require("os");
 
 const FILE_SERVER_URL = process.env.FILE_SERVER_URL;
+const FILE_FETCH_URL = process.env.FILE_FETCH_URL;
 const { invalidateProjectCaches } = require("../utils/cacheInvalidation");
 
 const getDashboardData = async (req, userId, res) => {
@@ -219,11 +220,8 @@ const getDashboardData = async (req, userId, res) => {
     );
   }
   const profilePath = userData?.profilePath
-    ? userData?.profilePath.replace(
-      "/home/sadmin/pmjvk-pms-backend",
-      baseUrl
-    )
-    : null;
+  ? `${FILE_FETCH_URL.replace(/\/+$/, "")}/${userData.profilePath.replace(/^\/+/, "")}`
+  : null;
 
   const user = await decryptUserFieldsForResponse({
     Id: userData?.Id,

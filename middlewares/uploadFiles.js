@@ -514,36 +514,46 @@ function getMulterUpload() {
 }
 
 // Profile picture upload: JPEG/PNG only
+// function getProfileUpload() {
+//   const storage = multer.diskStorage({
+//     destination: async (req, file, cb) => {
+//       try {
+//         const userId = req.user?.userId;
+//         if (!userId) return cb(new Error("User not authenticated"));
+
+//         const user = await db.users.findByPk(userId);
+//         if (!user) return cb(new Error("User not found"));
+
+//         const dir = path.join(
+//           __dirname, "..", "uploads",
+//           new Date().getFullYear().toString(),
+//           userId.toString(),
+//           "Profile"
+//         );
+//         fs.mkdirSync(dir, { recursive: true });
+//         cb(null, dir);
+//       } catch (err) {
+//         cb(err);
+//       }
+//     },
+//     filename: (req, file, cb) => {
+//       const ext = path.extname(file.originalname).toLowerCase();
+//       cb(null, `profile-${Date.now()}${ext}`);
+//     },
+//   });
+
+//   const inner = multer({
+//     storage,
+//     limits: { fileSize: 5 * 1024 * 1024 },
+//     fileFilter: makeFileFilter(PROFILE_EXTS, PROFILE_MIMES),
+//   }).single("profilePic");
+
+//   return withMagicValidation(inner);
+// }
+// Profile picture upload: JPEG/PNG only — buffered in memory, forwarded to file-server
 function getProfileUpload() {
-  const storage = multer.diskStorage({
-    destination: async (req, file, cb) => {
-      try {
-        const userId = req.user?.userId;
-        if (!userId) return cb(new Error("User not authenticated"));
-
-        const user = await db.users.findByPk(userId);
-        if (!user) return cb(new Error("User not found"));
-
-        const dir = path.join(
-          __dirname, "..", "uploads",
-          new Date().getFullYear().toString(),
-          userId.toString(),
-          "Profile"
-        );
-        fs.mkdirSync(dir, { recursive: true });
-        cb(null, dir);
-      } catch (err) {
-        cb(err);
-      }
-    },
-    filename: (req, file, cb) => {
-      const ext = path.extname(file.originalname).toLowerCase();
-      cb(null, `profile-${Date.now()}${ext}`);
-    },
-  });
-
   const inner = multer({
-    storage,
+    storage: multer.memoryStorage(),
     limits: { fileSize: 5 * 1024 * 1024 },
     fileFilter: makeFileFilter(PROFILE_EXTS, PROFILE_MIMES),
   }).single("profilePic");

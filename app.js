@@ -222,6 +222,7 @@ app.use("/api/tpqc", tpqcRoutes);
 // only allows 'self' (it assumes JSON API responses), so override here.
 // upgrade-insecure-requests is omitted so http://localhost fetches are not
 // forced to https.
+
 const sendAdminHtmlPage = (filePath) => (req, res) => {
   res.setHeader(
     "Content-Security-Policy",

@@ -987,11 +987,13 @@ const removeFieldOfficerAssignmentsForUnit = async (req, res) => {
 
 const getAssignableUnitsForProject = async (req, res) => {
   try {
-    const { projectId } = req.query;
+    const { projectId, fieldOfficerAssigned } = req.query;
     if (!projectId) {
       return resReqError(res, "projectId is required");
     }
-    const result = await projectService.getAssignableUnitsForProject(projectId);
+    const result = await projectService.getAssignableUnitsForProject(projectId, {
+      fieldOfficerAssigned,
+    });
     return resFound(res, result);
   } catch (error) {
     if (error.statusCode === 400) return resReqError(res, error.message);

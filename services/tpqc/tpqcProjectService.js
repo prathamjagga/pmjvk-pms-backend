@@ -7,11 +7,6 @@ const {
     tpqcQuestionnaires,
 } = db;
 
-const {
-    checkProjectAccess: checkTpqcProjectAccess,
-} = require("./tpqcProjectAllocationService");
-
-
 /*
 |--------------------------------------------------------------------------
 | Get Current User ID
@@ -32,14 +27,10 @@ const getCurrentUserId = (req) => {
 
 /*
 |--------------------------------------------------------------------------
-| Get Project + TPQC Allocation
+| Get Project + userProjects Access
 |--------------------------------------------------------------------------
 |
-| TPQC project access is controlled through:
-|
-| tpqc_project_allocations
-|
-| NOT userProjects
+| Project access is controlled through the existing userProjects table.
 |
 |--------------------------------------------------------------------------
 */
@@ -79,11 +70,23 @@ const getProjectForUser = async ({
     |--------------------------------------------------------------------------
     */
 
-    const allocation =
-        await checkTpqcProjectAccess({
+    const userProject = await db.userProjects.findOne({
+        where: {
             userId,
             projectId,
-        });
+            isActive: true,
+        },
+    });
+
+    if (!userProject) {
+        const error = new Error(
+            "You are not authorized to access this project"
+        );
+
+        error.statusCode = 403;
+
+        throw error;
+    }
 
 
     /*
@@ -112,7 +115,7 @@ const getProjectForUser = async ({
 
     return {
         project,
-        allocation,
+        userProject,
     };
 };
 
@@ -124,30 +127,10 @@ const getProjectForUser = async ({
 |
 | Project:
 |
-| sectorId
-| projectTypeId
-| projectSubTypeId
-|
-| Questionnaire:
-|
-| sectorId
-| projectTypeId
-| archetypeId
-|
-| Mapping:
-|
-| project.sectorId
-|       =
-| questionnaire.sectorId
-|
-| project.projectTypeId
-|       =
-| questionnaire.projectTypeId
-|
-| project.projectSubTypeId
-|       =
-| questionnaire.archetypeId
-|
+| Project and questionnaire mapping:
+| project.sectorId = questionnaire.sectorId
+| project.projectTypeId = questionnaire.projectTypeId
+| project.projectSubTypeId = questionnaire.archetypeId
 |--------------------------------------------------------------------------
 */
 
@@ -163,7 +146,6 @@ const getMatchingQuestionnaire = async ({
 
     const archetypeId =
         project.projectSubTypeId;
-
 
     /*
     |--------------------------------------------------------------------------
@@ -182,9 +164,7 @@ const getMatchingQuestionnaire = async ({
         throw error;
     }
 
-
     if (!projectTypeId) {
-
         const error = new Error(
             "Project type mapping is missing"
         );
@@ -194,9 +174,7 @@ const getMatchingQuestionnaire = async ({
         throw error;
     }
 
-
     if (!archetypeId) {
-
         const error = new Error(
             "Project archetype mapping is missing"
         );
@@ -259,7 +237,7 @@ const getMatchingQuestionnaire = async ({
 |
 | User
 |   ↓
-| TPQC Project Allocation
+| userProjects access
 |   ↓
 | Project
 |   ↓
@@ -277,7 +255,7 @@ const getProjectQuestionnaire = async ({
 
     const {
         project,
-        allocation,
+        userProject,
     } =
         await getProjectForUser({
             req,
@@ -293,7 +271,7 @@ const getProjectQuestionnaire = async ({
 
     return {
         project,
-        allocation,
+        userProject,
         questionnaire,
     };
 };

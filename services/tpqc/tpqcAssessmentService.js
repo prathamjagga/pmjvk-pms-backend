@@ -3,8 +3,11 @@
 
 
 const db = require("../../models");
+const { Op } = require("sequelize");
+const { createError } = require("../../utils/tpqcResponse");
 
-
+const generateId = () =>
+    require("../../utils/generateUniqueId").genrateUUI();
 
 const {
 
@@ -13,23 +16,6 @@ const {
     isQuestionApplicableToUser,
 
 } = require("./tpqcRoleService");
-
-
-
-const {
-
-    createError,
-    projectId: projectId,
-
-} = require("../../utils/tpqcResponse");
-
-
-
-const generateId = () =>
-
-    require("../../utils/generateUniqueId").genrateUUI();
-
-
 
 /*
 
@@ -49,13 +35,28 @@ const assertProjectAccess = async (
 
 ) => {
 
-    const assignment = await db.tpqcProjectAllocations.findOne({
+    const unitDetails = await db.projectUnitDetails.findAll({
+        where: {
+            projectId,
+        },
+        attributes: ["Id"],
+        transaction,
+    });
+
+    const assignedProjectIds = [
+        projectId,
+        ...unitDetails.map((unit) => unit.Id),
+    ];
+
+    const assignment = await db.userProjects.findOne({
 
         where: {
 
             userId,
 
-            projectId,
+            projectId: {
+                [Op.in]: assignedProjectIds,
+            },
 
             isActive: true,
 
@@ -403,7 +404,7 @@ const getProjectQuestionnaire = async (
 
 
 
-    const assignment = await assertProjectAccess(
+    await assertProjectAccess(
 
         userId,
 
@@ -425,7 +426,7 @@ const getProjectQuestionnaire = async (
 
             questionnaire,
 
-            assignment.role
+            context.applicationRole
 
         );
 
@@ -461,7 +462,7 @@ const getProjectQuestionnaire = async (
 
             roleName: context.roleName,
 
-            applicationRole: assignment.role,
+            applicationRole: context.applicationRole,
 
         },
 
@@ -481,15 +482,13 @@ const getMyProjects = async (userId) => {
 
 
 
-    const assignments = await db.tpqcProjectAllocations.findAll({
+    const assignments = await db.userProjects.findAll({
 
         where: {
 
             userId,
 
             isActive: true,
-
-            status: "ASSIGNED",
 
         },
 
@@ -499,41 +498,42 @@ const getMyProjects = async (userId) => {
 
             {
 
-                model: db.projects,
+                model: db.projectUnitDetails,
 
-                as: "project",
+                as: "unitDetails",
 
-                required: true,
+                required: false,
 
                 include: [
 
                     {
 
-                        model: db.sectors,
+                        model: db.projects,
 
-                        as: "sector",
+                        as: "project",
 
-                        attributes: ["Id", "name", "label"],
+                        required: false,
 
-                    },
+                        include: [
 
-                    {
+                            {
+                                model: db.sectors,
+                                as: "sector",
+                                attributes: ["Id", "name", "label"],
+                            },
 
-                        model: db.projectTypes,
+                            {
+                                model: db.projectTypes,
+                                as: "projectType",
+                                attributes: ["Id", "name", "label"],
+                            },
 
-                        as: "projectType",
-
-                        attributes: ["Id", "name", "label"],
-
-                    },
-
-                    {
-
-                        model: db.projectSubTypes,
-
-                        as: "projectSubType",
-
-                        attributes: ["Id", "name", "label"],
+                            {
+                                model: db.projectSubTypes,
+                                as: "projectSubType",
+                                attributes: ["Id", "name", "label"],
+                            },
+                        ],
 
                     },
 
@@ -565,43 +565,41 @@ const getMyProjects = async (userId) => {
 
 
 
-        projects: assignments.map((assignment) => {
+        projects: Array.from(
+            assignments.reduce((projectMap, assignment) => {
+                const project = assignment.unitDetails?.project;
+                const projectId = project?.Id || assignment.projectId;
 
-            const project = assignment.project;
+                if (!projectMap.has(projectId)) {
+                    projectMap.set(projectId, {
+                        project,
+                        assignment,
+                    });
+                }
+
+                return projectMap;
+            }, new Map()).values()
+        ).map(({ project, assignment }) => {
 
 
 
             return {
 
-                assignmentId: assignment.Id,
+                projectId: project?.Id || assignment.projectId,
 
-                projectId: project.Id,
+                projectUniqueId: project?.projectUniqueId || null,
 
-                projectUniqueId: project.projectUniqueId,
-
-                assignedRole: assignment.role,
-
-                projectName: project.projectName,
+                projectName: project?.projectName || null,
 
 
 
-                sector: project.sector || null,
+                sector: project?.sector || null,
 
+                projectType: project?.projectType || null,
 
+                archetype: project?.projectSubType || null,
 
-                projectType: project.projectType || null,
-
-
-
-                archetype: project.projectSubType || null,
-
-
-
-                unitCost: project.unit_cost,
-
-
-
-                assignmentStatus: assignment.status,
+                unitCost: project?.unit_cost ?? null,
 
             };
 
@@ -820,6 +818,9 @@ const getProjectQuestions = async (
     userId
 ) => {
 
+    const context =
+        await getCurrentUserContext(userId);
+
     const project =
         await findProject(
             projectIdentifier
@@ -838,7 +839,7 @@ const getProjectQuestions = async (
     const filtered =
         filterQuestionnaireForRole(
             questionnaire,
-            assignment.role
+            context.applicationRole
         );
 
     /*
@@ -1103,7 +1104,7 @@ const createAssessment = async (
 
 
 
-        const assignment = await assertProjectAccess(
+        await assertProjectAccess(
 
             userId,
 
@@ -1253,7 +1254,7 @@ const createAssessment = async (
 
         const applicationRole =
 
-            String(assignment.role || context.applicationRole || "")
+            String(context.applicationRole || "")
 
                 .trim()
 

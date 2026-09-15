@@ -230,12 +230,10 @@ const createQuestionnaire = async (payload, actorId) => {
             throw createError("Sector not found", 404);
         }
 
-        // Archetype = projectSubTypes
+        // Archetype and project type must match the project mapping.
         const archetype = await db.projectSubTypes.findByPk(
             archetypeId,
-            {
-                transaction,
-            }
+            { transaction }
         );
 
         if (!archetype) {
@@ -244,9 +242,7 @@ const createQuestionnaire = async (payload, actorId) => {
 
         const projectType = await db.projectTypes.findByPk(
             projectTypeId,
-            {
-                transaction,
-            }
+            { transaction }
         );
 
         if (!projectType) {

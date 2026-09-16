@@ -204,7 +204,7 @@ app.use("/api/v1/pms", routes.financeAdmin);
 // TPQC
 const tpqcRoutes = require("./routes/tpqc.routes");
 
-app.use("/api/tpqc", tpqcRoutes);
+app.use("/api/v1/pms/tpqc", tpqcRoutes);
 
 const roleMappingPage = path.join(__dirname, "public/admin/role-to-role-mapping.html");
 app.get("/api/v1/pms/role-to-role-mapping", (req, res) => {
@@ -263,8 +263,8 @@ app.use((err, req, res, next) => {
   });
 });
 
-const PORT = "3000";
-const HOST = "0.0.0.0";
+const PORT = process.env.PORT || "3000";
+const HOST = process.env.HOST || "0.0.0.0";
 
 process.on("uncaughtException", (err) => {
   console.error("Uncaught Exception:", err);

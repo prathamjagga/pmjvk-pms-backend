@@ -16,23 +16,14 @@ const {
     isQuestionApplicableToUser,
 
 } = require("./tpqcRoleService");
-
 /*
-
  * Check whether the logged-in user has the project
-
  * assigned through the existing userProjects table.
-
  */
-
 const assertProjectAccess = async (
-
     userId,
-
     projectId,
-
     transaction = null
-
 ) => {
 
     const unitDetails = await db.projectUnitDetails.findAll({
@@ -498,6 +489,30 @@ const getMyProjects = async (userId) => {
 
             {
 
+                model: db.projects,
+                as: "projects",
+                required: false,
+                include: [
+
+                    {
+                        model: db.sectors,
+                        as: "sector",
+                        attributes: ["Id", "name", "label"],
+                    },
+                    {
+                        model: db.projectTypes,
+                        as: "projectType",
+                        attributes: ["Id", "name", "label"],
+                    },
+                    {
+                        model: db.projectSubTypes,
+                        as: "projectSubType",
+                        attributes: ["Id", "name", "label"],
+                    },
+                ],
+            },
+
+            {
                 model: db.projectUnitDetails,
 
                 as: "unitDetails",
@@ -567,7 +582,9 @@ const getMyProjects = async (userId) => {
 
         projects: Array.from(
             assignments.reduce((projectMap, assignment) => {
-                const project = assignment.unitDetails?.project;
+                const project =
+                    assignment.unitDetails?.project ||
+                    assignment.projects;
                 const projectId = project?.Id || assignment.projectId;
 
                 if (!projectMap.has(projectId)) {
@@ -1423,192 +1440,88 @@ const getAssessmentById = async (
                                                     db.tpqcQuestionOptions,
 
                                                 as: "options",
-
                                             },
-
                                         ],
-
                                     },
-
                                 ],
-
                             },
-
                         ],
-
                     },
-
-
-
                     {
-
                         model: db.tpqcAssessmentResponses,
-
                         as: "responses",
-
                         include: [
-
                             {
-
                                 model: db.tpqcQuestions,
-
                                 as: "question",
-
                             },
-
                         ],
-
                     },
-
                 ],
-
             }
-
         );
-
-
 
     if (!assessment) {
-
-        throw createError(
-
-            "Assessment not found",
-
-            404
-
-        );
-
+        throw createError("Assessment not found", 404);
     }
-
-
-
-    /*
-
-     * User can only view his/her assessment.
-
-     */
 
     if (assessment.userId !== userId) {
-
         throw createError(
-
             "You are not authorized to view this assessment",
-
             403
-
         );
-
     }
 
+    const context = await getCurrentUserContext(userId);
 
+    assessment.questionnaire = filterQuestionnaireForRole(
+        assessment.questionnaire,
+        context.applicationRole
+    );
 
     return assessment;
-
 };
 
 
-
-const validateResponse = (
-
-    question,
-
-    response
-
-) => {
-
+const validateResponse = (question, response) => {
     const type = question.questionType;
 
-
-
     if (
-
         question.isMandatory &&
-
-        (response === null ||
-
-            response === undefined ||
-
-            response === "")
-
+        (response === null || response === undefined || response === "")
     ) {
-
         throw createError(
-
             `Mandatory question is unanswered: ${question.questionText}`
-
         );
-
     }
 
-
-
-    if (
-
-        response === null ||
-
-        response === undefined ||
-
-        response === ""
-
-    ) {
-
+    if (response === null || response === undefined || response === "") {
         return;
-
     }
-
-
 
     if (type === "INTEGER") {
-
         if (
-
             Number.isInteger(response) === false &&
-
             Number.isInteger(Number(response)) === false
-
         ) {
-
             throw createError(
-
                 `Integer value required for: ${question.questionText}`
-
             );
-
         }
-
     }
 
-
-
     if (type === "YES_NO") {
+        const normalized = String(response).toUpperCase();
 
-        const normalized =
-
-            String(response).toUpperCase();
-
-
-
-        if (
-
-            normalized !== "YES" &&
-
-            normalized !== "NO"
-
-        ) {
-
+        if (normalized !== "YES" && normalized !== "NO") {
             throw createError(
-
                 `YES or NO required for: ${question.questionText}`
-
             );
-
         }
-
     }
 
     if (type === "DATE") {
-        const dateRegex =
-            /^\d{2}-\d{2}-\d{4}$/;
+        const dateRegex = /^\d{2}-\d{2}-\d{4}$/;
 
         if (
             typeof response !== "string" ||
@@ -1619,15 +1532,6 @@ const validateResponse = (
             );
         }
     }
-
-
-
-    if (type === "DROPDOWN") {
-
-        return;
-
-    }
-
 };
 
 
@@ -1804,6 +1708,23 @@ const saveResponses = async (
 
                 );
 
+            }
+
+            const questionHeading =
+                await db.tpqcMainHeadings.findOne({
+                    where: {
+                        Id: question.headingId,
+                        questionnaireId:
+                            assessment.questionnaireId,
+                    },
+                    transaction,
+                });
+
+            if (!questionHeading) {
+                throw createError(
+                    `Question not found: ${item.questionId}`,
+                    404
+                );
             }
 
 

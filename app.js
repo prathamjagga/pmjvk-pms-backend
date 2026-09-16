@@ -216,30 +216,7 @@ app.use("/api/v1/pms", routes.financeAdmin);
 // TPQC
 const tpqcRoutes = require("./routes/tpqc.routes");
 
-app.use("/api/tpqc", tpqcRoutes);
-// These HTML admin pages use inline <style> and <script>. The global Helmet CSP
-// only allows 'self' (it assumes JSON API responses), so override here.
-// upgrade-insecure-requests is omitted so http://localhost fetches are not
-// forced to https.
-const sendAdminHtmlPage = (filePath) => (req, res) => {
-  res.setHeader(
-    "Content-Security-Policy",
-    [
-      "default-src 'self'",
-      "base-uri 'self'",
-      "form-action 'self'",
-      "frame-ancestors 'none'",
-      "script-src 'self' 'unsafe-inline'",
-      "style-src 'self' 'unsafe-inline'",
-      "img-src 'self' data:",
-      "connect-src 'self'",
-      "font-src 'self' https: data:",
-      "object-src 'none'",
-      "frame-src 'none'",
-    ].join("; ")
-  );
-  res.sendFile(filePath);
-};
+app.use("/api/v1/pms/tpqc", tpqcRoutes);
 
 const roleMappingPage = path.join(__dirname, "public/admin/role-to-role-mapping.html");
 app.get("/api/v1/pms/role-to-role-mapping", sendAdminHtmlPage(roleMappingPage));
@@ -303,8 +280,8 @@ app.use((err, req, res, next) => {
   });
 });
 
-const PORT = "3000";
-const HOST = "0.0.0.0";
+const PORT = process.env.PORT || "3000";
+const HOST = process.env.HOST || "0.0.0.0";
 
 process.on("uncaughtException", (err) => {
   console.error("Uncaught Exception:", err);

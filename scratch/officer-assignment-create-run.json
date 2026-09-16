@@ -1,0 +1,129 @@
+{
+  "foPhone": "9703269428",
+  "doPhone": "9377890063",
+  "foId": "y5c0qtlbgn5lxxv",
+  "doId": "sclxstp29p9lry2",
+  "results": [
+    {
+      "name": "8) create FO",
+      "curl": "curl -sS -X POST \\\n  -H \"Authorization: Bearer <STATE_AGENCY_TOKEN>\" \\\n  -H \"x-client: mobile\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"firstName\":\"TestFO\",\"lastName\":\"ApiCreate\",\"phoneNumber\":\"9703269428\",\"roleId\":\"dbp0oigty4gkyfi\",\"stateId\":\"0ca16feeb329493\",\"districtId\":\"c6f588499cba43c\"}' \\\n  \"http://127.0.0.1:3000/api/v1/pms/user/\"",
+      "httpStatus": 200,
+      "response": {
+        "statusCode": "200",
+        "statusMessage": "Document created successfully",
+        "data": {
+          "Id": "y5c0qtlbgn5lxxv",
+          "isActive": true,
+          "passwordHistory": null,
+          "tokenVersion": 1,
+          "firstName": "TestFO",
+          "lastName": "ApiCreate",
+          "name": "TestFO ApiCreate",
+          "email": null,
+          "phoneNumber": "9703269428",
+          "roleId": "dbp0oigty4gkyfi",
+          "stateId": "0ca16feeb329493",
+          "districtId": "c6f588499cba43c",
+          "blockId": null,
+          "cgoId": null,
+          "username": "officer_9703269428",
+          "updatedAt": "2026-09-15T11:08:23.953Z",
+          "createdAt": "2026-09-15T11:08:23.953Z",
+          "legacyId": null,
+          "alternateEmailId": null,
+          "designation": null,
+          "nodelOfficerName": null,
+          "gender": null,
+          "userType": null,
+          "userRights": null,
+          "status": null,
+          "central": null,
+          "lastLogin": null,
+          "token": null,
+          "passUpdatedCount": null,
+          "numLoginFailDateTime": null,
+          "isFirst": null,
+          "profilePath": null
+        }
+      }
+    },
+    {
+      "name": "9) create DO",
+      "curl": "curl -sS -X POST \\\n  -H \"Authorization: Bearer <STATE_AGENCY_TOKEN>\" \\\n  -H \"x-client: mobile\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"firstName\":\"TestDO\",\"lastName\":\"ApiCreate\",\"phoneNumber\":\"9377890063\",\"roleId\":\"n0247wepptbza2k\",\"stateId\":\"0ca16feeb329493\",\"districtId\":\"c6f588499cba43c\"}' \\\n  \"http://127.0.0.1:3000/api/v1/pms/user/\"",
+      "httpStatus": 200,
+      "response": {
+        "statusCode": "200",
+        "statusMessage": "Document created successfully",
+        "data": {
+          "Id": "sclxstp29p9lry2",
+          "isActive": true,
+          "passwordHistory": null,
+          "tokenVersion": 1,
+          "firstName": "TestDO",
+          "lastName": "ApiCreate",
+          "name": "TestDO ApiCreate",
+          "email": null,
+          "phoneNumber": "9377890063",
+          "roleId": "n0247wepptbza2k",
+          "stateId": "0ca16feeb329493",
+          "districtId": "c6f588499cba43c",
+          "blockId": null,
+          "cgoId": null,
+          "username": "officer_9377890063",
+          "updatedAt": "2026-09-15T11:08:25.379Z",
+          "createdAt": "2026-09-15T11:08:25.379Z",
+          "legacyId": null,
+          "alternateEmailId": null,
+          "designation": null,
+          "nodelOfficerName": null,
+          "gender": null,
+          "userType": null,
+          "userRights": null,
+          "status": null,
+          "central": null,
+          "lastLogin": null,
+          "token": null,
+          "passUpdatedCount": null,
+          "numLoginFailDateTime": null,
+          "isFirst": null,
+          "profilePath": null
+        }
+      }
+    },
+    {
+      "name": "10) getAllUsers ApiCreate",
+      "curl": "curl -sS -X GET \\\n  -H \"Authorization: Bearer <ADMIN_TOKEN>\" \\\n  -H \"x-client: mobile\" \\\n  -H \"Content-Type: application/json\" \\\n  \"http://127.0.0.1:3000/api/v1/pms/user/getAllUsers?officer=true&page=1&size=20&search=ApiCreate\"",
+      "httpStatus": 200,
+      "response": {
+        "statusCode": "200",
+        "statusMessage": "Document Found",
+        "data": {
+          "data": [
+            {
+              "Id": "sclxstp29p9lry2",
+              "name": "TestDO ApiCreate",
+              "roleName": "District Officer",
+              "totalAssignedUnits": 2016,
+              "totalAssignableUnits": 2016,
+              "totalUnassignedUnits": 0,
+              "totalUnitsInDistrict": 2016
+            },
+            {
+              "Id": "y5c0qtlbgn5lxxv",
+              "name": "TestFO ApiCreate",
+              "roleName": "Field Officer",
+              "totalAssignedUnits": 0,
+              "totalAssignableUnits": 2016,
+              "totalUnassignedUnits": 2016,
+              "totalUnitsInDistrict": 2016
+            }
+          ],
+          "total": 2,
+          "totalActiveUsers": 2,
+          "page": 1,
+          "size": 20
+        }
+      }
+    }
+  ]
+}

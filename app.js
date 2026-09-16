@@ -127,8 +127,8 @@ app.use(morgan("combined"));
 const ALLOWED_ORIGINS = process.env.CORS_ALLOWED_ORIGINS
   ? process.env.CORS_ALLOWED_ORIGINS.split(",").map((o) => o.trim()).filter(Boolean)
   : ["http://localhost:5173", "http://localhost:8080", "http://localhost:3000",
-     "http://localhost:3001", "http://127.0.0.1:5173", "http://127.0.0.1:8080",
-     "http://127.0.0.1:3000"];
+    "http://localhost:3001", "http://127.0.0.1:5173", "http://127.0.0.1:8080",
+    "http://127.0.0.1:3000"];
 
 if (!process.env.CORS_ALLOWED_ORIGINS) {
   console.warn(
@@ -218,6 +218,12 @@ const tpqcRoutes = require("./routes/tpqc.routes");
 
 app.use("/api/v1/pms/tpqc", tpqcRoutes);
 
+const sendAdminHtmlPage = (pagePath) => (req, res, next) => {
+  res.sendFile(pagePath, (err) => {
+    if (err) next(err);
+  });
+};
+
 const roleMappingPage = path.join(__dirname, "public/admin/role-to-role-mapping.html");
 app.get("/api/v1/pms/role-to-role-mapping", sendAdminHtmlPage(roleMappingPage));
 
@@ -257,7 +263,7 @@ app.use((err, req, res, next) => {
   // CWE-434: multer upload validation errors (bad extension, MIME, filename, size)
   const multer = require("multer");
   if (err instanceof multer.MulterError || err?.code?.startsWith?.("UPLOAD_") ||
-      /not allowed|not permitted|Invalid filename|File type|MIME type|file size/i.test(err?.message || "")) {
+    /not allowed|not permitted|Invalid filename|File type|MIME type|file size/i.test(err?.message || "")) {
     return res.status(400).json({
       statusCode: "400",
       statusMessage: err.message || "File upload validation failed.",

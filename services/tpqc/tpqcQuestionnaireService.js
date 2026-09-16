@@ -39,6 +39,7 @@ const hasTpqcPermission = async (
         {
             attributes: [
                 "Id",
+                "roleId",
                 "userRights",
                 "isActive",
             ],
@@ -50,13 +51,10 @@ const hasTpqcPermission = async (
         return false;
     }
 
-    if (!user.userRights) {
-        return false;
-    }
-
     let rights = user.userRights;
+    let hasDirectPermission = false;
 
-    if (typeof rights === "string") {
+    if (typeof rights === "string" && rights.trim()) {
         try {
             rights = JSON.parse(rights);
         } catch {
@@ -68,7 +66,7 @@ const hasTpqcPermission = async (
     }
 
     if (Array.isArray(rights)) {
-        return rights.some(
+        hasDirectPermission = rights.some(
             (item) =>
                 String(item).toUpperCase() ===
                 String(permission).toUpperCase()
@@ -84,14 +82,36 @@ const hasTpqcPermission = async (
                 ? rights.permissions
                 : [];
 
-        return permissions.some(
+        hasDirectPermission = permissions.some(
             (item) =>
                 String(item).toUpperCase() ===
                 String(permission).toUpperCase()
         );
     }
 
-    return false;
+    if (hasDirectPermission) {
+        return true;
+    }
+
+    const rolePermission = await db.rolePermissions.findOne({
+        where: {
+            roleId: user.roleId,
+        },
+        include: [
+            {
+                model: db.appPermissions,
+                as: "permission",
+                required: true,
+                where: {
+                    slug: String(permission),
+                    isActive: true,
+                },
+            },
+        ],
+        transaction,
+    });
+
+    return Boolean(rolePermission);
 };
 
 const VALID_QUESTION_TYPES = [

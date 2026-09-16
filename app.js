@@ -127,8 +127,8 @@ app.use(morgan("combined"));
 const ALLOWED_ORIGINS = process.env.CORS_ALLOWED_ORIGINS
   ? process.env.CORS_ALLOWED_ORIGINS.split(",").map((o) => o.trim()).filter(Boolean)
   : ["http://localhost:5173", "http://localhost:8080", "http://localhost:3000",
-     "http://localhost:3001", "http://127.0.0.1:5173", "http://127.0.0.1:8080",
-     "http://127.0.0.1:3000"];
+    "http://localhost:3001", "http://127.0.0.1:5173", "http://127.0.0.1:8080",
+    "http://127.0.0.1:3000"];
 
 if (!process.env.CORS_ALLOWED_ORIGINS) {
   console.warn(
@@ -217,30 +217,12 @@ app.use("/api/v1/pms", routes.financeAdmin);
 // TPQC
 const tpqcRoutes = require("./routes/tpqc.routes");
 
-app.use("/api/tpqc", tpqcRoutes);
-// These HTML admin pages use inline <style> and <script>. The global Helmet CSP
-// only allows 'self' (it assumes JSON API responses), so override here.
-// upgrade-insecure-requests is omitted so http://localhost fetches are not
-// forced to https.
+app.use("/api/v1/pms/tpqc", tpqcRoutes);
 
-const sendAdminHtmlPage = (filePath) => (req, res) => {
-  res.setHeader(
-    "Content-Security-Policy",
-    [
-      "default-src 'self'",
-      "base-uri 'self'",
-      "form-action 'self'",
-      "frame-ancestors 'none'",
-      "script-src 'self' 'unsafe-inline'",
-      "style-src 'self' 'unsafe-inline'",
-      "img-src 'self' data:",
-      "connect-src 'self'",
-      "font-src 'self' https: data:",
-      "object-src 'none'",
-      "frame-src 'none'",
-    ].join("; ")
-  );
-  res.sendFile(filePath);
+const sendAdminHtmlPage = (pagePath) => (req, res, next) => {
+  res.sendFile(pagePath, (err) => {
+    if (err) next(err);
+  });
 };
 
 const roleMappingPage = path.join(__dirname, "public/admin/role-to-role-mapping.html");
@@ -282,7 +264,7 @@ app.use((err, req, res, next) => {
   // CWE-434: multer upload validation errors (bad extension, MIME, filename, size)
   const multer = require("multer");
   if (err instanceof multer.MulterError || err?.code?.startsWith?.("UPLOAD_") ||
-      /not allowed|not permitted|Invalid filename|File type|MIME type|file size/i.test(err?.message || "")) {
+    /not allowed|not permitted|Invalid filename|File type|MIME type|file size/i.test(err?.message || "")) {
     return res.status(400).json({
       statusCode: "400",
       statusMessage: err.message || "File upload validation failed.",
@@ -305,8 +287,8 @@ app.use((err, req, res, next) => {
   });
 });
 
-const PORT = "3000";
-const HOST = "0.0.0.0";
+const PORT = process.env.PORT || "3000";
+const HOST = process.env.HOST || "0.0.0.0";
 
 process.on("uncaughtException", (err) => {
   console.error("Uncaught Exception:", err);

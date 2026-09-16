@@ -267,7 +267,10 @@ async function getRoleId(client, roleLabel) {
 
     const query = `SELECT "Id" AS id FROM "roles" WHERE LOWER("label") = LOWER($1) OR LOWER("name") = LOWER($1) LIMIT 1`;
 
-    const roleId = await findScalar(client, query, [roleLabel]);
+    const roleLookupLabel = normalized === "cgo officer"
+        ? "CGO Field Officer"
+        : roleLabel;
+    const roleId = await findScalar(client, query, [roleLookupLabel]);
     roleCache.set(normalized, roleId);
     return roleId;
 }

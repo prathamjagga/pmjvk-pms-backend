@@ -2003,6 +2003,57 @@ router.patch("/projects/:projectId/budget-head", verifyServiceKey, async (req, r
   }
 });
 
+// Route: POST /api/internal/audit-logs
+// FMS (and other services) can write into PMS auditLogs with the same payload
+// shape as utils/auditLogger.auditLog(action, details).
+router.post("/audit-logs", verifyServiceKey, async (req, res) => {
+  try {
+    const body = req.body || {};
+    const { action, details } = body;
+
+    if (!action || typeof action !== "string" || !action.trim()) {
+      return res.status(400).json({
+        status: "error",
+        message: "action is required",
+      });
+    }
+
+    // Accept either flat body fields or nested { action, details: {...} }
+    let detailsPayload =
+      details && typeof details === "object" && !Array.isArray(details)
+        ? { ...details }
+        : (() => {
+            const { action: _a, details: _d, ...rest } = body;
+            return rest;
+          })();
+
+    // If caller sends meta as its own object, flatten it into details so
+    // auditLog's rest-spread stores a flat JSONB (not { meta: {...} }).
+    if (
+      detailsPayload.meta &&
+      typeof detailsPayload.meta === "object" &&
+      !Array.isArray(detailsPayload.meta)
+    ) {
+      const { meta, ...rest } = detailsPayload;
+      detailsPayload = { ...rest, ...meta };
+    }
+
+    const { auditLog } = require("../utils/auditLogger");
+    await auditLog(action.trim(), detailsPayload);
+
+    return res.status(200).json({
+      status: "success",
+      message: "Audit log written",
+    });
+  } catch (error) {
+    console.error("Internal API /audit-logs Error:", error.message);
+    return res.status(500).json({
+      status: "error",
+      statusMessage: "Internal server error",
+    });
+  }
+});
+
 module.exports = router;
 
 

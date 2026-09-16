@@ -17232,7 +17232,7 @@
     "Name": "Tsering Angchuk",
     "Mobile": "6006941586",
     "Email": "angchukkhimtsay1986@gmail.com",
-    "Designation": "Field Officer",
+    "Designation": "CGO Officer",
     "State": "Central Institute of Buddhist Study",
     "District": "KARGIL",
     "Block": null,
@@ -18609,7 +18609,7 @@
     "Name": "JAYANTA CHAUDHURY",
     "Mobile": "9711288476",
     "Email": "gm-nvs@navodaya.nic.in",
-    "Designation": "Field Officer",
+    "Designation": "CGO Officer",
     "State": "Navodaya Vidayala Samiti",
     "District": "GAUTAM BUDDHA NAGAR",
     "Block": null,
@@ -19141,7 +19141,7 @@
     "Name": "Mr. Aftab Alam Siddique",
     "Mobile": "7500289786",
     "Email": "aftab.con@gmail.com",
-    "Designation": "Field Officer",
+    "Designation": "CGO Officer",
     "State": "Aligarh Muslim University",
     "District": "MURSHIDABAD",
     "Block": null,
@@ -19166,7 +19166,7 @@
     "Name": "Mr. Junaid Qasim",
     "Mobile": "9958785488",
     "Email": "jqasim.mpm@amu.ac.in",
-    "Designation": "Field Officer",
+    "Designation": "CGO Officer",
     "State": "Aligarh Muslim University",
     "District": "MALAPPURAM",
     "Block": null,
@@ -22604,7 +22604,7 @@
     "Name": "SREEKANTH V K",
     "Mobile": "9809922701",
     "Email": "sreekanth.vk@cukerala.ac.in",
-    "Designation": "Field Officer",
+    "Designation": "CGO Officer",
     "State": "Kerala Central Univesity",
     "District": "KASARAGOD",
     "Block": null,
@@ -22622,7 +22622,7 @@
     "Name": "Chawnghmingthanga Chawngthu",
     "Mobile": "9612163970",
     "Email": "taiachawngthu@mzu.edu.in",
-    "Designation": "Field Officer",
+    "Designation": "CGO Officer",
     "State": "Mizoram University",
     "District": "AIZAWL",
     "Block": null,
@@ -22640,7 +22640,7 @@
     "Name": "chamba Lamo",
     "Mobile": "9797452767",
     "Email": "chambalamo92@gmail.com",
-    "Designation": "Field Officer",
+    "Designation": "CGO Officer",
     "State": "Central Institute of Buddhist Study",
     "District": "LEH LADAKH",
     "Block": null,
@@ -22847,7 +22847,7 @@
     "Name": "SREEKANTH V K",
     "Mobile": "980992270",
     "Email": "sreekanth.vk@cukerala.ac.in",
-    "Designation": "Field Officer",
+    "Designation": "CGO Officer",
     "State": "Kerala Central Univesity",
     "District": "KASARAGOD",
     "Block": null,
@@ -32305,7 +32305,7 @@
     "Name": "Dr Samayveer Singh",
     "Mobile": "9953741966",
     "Email": "samays@nitj.ac.in",
-    "Designation": "Field Officer",
+    "Designation": "CGO Officer",
     "State": "NITJalandhar",
     "District": "JALANDHAR",
     "Block": null,
@@ -32323,7 +32323,7 @@
     "Name": "Dr Nitesh Kashyap",
     "Mobile": "7999283903",
     "Email": "kashyapn@nitj.ac.in",
-    "Designation": "Field Officer",
+    "Designation": "CGO Officer",
     "State": "NITJalandhar",
     "District": "JALANDHAR",
     "Block": null,
@@ -32341,7 +32341,7 @@
     "Name": "Dr Mohit Kumar",
     "Mobile": "9759950380",
     "Email": "kumarmohit@nitj.ac.in",
-    "Designation": "Field Officer",
+    "Designation": "CGO Officer",
     "State": "NITJalandhar",
     "District": "JALANDHAR",
     "Block": null,
@@ -32359,7 +32359,7 @@
     "Name": "Dr Harimurugan",
     "Mobile": "8217205872",
     "Email": "harimurugan@nitj.ac.in",
-    "Designation": "Field Officer",
+    "Designation": "CGO Officer",
     "State": "NITJalandhar",
     "District": "JALANDHAR",
     "Block": null,
@@ -32377,7 +32377,7 @@
     "Name": "Dr Vijay Kumar",
     "Mobile": "707316961",
     "Email": "vijayk@nitj.ac.in",
-    "Designation": "Field Officer",
+    "Designation": "CGO Officer",
     "State": "NITJalandhar",
     "District": "JALANDHAR",
     "Block": null,
@@ -37063,7 +37063,7 @@
     "Name": "Manpreet Kaur",
     "Mobile": "9873219988",
     "Email": "manpreet@sgtbkhalsa.du.ac.in",
-    "Designation": "Field Officer",
+    "Designation": "CGO Officer",
     "State": "University of Delhi",
     "District": "NORTH",
     "Block": null,
@@ -37081,7 +37081,7 @@
     "Name": "Abhishek kumar",
     "Mobile": "8743929773",
     "Email": "akumar@engg.du.ac.in",
-    "Designation": "Field Officer",
+    "Designation": "CGO Officer",
     "State": "University of Delhi",
     "District": "NORTH",
     "Block": null,
@@ -111333,7 +111333,7 @@
     "Name": "Dinesh Akunuru",
     "Mobile": "9490611172",
     "Email": "scbengg2026@gmail.com",
-    "Designation": "Field Officer",
+    "Designation": "CGO Officer",
     "State": "Secundrabad Cantonment Board",
     "District": "HYDERABAD",
     "Block": null,
@@ -126774,6 +126774,1683 @@
         "State": "Maharashtra",
         "District": "PARBHANI",
         "Block": "JINTUR"
+      }
+    ]
+  },
+  {
+    "Name": "AHIRE VIJAY ARJUNRAO",
+    "Mobile": "9604628385",
+    "Email": "vijayahire1971@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "PARBHANI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210893/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210893/2",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      }
+    ]
+  },
+  {
+    "Name": "ANANT BAPURAO MAHAJAN",
+    "Mobile": "8010755168",
+    "Email": "anantmahajan9900@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "PARBHANI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210917/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210917/2",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      }
+    ]
+  },
+  {
+    "Name": "Umakant Bajgir",
+    "Mobile": "7020971733",
+    "Email": "zpcpssingnapur@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "PARBHANI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210894/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210894/2",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      }
+    ]
+  },
+  {
+    "Name": "IYACHIT MEERA YASHWANT",
+    "Mobile": "9923153676",
+    "Email": "zpcpspokharni101@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "PARBHANI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210895/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210895/2",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      }
+    ]
+  },
+  {
+    "Name": "RAJESH VITTHALRAO SASANE",
+    "Mobile": "8788260026",
+    "Email": "zpgcpsdaithana@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "PARBHANI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210896/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210896/2",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      }
+    ]
+  },
+  {
+    "Name": "SUBHASH SATWAJI NARWADE",
+    "Mobile": "9860860395",
+    "Email": "zppkanyazari@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "PARBHANI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210897/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210897/2",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      }
+    ]
+  },
+  {
+    "Name": "POLE TANAJI Ramrao",
+    "Mobile": "9421383880",
+    "Email": "tanajipole2@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "PARBHANI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210898/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210898/2",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      }
+    ]
+  },
+  {
+    "Name": "UDHAV CHAVAN",
+    "Mobile": "9284393487",
+    "Email": "bramhpuritarfepathari2021@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "PARBHANI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210899/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210899/2",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      }
+    ]
+  },
+  {
+    "Name": "Gopal Kotalwar",
+    "Mobile": "9975646024",
+    "Email": "gopaldkotalwar@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "PARBHANI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210900/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210900/2",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      }
+    ]
+  },
+  {
+    "Name": "Balaji vinayakrao reddy",
+    "Mobile": "7507575759",
+    "Email": "zpcpsumri@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "PARBHANI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210901/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210901/2",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      }
+    ]
+  },
+  {
+    "Name": "Maroti Vishwanath Nakhate",
+    "Mobile": "9420531717",
+    "Email": "marotinakhate21@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "PARBHANI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210902/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210902/2",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      }
+    ]
+  },
+  {
+    "Name": "SYED KHAJA HUSSAIN SYED KHAJA AYUB",
+    "Mobile": "9960762563",
+    "Email": "zppsukhladurdu@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "PARBHANI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210903/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210903/2",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      }
+    ]
+  },
+  {
+    "Name": "Subhash Vikram Kale",
+    "Mobile": "9822832851",
+    "Email": "subhashkale1969@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "PARBHANI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210904/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210904/2",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      }
+    ]
+  },
+  {
+    "Name": "Lonsane Baban Marotrao",
+    "Mobile": "9420530842",
+    "Email": "zppstadlimbla@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "PARBHANI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210905/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210905/2",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      }
+    ]
+  },
+  {
+    "Name": "MOHD MURTUZA MOHD SHOUKAT",
+    "Mobile": "9960897941",
+    "Email": "mohdmurtza9665@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "PARBHANI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210906/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210906/2",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      }
+    ]
+  },
+  {
+    "Name": "PISE AJAY MAHADEVRAO",
+    "Mobile": "8080502578",
+    "Email": "pise694@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "PARBHANI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210907/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210907/2",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      }
+    ]
+  },
+  {
+    "Name": "ZPPS IIthlapur Deshmukh",
+    "Mobile": "9423442560",
+    "Email": "hmithalapurde@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "PARBHANI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210908/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210908/2",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      }
+    ]
+  },
+  {
+    "Name": "Jagannath Laxmanrao Chavan",
+    "Mobile": "8788506769",
+    "Email": "jagannath.04.07.1975@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "PARBHANI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210909/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210909/2",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      }
+    ]
+  },
+  {
+    "Name": "Sundar Janardhan Dhondge",
+    "Mobile": "9403812798",
+    "Email": "s.j.dhondge@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "PARBHANI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210910/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210910/2",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      }
+    ]
+  },
+  {
+    "Name": "Sangameshwar Baburao Phulari",
+    "Mobile": "9423442484",
+    "Email": "sbphulari2484@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "PARBHANI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210911/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210911/2",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      }
+    ]
+  },
+  {
+    "Name": "LOHAT RAVI MANIKRAO",
+    "Mobile": "9921145194",
+    "Email": "ravi.lohat194@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "PARBHANI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210912/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210912/2",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      }
+    ]
+  },
+  {
+    "Name": "Janardhan Rajdharrao more",
+    "Mobile": "7588572942",
+    "Email": "janardhanmore25@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "PARBHANI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210913/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210913/2",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      }
+    ]
+  },
+  {
+    "Name": "Vijay Nagorao Jalhare",
+    "Mobile": "7719817610",
+    "Email": "vijayjalhare187@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "PARBHANI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210914/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210914/2",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      }
+    ]
+  },
+  {
+    "Name": "ASIFA ALIUDDIN MOMIN",
+    "Mobile": "9730630432",
+    "Email": "RIZPBN143@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "PARBHANI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210915/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210915/2",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      }
+    ]
+  },
+  {
+    "Name": "ANANTA DIGAMBAR KADAM",
+    "Mobile": "9158234067",
+    "Email": "anantabordikar@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "PARBHANI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210916/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210916/2",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      }
+    ]
+  },
+  {
+    "Name": "Karbhari Dagdoba Giram",
+    "Mobile": "9637822701",
+    "Email": "kgiram2124@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "PARBHANI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210918/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210918/2",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      }
+    ]
+  },
+  {
+    "Name": "Kandi Darshan Swarupchand",
+    "Mobile": "8668302549",
+    "Email": "kandidarshan@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "PARBHANI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210919/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210919/2",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      }
+    ]
+  },
+  {
+    "Name": "Kakde balasaheb Raghoji",
+    "Mobile": "8459391524",
+    "Email": "zppsparva201@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "PARBHANI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210920/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210920/2",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      }
+    ]
+  },
+  {
+    "Name": "Dorle Puspa Rukkan",
+    "Mobile": "9168632871",
+    "Email": "pushpadorle05@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "PARBHANI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210921/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210921/2",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      }
+    ]
+  },
+  {
+    "Name": "sambhaji ganpatrao wagatkar",
+    "Mobile": "9970518491",
+    "Email": "zpcps.asola@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "PARBHANI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210922/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210922/2",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      }
+    ]
+  },
+  {
+    "Name": "Jadhav Ram Chandurao",
+    "Mobile": "9767560671",
+    "Email": "ramcjadhav2014@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "PARBHANI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210923/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210923/2",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      }
+    ]
+  },
+  {
+    "Name": "CHANDRAKANT SHRIPATI KADAM",
+    "Mobile": "8888558400",
+    "Email": "zppsmurumba.pbn@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "PARBHANI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210924/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210924/2",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      }
+    ]
+  },
+  {
+    "Name": "Bhujang Balasaheb kurhe",
+    "Mobile": "7058723333",
+    "Email": "kurhe.bhujang@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "PARBHANI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210925/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210925/2",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      }
+    ]
+  },
+  {
+    "Name": "Awargand Madhukar Dattatraya",
+    "Mobile": "7020518539",
+    "Email": "madhukarawargand123@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "PARBHANI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210926/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210926/2",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      }
+    ]
+  },
+  {
+    "Name": "Lokhande Ashok kondiba",
+    "Mobile": "9421086920",
+    "Email": "bapulokhande920@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "PARBHANI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210927/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210927/2",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      }
+    ]
+  },
+  {
+    "Name": "Ranjana Subhash Aaglave",
+    "Mobile": "7709000267",
+    "Email": "kotambwadizpps@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "PARBHANI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210928/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210928/2",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      }
+    ]
+  },
+  {
+    "Name": "IDGE K U",
+    "Mobile": "9890502567",
+    "Email": "bibhishendharne77580@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "PARBHANI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210929/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210929/2",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      }
+    ]
+  },
+  {
+    "Name": "PANKAJ BALAJI PIMPALDARIKAR",
+    "Mobile": "9552095406",
+    "Email": "hm.27170506701@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "PARBHANI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210930/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210930/2",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      }
+    ]
+  },
+  {
+    "Name": "DEVKATE ANIL",
+    "Mobile": "9011887736",
+    "Email": "anildevkate13@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "PARBHANI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210931/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210931/2",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      }
+    ]
+  },
+  {
+    "Name": "Malti Subhash Yemekar",
+    "Mobile": "9822264515",
+    "Email": "dhasadizpps@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "PARBHANI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210932/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210932/2",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      }
+    ]
+  },
+  {
+    "Name": "Deothankar A M",
+    "Mobile": "8329961616",
+    "Email": "ankushdeothankar1996@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "PARBHANI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210933/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210933/2",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      }
+    ]
+  },
+  {
+    "Name": "RANVIR KONDIBA NARAYANRAO",
+    "Mobile": "9657073974",
+    "Email": "Kondibaranvir@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "PARBHANI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210934/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210934/2",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      }
+    ]
+  },
+  {
+    "Name": "DATTA ABASAHEB GAYAKWAD",
+    "Mobile": "9860653977",
+    "Email": "zpcpslohgaon@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "PARBHANI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210935/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210935/2",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      }
+    ]
+  },
+  {
+    "Name": "Pramod Bhagwanrao Yadav",
+    "Mobile": "9850749326",
+    "Email": "pramodyadav421977@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "PARBHANI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210936/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210936/2",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      }
+    ]
+  },
+  {
+    "Name": "Shinde Rambhau Narayan",
+    "Mobile": "9834614447",
+    "Email": "tattujawla@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "PARBHANI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210937/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210937/2",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      }
+    ]
+  },
+  {
+    "Name": "SATISH SHRIRAM SHAHANE",
+    "Mobile": "9604456570",
+    "Email": "zppsshahapur17@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "PARBHANI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210938/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210938/2",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      }
+    ]
+  },
+  {
+    "Name": "SAMBARKAR DHANANJAY BALASAHEB",
+    "Mobile": "9309561039",
+    "Email": "dsambarkar@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "PARBHANI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210939/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210939/2",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      }
+    ]
+  },
+  {
+    "Name": "Sarkate Pandurang Murlidhar",
+    "Mobile": "9021483551",
+    "Email": "borwandkh@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "PARBHANI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210940/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210940/2",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      }
+    ]
+  },
+  {
+    "Name": "Wasalwar Rajeshwar Ramkishan",
+    "Mobile": "9890698971",
+    "Email": "wrajeshwar1976@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "PARBHANI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210941/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210941/2",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      }
+    ]
+  },
+  {
+    "Name": "Kale Bhaskar Kabanrao",
+    "Mobile": "9850195455",
+    "Email": "zppssawangikhu075@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "PARBHANI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210942/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210942/2",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      }
+    ]
+  },
+  {
+    "Name": "Sudarshan Tukaram Mamidwar",
+    "Mobile": "8975815811",
+    "Email": "sudarshanmamidwar@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "PARBHANI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210943/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210943/2",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      }
+    ]
+  },
+  {
+    "Name": "Balaji Prakash Bandewar",
+    "Mobile": "9881792272",
+    "Email": "bandewarbalaji16@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "PARBHANI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210944/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210944/2",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      }
+    ]
+  },
+  {
+    "Name": "KANTHALE RAJESH BALIRAM",
+    "Mobile": "9960418485",
+    "Email": "kanthalerajesh07@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "PARBHANI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210945/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210945/2",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      }
+    ]
+  },
+  {
+    "Name": "Suryatal B C",
+    "Mobile": "9822302167",
+    "Email": "umeshtalekar62@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "PARBHANI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210946/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210946/2",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      }
+    ]
+  },
+  {
+    "Name": "WAGHMARE SOMNATH MAROTIRAO",
+    "Mobile": "8149420443",
+    "Email": "smwaghmare@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "PARBHANI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210947/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210947/2",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      }
+    ]
+  },
+  {
+    "Name": "USTAD SYED AQUEEL AHEMAD SYED NAZIR AHEMA",
+    "Mobile": "8446502840",
+    "Email": "zppslohgaonurdu11211@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "PARBHANI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210948/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210948/2",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      }
+    ]
+  },
+  {
+    "Name": "Vijay Vithalrao Yengade",
+    "Mobile": "9673762324",
+    "Email": "vijayyengade1976@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "PARBHANI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210949/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210949/2",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      }
+    ]
+  },
+  {
+    "Name": "Pachmase Balasaheb Dattarao",
+    "Mobile": "9049563034",
+    "Email": "pachmasebalasaheb@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "PARBHANI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210950/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210950/2",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      }
+    ]
+  },
+  {
+    "Name": "ZPHS PINGLI",
+    "Mobile": "9823463339",
+    "Email": "sudhakmarwalikar74@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "PARBHANI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210951/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210951/2",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      }
+    ]
+  },
+  {
+    "Name": "Shabana Tabassum Shaikh mohammad",
+    "Mobile": "9545176707",
+    "Email": "st2736659@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "PARBHANI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210952/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210952/2",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      }
+    ]
+  },
+  {
+    "Name": "Soni Sitaram Kapate",
+    "Mobile": "8605757612",
+    "Email": "Sonikhillare14@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "PARBHANI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210953/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210953/2",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      }
+    ]
+  },
+  {
+    "Name": "MD ALLI HUSEN MD ISUF ADMANKAR",
+    "Mobile": "9850904954",
+    "Email": "aliadmankar06@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "PARBHANI",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210954/1",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210954/2",
+        "State": "Maharashtra",
+        "District": "PARBHANI",
+        "Block": "PARBHANI"
+      }
+    ]
+  },
+  {
+    "Name": "Inamdar M K",
+    "Mobile": "9422467117",
+    "Email": "inamdarm15@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "BEED",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210230/1",
+        "State": "Maharashtra",
+        "District": "BEED",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210238/1",
+        "State": "Maharashtra",
+        "District": "BEED",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210250/1",
+        "State": "Maharashtra",
+        "District": "BEED",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210261/1",
+        "State": "Maharashtra",
+        "District": "BEED",
+        "Block": ""
+      }
+    ]
+  },
+  {
+    "Name": "Shri Jitendrasing Sisodiya",
+    "Mobile": "9226173155",
+    "Email": "mnpssa12@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "DHULE",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210192/1",
+        "State": "Maharashtra",
+        "District": "DHULE",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210192/2",
+        "State": "Maharashtra",
+        "District": "DHULE",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210192/3",
+        "State": "Maharashtra",
+        "District": "DHULE",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210819/1",
+        "State": "Maharashtra",
+        "District": "DHULE",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210819/2",
+        "State": "Maharashtra",
+        "District": "DHULE",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210820/1",
+        "State": "Maharashtra",
+        "District": "DHULE",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210820/2",
+        "State": "Maharashtra",
+        "District": "DHULE",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210821/1",
+        "State": "Maharashtra",
+        "District": "DHULE",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210821/2",
+        "State": "Maharashtra",
+        "District": "DHULE",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210822/1",
+        "State": "Maharashtra",
+        "District": "DHULE",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHED20210822/2",
+        "State": "Maharashtra",
+        "District": "DHULE",
+        "Block": ""
       }
     ]
   },

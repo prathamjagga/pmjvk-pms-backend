@@ -1323,7 +1323,25 @@ const buildOfficerAssignmentNotExistsSql = (roleName) => `
 `;
 
 const FIELD_OFFICER_ASSIGNED_EXISTS_SQL = buildOfficerAssignmentExistsSql(FIELD_OFFICER_ROLE_NAME);
-const FIELD_OFFICER_NOT_ASSIGNED_EXISTS_SQL = buildOfficerAssignmentNotExistsSql(FIELD_OFFICER_ROLE_NAME);
+// FO "unassigned" = project has ≥1 nigrani unit with no active FO (partial OK).
+// Differs from state/district officer "0", which still means fully unassigned.
+const FIELD_OFFICER_NOT_ASSIGNED_EXISTS_SQL = `
+  EXISTS (
+    SELECT 1
+    FROM "projectUnitDetails" pud
+    WHERE pud."projectId" = "projects"."Id"
+      AND COALESCE(pud."isNigrani", 0) = 1
+      AND NOT EXISTS (
+        SELECT 1
+        FROM "userProjects" up
+        INNER JOIN "users" u ON u."Id" = up."userId"
+        INNER JOIN "roles" r ON r."Id" = u."roleId"
+        WHERE up."projectId" = pud."Id"
+          AND up."isActive" = true
+          AND r."name" = '${FIELD_OFFICER_ROLE_NAME}'
+      )
+  )
+`;
 const STATE_OFFICER_ASSIGNED_EXISTS_SQL = buildOfficerAssignmentExistsSql(STATE_OFFICER_ROLE_NAME);
 const STATE_OFFICER_NOT_ASSIGNED_EXISTS_SQL = buildOfficerAssignmentNotExistsSql(STATE_OFFICER_ROLE_NAME);
 const DISTRICT_OFFICER_ASSIGNED_EXISTS_SQL = buildOfficerAssignmentExistsSql(DISTRICT_OFFICER_ROLE_NAME);
@@ -1351,9 +1369,19 @@ const GEO_TAG_ELIGIBLE_UNIT_EXISTS_SQL = `
 `;
 
 const applyOfficerAssignmentFilter = (conditions, assignedFlag, assignedSql, unassignedSql) => {
-  if (assignedFlag === "1" || assignedFlag === 1) {
+  if (
+    assignedFlag === "1" ||
+    assignedFlag === 1 ||
+    assignedFlag === true ||
+    String(assignedFlag).toLowerCase() === "true"
+  ) {
     conditions.push(db.sequelize.literal(assignedSql));
-  } else if (assignedFlag === "0" || assignedFlag === 0) {
+  } else if (
+    assignedFlag === "0" ||
+    assignedFlag === 0 ||
+    assignedFlag === false ||
+    String(assignedFlag).toLowerCase() === "false"
+  ) {
     conditions.push(db.sequelize.literal(unassignedSql));
   }
 };
@@ -1361,8 +1389,12 @@ const applyOfficerAssignmentFilter = (conditions, assignedFlag, assignedSql, una
 const isOfficerAssignmentFilterApplied = (assignedFlag) =>
   assignedFlag === "1" ||
   assignedFlag === 1 ||
+  assignedFlag === true ||
+  String(assignedFlag).toLowerCase() === "true" ||
   assignedFlag === "0" ||
-  assignedFlag === 0;
+  assignedFlag === 0 ||
+  assignedFlag === false ||
+  String(assignedFlag).toLowerCase() === "false";
 
 const EMPTY_OFFICER_ASSIGNMENT_COUNTS = {
   fieldOfficerAssignedCount: 0,
@@ -1444,8 +1476,37 @@ const getOfficerAssignmentProjectCounts = async (
     }
   );
 
+  // Matches fieldOfficerAssigned=0 filter: ≥1 nigrani unit with no active FO.
+  const [foPartialUnassigned] = await db.sequelize.query(
+    `
+      SELECT COUNT(DISTINCT pud."projectId")::int AS "fieldOfficerUnassignedCount"
+      FROM "projectUnitDetails" pud
+      WHERE COALESCE(pud."isNigrani", 0) = 1
+        AND pud."projectId" IN (:projectIds)
+        AND NOT EXISTS (
+          SELECT 1
+          FROM "userProjects" up
+          INNER JOIN "users" u ON u."Id" = up."userId"
+          INNER JOIN "roles" r ON r."Id" = u."roleId"
+          WHERE up."projectId" = pud."Id"
+            AND up."isActive" = true
+            AND r."name" = :fieldOfficerRole
+        )
+    `,
+    {
+      replacements: {
+        projectIds,
+        fieldOfficerRole: FIELD_OFFICER_ROLE_NAME,
+      },
+      type: db.Sequelize.QueryTypes.SELECT,
+    }
+  );
+
   const fieldOfficerAssignedCount = Number(
     assignmentCounts?.fieldOfficerAssignedCount || 0
+  );
+  const fieldOfficerUnassignedCount = Number(
+    foPartialUnassigned?.fieldOfficerUnassignedCount || 0
   );
   const stateOfficerAssignedCount = Number(
     assignmentCounts?.stateOfficerAssignedCount || 0
@@ -1459,7 +1520,7 @@ const getOfficerAssignmentProjectCounts = async (
 
   return {
     fieldOfficerAssignedCount,
-    fieldOfficerUnassignedCount: total - fieldOfficerAssignedCount,
+    fieldOfficerUnassignedCount,
     stateOfficerAssignedCount,
     stateOfficerUnassignedCount: total - stateOfficerAssignedCount,
     districtOfficerAssignedCount,
@@ -6801,7 +6862,7 @@ const UNIT_FIELD_OFFICER_ASSIGNED_EXISTS_SQL = `
 
 const getAssignableUnitsForProject = async (
   projectId,
-  { fieldOfficerAssigned = null } = {}
+  { fieldOfficerAssigned = null, page = 1, size = 20, limit } = {}
 ) => {
   if (!projectId) {
     const error = new Error("projectId is required");
@@ -6810,6 +6871,9 @@ const getAssignableUnitsForProject = async (
   }
 
   const foAssignedFilter = parseFieldOfficerAssignedFilter(fieldOfficerAssigned);
+  const pageNum = Math.max(1, parseInt(page, 10) || 1);
+  const sizeNum = Math.max(1, parseInt(size ?? limit, 10) || 20);
+  const offset = (pageNum - 1) * sizeNum;
 
   const project = await projects.findByPk(projectId, {
     attributes: ["Id"],
@@ -6833,55 +6897,76 @@ const getAssignableUnitsForProject = async (
     );
   }
 
-  const units = await db.projectUnitDetails.findAll({
-    where: {
-      projectId,
-      isNigrani: 1,
-      [Op.and]: whereAnd,
-    },
-    attributes: ["Id", "titleOrProjectName", "unitCode"],
-    include: [
-      {
-        model: db.userProjects,
-        as: "userProjects",
-        required: false,
-        where: { isActive: true },
-        attributes: ["Id", "userId", "status", "createdAt"],
-        include: [
-          {
-            model: db.users,
-            attributes: [
-              "Id",
-              "firstName",
-              "lastName",
-              "name",
-              "email",
-              "phoneNumber",
-              "username",
-            ],
-            required: true,
-            include: [
-              {
-                model: db.roles,
-                as: "role",
-                attributes: ["name"],
-                required: true,
-                where: { name: FIELD_OFFICER_ROLE_NAME },
-              },
-            ],
-          },
-        ],
-      },
-    ],
-    order: [
-      ["titleOrProjectName", "ASC"],
-      ["unitCode", "ASC"],
-    ],
+  const unitWhere = {
+    projectId,
+    isNigrani: 1,
+    [Op.and]: whereAnd,
+  };
+  const unitOrder = [
+    ["titleOrProjectName", "ASC"],
+    ["unitCode", "ASC"],
+  ];
+
+  // Paginate unit IDs first so the FO 1:N join cannot inflate page size/count.
+  const { count, rows: pageRows } = await db.projectUnitDetails.findAndCountAll({
+    where: unitWhere,
+    attributes: ["Id"],
+    order: unitOrder,
+    limit: sizeNum,
+    offset,
+    distinct: true,
+    col: "Id",
   });
 
+  const pageUnitIds = pageRows.map((row) => row.Id);
+  let units = [];
+  if (pageUnitIds.length > 0) {
+    const fetched = await db.projectUnitDetails.findAll({
+      where: { Id: { [Op.in]: pageUnitIds } },
+      attributes: ["Id", "titleOrProjectName", "unitCode"],
+      include: [
+        {
+          model: db.userProjects,
+          as: "userProjects",
+          required: false,
+          where: { isActive: true },
+          attributes: ["Id", "userId", "status", "createdAt"],
+          include: [
+            {
+              model: db.users,
+              attributes: [
+                "Id",
+                "firstName",
+                "lastName",
+                "name",
+                "email",
+                "phoneNumber",
+                "username",
+              ],
+              required: true,
+              include: [
+                {
+                  model: db.roles,
+                  as: "role",
+                  attributes: ["name"],
+                  required: true,
+                  where: { name: FIELD_OFFICER_ROLE_NAME },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+
+    const byId = new Map(
+      fetched.map((unit) => [unit.Id, unit.get ? unit.get({ plain: true }) : unit])
+    );
+    units = pageUnitIds.map((id) => byId.get(id)).filter(Boolean);
+  }
+
   const data = await Promise.all(
-    units.map(async (unit) => {
-      const plain = unit.get ? unit.get({ plain: true }) : unit;
+    units.map(async (plain) => {
       const foAssignment = (plain.userProjects || [])[0] || null;
       const foUser = foAssignment?.user || null;
 
@@ -6916,6 +7001,12 @@ const getAssignableUnitsForProject = async (
   return {
     projectId,
     data,
+    pagination: {
+      total: count,
+      page: pageNum,
+      size: sizeNum,
+      totalPages: Math.ceil(count / sizeNum) || 0,
+    },
   };
 };
 

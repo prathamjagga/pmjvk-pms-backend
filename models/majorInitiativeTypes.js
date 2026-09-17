@@ -5,7 +5,10 @@ const utils = require("../utils/generateUniqueId");
 module.exports = (sequelize, DataTypes) => {
   class majorInitiativeTypes extends Model {
     static associate(models) {
-      // IDs are stored on projects.majorInitiativeTypeIds (array)
+      majorInitiativeTypes.hasMany(models.projectMajorInitiativeTypes, {
+        foreignKey: "majorInitiativeTypeId",
+        as: "projectMajorInitiativeTypes",
+      });
     }
   }
 

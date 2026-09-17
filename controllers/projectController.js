@@ -126,6 +126,8 @@ const getProjectListByRole = async (req, res) => {
       hideCgoProjects,
       postSnaPage,
       isGreaterThan150CrProject,
+      majorInitiativeTypeIds,
+      majorInitiativeTypesIds,
       sortKey,
       sortOrder,
       export: exportFlag,
@@ -178,7 +180,8 @@ const getProjectListByRole = async (req, res) => {
       hideActiveSparshBillsProjects,
       hideCgoProjects,
       postSnaPage,
-      isGreaterThan150CrProject
+      isGreaterThan150CrProject,
+      majorInitiativeTypeIds || majorInitiativeTypesIds
     );
     if (result?.isExport) {
       return sendExportResponse(res, result);
@@ -1239,6 +1242,8 @@ const searchProjects = async (req, res) => {
       hideCgoProjects,
       excludeCgoProjects,
       isGreaterThan150CrProject,
+      majorInitiativeTypeIds,
+      majorInitiativeTypesIds,
       page = 1,
       size = 100,
     } = req.query;
@@ -1302,6 +1307,7 @@ const searchProjects = async (req, res) => {
       hideCgoProjects: shouldHideCgoProjects,
       excludeCgoProjects: shouldExcludeCgoProjects,
       isGreaterThan150CrProject,
+      majorInitiativeTypeIds: majorInitiativeTypeIds || majorInitiativeTypesIds,
       page,
       size,
       actorId: req.user?.userId || null,

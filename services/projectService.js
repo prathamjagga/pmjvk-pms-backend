@@ -487,6 +487,17 @@ const buildMaxUnitCostFilterLiteral = (isGreaterThan150CrProject) => {
   return null;
 };
 
+const buildMajorInitiativeTypeIdsFilterLiteral = (typeIds) => {
+  if (!typeIds?.length) return null;
+  const escapedIds = typeIds.map((id) => db.sequelize.escape(String(id))).join(", ");
+  return db.sequelize.literal(`(
+    SELECT COUNT(DISTINCT pmit."majorInitiativeTypeId")
+    FROM "projectMajorInitiativeTypes" pmit
+    WHERE pmit."projectId" = "projects"."Id"
+      AND pmit."majorInitiativeTypeId" IN (${escapedIds})
+  ) = ${typeIds.length}`);
+};
+
 const parseProjectPhysicalStatusFilter = (value) => {
   if (value === undefined || value === null || String(value).trim() === "") return null;
   const trimmed = String(value).trim();
@@ -741,6 +752,8 @@ const searchProjects = async (options = {}) => {
     page = 1,
     size = 100,
     isGreaterThan150CrProject = null,
+    majorInitiativeTypeIds = null,
+    majorInitiativeTypesIds = null,
   } = options;
 
   const stateId = await resolveUcSearchStateId({
@@ -761,6 +774,9 @@ const searchProjects = async (options = {}) => {
   const resolvedIsGreaterThan150CrProject = parseBooleanQueryFilter(
     isGreaterThan150CrProject
   );
+  const resolvedMajorInitiativeTypeIds = [
+    ...new Set(parseIdList(majorInitiativeTypeIds || majorInitiativeTypesIds)),
+  ].sort();
 
   const andConditions = [];
 
@@ -843,6 +859,13 @@ const searchProjects = async (options = {}) => {
   );
   if (maxUnitCostFilterLiteral) {
     andConditions.push(maxUnitCostFilterLiteral);
+  }
+
+  const majorInitiativeTypeIdsFilterLiteral = buildMajorInitiativeTypeIdsFilterLiteral(
+    resolvedMajorInitiativeTypeIds
+  );
+  if (majorInitiativeTypeIdsFilterLiteral) {
+    andConditions.push(majorInitiativeTypeIdsFilterLiteral);
   }
 
   if (andConditions.length === 0 && !applyUcFilter) {
@@ -2543,7 +2566,8 @@ const getProjectListByRole = async (
   hideActiveSparshBillsProjects = null,
   hideCgoProjects = null,
   postSnaPage = null,
-  isGreaterThan150CrProject = null
+  isGreaterThan150CrProject = null,
+  majorInitiativeTypeIds = null
 ) => {
   const isExport = String(exportFlag).toLowerCase() === "true";
   const shouldOnlySelectIds = isTruthyFlag(onlySelectIds);
@@ -2579,6 +2603,9 @@ const getProjectListByRole = async (
   );
   const resolvedProjectPhysicalStatus = parseProjectPhysicalStatusFilter(projectPhysicalStatus);
   const resolvedPqProjectTypeIds = [...new Set(parseIdList(pqProjectTypeId))].sort();
+  const resolvedMajorInitiativeTypeIds = [
+    ...new Set(parseIdList(majorInitiativeTypeIds)),
+  ].sort();
 
   if (resolvedMinCost != null && resolvedMaxCost != null && resolvedMinCost > resolvedMaxCost) {
     const error = new Error("Invalid cost filter. minCost cannot be greater than maxCost.");
@@ -2586,7 +2613,7 @@ const getProjectListByRole = async (
     throw error;
   }
 
-  const cacheKey = `pms:project:listbyrole:v14:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${cgoId || ""}:${billDate || ""}:${amount || ""}:${fieldOfficerAssigned ?? ""}:${stateOfficerAssigned ?? ""}:${districtOfficerAssigned ?? ""}:${includeProjectAssignments}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${sectorId || ""}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${hideActivePostSnaUcProjects ?? ""}:${hideActiveUcReconciliationProjects ?? ""}:${hideActiveTenderReconciliationProjects ?? ""}:${hideActiveQprDropsProjects ?? ""}:${hideActiveSparshBillsProjects ?? ""}:${hideCgoProjects ?? ""}:${postSnaPage ?? ""}:${isGreaterThan150CrProject ?? ""}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}`;
+  const cacheKey = `pms:project:listbyrole:v15:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${cgoId || ""}:${billDate || ""}:${amount || ""}:${fieldOfficerAssigned ?? ""}:${stateOfficerAssigned ?? ""}:${districtOfficerAssigned ?? ""}:${includeProjectAssignments}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${sectorId || ""}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${hideActivePostSnaUcProjects ?? ""}:${hideActiveUcReconciliationProjects ?? ""}:${hideActiveTenderReconciliationProjects ?? ""}:${hideActiveQprDropsProjects ?? ""}:${hideActiveSparshBillsProjects ?? ""}:${hideCgoProjects ?? ""}:${postSnaPage ?? ""}:${isGreaterThan150CrProject ?? ""}:${resolvedMajorInitiativeTypeIds.join(",")}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}`;
   let cached = null;
   if (!isExport && bypassCache !== "true") {
     cached = await redisService.get(cacheKey);
@@ -2762,6 +2789,13 @@ const getProjectListByRole = async (
   );
   if (maxUnitCostFilterLiteral) {
     andConditions.push(maxUnitCostFilterLiteral);
+  }
+
+  const majorInitiativeTypeIdsFilterLiteral = buildMajorInitiativeTypeIdsFilterLiteral(
+    resolvedMajorInitiativeTypeIds
+  );
+  if (majorInitiativeTypeIdsFilterLiteral) {
+    andConditions.push(majorInitiativeTypeIdsFilterLiteral);
   }
 
   if (shouldApplyRoleBasedListing) {

@@ -268,7 +268,7 @@ router.post(
 
 
 router.get(
-  "/projects/:projectId/questions",
+  "/questions",
   assessmentController.getProjectQuestions
 );
 

@@ -176,7 +176,11 @@ const getProjectQuestions = async (
 
         const result =
             await assessmentService.getProjectQuestions(
-                req.params.projectId,
+                {
+                    sectorId: req.query.sectorId,
+                    projectTypeId: req.query.projectTypeId,
+                    archetypeId: req.query.archetypeId,
+                },
                 userId
             );
 

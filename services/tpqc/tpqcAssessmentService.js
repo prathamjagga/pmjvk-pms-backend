@@ -159,7 +159,7 @@ const findProject = async (
 
 const getPublishedQuestionnaireForProject = async (
 
-    project,
+    projectMapping,
 
     transaction = null
 
@@ -171,11 +171,12 @@ const getPublishedQuestionnaireForProject = async (
 
             where: {
 
-                sectorId: project.sectorId,
+                sectorId: projectMapping.sectorId,
 
-                projectTypeId: project.projectTypeId,
+                projectTypeId: projectMapping.projectTypeId,
 
-                archetypeId: project.projectSubTypeId,
+                archetypeId: projectMapping.archetypeId ||
+                    projectMapping.projectSubTypeId,
 
                 status: "PUBLISHED",
 
@@ -303,7 +304,7 @@ const getPublishedQuestionnaireForProject = async (
 
         throw createError(
 
-            "No published TPQC questionnaire is mapped to this project",
+            "No published TPQC questionnaire is mapped to this Sector, Project Type and Archetype",
 
             404
 
@@ -831,69 +832,80 @@ const formatQuestionsForDeveloperApi = (
 
 
 const getProjectQuestions = async (
-    projectIdentifier,
+    mapping,
     userId
 ) => {
 
     const context =
         await getCurrentUserContext(userId);
 
-    const project =
-        await findProject(
-            projectIdentifier
-        );
+    const {
+        sectorId,
+        projectTypeId,
+        archetypeId,
+    } = mapping || {};
 
-    const assignment = await assertProjectAccess(
-        userId,
-        project.Id
-    );
+    let questionnaires;
 
-    const questionnaire =
-        await getPublishedQuestionnaireForProject(
-            project
-        );
-
-    const filtered =
-        filterQuestionnaireForRole(
-            questionnaire,
-            context.applicationRole
-        );
-
-    /*
-    |--------------------------------------------------------------------------
-    | If assessment already exists, return saved answers
-    |--------------------------------------------------------------------------
-    */
-
-    const assessment =
-        await db.tpqcAssessments.findOne({
+    if (sectorId && projectTypeId && archetypeId) {
+        questionnaires = [
+            await getPublishedQuestionnaireForProject({
+                sectorId,
+                projectTypeId,
+                archetypeId,
+            }),
+        ];
+    } else if (!sectorId && !projectTypeId && !archetypeId) {
+        questionnaires = await db.tpqcQuestionnaires.findAll({
             where: {
-                projectId: project.Id,
-                questionnaireId:
-                    questionnaire.Id,
-                userId,
+                status: "PUBLISHED",
             },
-
             order: [
-                ["createdAt", "DESC"],
+                ["version", "DESC"],
+                ["publishedAt", "DESC"],
+            ],
+            include: [
+                {
+                    model: db.tpqcMainHeadings,
+                    as: "headings",
+                    where: { isActive: true },
+                    required: false,
+                    include: [
+                        {
+                            model: db.tpqcQuestions,
+                            as: "questions",
+                            where: {
+                                isActive: true,
+                                status: "ACTIVE",
+                            },
+                            required: false,
+                            include: [
+                                {
+                                    model: db.tpqcQuestionOptions,
+                                    as: "options",
+                                    where: { isActive: true },
+                                    required: false,
+                                },
+                            ],
+                        },
+                    ],
+                },
             ],
         });
+    } else {
+        throw createError(
+            "Provide all mapping IDs or omit them for temporary all-question mode"
+        );
+    }
 
-
-    const responses =
-        assessment
-            ? await db.tpqcAssessmentResponses.findAll({
-                where: {
-                    assessmentId:
-                        assessment.Id,
-                },
-            })
-            : [];
-
-
-    return formatQuestionsForDeveloperApi(
-        filtered,
-        responses
+    return questionnaires.flatMap((questionnaire) =>
+        formatQuestionsForDeveloperApi(
+            filterQuestionnaireForRole(
+                questionnaire,
+                context.applicationRole
+            ),
+            []
+        )
     );
 };
 

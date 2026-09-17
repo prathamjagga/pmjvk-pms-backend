@@ -225,14 +225,16 @@ const getPmjvkStatewiseGeotaggedBreakdown = async (req, res) => {
 const getPmjvkStateDistrictBlockwiseGeotaggedBreakdown = async (req, res) => {
   try {
     const excelMode = parseNigraniNestedExcelMode(req.query.excel);
+    const filters = getPmjvkQueryFilters(req.query);
     const data =
       await dashboardService.getPmjvkStateDistrictBlockwiseGeotaggedBreakdown(
-        getPmjvkQueryFilters(req.query)
+        filters
       );
     if (excelMode) {
       const exportResult = await buildNigraniNestedGeotaggedExcel(
         data,
-        excelMode
+        excelMode,
+        filters
       );
       return sendExportResponse(res, exportResult);
     }

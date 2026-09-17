@@ -131,7 +131,32 @@ const addOutlinedRow = (
   return row;
 };
 
-async function buildStatewiseExcel(data = {}) {
+const hasFilterValue = (value) =>
+  value !== undefined && value !== null && String(value).trim() !== "";
+
+const collectDistricts = (stateWise = []) => {
+  const districts = [];
+  for (const state of stateWise) {
+    for (const district of state.districtWise || []) {
+      districts.push({ state, district });
+    }
+  }
+  return districts;
+};
+
+const collectBlocks = (stateWise = []) => {
+  const blocks = [];
+  for (const state of stateWise) {
+    for (const district of state.districtWise || []) {
+      for (const block of district.blockWise || []) {
+        blocks.push({ state, district, block });
+      }
+    }
+  }
+  return blocks;
+};
+
+async function buildStatewiseExcel(data = {}, filters = {}) {
   const workbook = new ExcelJS.Workbook();
   const worksheet = workbook.addWorksheet("Statewise");
   writeGroupedHeader(worksheet, "STATE / DISTRICT / BLOCK");
@@ -141,24 +166,31 @@ async function buildStatewiseExcel(data = {}) {
     summaryRight: false,
   };
 
-  let stateIdx = 0;
-  for (const state of data.stateWise || []) {
-    stateIdx += 1;
-    const stateSno = `S${stateIdx}`;
-    addOutlinedRow(
-      worksheet,
-      {
-        sno: stateSno,
-        name: state.stateName || "",
-        ...pickExportRow(state),
-      },
-      { outlineLevel: 0, bold: true }
-    );
+  const hasBlockFilter = hasFilterValue(filters.blockId);
+  const hasDistrictFilter = hasFilterValue(filters.districtId);
+  // blockId (alone or with districtId) → only block rows
+  // districtId only → district + nested blocks (no state rows)
+  // neither → full state → district → block tree
 
+  if (hasBlockFilter) {
+    let blockIdx = 0;
+    for (const { block } of collectBlocks(data.stateWise)) {
+      blockIdx += 1;
+      addOutlinedRow(
+        worksheet,
+        {
+          sno: `B${blockIdx}`,
+          name: block.blockName || "Unknown",
+          ...pickExportRow(block),
+        },
+        { outlineLevel: 0, bold: true }
+      );
+    }
+  } else if (hasDistrictFilter) {
     let districtIdx = 0;
-    for (const district of state.districtWise || []) {
+    for (const { district } of collectDistricts(data.stateWise)) {
       districtIdx += 1;
-      const districtSno = `${stateSno}/D${districtIdx}`;
+      const districtSno = `D${districtIdx}`;
       addOutlinedRow(
         worksheet,
         {
@@ -166,7 +198,7 @@ async function buildStatewiseExcel(data = {}) {
           name: district.districtName || "Unknown",
           ...pickExportRow(district),
         },
-        { outlineLevel: 1, hidden: true }
+        { outlineLevel: 0, bold: true }
       );
 
       let blockIdx = 0;
@@ -179,8 +211,52 @@ async function buildStatewiseExcel(data = {}) {
             name: block.blockName || "Unknown",
             ...pickExportRow(block),
           },
-          { outlineLevel: 2, hidden: true }
+          { outlineLevel: 1, hidden: true }
         );
+      }
+    }
+  } else {
+    let stateIdx = 0;
+    for (const state of data.stateWise || []) {
+      stateIdx += 1;
+      const stateSno = `S${stateIdx}`;
+      addOutlinedRow(
+        worksheet,
+        {
+          sno: stateSno,
+          name: state.stateName || "",
+          ...pickExportRow(state),
+        },
+        { outlineLevel: 0, bold: true }
+      );
+
+      let districtIdx = 0;
+      for (const district of state.districtWise || []) {
+        districtIdx += 1;
+        const districtSno = `${stateSno}/D${districtIdx}`;
+        addOutlinedRow(
+          worksheet,
+          {
+            sno: districtSno,
+            name: district.districtName || "Unknown",
+            ...pickExportRow(district),
+          },
+          { outlineLevel: 1, hidden: true }
+        );
+
+        let blockIdx = 0;
+        for (const block of district.blockWise || []) {
+          blockIdx += 1;
+          addOutlinedRow(
+            worksheet,
+            {
+              sno: `${districtSno}/B${blockIdx}`,
+              name: block.blockName || "Unknown",
+              ...pickExportRow(block),
+            },
+            { outlineLevel: 2, hidden: true }
+          );
+        }
       }
     }
   }
@@ -223,9 +299,9 @@ async function buildCgowiseExcel(data = {}) {
   };
 }
 
-async function buildNigraniNestedGeotaggedExcel(data, mode) {
+async function buildNigraniNestedGeotaggedExcel(data, mode, filters = {}) {
   if (mode === "cgowise") return buildCgowiseExcel(data);
-  return buildStatewiseExcel(data);
+  return buildStatewiseExcel(data, filters);
 }
 
 module.exports = {

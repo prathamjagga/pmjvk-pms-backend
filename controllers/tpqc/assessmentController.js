@@ -199,6 +199,29 @@ const getProjectQuestions = async (
     }
 };
 
+const getProjectQuestionsByProjectId = async (
+    req,
+    res
+) => {
+    try {
+        const userId = getUserId(req);
+
+        const result =
+            await assessmentService.getProjectQuestionsByProjectId(
+                req.params.projectId,
+                userId
+            );
+
+        return successResponse(
+            res,
+            result,
+            "Questions fetched successfully"
+        );
+    } catch (error) {
+        return errorResponse(res, error);
+    }
+};
+
 const saveDeveloperQuestionnaire = async (
     req,
     res
@@ -231,12 +254,34 @@ const saveDeveloperQuestionnaire = async (
     }
 };
 
+const submitProjectAnswers = async (req, res) => {
+    try {
+        const userId = getUserId(req);
+
+        const result =
+            await assessmentService.submitProjectAnswers(
+                req.body,
+                userId
+            );
+
+        return successResponse(
+            res,
+            result,
+            "Assessment submitted successfully"
+        );
+    } catch (error) {
+        return errorResponse(res, error);
+    }
+};
+
 module.exports = {
     getMyProjects,
     getProjectQuestionnaire,
     createAssessment,
     getProjectQuestions,
+    getProjectQuestionsByProjectId,
     saveDeveloperQuestionnaire,
+    submitProjectAnswers,
     getAssessment,
     saveResponses,
     submitAssessment,

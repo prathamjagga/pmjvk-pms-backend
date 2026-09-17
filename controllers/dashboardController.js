@@ -6,6 +6,7 @@ const getPmjvkQueryFilters = (query) => {
   const {
     stateId,
     districtId,
+    blockId,
     sectorId,
     year,
     status,
@@ -31,6 +32,7 @@ const getPmjvkQueryFilters = (query) => {
   return {
     stateId,
     districtId,
+    blockId,
     sectorId,
     year,
     status,
@@ -207,6 +209,21 @@ const getPmjvkStatewiseGeotaggedBreakdown = async (req, res) => {
   }
 };
 
+const getPmjvkStateDistrictBlockwiseGeotaggedBreakdown = async (req, res) => {
+  try {
+    const data =
+      await dashboardService.getPmjvkStateDistrictBlockwiseGeotaggedBreakdown(
+        getPmjvkQueryFilters(req.query)
+      );
+    return resFound(res, data);
+  } catch (error) {
+    if (error.statusCode === 400) {
+      return resReqError(res, error.message);
+    }
+    return resServerError(res, error);
+  }
+};
+
 const getPmjvkDistrictwiseGeotaggedBreakdown = async (req, res) => {
   try {
     const data = await dashboardService.getPmjvkDistrictwiseGeotaggedBreakdown(
@@ -292,6 +309,7 @@ module.exports = {
   getPmjvkYearwiseStatusCounts,
   getPmjvkStatewiseAspirationalBlockCounts,
   getPmjvkStatewiseGeotaggedBreakdown,
+  getPmjvkStateDistrictBlockwiseGeotaggedBreakdown,
   getPmjvkDistrictwiseGeotaggedBreakdown,
   getPmjvkYearwiseUcStatus,
   getPmjvkDashboardMotherSanction,

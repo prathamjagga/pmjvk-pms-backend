@@ -221,8 +221,12 @@ const getPmjvkBaseStatsData = async (filters = {}, options = {}) => {
 };
 
 const getNigraniBaseStatsData = async (filters = {}, options = {}) => {
+  // districtId/blockId apply on unitDetails for Nigrani (units may differ from project geo).
+  const projectFilters = { ...filters };
+  delete projectFilters.districtId;
+  delete projectFilters.blockId;
   const projectWhere = await applyNigraniApprovalYearRangeFilter(
-    await buildPmjvkOrmFilters(filters),
+    await buildPmjvkOrmFilters(projectFilters),
     filters
   );
   const activeUnit = '("unitDetails"."isDeleted" IS NULL OR "unitDetails"."isDeleted" = \'0\')';
@@ -237,6 +241,9 @@ const getNigraniBaseStatsData = async (filters = {}, options = {}) => {
   const nigraniNewUnit = `"unitDetails"."nigraniCurrentStatus" = 'new' AND COALESCE("unitDetails"."isGeotagged", 0) = 0`;
   // When true, each project×organization pair is a row so State vs CGO units split correctly.
   const groupByOrganization = options.groupByOrganization === true;
+  // When true, bucket by unitDetails geography (units may differ from project geo).
+  const groupByUnitDistrict = options.groupByUnitDistrict === true;
+  const groupByUnitBlock = options.groupByUnitBlock === true;
 
   return db.sequelize.transaction(async (transaction) => {
     await db.sequelize.query("SET LOCAL work_mem = '128MB'", { transaction });
@@ -248,7 +255,12 @@ const getNigraniBaseStatsData = async (filters = {}, options = {}) => {
         "Id",
         "nUnits",
         "stateId",
-        "districtId",
+        groupByUnitDistrict
+          ? [db.Sequelize.col("unitDetails.districtId"), "districtId"]
+          : "districtId",
+        ...(groupByUnitBlock
+          ? [[db.Sequelize.col("unitDetails.blockId"), "blockId"]]
+          : []),
         "yearApproval",
         "sectorId",
         "projectName",
@@ -359,6 +371,8 @@ const getNigraniBaseStatsData = async (filters = {}, options = {}) => {
         "sector.Id",
         "approvalFinancialYear.Id",
         ...(groupByOrganization ? ["unitDetails.organization"] : []),
+        ...(groupByUnitDistrict ? ["unitDetails.districtId"] : []),
+        ...(groupByUnitBlock ? ["unitDetails.blockId"] : []),
       ],
       subQuery: false,
       raw: true,

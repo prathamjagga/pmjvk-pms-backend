@@ -56,6 +56,11 @@ routes.get(
   dashboardController.getPmjvkStatewiseGeotaggedBreakdown
 );
 routes.get(
+  "/pmjvk-dashboard-statewise-districtwise-blockwise-geotagged-breakdown",
+  authMiddleware,
+  dashboardController.getPmjvkStateDistrictBlockwiseGeotaggedBreakdown
+);
+routes.get(
   "/pmjvk-dashboard-districtwise-geotagged-breakdown",
   authMiddleware,
   dashboardController.getPmjvkDistrictwiseGeotaggedBreakdown

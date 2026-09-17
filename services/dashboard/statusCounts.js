@@ -1598,8 +1598,10 @@ const getPmjvkLegacyDistrictwiseStatusCounts = async (filters = {}) => {
 
 const getNigraniLegacyDistrictwiseStatusCounts = async (filters = {}) => {
   // Filters first, then split into state vs CGO overalls/lists.
+  // groupByUnitDistrict: bucket by unitDetails.districtId (not projects.districtId).
   const projects = await getNigraniBaseStatsData(filters, {
     groupByOrganization: true,
+    groupByUnitDistrict: true,
   });
   const projectUnitTotals = buildNigraniProjectUnitTotals(projects);
   const { stateProjects, cgoProjects } =
@@ -1905,8 +1907,10 @@ const getNigraniLegacyStatewiseGeotaggedBreakdown = async (filters = {}) => {
 const getNigraniLegacyDistrictwiseGeotaggedBreakdown = async (filters = {}) => {
   // Filters first (stateId, organization, year, …), then split like statewise API:
   // districtWise = state-executed units only; cgoWise = non-state organizations.
+  // groupByUnitDistrict: bucket by unitDetails.districtId (not projects.districtId).
   const projects = await getNigraniBaseStatsData(filters, {
     groupByOrganization: true,
+    groupByUnitDistrict: true,
   });
   const districtWhere = hasFilterValue(filters.stateId)
     ? { stateId: String(filters.stateId).trim() }
@@ -1934,6 +1938,210 @@ const getNigraniLegacyDistrictwiseGeotaggedBreakdown = async (filters = {}) => {
     stateOverall: stateResult.overall,
     cgoOverall: cgoResult.overall,
     districtWise: stateResult.districtWise,
+    cgoWise: cgoResult.cgoWise,
+  };
+};
+
+const createEmptyNigraniGeotagAcc = () => ({
+  geoTagged: 0,
+  nonGeoTagged: 0,
+  total: 0,
+  fieldOfficerAssigned: 0,
+  statusCounts: createEmptyNigraniUnitStatusCounts(),
+});
+
+const accumulateNigraniGeotagRow = (acc, p) => {
+  const geoTagged = parseFloat(p.geotaggedUnits || 0);
+  const nonGeoTagged = parseFloat(p.nonGeotaggedUnits || 0);
+  const total = geoTagged + nonGeoTagged;
+  const fieldOfficerAssigned = parseFloat(p.fieldOfficerAssigned || 0);
+  acc.geoTagged += geoTagged;
+  acc.nonGeoTagged += nonGeoTagged;
+  acc.total += total;
+  acc.fieldOfficerAssigned += Math.min(fieldOfficerAssigned, Math.max(total, 0));
+  addNigraniUnitStatusCounts(acc.statusCounts, readNigraniUnitStatusCountsFromProject(p));
+  return acc;
+};
+
+const finalizeNigraniGeotagEntityMetrics = (acc) => {
+  const total = acc.total;
+  const geoTagged = acc.geoTagged;
+  const nonGeoTagged = acc.nonGeoTagged;
+  const fieldOfficerAssigned = acc.fieldOfficerAssigned;
+  const fieldOfficerNotAssigned = Math.max(0, total - fieldOfficerAssigned);
+  return {
+    geoTagged,
+    nonGeoTagged,
+    fieldOfficerAssigned,
+    fieldOfficerNotAssigned,
+    total,
+    percentageGeoTagged:
+      total > 0 ? Number(((geoTagged / total) * 100).toFixed(2)) : 0,
+    percentageNonGeoTagged:
+      total > 0 ? Number(((nonGeoTagged / total) * 100).toFixed(2)) : 0,
+    percentageFieldOfficerAssigned:
+      total > 0 ? Number(((fieldOfficerAssigned / total) * 100).toFixed(2)) : 0,
+    percentageFieldOfficerNotAssigned:
+      total > 0
+        ? Number(((fieldOfficerNotAssigned / total) * 100).toFixed(2))
+        : 0,
+    statusCounts: buildNigraniStatusCountsPayload(acc.statusCounts),
+  };
+};
+
+/**
+ * Same metrics as statewise geotagged, but stateWise nests districtWise → blockWise.
+ * Only state-executed rows belong in the nest; callers pass CGO separately to cgoWise.
+ */
+const aggregateNigraniStateDistrictBlockGeotaggedBreakdown = (
+  projects = [],
+  { stateById, districtById, blockById } = {}
+) => {
+  const stateMap = new Map();
+
+  const ensureChild = (parentMap, key, id, name) => {
+    if (!parentMap.has(key)) {
+      parentMap.set(key, {
+        id,
+        name,
+        ...createEmptyNigraniGeotagAcc(),
+        children: new Map(),
+      });
+    }
+    return parentMap.get(key);
+  };
+
+  for (const p of projects) {
+    const resolvedState = resolveEntityById(p.stateId, stateById);
+    if (!resolvedState?.id) continue;
+
+    const stateNode = ensureChild(
+      stateMap,
+      resolvedState.id,
+      resolvedState.id,
+      resolvedState.name
+    );
+    accumulateNigraniGeotagRow(stateNode, p);
+
+    const resolvedDistrict = resolveEntityById(p.districtId, districtById);
+    const districtKey = resolvedDistrict?.id || "__unknown__";
+    const districtNode = ensureChild(
+      stateNode.children,
+      districtKey,
+      resolvedDistrict?.id || null,
+      resolvedDistrict?.name || "Unknown"
+    );
+    accumulateNigraniGeotagRow(districtNode, p);
+
+    const resolvedBlock = resolveEntityById(p.blockId, blockById);
+    const blockKey = resolvedBlock?.id || "__unknown__";
+    const blockNode = ensureChild(
+      districtNode.children,
+      blockKey,
+      resolvedBlock?.id || null,
+      resolvedBlock?.name || "Unknown"
+    );
+    accumulateNigraniGeotagRow(blockNode, p);
+  }
+
+  let totalGeoTagged = 0;
+  let totalNonGeoTagged = 0;
+  let totalFieldOfficerAssigned = 0;
+  const overallStatusCounts = createEmptyNigraniUnitStatusCounts();
+
+  const stateWise = Array.from(stateMap.values())
+    .map((stateNode) => {
+      totalGeoTagged += stateNode.geoTagged;
+      totalNonGeoTagged += stateNode.nonGeoTagged;
+      totalFieldOfficerAssigned += stateNode.fieldOfficerAssigned;
+      addNigraniUnitStatusCounts(overallStatusCounts, stateNode.statusCounts);
+
+      const districtWise = Array.from(stateNode.children.values())
+        .map((districtNode) => {
+          const blockWise = Array.from(districtNode.children.values())
+            .map((blockNode) => ({
+              ...finalizeNigraniGeotagEntityMetrics(blockNode),
+              blockId: blockNode.id,
+              blockName: blockNode.name,
+            }))
+            .sort((a, b) => sortByNameUnknownLast(a.blockName, b.blockName));
+
+          return {
+            ...finalizeNigraniGeotagEntityMetrics(districtNode),
+            districtId: districtNode.id,
+            districtName: districtNode.name,
+            blockWise,
+          };
+        })
+        .sort((a, b) => sortByNameUnknownLast(a.districtName, b.districtName));
+
+      return {
+        ...finalizeNigraniGeotagEntityMetrics(stateNode),
+        stateId: stateNode.id,
+        stateName: stateNode.name,
+        districtWise,
+      };
+    })
+    .sort((a, b) => sortByNameUnknownLast(a.stateName, b.stateName));
+
+  return {
+    overall: buildGeotaggedBreakdownOverall(
+      totalGeoTagged,
+      totalNonGeoTagged,
+      totalFieldOfficerAssigned,
+      overallStatusCounts
+    ),
+    stateWise,
+  };
+};
+
+const getNigraniLegacyStateDistrictBlockwiseGeotaggedBreakdown = async (
+  filters = {}
+) => {
+  // Same filters as statewise geotagged; nest state → district → block for state units only.
+  // State from projects.stateId; district/block from unitDetails (may differ from project).
+  const projects = await getNigraniBaseStatsData(filters, {
+    groupByOrganization: true,
+    groupByUnitDistrict: true,
+    groupByUnitBlock: true,
+  });
+
+  const [allStates, allDistricts, allBlocks] = await Promise.all([
+    db.states.findAll({
+      attributes: ["Id", "name", "stateCode"],
+      raw: true,
+    }),
+    db.districts.findAll({
+      attributes: ["Id", "name"],
+      raw: true,
+    }),
+    db.blocks.findAll({
+      attributes: ["Id", "name"],
+      raw: true,
+    }),
+  ]);
+
+  const { stateProjects, cgoProjects } =
+    splitNigraniProjectsByOrganization(projects);
+
+  const stateResult = aggregateNigraniStateDistrictBlockGeotaggedBreakdown(
+    stateProjects,
+    {
+      stateById: buildEntityByIdMap(allStates),
+      districtById: buildEntityByIdMap(allDistricts),
+      blockById: buildEntityByIdMap(allBlocks),
+    }
+  );
+  const cgoResult = aggregateNigraniCgoGeotaggedBreakdown(cgoProjects);
+
+  return {
+    overall: mergeGeotaggedBreakdownOveralls(
+      stateResult.overall,
+      cgoResult.overall
+    ),
+    stateOverall: stateResult.overall,
+    cgoOverall: cgoResult.overall,
+    stateWise: stateResult.stateWise,
     cgoWise: cgoResult.cgoWise,
   };
 };
@@ -2910,6 +3118,17 @@ const getNigraniLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
     { projectId: { [db.Sequelize.Op.in]: matchingProjectIds } },
   ];
 
+  if (hasFilterValue(filters.districtId)) {
+    baseUnitWhereConditions.push({
+      districtId: String(filters.districtId).trim(),
+    });
+  }
+  if (hasFilterValue(filters.blockId)) {
+    baseUnitWhereConditions.push({
+      blockId: String(filters.blockId).trim(),
+    });
+  }
+
   if (filters.isGeotagged === "true") {
     baseUnitWhereConditions.push(nigraniGeotaggedUnitWhere());
   } else if (filters.isGeotagged === "false") {
@@ -3023,6 +3242,7 @@ module.exports = {
   getPmjvkLegacyDistrictwiseGeotaggedBreakdown,
   getNigraniLegacyStatewiseGeotaggedBreakdown,
   getNigraniLegacyDistrictwiseGeotaggedBreakdown,
+  getNigraniLegacyStateDistrictBlockwiseGeotaggedBreakdown,
   getPmjvkLegacyYearwiseUcStatus,
   getNigraniLegacyYearwiseUcStatus,
   getPmjvkStatewiseAspirationalBlockCounts

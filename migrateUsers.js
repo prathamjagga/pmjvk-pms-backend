@@ -573,7 +573,7 @@ async function insertUserProject(client, userId, projectId) {
             $7
         )
 
-        ON CONFLICT ("userId", "projectId")
+        ON CONFLICT ("userId", "projectId") WHERE "isActive" = true
         DO NOTHING
     `;
     const result = await client.query(query, [

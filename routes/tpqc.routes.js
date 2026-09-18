@@ -220,6 +220,11 @@ router.get(
   assessmentController.getProjectQuestionnaire
 );
 
+router.get(
+  "/projects/:projectId/questions",
+  assessmentController.getProjectQuestionsByProjectId
+);
+
 
 // ==========================================================================
 // ASSESSMENT
@@ -236,6 +241,19 @@ router.post(
 router.post(
   "/questionnaire",
   assessmentController.saveDeveloperQuestionnaire
+);
+
+// Submit answers directly after fetching project questions.
+router.post(
+  "/projects/:projectId/submit",
+  (req, res, next) => {
+    req.body = {
+      ...req.body,
+      projectId: req.params.projectId,
+    };
+    next();
+  },
+  assessmentController.submitProjectAnswers
 );
 
 

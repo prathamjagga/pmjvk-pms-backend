@@ -40,17 +40,12 @@ const assertProjectAccess = async (
     ];
 
     const assignment = await db.userProjects.findOne({
-
         where: {
-
             userId,
-
             projectId: {
                 [Op.in]: assignedProjectIds,
             },
-
             isActive: true,
-
         },
 
         transaction,
@@ -165,31 +160,42 @@ const getPublishedQuestionnaireForProject = async (
 
 ) => {
 
-    const questionnaire =
+    const sectorId = projectMapping?.sectorId;
+    const projectTypeId = projectMapping?.projectTypeId;
+    const archetypeId =
+        projectMapping?.archetypeId ||
+        projectMapping?.projectSubTypeId;
 
-        await db.tpqcQuestionnaires.findOne({
+    const matchPatterns = [
+        {
+            sectorId,
+            ...(projectTypeId ? { projectTypeId } : {}),
+            ...(archetypeId ? { archetypeId } : {}),
+        },
+        {
+            sectorId,
+            ...(projectTypeId ? { projectTypeId } : {}),
+        },
+        {
+            sectorId,
+            ...(archetypeId ? { archetypeId } : {}),
+        },
+        { sectorId },
+    ].filter((pattern) =>
+        Object.values(pattern).every((value) => value !== undefined && value !== null)
+    );
 
+    let questionnaire = null;
+
+    for (const where of matchPatterns) {
+        questionnaire = await db.tpqcQuestionnaires.findOne({
             where: {
-
-                sectorId: projectMapping.sectorId,
-
-                projectTypeId: projectMapping.projectTypeId,
-
-                archetypeId: projectMapping.archetypeId ||
-                    projectMapping.projectSubTypeId,
-
+                ...where,
                 status: "PUBLISHED",
-
             },
-
-
-
             order: [
-
                 ["version", "DESC"],
-
                 ["publishedAt", "DESC"],
-
             ],
 
 
@@ -298,24 +304,19 @@ const getPublishedQuestionnaireForProject = async (
 
         });
 
-
-
-    if (!questionnaire) {
-
-        throw createError(
-
-            "No published TPQC questionnaire is mapped to this Sector, Project Type and Archetype",
-
-            404
-
-        );
-
+        if (questionnaire) {
+            break;
+        }
     }
 
-
+    if (!questionnaire) {
+        throw createError(
+            "No published TPQC questionnaire is mapped to this sector",
+            404
+        );
+    }
 
     return questionnaire;
-
 };
 
 
@@ -831,6 +832,47 @@ const formatQuestionsForDeveloperApi = (
 };
 
 
+const getProjectQuestionMapping = (project) => {
+    const sectorId = project?.sectorId;
+    const projectTypeId = project?.projectTypeId;
+    const archetypeId =
+        project?.projectSubTypeId || project?.archetypeId;
+
+    if (!sectorId) {
+        throw createError(
+            "Project is missing sectorId mapping",
+            400
+        );
+    }
+
+    return {
+        sectorId,
+        projectTypeId,
+        archetypeId,
+    };
+};
+
+const getProjectQuestionsByProjectId = async (
+    projectIdentifier,
+    userId
+) => {
+    const context = await getCurrentUserContext(userId);
+    const project = await findProject(projectIdentifier);
+
+    await assertProjectAccess(userId, project.Id);
+
+    const mapping = getProjectQuestionMapping(project);
+    const questionnaire = await getPublishedQuestionnaireForProject(mapping);
+
+    return formatQuestionsForDeveloperApi(
+        filterQuestionnaireForRole(
+            questionnaire,
+            context.applicationRole
+        ),
+        []
+    );
+};
+
 const getProjectQuestions = async (
     mapping,
     userId
@@ -1087,8 +1129,6 @@ const createAssessment = async (
 
             );
 
-
-
         const {
 
             projectId,
@@ -1146,23 +1186,23 @@ const createAssessment = async (
 
 
         /*
-
+ 
          * If questionnaireId is supplied, it must still belong to this
-
+ 
          * project. This prevents a user from creating an assessment for
-
+ 
          * Project A using a questionnaire mapped to Project B.
-
+ 
          *
-
+ 
          * Project mapping:
-
+ 
          * project.sectorId       = questionnaire.sectorId
-
+ 
          * project.projectTypeId  = questionnaire.projectTypeId
-
+ 
          * project.projectSubTypeId = questionnaire.archetypeId
-
+ 
          */
 
         let questionnaire;
@@ -1236,9 +1276,9 @@ const createAssessment = async (
 
 
         /*
-
+ 
          * Prevent a draft duplicate for same user/project/questionnaire.
-
+ 
          */
 
         const existing =
@@ -1472,7 +1512,6 @@ const getAssessmentById = async (
                 ],
             }
         );
-
     if (!assessment) {
         throw createError("Assessment not found", 404);
     }
@@ -1492,6 +1531,80 @@ const getAssessmentById = async (
     );
 
     return assessment;
+};
+
+
+const submitProjectAnswers = async (
+    payload,
+    userId
+) => {
+    const {
+        projectId,
+        assessmentDate,
+        answers,
+        assessment,
+        responses,
+    } = payload || {};
+
+    const submittedAnswers = answers || assessment || responses;
+
+    if (!projectId) {
+        throw createError("projectId is required");
+    }
+
+    if (!Array.isArray(submittedAnswers)) {
+        throw createError("answers must be an array");
+    }
+
+    const questionIds = submittedAnswers.map(
+        (item) => item?.questionId
+    );
+    const duplicateQuestionId = questionIds.find(
+        (questionId, index) =>
+            questionId && questionIds.indexOf(questionId) !== index
+    );
+
+    if (duplicateQuestionId) {
+        throw createError(
+            `Duplicate answer provided for question: ${duplicateQuestionId}`
+        );
+    }
+
+    const draft = await createAssessment(
+        {
+            projectId,
+            assessmentDate:
+                assessmentDate ||
+                new Date().toISOString().slice(0, 10),
+        },
+        userId
+    );
+
+    const assessmentId = draft.Id || draft.id;
+
+    if (!assessmentId) {
+        throw createError(
+            "Assessment draft could not be created",
+            500
+        );
+    }
+
+    await saveResponses(
+        assessmentId,
+        {
+            responses: submittedAnswers.map((item) => ({
+                questionId: item.questionId,
+                response:
+                    item.response ?? item.answer,
+                noReason: item.noReason ?? null,
+                selectedOptionId:
+                    item.selectedOptionId ?? null,
+            })),
+        },
+        userId
+    );
+
+    return submitAssessment(assessmentId, userId);
 };
 
 
@@ -1711,15 +1824,10 @@ const saveResponses = async (
 
 
             if (!question) {
-
                 throw createError(
-
                     `Question not found: ${item.questionId}`,
-
                     404
-
                 );
-
             }
 
             const questionHeading =
@@ -1742,11 +1850,11 @@ const saveResponses = async (
 
 
             /*
-
+             
              * Security: user cannot answer a question
-
+             
              * assigned to another role.
-
+             
              */
 
             if (
@@ -1790,9 +1898,9 @@ const saveResponses = async (
 
 
             /*
-
+             
              * YES_NO = NO requires mandatory reason.
-
+             
              */
 
             if (
@@ -1828,9 +1936,9 @@ const saveResponses = async (
 
 
             /*
-
+             
              * Dropdown validation.
-
+             
              */
 
             let selectedOptionId = null;
@@ -2578,9 +2686,15 @@ module.exports = {
 
     getProjectQuestionnaire,
 
+    getProjectQuestionMapping,
+
+    getProjectQuestionsByProjectId,
+
     getProjectQuestions,
 
     saveDeveloperQuestionnaire,
+
+    submitProjectAnswers,
 
     createAssessment,
 

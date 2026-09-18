@@ -125,6 +125,9 @@ const getProjectListByRole = async (req, res) => {
       hideActiveSparshBillsProjects,
       hideCgoProjects,
       postSnaPage,
+      isGreaterThan150CrProject,
+      majorInitiativeTypeIds,
+      majorInitiativeTypesIds,
       sortKey,
       sortOrder,
       export: exportFlag,
@@ -176,7 +179,9 @@ const getProjectListByRole = async (req, res) => {
       hideActiveQprDropsProjects,
       hideActiveSparshBillsProjects,
       hideCgoProjects,
-      postSnaPage
+      postSnaPage,
+      isGreaterThan150CrProject,
+      majorInitiativeTypeIds || majorInitiativeTypesIds
     );
     if (result?.isExport) {
       return sendExportResponse(res, result);
@@ -225,6 +230,7 @@ const getUnitsListByRole = async (req, res) => {
       exportFormat,
       onlySelectIds,
       fetchAllMatchingIds,
+      hideNonInfraProjects = "false",
     } = req.query;
     const roleBasedListing = "true";
     const actorId = resolveActorId(req);
@@ -261,6 +267,7 @@ const getUnitsListByRole = async (req, res) => {
       sortOrder,
       onlySelectIds,
       fetchAllMatchingIds,
+      hideNonInfraProjects,
       exportFlag,
       exportFormat
     );
@@ -282,6 +289,26 @@ const markUnmarkForGeotagging = async (req, res) => {
     const result = await projectService.markUnmarkForGeotagging(req.body || {}, actorId);
     return resFound(res, result);
   } catch (error) {
+    if (error.statusCode === 400) {
+      return resReqError(res, error.message);
+    }
+    return resServerError(res, error);
+  }
+};
+
+const updateProjectMajorInitiativeTypes = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { majorInitiativeTypeIds } = req.body || {};
+    const result = await projectService.updateProjectMajorInitiativeTypes(
+      id,
+      majorInitiativeTypeIds
+    );
+    return resDocUpdated(res, result);
+  } catch (error) {
+    if (error.statusCode === 404) {
+      return resNotFound(res, error.message);
+    }
     if (error.statusCode === 400) {
       return resReqError(res, error.message);
     }
@@ -479,15 +506,26 @@ const getProjectFinancialInfo = async (req, res) => {
     // is its central-only slice (in Lakhs, needs the same *LAKH conversion).
     const centralShareBillRs  = finDetails.central_share_bill       || 0;  // already Rupees
     const stateShareBillRs    = finDetails.state_share_bill         || 0;  // already Rupees
-    const heldAmountCentralRs = (finDetails.held_amount_central     || 0) * LAKH;
+    const heldAmountRs        = finDetails.held_amount_rupees       || (finDetails.held_amount || 0) * LAKH;
+    const totalBilledAmount   = finDetails.total_billed_amount      || 0;  // already Rupees per DB comment
 
     // Remaining = Share − UC Received − Billed (all in Rupees)
     const centralRemainingFund = centralShareRs - totalCentralUcRs - centralShareBillRs;
     const stateRemainingFund   = stateShareRs   - totalStateUcRs   - stateShareBillRs;
 
-    // Utilization % — same formula as Sparsh: (ucReceived + totalBilled + held) / centralShare
-    const centralUtilizationPercentage = centralShareRs > 0
-      ? Math.min(100, ((totalCentralUcRs + centralShareBillRs + heldAmountCentralRs) / centralShareRs) * 100)
+    // Utilization — compute in Lakhs (same formula as project list in projectService.js)
+    // to avoid unit-conversion bugs with held_amount_central.
+    // Cap held_amount_central at held_amount (gross) to guard against DB corruption
+    // where the central slice was stored larger than the combined total.
+    const centralSupportLakhs = finDetails.centralSupport || 0;
+    const ucLakhs             = finDetails.totalCentralUcReceived || 0;
+    const billLakhs           = (finDetails.central_share_bill || 0) / LAKH;
+    const heldCentralLakhs    = Math.min(
+      finDetails.held_amount_central || 0,
+      finDetails.held_amount         || 0,
+    );
+    const centralUtilizationPercentage = centralSupportLakhs > 0
+      ? Math.min(100, ((ucLakhs + billLakhs + heldCentralLakhs) / centralSupportLakhs) * 100)
       : 0;
     const stateUtilizationPercentage = stateShareRs > 0
       ? Math.min(100, (totalStateUcRs / stateShareRs) * 100)
@@ -531,7 +569,7 @@ const getProjectFinancialInfo = async (req, res) => {
       sharingRatio: sharingRatioStr
     };
 
-    await redisService.set(cacheKey, data, 600);
+    await redisService.set(cacheKey, data, 60);
     return resFound(res, data);
 
   } catch (error) {
@@ -874,7 +912,7 @@ const assignFieldOfficer = async (req, res) => {
 
 const assignOfficer = async (req, res) => {
   try {
-    const { projectIds, userId, remarks } = req.body || {};
+    const { projectIds, userId, remarks, projectsToUnits = {} } = req.body || {};
 
     if (!userId) {
       return resReqError(res, "userId is required");
@@ -884,11 +922,20 @@ const assignOfficer = async (req, res) => {
       return resReqError(res, "projectIds must be an array when provided");
     }
 
+    if (
+      projectsToUnits === null ||
+      typeof projectsToUnits !== "object" ||
+      Array.isArray(projectsToUnits)
+    ) {
+      return resReqError(res, "projectsToUnits must be an object");
+    }
+
     const actorId = resolveActorId(req);
     const result = await projectService.assignOfficer({
       projectIds,
       userId,
       remarks,
+      projectsToUnits,
       actorId,
     });
 
@@ -924,6 +971,83 @@ const removeOfficers = async (req, res) => {
     });
 
     return resDocUpdated(res, result);
+  } catch (error) {
+    if (error.statusCode === 400) return resReqError(res, error.message);
+    if (error.statusCode === 404) return resNotFound(res, error.message);
+    return resServerError(res, error);
+  }
+};
+
+const removeFieldOfficerAssignmentsForProject = async (req, res) => {
+  try {
+    const { projectId } = req.query;
+    if (!projectId) {
+      return resReqError(res, "projectId is required");
+    }
+    const result =
+      await projectService.removeFieldOfficerAssignmentsForProject(projectId);
+    return resDocUpdated(res, result);
+  } catch (error) {
+    if (error.statusCode === 400) return resReqError(res, error.message);
+    if (error.statusCode === 404) return resNotFound(res, error.message);
+    return resServerError(res, error);
+  }
+};
+
+const removeFieldOfficerAssignmentsForUnit = async (req, res) => {
+  try {
+    const { unitId } = req.query;
+    if (!unitId) {
+      return resReqError(res, "unitId is required");
+    }
+    const result =
+      await projectService.removeFieldOfficerAssignmentsForUnit(unitId);
+    return resDocUpdated(res, result);
+  } catch (error) {
+    if (error.statusCode === 400) return resReqError(res, error.message);
+    if (error.statusCode === 404) return resNotFound(res, error.message);
+    return resServerError(res, error);
+  }
+};
+
+const getAssignableUnitsForProject = async (req, res) => {
+  try {
+    const {
+      projectId,
+      fieldOfficerAssigned,
+      page = 1,
+      size = 20,
+      limit,
+    } = req.query;
+    if (!projectId) {
+      return resReqError(res, "projectId is required");
+    }
+    const result = await projectService.getAssignableUnitsForProject(projectId, {
+      fieldOfficerAssigned,
+      page,
+      size,
+      limit,
+    });
+    return resFound(res, result);
+  } catch (error) {
+    if (error.statusCode === 400) return resReqError(res, error.message);
+    if (error.statusCode === 404) return resNotFound(res, error.message);
+    return resServerError(res, error);
+  }
+};
+
+const getAssignedUnitsForUser = async (req, res) => {
+  try {
+    const { userId, page = 1, limit = 20 } = req.query;
+    if (!userId) {
+      return resReqError(res, "userId is required");
+    }
+    const result = await projectService.getAssignedUnitsForUser({
+      userId,
+      page,
+      limit,
+    });
+    return resFound(res, result);
   } catch (error) {
     if (error.statusCode === 400) return resReqError(res, error.message);
     if (error.statusCode === 404) return resNotFound(res, error.message);
@@ -1117,6 +1241,9 @@ const searchProjects = async (req, res) => {
       hideActiveSparshBillsProjects,
       hideCgoProjects,
       excludeCgoProjects,
+      isGreaterThan150CrProject,
+      majorInitiativeTypeIds,
+      majorInitiativeTypesIds,
       page = 1,
       size = 100,
     } = req.query;
@@ -1179,6 +1306,8 @@ const searchProjects = async (req, res) => {
       hideActiveSparshBillsProjects: shouldHideActiveSparshBillsProjects,
       hideCgoProjects: shouldHideCgoProjects,
       excludeCgoProjects: shouldExcludeCgoProjects,
+      isGreaterThan150CrProject,
+      majorInitiativeTypeIds: majorInitiativeTypeIds || majorInitiativeTypesIds,
       page,
       size,
       actorId: req.user?.userId || null,
@@ -1221,8 +1350,6 @@ const getProjectUnitAttachments = async (req, res) => {
       unitCode,
       includeAllUnits,
     });
-
-    console.log("res----------",result)
     if (result?.error === "MISSING_SEARCH_PARAMS") {
       return resReqError(
         res,
@@ -1278,6 +1405,10 @@ module.exports = {
   getMilestoneList,
   assignOfficer,
   removeOfficers,
+  removeFieldOfficerAssignmentsForProject,
+  removeFieldOfficerAssignmentsForUnit,
+  getAssignableUnitsForProject,
+  getAssignedUnitsForUser,
   assignFieldOfficer,
   editFieldOfficer,
   getProjectAssignments,
@@ -1286,6 +1417,7 @@ module.exports = {
   getProjectListByRole,
   getUnitsListByRole,
   markUnmarkForGeotagging,
+  updateProjectMajorInitiativeTypes,
   getMarkUnmarkActivity,
   getGeotaggingEligibleUnitsSummary,
   getProjectUnitAttachments,

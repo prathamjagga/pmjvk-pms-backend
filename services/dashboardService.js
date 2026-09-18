@@ -40,6 +40,7 @@ const {
   getPmjvkLegacyDistrictwiseGeotaggedBreakdown,
   getNigraniLegacyStatewiseGeotaggedBreakdown,
   getNigraniLegacyDistrictwiseGeotaggedBreakdown,
+  getNigraniLegacyStateDistrictBlockwiseGeotaggedBreakdown,
   getPmjvkLegacyYearwiseUcStatus,
   getNigraniLegacyYearwiseUcStatus,
   getPmjvkStatewiseAspirationalBlockCounts
@@ -144,6 +145,16 @@ const getPmjvkStatewiseGeotaggedBreakdown = async (filters = {}) => {
   return getPmjvkLegacyStatewiseGeotaggedBreakdown(addLegacyYearFilter(filters, isMsdp));
 };
 
+const getPmjvkStateDistrictBlockwiseGeotaggedBreakdown = async (filters = {}) => {
+  const isNigrani = parseIsNigrani(filters.isNigrani);
+  if (isNigrani !== true) {
+    const error = new Error("isNigrani=true is required");
+    error.statusCode = 400;
+    throw error;
+  }
+  return getNigraniLegacyStateDistrictBlockwiseGeotaggedBreakdown(filters);
+};
+
 const getPmjvkDistrictwiseGeotaggedBreakdown = async (filters = {}) => {
   if (!hasFilterValue(filters.stateId)) {
     const error = new Error("stateId is required");
@@ -194,6 +205,10 @@ module.exports = {
   getPmjvkYearwiseStatusCounts: withCaching(getPmjvkYearwiseStatusCounts, "getPmjvkYearwiseStatusCounts"),
   getPmjvkStatewiseAspirationalBlockCounts: withCaching(getPmjvkStatewiseAspirationalBlockCounts, "getPmjvkStatewiseAspirationalBlockCounts"),
   getPmjvkStatewiseGeotaggedBreakdown: withCaching(getPmjvkStatewiseGeotaggedBreakdown, "getPmjvkStatewiseGeotaggedBreakdown"),
+  getPmjvkStateDistrictBlockwiseGeotaggedBreakdown: withCaching(
+    getPmjvkStateDistrictBlockwiseGeotaggedBreakdown,
+    "getPmjvkStateDistrictBlockwiseGeotaggedBreakdown"
+  ),
   getPmjvkDistrictwiseGeotaggedBreakdown: withCaching(getPmjvkDistrictwiseGeotaggedBreakdown, "getPmjvkDistrictwiseGeotaggedBreakdown"),
   getPmjvkYearwiseUcStatus: withCaching(getPmjvkYearwiseUcStatus, "getPmjvkYearwiseUcStatus"),
   getPmjvkDashboardMotherSanction: withCaching(

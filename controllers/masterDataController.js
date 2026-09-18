@@ -211,6 +211,15 @@ const getAllPqProjectTypes = async (req, res) => {
   }
 };
 
+const getAllMajorInitiativeTypes = async (req, res) => {
+  try {
+    const result = await masterDataService.getAllMajorInitiativeTypes();
+    return resFound(res, result);
+  } catch (error) {
+    return resServerError(res, error);
+  }
+};
+
 module.exports = {
   getAllSectors,
   getAllProjectSchemes,
@@ -234,4 +243,5 @@ module.exports = {
   getAllCgos,
   getAllCGOs: getAllCgos,
   getAllPqProjectTypes,
+  getAllMajorInitiativeTypes,
 };

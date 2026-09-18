@@ -1,0 +1,395 @@
+{
+  "foPhone": "9440399528",
+  "doPhone": "9440399102",
+  "results": [
+    {
+      "name": "0) assignable-units",
+      "curl": "curl -sS -X GET \\\n  -H \"Authorization: Bearer <ADMIN_TOKEN>\" \\\n  -H \"x-client: mobile\" \\\n  -H \"Content-Type: application/json\" \\\n  \"http://127.0.0.1:3000/api/v1/pms/project/assignable-units?projectId=47e57d3ec44041a\"",
+      "httpStatus": 200,
+      "response": {
+        "statusCode": "200",
+        "statusMessage": "Document Found",
+        "data": {
+          "projectId": "47e57d3ec44041a",
+          "count": 135,
+          "sample": [
+            {
+              "Id": "6b5987cb79c742a",
+              "titleOrProjectName": "Toilet in School",
+              "unitCode": "WBED20215493/1"
+            },
+            {
+              "Id": "856c76a1361c49c",
+              "titleOrProjectName": "Toilet in School",
+              "unitCode": "WBED20215493/10"
+            },
+            {
+              "Id": "5071f975d5ed4cb",
+              "titleOrProjectName": "Toilet in School",
+              "unitCode": "WBED20215493/100"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "1) assign-officer explicit projectIds",
+      "curl": "curl -sS -X POST \\\n  -H \"Authorization: Bearer <ADMIN_TOKEN>\" \\\n  -H \"x-client: mobile\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"userId\":\"qbpqgd56i2ug40n\",\"projectIds\":[\"47e57d3ec44041a\",\"41e6cfae91dd453\"],\"remarks\":\"e2e explicit projects all units\"}' \\\n  \"http://127.0.0.1:3000/api/v1/pms/project/assign-officer\"",
+      "httpStatus": 200,
+      "response": {
+        "statusCode": "200",
+        "statusMessage": "Document created successfully",
+        "data": {
+          "userId": "qbpqgd56i2ug40n",
+          "projectIds": [
+            "47e57d3ec44041a",
+            "41e6cfae91dd453"
+          ],
+          "deactivatedCount": 240,
+          "createdCount": 240,
+          "assignments": {
+            "_truncated": true,
+            "length": 240,
+            "sample": [
+              {
+                "Id": "s2vcs5r06mho7dp",
+                "isManu": 0,
+                "userId": "qbpqgd56i2ug40n",
+                "projectId": "665a80a6fbd0422",
+                "status": "Assigned",
+                "isActive": true,
+                "remarks": "e2e explicit projects all units",
+                "createdAt": "2026-09-15T11:07:21.014Z",
+                "updatedAt": "2026-09-15T11:07:21.014Z",
+                "isFunctional": false
+              },
+              {
+                "Id": "1opc2u2utc7dglj",
+                "isManu": 0,
+                "userId": "qbpqgd56i2ug40n",
+                "projectId": "3e249a9114a8455",
+                "status": "Assigned",
+                "isActive": true,
+                "remarks": "e2e explicit projects all units",
+                "createdAt": "2026-09-15T11:07:21.014Z",
+                "updatedAt": "2026-09-15T11:07:21.014Z",
+                "isFunctional": false
+              },
+              {
+                "Id": "j0pfkxgig8cpaeo",
+                "isManu": 0,
+                "userId": "qbpqgd56i2ug40n",
+                "projectId": "74ef9b4583aa42e",
+                "status": "Assigned",
+                "isActive": true,
+                "remarks": "e2e explicit projects all units",
+                "createdAt": "2026-09-15T11:07:21.014Z",
+                "updatedAt": "2026-09-15T11:07:21.014Z",
+                "isFunctional": false
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "2) assign-officer with projectsToUnits",
+      "curl": "curl -sS -X POST \\\n  -H \"Authorization: Bearer <ADMIN_TOKEN>\" \\\n  -H \"x-client: mobile\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"userId\":\"0inxsl4qlb30uoc\",\"projectIds\":[\"47e57d3ec44041a\",\"41e6cfae91dd453\"],\"projectsToUnits\":{\"47e57d3ec44041a\":[\"6b5987cb79c742a\",\"856c76a1361c49c\"]},\"remarks\":\"e2e map: P1 two units only\"}' \\\n  \"http://127.0.0.1:3000/api/v1/pms/project/assign-officer\"",
+      "httpStatus": 200,
+      "response": {
+        "statusCode": "200",
+        "statusMessage": "Document created successfully",
+        "data": {
+          "userId": "0inxsl4qlb30uoc",
+          "projectIds": [
+            "47e57d3ec44041a",
+            "41e6cfae91dd453"
+          ],
+          "deactivatedCount": 107,
+          "createdCount": 107,
+          "assignments": {
+            "_truncated": true,
+            "length": 107,
+            "sample": [
+              {
+                "Id": "wterfe0bz3sdzu5",
+                "isManu": 0,
+                "userId": "0inxsl4qlb30uoc",
+                "projectId": "6b5987cb79c742a",
+                "status": "Assigned",
+                "isActive": true,
+                "remarks": "e2e map: P1 two units only",
+                "createdAt": "2026-09-15T11:07:21.233Z",
+                "updatedAt": "2026-09-15T11:07:21.233Z",
+                "isFunctional": false
+              },
+              {
+                "Id": "11beb7ef1x64r0w",
+                "isManu": 0,
+                "userId": "0inxsl4qlb30uoc",
+                "projectId": "856c76a1361c49c",
+                "status": "Assigned",
+                "isActive": true,
+                "remarks": "e2e map: P1 two units only",
+                "createdAt": "2026-09-15T11:07:21.233Z",
+                "updatedAt": "2026-09-15T11:07:21.233Z",
+                "isFunctional": false
+              },
+              {
+                "Id": "zq7nc18uncrvxk1",
+                "isManu": 0,
+                "userId": "0inxsl4qlb30uoc",
+                "projectId": "665a80a6fbd0422",
+                "status": "Assigned",
+                "isActive": true,
+                "remarks": "e2e map: P1 two units only",
+                "createdAt": "2026-09-15T11:07:21.233Z",
+                "updatedAt": "2026-09-15T11:07:21.233Z",
+                "isFunctional": false
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "3) assign-officer auto-scope (State Agency)",
+      "curl": "curl -sS -X POST \\\n  -H \"Authorization: Bearer <STATE_AGENCY_TOKEN>\" \\\n  -H \"x-client: mobile\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"userId\":\"i188yzgmk89y70q\",\"remarks\":\"e2e auto-scope district FO\"}' \\\n  \"http://127.0.0.1:3000/api/v1/pms/project/assign-officer\"",
+      "httpStatus": 200,
+      "response": {
+        "statusCode": "200",
+        "statusMessage": "Document created successfully",
+        "data": {
+          "userId": "i188yzgmk89y70q",
+          "projectIds": {
+            "_truncated": true,
+            "length": 307,
+            "sample": [
+              "1c593bd33e00429",
+              "a315c5041f874ac",
+              "617078a867754ff",
+              "252fc721e856400",
+              "c119981c980a421"
+            ]
+          },
+          "deactivatedCount": 2014,
+          "createdCount": 2016,
+          "assignments": {
+            "_truncated": true,
+            "length": 2016,
+            "sample": [
+              {
+                "Id": "q96rlncq2jok2a0",
+                "isManu": 0,
+                "userId": "i188yzgmk89y70q",
+                "projectId": "65a3f873c36846f",
+                "status": "Assigned",
+                "isActive": true,
+                "remarks": "e2e auto-scope district FO",
+                "createdAt": "2026-09-15T11:07:22.355Z",
+                "updatedAt": "2026-09-15T11:07:22.355Z",
+                "isFunctional": false
+              },
+              {
+                "Id": "u18jdgbbshnw82j",
+                "isManu": 0,
+                "userId": "i188yzgmk89y70q",
+                "projectId": "e7307aa564ff4cf",
+                "status": "Assigned",
+                "isActive": true,
+                "remarks": "e2e auto-scope district FO",
+                "createdAt": "2026-09-15T11:07:22.355Z",
+                "updatedAt": "2026-09-15T11:07:22.355Z",
+                "isFunctional": false
+              },
+              {
+                "Id": "88tr0w1z20be7pb",
+                "isManu": 0,
+                "userId": "i188yzgmk89y70q",
+                "projectId": "b7bcc3110c95409",
+                "status": "Assigned",
+                "isActive": true,
+                "remarks": "e2e auto-scope district FO",
+                "createdAt": "2026-09-15T11:07:22.355Z",
+                "updatedAt": "2026-09-15T11:07:22.355Z",
+                "isFunctional": false
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "4) assign-officer no projectIds with Admin (expect skipped)",
+      "curl": "curl -sS -X POST \\\n  -H \"Authorization: Bearer <ADMIN_TOKEN>\" \\\n  -H \"x-client: mobile\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"userId\":\"i188yzgmk89y70q\",\"remarks\":\"should skip for admin actor\"}' \\\n  \"http://127.0.0.1:3000/api/v1/pms/project/assign-officer\"",
+      "httpStatus": 200,
+      "response": {
+        "statusCode": "200",
+        "statusMessage": "Document created successfully",
+        "data": {
+          "userId": "i188yzgmk89y70q",
+          "projectIds": [],
+          "deactivatedCount": 0,
+          "createdCount": 0,
+          "assignments": [],
+          "skipped": true
+        }
+      }
+    },
+    {
+      "name": "5) getAllUsers officer=true",
+      "curl": "curl -sS -X GET \\\n  -H \"Authorization: Bearer <ADMIN_TOKEN>\" \\\n  -H \"x-client: mobile\" \\\n  -H \"Content-Type: application/json\" \\\n  \"http://127.0.0.1:3000/api/v1/pms/user/getAllUsers?officer=true&page=1&size=100&districtId=c6f588499cba43c\"",
+      "httpStatus": 200,
+      "response": {
+        "statusCode": "200",
+        "statusMessage": "Document Found",
+        "data": {
+          "data": [
+            {
+              "Id": "i188yzgmk89y70q",
+              "name": "TestFO Auto521193",
+              "roleName": "Field Officer",
+              "totalAssignedUnits": 2016,
+              "totalUnitsInDistrict": 2016,
+              "totalUnitsInState": 9250,
+              "totalAssignableUnits": 2016,
+              "totalUnassignedUnits": 0,
+              "totalUnitsInDistrictFieldOfficerUnassigned": 0
+            },
+            {
+              "Id": "0inxsl4qlb30uoc",
+              "name": "TestFO Map521193",
+              "roleName": "Field Officer",
+              "totalAssignedUnits": 0,
+              "totalUnitsInDistrict": 2016,
+              "totalUnitsInState": 9250,
+              "totalAssignableUnits": 2016,
+              "totalUnassignedUnits": 2016,
+              "totalUnitsInDistrictFieldOfficerUnassigned": 0
+            },
+            {
+              "Id": "qbpqgd56i2ug40n",
+              "name": "TestFO Expl521193",
+              "roleName": "Field Officer",
+              "totalAssignedUnits": 0,
+              "totalUnitsInDistrict": 2016,
+              "totalUnitsInState": 9250,
+              "totalAssignableUnits": 2016,
+              "totalUnassignedUnits": 2016,
+              "totalUnitsInDistrictFieldOfficerUnassigned": 0
+            }
+          ],
+          "total": 20,
+          "totalActiveUsers": 20,
+          "page": 1,
+          "size": 100,
+          "_note": "response truncated to the 3 test FO users"
+        }
+      }
+    },
+    {
+      "name": "6) list-by-role fieldOfficerAssigned=0",
+      "curl": "curl -sS -X GET \\\n  -H \"Authorization: Bearer <ADMIN_TOKEN>\" \\\n  -H \"x-client: mobile\" \\\n  -H \"Content-Type: application/json\" \\\n  \"http://127.0.0.1:3000/api/v1/pms/project/list-by-role?page=1&limit=3&districtId=c6f588499cba43c&fieldOfficerAssigned=0&bypassCache=true&onlyIncludeGeoTagEligibleProjects=true\"",
+      "httpStatus": 200,
+      "response": {
+        "statusCode": "200",
+        "statusMessage": "Document Found",
+        "data": {
+          "total": 0,
+          "page": 1,
+          "sample": [],
+          "_note": "sample of first 3 rows"
+        }
+      }
+    },
+    {
+      "name": "7) list-by-role fieldOfficerAssigned=1",
+      "curl": "curl -sS -X GET \\\n  -H \"Authorization: Bearer <ADMIN_TOKEN>\" \\\n  -H \"x-client: mobile\" \\\n  -H \"Content-Type: application/json\" \\\n  \"http://127.0.0.1:3000/api/v1/pms/project/list-by-role?page=1&limit=3&districtId=c6f588499cba43c&fieldOfficerAssigned=1&bypassCache=true&onlyIncludeGeoTagEligibleProjects=true\"",
+      "httpStatus": 200,
+      "response": {
+        "statusCode": "200",
+        "statusMessage": "Document Found",
+        "data": {
+          "total": 307,
+          "page": 1,
+          "sample": [
+            {
+              "Id": "8e8d296746c7454",
+              "projectUniqueId": "WBWC20192027",
+              "projectName": "377 Kalikapur ICDS Centre"
+            },
+            {
+              "Id": "34d0702655f74b5",
+              "projectUniqueId": "WBED20190278",
+              "projectName": "ACR at 7 No Bharatgarh J.R High School"
+            },
+            {
+              "Id": "ad1f79a5c7dd420",
+              "projectUniqueId": "WBED20190281",
+              "projectName": "ACR at Ajad S.S.K"
+            }
+          ],
+          "_note": "sample of first 3 rows"
+        }
+      }
+    },
+    {
+      "name": "8) create FO via API (State Agency) — expect no auto-assign",
+      "curl": "curl -sS -X POST \\\n  -H \"Authorization: Bearer <STATE_AGENCY_TOKEN>\" \\\n  -H \"x-client: mobile\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"firstName\":\"TestFO\",\"lastName\":\"Api440399\",\"phoneNumber\":\"9440399528\",\"roleId\":\"dbp0oigty4gkyfi\",\"stateId\":\"0ca16feeb329493\",\"districtId\":\"c6f588499cba43c\"}' \\\n  \"http://127.0.0.1:3000/api/v1/pms/user/\"",
+      "httpStatus": 400,
+      "response": {
+        "statusCode": "400",
+        "statusMessage": "Validation Error(s)",
+        "error": [
+          {
+            "origin": "string",
+            "code": "invalid_format",
+            "format": "regex",
+            "pattern": "/^[a-zA-Zऀ-ॿ\\s\\-'.]+$/",
+            "path": [
+              "lastName"
+            ],
+            "message": "Field contains invalid characters (only letters, spaces, hyphens, apostrophes allowed) for lastName"
+          }
+        ]
+      }
+    },
+    {
+      "name": "9) create DO via API (State Agency) — expect auto-assign",
+      "curl": "curl -sS -X POST \\\n  -H \"Authorization: Bearer <STATE_AGENCY_TOKEN>\" \\\n  -H \"x-client: mobile\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"firstName\":\"TestDO\",\"lastName\":\"Api440399\",\"phoneNumber\":\"9440399102\",\"roleId\":\"n0247wepptbza2k\",\"stateId\":\"0ca16feeb329493\",\"districtId\":\"c6f588499cba43c\"}' \\\n  \"http://127.0.0.1:3000/api/v1/pms/user/\"",
+      "httpStatus": 400,
+      "response": {
+        "statusCode": "400",
+        "statusMessage": "Validation Error(s)",
+        "error": [
+          {
+            "origin": "string",
+            "code": "invalid_format",
+            "format": "regex",
+            "pattern": "/^[a-zA-Zऀ-ॿ\\s\\-'.]+$/",
+            "path": [
+              "lastName"
+            ],
+            "message": "Field contains invalid characters (only letters, spaces, hyphens, apostrophes allowed) for lastName"
+          }
+        ]
+      }
+    },
+    {
+      "name": "10) getAllUsers for created DO",
+      "curl": "curl -sS -X GET \\\n  -H \"Authorization: Bearer <ADMIN_TOKEN>\" \\\n  -H \"x-client: mobile\" \\\n  -H \"Content-Type: application/json\" \\\n  \"http://127.0.0.1:3000/api/v1/pms/user/getAllUsers?officer=true&page=1&size=20&search=Api440399\"",
+      "httpStatus": 200,
+      "response": {
+        "statusCode": "200",
+        "statusMessage": "Document Found",
+        "data": {
+          "data": [],
+          "total": 0,
+          "totalActiveUsers": 0,
+          "page": 1,
+          "size": 20
+        }
+      }
+    }
+  ]
+}

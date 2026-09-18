@@ -28,5 +28,6 @@ routes.get("/getAllRoles", masterController.getAllRoles);
 routes.get("/getAllCgos", masterController.getAllCgos);
 routes.get("/getAllCGOs", masterController.getAllCgos);
 routes.get("/getAllPqProjectTypes", masterController.getAllPqProjectTypes);
+routes.get("/getAllMajorInitiativeTypes", masterController.getAllMajorInitiativeTypes);
 
 module.exports = routes;

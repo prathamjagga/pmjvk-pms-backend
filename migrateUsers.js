@@ -43,6 +43,7 @@ const stateCache = new Map();
 const districtCache = new Map();
 const blockCache = new Map();
 const roleCache = new Map();
+const cgoCache = new Map();
 const projectUnitCache = new Map();
 
 async function initDecryptedPhoneMap(client) {
@@ -167,6 +168,43 @@ LIKE '%' || LOWER(REGEXP_REPLACE($1,'[^a-zA-Z0-9]','','g')) || '%'
     return stateIdResult;
 }
 
+async function getCgoId(client, cgoName) {
+    if (!cgoName) return null;
+    const normalized = normalizeName(cgoName);
+    if (cgoCache.has(normalized)) {
+        return cgoCache.get(normalized);
+    }
+
+    const result = await client.query(
+        `
+        SELECT "Id" AS id
+        FROM "cgos"
+        WHERE
+            LOWER(REGEXP_REPLACE("name",'[^a-zA-Z0-9]','','g'))
+LIKE '%' || LOWER(REGEXP_REPLACE($1,'[^a-zA-Z0-9]','','g')) || '%'
+        LIMIT 1
+        `,
+        [normalized]
+    );
+
+    const cgoIdResult = result.rows.length ? result.rows[0].id : null;
+    cgoCache.set(normalized, cgoIdResult);
+    return cgoIdResult;
+}
+
+async function getProjectsByCgo(client, cgoId) {
+    if (!cgoId) return [];
+    const result = await client.query(
+        `SELECT p."Id"
+        FROM "projectUnitDetails" p
+        INNER JOIN "projects" pr ON pr."Id" = p."projectId"
+        WHERE pr."cgoId" = $1 AND COALESCE(p."isNigrani", 0) = 1`,
+        [cgoId]
+    );
+
+    return result.rows.map(r => String(r.Id));
+}
+
 async function getDistrictId(client, districtName, stateId) {
     if (!districtName) return null;
     const normalized = normalizeName(districtName);
@@ -190,6 +228,21 @@ async function getDistrictId(client, districtName, stateId) {
     const districtIdResult = result.rows.length ? result.rows[0].id : null;
     districtCache.set(key, districtIdResult);
     return districtIdResult;
+}
+
+async function getDistrictLocation(client, districtName) {
+    if (!districtName) return null;
+    const normalized = normalizeName(districtName);
+    const result = await client.query(
+        `SELECT "Id" AS "districtId", "stateId"
+        FROM "districts"
+        WHERE LOWER(REGEXP_REPLACE("name",'[^a-zA-Z0-9]','','g'))
+        = LOWER(REGEXP_REPLACE($1,'[^a-zA-Z0-9]','','g'))
+        LIMIT 1`,
+        [normalized]
+    );
+
+    return result.rows.length ? result.rows[0] : null;
 }
 
 async function getBlockId(client, blockName, districtId) {
@@ -227,9 +280,21 @@ async function getRoleId(client, roleLabel) {
         return roleCache.get(normalized);
     }
 
-    const query = `SELECT "Id" AS id FROM "roles" WHERE LOWER("label") = LOWER($1) OR LOWER("name") = LOWER($1) LIMIT 1`;
-
-    const roleId = await findScalar(client, query, [roleLabel]);
+    const roleLookupLabels = normalized === "cgo officer"
+        ? ["CGO Field Officer"]
+        : [roleLabel];
+    let roleId = null;
+    for (const roleLookupLabel of roleLookupLabels) {
+        roleId = await findScalar(
+            client,
+            `SELECT "Id" AS id
+             FROM "roles"
+             WHERE LOWER("label") = LOWER($1) OR LOWER("name") = LOWER($1)
+             LIMIT 1`,
+            [roleLookupLabel]
+        );
+        if (roleId) break;
+    }
     roleCache.set(normalized, roleId);
     return roleId;
 }
@@ -298,6 +363,31 @@ async function validateUserLocation(client, user) {
     let stateId = null;
     let districtId = null;
     let blockId = null;
+    let cgoId = null;
+    const isCgoOfficer = String(user.Designation || '').trim().toLowerCase() === 'cgo officer';
+
+    if (isCgoOfficer) {
+        cgoId = await getCgoId(client, user.State);
+        if (!cgoId) {
+            throw new Error(`CGO not found : ${user.State}`);
+        }
+
+        const districtLocation = await getDistrictLocation(client, user.District);
+        if (!districtLocation) {
+            throw new Error(`District not found : ${user.District}`);
+        }
+
+        stateId = districtLocation.stateId;
+        districtId = districtLocation.districtId;
+
+        return {
+            stateId,
+            districtId,
+            blockId,
+            cgoId
+        };
+    }
+
     // ============================================================
 
     // STATE VALIDATION
@@ -307,10 +397,18 @@ async function validateUserLocation(client, user) {
             client,
             user.State
         );
+
         if (!stateId) {
-            throw new Error(
-                `State not found : ${user.State}`
+            cgoId = await getCgoId(
+                client,
+                user.State
             );
+
+            if (!cgoId) {
+                throw new Error(
+                    `State not found : ${user.State}`
+                );
+            }
         }
     }
 
@@ -325,13 +423,13 @@ async function validateUserLocation(client, user) {
     // A District must always be validated against its State.
     // Therefore, when District is supplied, State is also required.
 
-    if (user.District && !stateId) {
+    if (user.District && !stateId && !cgoId) {
         throw new Error(
             `State is required to validate District : ${user.District}`
         );
     }
 
-    if (user.District) {
+    if (user.District && stateId) {
         districtId = await getDistrictId(
             client,
             user.District,
@@ -353,7 +451,7 @@ async function validateUserLocation(client, user) {
     // Field Officer is allowed to have Block = NULL/empty.
     // If Block is supplied, it must belong to the matched District.
     // State/District mismatch is rejected before any DB change.
-    if (user.Block) {
+    if (user.Block && stateId) {
         if (!districtId) {
             throw new Error(
                 `District is required to validate Block : ${user.Block}`
@@ -377,7 +475,8 @@ async function validateUserLocation(client, user) {
     return {
         stateId,
         districtId,
-        blockId
+        blockId,
+        cgoId
     };
 }
 
@@ -417,12 +516,12 @@ async function insertUser(client, user) {
     const query = `INSERT INTO "users" (
       "Id", "phoneNumber", "name", "isActive", "createdAt", "updatedAt",
       "profilePath", "username", "roleId", "email", "passwordHash", "firstName",
-      "lastName", "stateId", "districtId", "blockId", "legacyId", "alternateEmailId",
+      "lastName", "stateId", "districtId", "blockId", "cgoId", "legacyId", "alternateEmailId",
       "designation", "nodelOfficerName", "gender", "userType", "userRights",
       "status", "central", "lastLogin", "token", "passUpdatedCount",
       "numLoginFailDateTime", "isFirst"
     ) VALUES (
-      $1,$2,$3,$4,now(),now(),$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28
+      $1,$2,$3,$4,now(),now(),$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29
     )`;
 
     const params = [
@@ -440,6 +539,7 @@ async function insertUser(client, user) {
         truncate(user.stateId, 15),
         truncate(user.districtId, 15),
         truncate(user.blockId, 15),
+        truncate(user.cgoId, 15),
         null,
         null,
         user.Designation || null,
@@ -521,7 +621,7 @@ async function insertUserProject(client, userId, projectId) {
             $7
         )
 
-        ON CONFLICT ("userId", "projectId")
+        ON CONFLICT ("userId", "projectId") WHERE "isActive" = true
         DO NOTHING
     `;
     const result = await client.query(query, [
@@ -808,6 +908,21 @@ async function main() {
                                 stateName
                             );
                             if (!stateId) {
+                                const cgoId = await getCgoId(
+                                    client,
+                                    stateName
+                                );
+                                if (cgoId) {
+                                    const cgoProjects =
+                                        await getProjectsByCgo(
+                                            client,
+                                            cgoId
+                                        );
+                                    for (const projectId of cgoProjects) {
+                                        targetProjectIds.add(String(projectId));
+                                    }
+                                    continue;
+                                }
                                 throw new Error(
                                     `State not found : ${stateName}`
                                 );
@@ -836,6 +951,21 @@ async function main() {
                                 stateName
                             );
                             if (!stateId) {
+                                const cgoId = await getCgoId(
+                                    client,
+                                    stateName
+                                );
+                                if (cgoId) {
+                                    const cgoProjects =
+                                        await getProjectsByCgo(
+                                            client,
+                                            cgoId
+                                        );
+                                    for (const projectId of cgoProjects) {
+                                        targetProjectIds.add(String(projectId));
+                                    }
+                                    continue;
+                                }
                                 throw new Error(
                                     `State not found : ${stateName}`
                                 );
@@ -923,6 +1053,7 @@ async function main() {
                     const stateId = validatedLocation.stateId;
                     const districtId = validatedLocation.districtId;
                     const blockId = validatedLocation.blockId;
+                    const cgoId = validatedLocation.cgoId;
                     const roleId = await getRoleId(
                         client,
                         user.Designation || "Field Officer"
@@ -933,6 +1064,7 @@ async function main() {
                     user.stateId = stateId;
                     user.districtId = districtId;
                     user.blockId = blockId;
+                    user.cgoId = cgoId;
                     user.roleId = roleId;
                     activeUserId = await insertUser(client, user);
                     if (user.Mobile) {
@@ -944,6 +1076,7 @@ async function main() {
                     const stateId = validatedLocation.stateId;
                     const districtId = validatedLocation.districtId;
                     const blockId = validatedLocation.blockId;
+                    const cgoId = validatedLocation.cgoId;
                     const roleId = await getRoleId(
                         client,
                         user.Designation || "Field Officer"
@@ -1004,8 +1137,9 @@ async function main() {
                         "blockId"=$6,
                         "roleId"=$7,
                         "designation"=$8,
+                        "cgoId"=$9,
                         "updatedAt"=now()           
-                            WHERE "Id"=$9`,
+                            WHERE "Id"=$10`,
                         [
                             user.Name || null,
                             username,
@@ -1015,6 +1149,7 @@ async function main() {
                             blockId,
                             roleId,
                             user.Designation,
+                            cgoId,
                             activeUserId
                         ]
                     );

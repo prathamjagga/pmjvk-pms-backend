@@ -16,32 +16,92 @@ const { changePasswordSchema } = require("../validations/users");
 const { checkContextualPassword, isPasswordReused, buildUpdatedHistory } = require("../utils/passwordPolicy");
 const { auditLog } = require("../utils/auditLogger");
 const redisService = require("../utils/redisService");
+const FormData = require("form-data");
+const axios = require("axios");
+const FILE_SERVER_URL = process.env.FILE_SERVER_URL;
 
+// const updateProfile = async (req, res) => {
+//   try {
+//     const userId = req.user?.userId;
+
+//     if (!userId) return resReqError(res, "User not authenticated");
+
+//     const user = await db.users.findByPk(userId);
+//     if (!user) return resReqError(res, "User not found");
+
+//     let profilePic = user.profilePath;
+//     if (req.file) {
+//       profilePic = req.file.path;
+//     }
+
+//     await user.update({
+//       profilePath: profilePic
+//     });
+
+//     return resFound(res,"Profile updated successfully");
+//   } catch (error) {
+//     console.error(error);
+//     return resServerError(res, error);
+//   }
+// };
 
 const updateProfile = async (req, res) => {
   try {
     const userId = req.user?.userId;
-
+ console.log("user------------",userId)
     if (!userId) return resReqError(res, "User not authenticated");
-
+ 
     const user = await db.users.findByPk(userId);
     if (!user) return resReqError(res, "User not found");
-
+ 
     let profilePic = user.profilePath;
+ 
     if (req.file) {
-      profilePic = req.file.path;
+      // -----------------------------
+      // Forward profile pic to file-server microservice (same pattern
+      // as uploadMilestoneFiles — buffer only, nothing written to disk here)
+      // -----------------------------
+      const formData = new FormData();
+      formData.append("location", "profile");
+      formData.append("keys", JSON.stringify([userId])); // must be BEFORE file fields
+ 
+      formData.append(req.file.fieldname, req.file.buffer, {
+        filename: req.file.originalname,
+        contentType: req.file.mimetype,
+      });
+ 
+      let uploadedFiles = [];
+      try {
+        const response = await axios.post(`${FILE_SERVER_URL}/uploadFiles`, formData, {
+          headers: formData.getHeaders(),
+          maxBodyLength: Infinity,
+          maxContentLength: Infinity,
+        });
+        uploadedFiles = response.data.files; // [{ fieldname, originalname, path }]
+      } catch (err) {
+        console.error("File server upload failed:", err.message);
+        return resServerError(res, new Error("Failed to upload profile picture to file server"));
+      }
+ 
+      const uploaded = uploadedFiles[0];
+      if (!uploaded?.path) {
+        return resServerError(res, new Error("File server did not return a path for the profile picture"));
+      }
+ 
+      profilePic = uploaded.path; // e.g. /uploads/profile/<userId>/169...png
     }
-
+ 
     await user.update({
       profilePath: profilePic
     });
-
-    return resFound(res,"Profile updated successfully");
+ 
+    return resFound(res, "Profile updated successfully");
   } catch (error) {
     console.error(error);
     return resServerError(res, error);
   }
 };
+
 
 const needsDecrypt = (s) =>
   typeof s === "string" && (s.startsWith("eyJ") || s.startsWith("forge:"));

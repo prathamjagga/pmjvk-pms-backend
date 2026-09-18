@@ -34,10 +34,9 @@ const {
   LAKHS_TO_RUPEES,
 } = require("../utils/decimalMath");
 
-/* UC "received" is not just financialDetails.totalCentralUcReceived (a cached column that only
-   takes the FIRST msdp_uc_certificate row per project) — it also includes approved
-   PFMS/SPARSH bills, the bill-based UC-reconciliation path that is primary for post-2018
-   projects. pmjvk_bills is no longer summed here: those rows now live in fmsSparshBill /
+/* UC "received" = projectFinancialDetails.totalCentralUcReceived/totalStateUcReceived
+   plus approved PFMS/SPARSH bills (bill-based path for post-2018 projects).
+   pmjvk_bills is no longer summed here: those rows now live in fmsSparshBill /
    pfmsData. Dashboard still reads pmjvk_bills separately.
    Fetched via Sequelize models/aggregate queries (fetchUcAggregatesForProjects below), not raw SQL. */
 
@@ -47,23 +46,10 @@ const {
    counting with bills already reconciled through the pre-migration path) whenever
    fmsSparshBill has no rows for a project — verified no project has rows in both tables. */
 const fetchUcAggregatesForProjects = async (projectRows) => {
-  const legacyIds = [...new Set(projectRows.map((p) => p.legacyId).filter((v) => v != null))];
   const internalIds = [...new Set(projectRows.map((p) => p.Id).filter(Boolean))];
   const projectUniqueIds = [...new Set(projectRows.map((p) => p.projectUniqueId).filter(Boolean))];
 
-  const [certRows, sparshRows, pfmsDataRows] = await Promise.all([
-    legacyIds.length
-      ? db.msdpUcCertificate.findAll({
-          attributes: [
-            "pmjvk_uc_legacy_id",
-            [db.Sequelize.fn("SUM", db.Sequelize.literal('CAST("total_uc_received" AS NUMERIC)')), "sum"],
-            [db.Sequelize.fn("SUM", db.Sequelize.literal('CAST("total_uc_received_state" AS NUMERIC)')), "sumState"],
-          ],
-          where: { pmjvk_uc_legacy_id: { [Op.in]: legacyIds }, is_deleted: 0 },
-          group: ["pmjvk_uc_legacy_id"],
-          raw: true,
-        })
-      : [],
+  const [sparshRows, pfmsDataRows] = await Promise.all([
     projectUniqueIds.length
       ? db.fmsSparshBill.findAll({
           attributes: [
@@ -94,45 +80,41 @@ const fetchUcAggregatesForProjects = async (projectRows) => {
       : [],
   ]);
 
-  const certMap = new Map(certRows.map((r) => [String(r.pmjvk_uc_legacy_id), r]));
   const sparshMap = new Map(sparshRows.map((r) => [r.projectId, r]));
   const pfmsDataMap = new Map(pfmsDataRows.map((r) => [r.projectId, r]));
 
   const aggregatesById = new Map();
   for (const p of projectRows) {
-    const cert = p.legacyId != null ? certMap.get(String(p.legacyId)) : null;
     const pfms = sparshMap.has(p.projectUniqueId)
       ? sparshMap.get(p.projectUniqueId)
       : pfmsDataMap.get(p.Id);
+    const cachedCentralLakh = D(p.financialDetails?.totalCentralUcReceived);
+    const cachedStateLakh = D(p.financialDetails?.totalStateUcReceived);
 
     aggregatesById.set(p.Id, {
-      certLakh: D(cert?.sum),
-      certStateLakh: D(cert?.sumState),
+      // Same values previously read from msdp_uc_certificate.total_uc_received /
+      // total_uc_received_state — kept in sync on projectFinancialDetails.
+      certLakh: cachedCentralLakh,
+      certStateLakh: cachedStateLakh,
       billsLakh: D(0),
       billsStateLakh: D(0),
       pfmsLakh: rupeesToLakhs(pfms?.sum),
       pfmsStateLakh: rupeesToLakhs(pfms?.sumState),
-      // A UC reconciliation PATCH (routes/internal.js) overwrites
-      // financialDetails.totalCentralUcReceived/totalStateUcReceived directly —
-      // it doesn't create any new cert/bill/sparsh row for the sums above to pick
-      // up. Floor the totals at these cached values so an approved reconciliation
-      // is never "lost" from this project's UC%, while evidence accrued since the
-      // last reconciliation (new bills/certs/sparsh) still raises it above them.
-      cachedCentralLakh: D(p.financialDetails?.totalCentralUcReceived),
-      cachedStateLakh: D(p.financialDetails?.totalStateUcReceived),
+      cachedCentralLakh,
+      cachedStateLakh,
     });
   }
   return aggregatesById;
 };
 
-// Cert + SPARSH/PFMS bills (lakhs), same components as
+// financialDetails UC + SPARSH/PFMS bills (lakhs), same components as
 // buildUcShareSummaryFromProject → totalUtilizedAgainstCenter/State.
 const SQL_TOTAL_UTILIZED_AGAINST_CENTER = `
   COALESCE((
-      SELECT SUM(CAST(cert.total_uc_received AS NUMERIC))
-      FROM msdp_uc_certificate cert
-      WHERE cert.is_deleted = 0
-        AND cert.pmjvk_uc_legacy_id = "projects"."legacyId"
+      SELECT CAST(fd."totalCentralUcReceived" AS NUMERIC)
+      FROM "projectFinancialDetails" fd
+      WHERE fd."projectId" = "projects"."Id"
+      LIMIT 1
     ), 0)
   + CASE
       WHEN EXISTS (
@@ -158,10 +140,10 @@ const SQL_TOTAL_UTILIZED_AGAINST_CENTER = `
 
 const SQL_TOTAL_UTILIZED_AGAINST_STATE = `
   COALESCE((
-      SELECT SUM(CAST(cert.total_uc_received_state AS NUMERIC))
-      FROM msdp_uc_certificate cert
-      WHERE cert.is_deleted = 0
-        AND cert.pmjvk_uc_legacy_id = "projects"."legacyId"
+      SELECT CAST(fd."totalStateUcReceived" AS NUMERIC)
+      FROM "projectFinancialDetails" fd
+      WHERE fd."projectId" = "projects"."Id"
+      LIMIT 1
     ), 0)
   + CASE
       WHEN EXISTS (
@@ -225,9 +207,9 @@ const LIST_BY_ROLE_STATE_UC_NOT_PENDING_SQL = `(
 )`;
 
 // Post SNA page: remaining central UC > 0
-// (centralSupport − cert − SPARSH/PFMS bills, all in lakhs).
+// (centralSupport − financialDetails UC − SPARSH/PFMS bills, all in lakhs).
 // Correlated per candidate project so Postgres can use indexes instead of
-// aggregating every cert/bill row in an IN-subquery (that version made
+// aggregating every bill row in an IN-subquery (that version made
 // list-by-role unusable once postSnaPage=true). Same SPARSH-vs-legacy-PFMS
 // fallback as fetchUcAggregatesForProjects.
 const POST_SNA_HAS_REMAINING_CENTRAL_UC_SQL = `
@@ -293,7 +275,7 @@ const getUcShareSummariesByProjectId = async (projectIds = []) => {
   if (!ids.length) return summaryById;
 
   const rows = await db.projects.findAll({
-    attributes: ["Id", "nUnits", "legacyId", "projectUniqueId"],
+    attributes: ["Id", "nUnits", "projectUniqueId"],
     include: [
       {
         model: db.projectFinancialDetails,
@@ -329,7 +311,7 @@ const getUcShareSummariesByProjectId = async (projectIds = []) => {
   for (const project of rows) {
     const nUnits = Number(project.nUnits) || 0;
     const droppedUnits = droppedByProjectId.get(project.Id) || 0;
-    console.log("EFFECTIVE UNITS CALC:", { projectId: project.Id, nUnits, droppedUnits, result: nUnits - droppedUnits });
+    //console.log("EFFECTIVE UNITS CALC:", { projectId: project.Id, nUnits, droppedUnits, result: nUnits - droppedUnits });
     summaryById.set(project.Id, {
       ...buildUcShareSummaryFromProject(project, aggregatesById.get(project.Id)),
       effectiveUnits: Math.max(0, nUnits - droppedUnits),
@@ -476,6 +458,46 @@ const parseIdList = (value) => {
 const isTruthyFlag = (value) =>
   value === true || value === 1 || String(value).toLowerCase() === "true";
 
+const GREATER_THAN_150_CR_UNIT_COST_THRESHOLD = 15000;
+
+const MAX_UNIT_COST_SQL = `(
+  SELECT MAX(pud."unitCost")
+  FROM "projectUnitDetails" pud
+  WHERE pud."projectId" = "projects"."Id"
+    AND pud."isDeleted" = 0
+)`;
+
+const buildMaxUnitCostFields = (maxUnitCost) => ({
+  maxUnitCost: maxUnitCost ?? null,
+  isGreaterThan150CrProject:
+    maxUnitCost != null && maxUnitCost > GREATER_THAN_150_CR_UNIT_COST_THRESHOLD,
+});
+
+const buildMaxUnitCostFilterLiteral = (isGreaterThan150CrProject) => {
+  if (isGreaterThan150CrProject === true) {
+    return db.sequelize.literal(
+      `(${MAX_UNIT_COST_SQL}) > ${GREATER_THAN_150_CR_UNIT_COST_THRESHOLD}`
+    );
+  }
+  if (isGreaterThan150CrProject === false) {
+    return db.sequelize.literal(
+      `((${MAX_UNIT_COST_SQL}) IS NULL OR (${MAX_UNIT_COST_SQL}) <= ${GREATER_THAN_150_CR_UNIT_COST_THRESHOLD})`
+    );
+  }
+  return null;
+};
+
+const buildMajorInitiativeTypeIdsFilterLiteral = (typeIds) => {
+  if (!typeIds?.length) return null;
+  const escapedIds = typeIds.map((id) => db.sequelize.escape(String(id))).join(", ");
+  return db.sequelize.literal(`(
+    SELECT COUNT(DISTINCT pmit."majorInitiativeTypeId")
+    FROM "projectMajorInitiativeTypes" pmit
+    WHERE pmit."projectId" = "projects"."Id"
+      AND pmit."majorInitiativeTypeId" IN (${escapedIds})
+  ) = ${typeIds.length}`);
+};
+
 const parseProjectPhysicalStatusFilter = (value) => {
   if (value === undefined || value === null || String(value).trim() === "") return null;
   const trimmed = String(value).trim();
@@ -546,41 +568,83 @@ const computeListByRoleFinancialProgressPercent = (shareSupport, totalUtilized) 
 const computeListByRoleStateFinancialProgressPercent = (shareSupport, totalUtilized) =>
   computeListByRoleFinancialProgressPercent(shareSupport, totalUtilized);
 
+const toExportRupeesFromLakhs = (lakhsValue) =>
+  toNumber(lakhsToRupees(lakhsValue));
+
+const toExportUnitCostRupees = (unitCost) => {
+  const value = D(unitCost);
+  // Same heuristic as units-list mapping: small values are treated as lakhs.
+  return toNumber(lt(value, 10000) ? lakhsToRupees(value) : value);
+};
+
 const buildProjectListByRoleExportRows = (
   rows,
-  unitStatsByProjectId = new Map(),
-  ucShareByProjectId = new Map()
+  unitStatsByProjectId = new Map()
 ) =>
   rows.map((project, index) => {
-    const totalProjectCostLakhs = toNumber(project.financialDetails?.totalProjectCost);
+    const fin = project.financialDetails;
     const totalUnits = toNumber(project.nUnits);
     const unitStats = unitStatsByProjectId.get(project.Id) || {
       totalDroppedUnits: 0,
       totalCompletedUnits: 0,
+      totalWipUnits: 0,
+      totalToBeDroppedUnits: 0,
     };
-    const totalEffectiveUnits = toNumber(max(0, sub(totalUnits, unitStats.totalDroppedUnits)));
-    const ucShare = ucShareByProjectId.get(project.Id) || {
-      totalUtilizedAgainstCenter: 0,
-    };
+    const totalDroppedUnits = toNumber(unitStats.totalDroppedUnits);
+    const totalCompletedUnits = toNumber(unitStats.totalCompletedUnits);
+    const totalWipUnits = toNumber(unitStats.totalWipUnits);
+    const totalToBeDroppedUnits = toNumber(unitStats.totalToBeDroppedUnits);
+    const totalEffectiveUnits = toNumber(max(0, sub(totalUnits, totalDroppedUnits)));
+    const unitsNotStarted = toNumber(
+      max(
+        0,
+        sub(
+          sub(sub(totalEffectiveUnits, totalCompletedUnits), totalWipUnits),
+          totalToBeDroppedUnits
+        )
+      )
+    );
+    // Same Completed/WIP/Not Started rules as list-by-role physical-status filters
+    // (completed/WIP unit sums only — no expensive attachment EXISTS scan).
+    const projectPhysicalStatus =
+      totalEffectiveUnits > 0 && totalCompletedUnits >= totalEffectiveUnits
+        ? "Completed"
+        : totalWipUnits > 0
+          ? "Work In Progress"
+          : "Not Started";
+
     return {
       sno: index + 1,
       projectId: project.projectUniqueId || project.Id,
-      projectName: project.projectName || "",
       stateName: project.district?.state?.name || project.stateName || "",
       districtName: project.district?.name || project.districtName || "",
-      blockName: project.getDataValue("blockName") || project.blockTownName || "",
-      sectorName: project.sector?.name || "",
-      totalProjectCost: totalProjectCostLakhs,
+      blockName: project.blockTownName || "",
+      ecNumber: project.ec_number || project.ecNumber || "",
+      sharingRatio: formatProjectSharingRatio(project.sharingRatio) || "",
       approvalYear: project.approvalFinancialYear?.value || "",
-      physicalProgress: computeListByRolePhysicalProgressPercent(
-        unitStats.totalCompletedUnits,
-        totalEffectiveUnits
-      ),
-      financialProgress: computeListByRoleFinancialProgressPercent(
-        project.financialDetails?.centralSupport,
-        ucShare.totalUtilizedAgainstCenter
-      ),
-      lastActivity: formatExportDateTime(project.updatedAt),
+      ecMeetingDate: project.ec_meeting_date || "",
+      asDate: project.asDate || "",
+      projectName: project.projectName || "",
+      sectorName: project.sector?.name || "",
+      pqProjectType: project.pqProjectType?.name || "",
+      projectType: project.projectType?.name || "",
+      projectSubType: project.projectSubType?.name || "",
+      totalCost: toExportRupeesFromLakhs(fin?.totalProjectCost),
+      unitCost: toExportUnitCostRupees(project.unit_cost),
+      centralShare: toExportRupeesFromLakhs(fin?.centralSupport),
+      stateShare: toExportRupeesFromLakhs(fin?.stateSupport),
+      totalCentralRelease: toExportRupeesFromLakhs(fin?.total_central_release),
+      totalStateRelease: toExportRupeesFromLakhs(fin?.total_state_release),
+      numberOfUnits: totalUnits,
+      unitsCompleted: totalCompletedUnits,
+      unitsDropped: totalDroppedUnits,
+      workInProgressUnits: totalWipUnits,
+      unitsToBeDropped: totalToBeDroppedUnits,
+      unitsNotStarted,
+      totalCentralUcReceived: toExportRupeesFromLakhs(fin?.totalCentralUcReceived),
+      totalCentralExpenditure: toExportRupeesFromLakhs(fin?.total_central_expenditure),
+      totalCentralBilledAmount: toNumber(fin?.central_share_bill),
+      projectPhysicalStatus,
     };
   });
 
@@ -672,15 +736,12 @@ const UC_SEARCH_STATE_SCOPED_ROLES = new Set([
   "State Agency",
   "State Officer",
   "Implementing Agency",
-  "PMU State Agency",
-  "PMU Implementing Agency",
 ]);
 
 const UC_SEARCH_DISTRICT_SCOPED_ROLES = new Set([
   "District Officer",
   "Field Officer",
   "District Agency",
-  "PMU District Agency",
 ]);
 
 const resolveUcSearchStateId = async ({ stateId = null, actorId = null } = {}) => {
@@ -732,6 +793,9 @@ const searchProjects = async (options = {}) => {
     yearApproval = null,
     page = 1,
     size = 100,
+    isGreaterThan150CrProject = null,
+    majorInitiativeTypeIds = null,
+    majorInitiativeTypesIds = null,
   } = options;
 
   const stateId = await resolveUcSearchStateId({
@@ -749,6 +813,12 @@ const searchProjects = async (options = {}) => {
       : 100;
   const applyUcFilter =
     parsedMinUc != null && !Number.isNaN(parsedMinUc) && parsedMaxUc > parsedMinUc;
+  const resolvedIsGreaterThan150CrProject = parseBooleanQueryFilter(
+    isGreaterThan150CrProject
+  );
+  const resolvedMajorInitiativeTypeIds = [
+    ...new Set(parseIdList(majorInitiativeTypeIds || majorInitiativeTypesIds)),
+  ].sort();
 
   const andConditions = [];
 
@@ -826,6 +896,20 @@ const searchProjects = async (options = {}) => {
     });
   }
 
+  const maxUnitCostFilterLiteral = buildMaxUnitCostFilterLiteral(
+    resolvedIsGreaterThan150CrProject
+  );
+  if (maxUnitCostFilterLiteral) {
+    andConditions.push(maxUnitCostFilterLiteral);
+  }
+
+  const majorInitiativeTypeIdsFilterLiteral = buildMajorInitiativeTypeIdsFilterLiteral(
+    resolvedMajorInitiativeTypeIds
+  );
+  if (majorInitiativeTypeIdsFilterLiteral) {
+    andConditions.push(majorInitiativeTypeIdsFilterLiteral);
+  }
+
   if (andConditions.length === 0 && !applyUcFilter) {
     return [];
   }
@@ -862,12 +946,12 @@ const searchProjects = async (options = {}) => {
       "districtId",
       "cgoId",
       "nUnits",
-      "legacyId",
       "hasActivePostSnaUc",
       "hasActiveUcReconciliation",
       "hasActiveTenderReconciliation",
       "hasActiveQprDrops",
       "hasActiveSparshBills",
+      [db.sequelize.literal(MAX_UNIT_COST_SQL), "maxUnitCost"],
     ],
     include: [
       financialInclude,
@@ -922,7 +1006,7 @@ const searchProjects = async (options = {}) => {
   const getUcReceivedLakh = (project) => {
     const agg = aggregatesById.get(project.Id) || {};
     // Match buildUcShareSummaryFromProject / batch totalUtilizedAgainstCenter:
-    // cert + SPARSH/PFMS bills only (no financialDetails cached floor).
+    // financialDetails UC + SPARSH/PFMS bills.
     return add(getCertUcLakhFromAgg(agg), getBillAmountAgainstCenterLakhFromAgg(agg));
   };
   const getStateUcReceivedLakh = (project) => getStateUcReceivedLakhFromAgg(aggregatesById.get(project.Id));
@@ -931,7 +1015,8 @@ const searchProjects = async (options = {}) => {
     const centralShare = D(project.financialDetails?.centralSupport);
     if (!gt(centralShare, 0)) return 0;
     const rawPct = mul(div(getUcReceivedLakh(project), centralShare), 100);
-    return Math.round(toNumber(rawPct) * 100) / 100;
+    // Truncate (not round) to 2 decimals: 98.769 → 98.76
+    return toNumber(D(rawPct).toDecimalPlaces(2, 1)); // 1 = Decimal.ROUND_DOWN
   };
 
   const buildFinancialSummary = (project) => {
@@ -991,7 +1076,7 @@ const searchProjects = async (options = {}) => {
   const unitStatsByProjectId = new Map();
   if (projectIds.length > 0) {
     const unitRows = await db.projectUnitDetails.findAll({
-      attributes: ["projectId", "droppedUnit", "unitCost"],
+      attributes: ["projectId", "droppedUnit"],
       where: {
         projectId: { [Op.in]: projectIds },
         [Op.or]: [{ isDeleted: 0 }, { isDeleted: null }],
@@ -1001,16 +1086,8 @@ const searchProjects = async (options = {}) => {
     for (const unit of unitRows) {
       const current = unitStatsByProjectId.get(unit.projectId) || {
         droppedUnits: 0,
-        maxUnitCost: null,
       };
       current.droppedUnits = toNumber(add(current.droppedUnits, unit.droppedUnit));
-      const unitCost = toNumberOrNull(unit.unitCost);
-      if (unitCost != null) {
-        current.maxUnitCost =
-          current.maxUnitCost == null
-            ? unitCost
-            : toNumber(max(current.maxUnitCost, unitCost));
-      }
       unitStatsByProjectId.set(unit.projectId, current);
     }
   }
@@ -1019,10 +1096,10 @@ const searchProjects = async (options = {}) => {
     const financialSummary = buildFinancialSummary(project);
     const unitStats = unitStatsByProjectId.get(project.Id) || {
       droppedUnits: 0,
-      maxUnitCost: null,
     };
     const nUnits = Number(project.nUnits) || 0;
     const effectiveUnits = Math.max(0, nUnits - unitStats.droppedUnits);
+    const maxUnitCost = toNumberOrNull(project.getDataValue("maxUnitCost"));
     // Same breakdown as list-by-role (getUcShareSummariesByProjectId /
     // buildUcShareSummaryFromProject): cert UC vs bill/SPARSH/PFMS amounts.
     const ucShare = buildUcShareSummaryFromProject(
@@ -1048,7 +1125,8 @@ const searchProjects = async (options = {}) => {
       projectTypeName: project.projectType?.name || null,
       approvalYear: project.approvalFinancialYear?.value || null,
       effectiveUnits,
-      unitCost: unitStats.maxUnitCost,
+      unitCost: maxUnitCost,
+      ...buildMaxUnitCostFields(maxUnitCost),
       stateName: project.district?.state?.name || null,
       districtName: project.district?.name || null,
       cgoId: project.cgoId || null,
@@ -1311,8 +1389,8 @@ const PROJECT_UNIT_OFFICER_TYPE_TO_ROLE = {
   [PROJECT_UNIT_OFFICER_TYPES.DISTRICT_OFFICER]: DISTRICT_OFFICER_ROLE_NAME,
   [PROJECT_UNIT_OFFICER_TYPES.FIELD_OFFICER]: FIELD_OFFICER_ROLE_NAME,
 };
-const ROLE_BASED_LISTING_STATE_ROLES = [STATE_AGENCY_ROLE_NAME, STATE_OFFICER_ROLE_NAME, "Implementing Agency", "PMU State Agency", "PMU Implementing Agency"];
-const ROLE_BASED_LISTING_DISTRICT_ROLES = [DISTRICT_OFFICER_ROLE_NAME, FIELD_OFFICER_ROLE_NAME, DISTRICT_AGENCY_ROLE_NAME, "PMU District Agency"];
+const ROLE_BASED_LISTING_STATE_ROLES = [STATE_AGENCY_ROLE_NAME, STATE_OFFICER_ROLE_NAME, "Implementing Agency"];
+const ROLE_BASED_LISTING_DISTRICT_ROLES = [DISTRICT_OFFICER_ROLE_NAME, FIELD_OFFICER_ROLE_NAME, DISTRICT_AGENCY_ROLE_NAME];
 const ROLE_BASED_LISTING_CGO_ROLES = ["CGO( Central Government Organization)"];
 
 const buildOfficerAssignmentExistsSql = (roleName) => `
@@ -1344,7 +1422,25 @@ const buildOfficerAssignmentNotExistsSql = (roleName) => `
 `;
 
 const FIELD_OFFICER_ASSIGNED_EXISTS_SQL = buildOfficerAssignmentExistsSql(FIELD_OFFICER_ROLE_NAME);
-const FIELD_OFFICER_NOT_ASSIGNED_EXISTS_SQL = buildOfficerAssignmentNotExistsSql(FIELD_OFFICER_ROLE_NAME);
+// FO "unassigned" = project has ≥1 nigrani unit with no active FO (partial OK).
+// Differs from state/district officer "0", which still means fully unassigned.
+const FIELD_OFFICER_NOT_ASSIGNED_EXISTS_SQL = `
+  EXISTS (
+    SELECT 1
+    FROM "projectUnitDetails" pud
+    WHERE pud."projectId" = "projects"."Id"
+      AND COALESCE(pud."isNigrani", 0) = 1
+      AND NOT EXISTS (
+        SELECT 1
+        FROM "userProjects" up
+        INNER JOIN "users" u ON u."Id" = up."userId"
+        INNER JOIN "roles" r ON r."Id" = u."roleId"
+        WHERE up."projectId" = pud."Id"
+          AND up."isActive" = true
+          AND r."name" = '${FIELD_OFFICER_ROLE_NAME}'
+      )
+  )
+`;
 const STATE_OFFICER_ASSIGNED_EXISTS_SQL = buildOfficerAssignmentExistsSql(STATE_OFFICER_ROLE_NAME);
 const STATE_OFFICER_NOT_ASSIGNED_EXISTS_SQL = buildOfficerAssignmentNotExistsSql(STATE_OFFICER_ROLE_NAME);
 const DISTRICT_OFFICER_ASSIGNED_EXISTS_SQL = buildOfficerAssignmentExistsSql(DISTRICT_OFFICER_ROLE_NAME);
@@ -1372,9 +1468,19 @@ const GEO_TAG_ELIGIBLE_UNIT_EXISTS_SQL = `
 `;
 
 const applyOfficerAssignmentFilter = (conditions, assignedFlag, assignedSql, unassignedSql) => {
-  if (assignedFlag === "1" || assignedFlag === 1) {
+  if (
+    assignedFlag === "1" ||
+    assignedFlag === 1 ||
+    assignedFlag === true ||
+    String(assignedFlag).toLowerCase() === "true"
+  ) {
     conditions.push(db.sequelize.literal(assignedSql));
-  } else if (assignedFlag === "0" || assignedFlag === 0) {
+  } else if (
+    assignedFlag === "0" ||
+    assignedFlag === 0 ||
+    assignedFlag === false ||
+    String(assignedFlag).toLowerCase() === "false"
+  ) {
     conditions.push(db.sequelize.literal(unassignedSql));
   }
 };
@@ -1382,8 +1488,12 @@ const applyOfficerAssignmentFilter = (conditions, assignedFlag, assignedSql, una
 const isOfficerAssignmentFilterApplied = (assignedFlag) =>
   assignedFlag === "1" ||
   assignedFlag === 1 ||
+  assignedFlag === true ||
+  String(assignedFlag).toLowerCase() === "true" ||
   assignedFlag === "0" ||
-  assignedFlag === 0;
+  assignedFlag === 0 ||
+  assignedFlag === false ||
+  String(assignedFlag).toLowerCase() === "false";
 
 const EMPTY_OFFICER_ASSIGNMENT_COUNTS = {
   fieldOfficerAssignedCount: 0,
@@ -1465,8 +1575,37 @@ const getOfficerAssignmentProjectCounts = async (
     }
   );
 
+  // Matches fieldOfficerAssigned=0 filter: ≥1 nigrani unit with no active FO.
+  const [foPartialUnassigned] = await db.sequelize.query(
+    `
+      SELECT COUNT(DISTINCT pud."projectId")::int AS "fieldOfficerUnassignedCount"
+      FROM "projectUnitDetails" pud
+      WHERE COALESCE(pud."isNigrani", 0) = 1
+        AND pud."projectId" IN (:projectIds)
+        AND NOT EXISTS (
+          SELECT 1
+          FROM "userProjects" up
+          INNER JOIN "users" u ON u."Id" = up."userId"
+          INNER JOIN "roles" r ON r."Id" = u."roleId"
+          WHERE up."projectId" = pud."Id"
+            AND up."isActive" = true
+            AND r."name" = :fieldOfficerRole
+        )
+    `,
+    {
+      replacements: {
+        projectIds,
+        fieldOfficerRole: FIELD_OFFICER_ROLE_NAME,
+      },
+      type: db.Sequelize.QueryTypes.SELECT,
+    }
+  );
+
   const fieldOfficerAssignedCount = Number(
     assignmentCounts?.fieldOfficerAssignedCount || 0
+  );
+  const fieldOfficerUnassignedCount = Number(
+    foPartialUnassigned?.fieldOfficerUnassignedCount || 0
   );
   const stateOfficerAssignedCount = Number(
     assignmentCounts?.stateOfficerAssignedCount || 0
@@ -1480,7 +1619,7 @@ const getOfficerAssignmentProjectCounts = async (
 
   return {
     fieldOfficerAssignedCount,
-    fieldOfficerUnassignedCount: total - fieldOfficerAssignedCount,
+    fieldOfficerUnassignedCount,
     stateOfficerAssignedCount,
     stateOfficerUnassignedCount: total - stateOfficerAssignedCount,
     districtOfficerAssignedCount,
@@ -1560,6 +1699,128 @@ const getFirstGeoTaggedUnitsByProjectId = async (projectIds) => {
   }
 
   return unitsByProjectId;
+};
+
+const getMajorInitiativeTypesByProjectId = async (projectIds) => {
+  if (!projectIds.length) {
+    return new Map();
+  }
+
+  const mappings = await db.projectMajorInitiativeTypes.findAll({
+    where: { projectId: { [Op.in]: projectIds } },
+    attributes: ["projectId"],
+    include: [
+      {
+        model: db.majorInitiativeTypes,
+        as: "majorInitiativeType",
+        attributes: ["Id", "name"],
+        required: true,
+      },
+    ],
+  });
+
+  const typesByProjectId = new Map();
+  for (const mapping of mappings) {
+    const list = typesByProjectId.get(mapping.projectId) || [];
+    list.push({
+      Id: mapping.majorInitiativeType.Id,
+      name: mapping.majorInitiativeType.name,
+    });
+    typesByProjectId.set(mapping.projectId, list);
+  }
+
+  for (const list of typesByProjectId.values()) {
+    list.sort((a, b) => String(a.name || "").localeCompare(String(b.name || "")));
+  }
+
+  return typesByProjectId;
+};
+
+const updateProjectMajorInitiativeTypes = async (
+  projectId,
+  majorInitiativeTypeIds = []
+) => {
+  const resolvedProjectId = String(projectId || "").trim();
+  if (!resolvedProjectId) {
+    const error = new Error("Project ID is required");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  if (!Array.isArray(majorInitiativeTypeIds)) {
+    const error = new Error("majorInitiativeTypeIds must be an array");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const resolvedTypeIds = [
+    ...new Set(
+      majorInitiativeTypeIds
+        .map((id) => String(id || "").trim())
+        .filter(Boolean)
+    ),
+  ];
+
+  const project = await projects.findByPk(resolvedProjectId, {
+    attributes: ["Id"],
+  });
+  if (!project) {
+    const error = new Error("Project not found");
+    error.statusCode = 404;
+    throw error;
+  }
+
+  if (resolvedTypeIds.length > 0) {
+    const existingTypes = await db.majorInitiativeTypes.findAll({
+      where: { Id: { [Op.in]: resolvedTypeIds } },
+      attributes: ["Id"],
+      raw: true,
+    });
+    const existingIds = new Set(existingTypes.map((row) => row.Id));
+    const missingIds = resolvedTypeIds.filter((id) => !existingIds.has(id));
+    if (missingIds.length > 0) {
+      const error = new Error(
+        `Invalid majorInitiativeTypeIds: ${missingIds.join(", ")}`
+      );
+      error.statusCode = 400;
+      throw error;
+    }
+  }
+
+  const transaction = await db.sequelize.transaction();
+  try {
+    await db.projectMajorInitiativeTypes.destroy({
+      where: { projectId: resolvedProjectId },
+      transaction,
+    });
+
+    if (resolvedTypeIds.length > 0) {
+      await db.projectMajorInitiativeTypes.bulkCreate(
+        resolvedTypeIds.map((majorInitiativeTypeId) => ({
+          Id: genrateUUI(),
+          projectId: resolvedProjectId,
+          majorInitiativeTypeId,
+        })),
+        { transaction }
+      );
+    }
+
+    await transaction.commit();
+  } catch (error) {
+    await transaction.rollback();
+    throw error;
+  }
+
+  await invalidateProjectCache(resolvedProjectId);
+
+  const typesByProjectId = await getMajorInitiativeTypesByProjectId([
+    resolvedProjectId,
+  ]);
+
+  return {
+    projectId: resolvedProjectId,
+    majorInitiativeTypes: typesByProjectId.get(resolvedProjectId) || [],
+  };
 };
 
 const getProjectValidationStatuses = async (projectIds) => {
@@ -1790,6 +2051,60 @@ const getProjectUnitStatsByProjectId = async (projectIds) => {
     if (stats) {
       stats.totalGeoTaggedUnits = Number(row.totalGeoTaggedUnits || 0);
     }
+  }
+
+  return statsByProjectId;
+};
+
+/** Single aggregate query for export-only unit columns (no attachment/geo scans). */
+const getProjectUnitStatsForExportByProjectId = async (projectIds) => {
+  if (!projectIds.length) {
+    return new Map();
+  }
+
+  const rows = await db.projectUnitDetails.findAll({
+    attributes: [
+      "projectId",
+      [db.sequelize.fn("SUM", db.sequelize.col("droppedUnit")), "totalDroppedUnits"],
+      [
+        db.sequelize.fn(
+          "SUM",
+          db.sequelize.literal(
+            'COALESCE("noOfUnitsCompleted", 0) + COALESCE("noOfUnitsCompletedNotFunctional", 0) + COALESCE("noOfUnitsFunctional", 0)'
+          )
+        ),
+        "totalCompletedUnits",
+      ],
+      [db.sequelize.fn("SUM", db.sequelize.col("noOfUnitsWorkInProgress")), "totalWipUnits"],
+      [db.sequelize.fn("SUM", db.sequelize.col("noOfUnitsTobedropped")), "totalToBeDroppedUnits"],
+    ],
+    where: {
+      projectId: { [Op.in]: projectIds },
+      ...ACTIVE_UNIT_DETAIL_WHERE,
+    },
+    group: ["projectId"],
+    raw: true,
+  });
+
+  const statsByProjectId = new Map(
+    projectIds.map((projectId) => [
+      projectId,
+      {
+        totalDroppedUnits: 0,
+        totalCompletedUnits: 0,
+        totalWipUnits: 0,
+        totalToBeDroppedUnits: 0,
+      },
+    ])
+  );
+
+  for (const row of rows) {
+    const stats = statsByProjectId.get(row.projectId);
+    if (!stats) continue;
+    stats.totalDroppedUnits = Number(row.totalDroppedUnits || 0);
+    stats.totalCompletedUnits = Number(row.totalCompletedUnits || 0);
+    stats.totalWipUnits = Number(row.totalWipUnits || 0);
+    stats.totalToBeDroppedUnits = Number(row.totalToBeDroppedUnits || 0);
   }
 
   return statsByProjectId;
@@ -2346,7 +2661,9 @@ const getProjectListByRole = async (
   hideActiveQprDropsProjects = null,
   hideActiveSparshBillsProjects = null,
   hideCgoProjects = null,
-  postSnaPage = null
+  postSnaPage = null,
+  isGreaterThan150CrProject = null,
+  majorInitiativeTypeIds = null
 ) => {
   const isExport = String(exportFlag).toLowerCase() === "true";
   const shouldOnlySelectIds = isTruthyFlag(onlySelectIds);
@@ -2377,8 +2694,14 @@ const getProjectListByRole = async (
   );
   const resolvedHideCgoProjects = parseBooleanQueryFilter(hideCgoProjects);
   const resolvedPostSnaPage = parseBooleanQueryFilter(postSnaPage);
+  const resolvedIsGreaterThan150CrProject = parseBooleanQueryFilter(
+    isGreaterThan150CrProject
+  );
   const resolvedProjectPhysicalStatus = parseProjectPhysicalStatusFilter(projectPhysicalStatus);
   const resolvedPqProjectTypeIds = [...new Set(parseIdList(pqProjectTypeId))].sort();
+  const resolvedMajorInitiativeTypeIds = [
+    ...new Set(parseIdList(majorInitiativeTypeIds)),
+  ].sort();
 
   if (resolvedMinCost != null && resolvedMaxCost != null && resolvedMinCost > resolvedMaxCost) {
     const error = new Error("Invalid cost filter. minCost cannot be greater than maxCost.");
@@ -2386,7 +2709,7 @@ const getProjectListByRole = async (
     throw error;
   }
 
-  const cacheKey = `pms:project:listbyrole:v10:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${cgoId || ""}:${billDate || ""}:${amount || ""}:${fieldOfficerAssigned ?? ""}:${stateOfficerAssigned ?? ""}:${districtOfficerAssigned ?? ""}:${includeProjectAssignments}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${sectorId || ""}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${hideActivePostSnaUcProjects ?? ""}:${hideActiveUcReconciliationProjects ?? ""}:${hideActiveTenderReconciliationProjects ?? ""}:${hideActiveQprDropsProjects ?? ""}:${hideActiveSparshBillsProjects ?? ""}:${hideCgoProjects ?? ""}:${postSnaPage ?? ""}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}`;
+  const cacheKey = `pms:project:listbyrole:v15:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${cgoId || ""}:${billDate || ""}:${amount || ""}:${fieldOfficerAssigned ?? ""}:${stateOfficerAssigned ?? ""}:${districtOfficerAssigned ?? ""}:${includeProjectAssignments}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${sectorId || ""}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${hideActivePostSnaUcProjects ?? ""}:${hideActiveUcReconciliationProjects ?? ""}:${hideActiveTenderReconciliationProjects ?? ""}:${hideActiveQprDropsProjects ?? ""}:${hideActiveSparshBillsProjects ?? ""}:${hideCgoProjects ?? ""}:${postSnaPage ?? ""}:${isGreaterThan150CrProject ?? ""}:${resolvedMajorInitiativeTypeIds.join(",")}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}`;
   let cached = null;
   if (!isExport && bypassCache !== "true") {
     cached = await redisService.get(cacheKey);
@@ -2511,11 +2834,16 @@ const getProjectListByRole = async (
   if (resolvedHideActiveSparshBillsProjects === true) {
     where.hasActiveSparshBills = false;
   }
-  // Post SNA page: remaining central UC > 0.
+  // Post SNA page: remaining central UC > 0, and no active workflow flags.
   if (resolvedPostSnaPage === true) {
     andConditions.push(
       db.sequelize.literal(`(${POST_SNA_HAS_REMAINING_CENTRAL_UC_SQL})`)
     );
+    where.hasActivePostSnaUc = false;
+    where.hasActiveUcReconciliation = false;
+    where.hasActiveTenderReconciliation = false;
+    where.hasActiveQprDrops = false;
+    where.hasActiveSparshBills = false;
   }
   if (resolvedWhetherGirlsCentric === true) {
     where.whetherGirlsCentric = "Yes";
@@ -2550,6 +2878,20 @@ const getProjectListByRole = async (
     andConditions.push(db.sequelize.literal(LIST_BY_ROLE_STATE_UC_PENDING_SQL));
   } else if (resolvedStateUcPending === false) {
     andConditions.push(db.sequelize.literal(LIST_BY_ROLE_STATE_UC_NOT_PENDING_SQL));
+  }
+
+  const maxUnitCostFilterLiteral = buildMaxUnitCostFilterLiteral(
+    resolvedIsGreaterThan150CrProject
+  );
+  if (maxUnitCostFilterLiteral) {
+    andConditions.push(maxUnitCostFilterLiteral);
+  }
+
+  const majorInitiativeTypeIdsFilterLiteral = buildMajorInitiativeTypeIdsFilterLiteral(
+    resolvedMajorInitiativeTypeIds
+  );
+  if (majorInitiativeTypeIdsFilterLiteral) {
+    andConditions.push(majorInitiativeTypeIdsFilterLiteral);
   }
 
   if (shouldApplyRoleBasedListing) {
@@ -2757,12 +3099,10 @@ const getProjectListByRole = async (
     "hasActiveQprDrops",
     "hasActiveSparshBills",
     [
-      // total_billed_amount is stored in plain rupees (unlike centralSupport/
-      // totalCentralUcReceived, which are lakhs) — divide by 100000 to bring
-      // it into the same lakhs unit as the rest of this subtraction.
       db.sequelize.literal(SQL_REMAINING_CENTRAL_UC),
       "maxEligibleAmt",
     ],
+    [db.sequelize.literal(MAX_UNIT_COST_SQL), "maxUnitCost"],
     [
       db.sequelize.literal(
         `(SELECT b."name" FROM "projectUnitDetails" pud JOIN "blocks" b ON pud."blockId" = b."Id" WHERE pud."projectId" = "projects"."Id" LIMIT 1)`
@@ -2772,25 +3112,114 @@ const getProjectListByRole = async (
   ];
 
   if (isExport) {
+    const exportAttributes = [
+      "Id",
+      "projectUniqueId",
+      "projectName",
+      "nUnits",
+      "unit_cost",
+      "blockTownName",
+      "stateName",
+      "districtName",
+      "ec_number",
+      "ecNumber",
+      "ec_meeting_date",
+      "asDate",
+    ];
+    const exportIncludes = [
+      {
+        model: db.districts,
+        as: "district",
+        attributes: ["name"],
+        required: !!stateName,
+        include: [
+          {
+            model: db.states,
+            as: "state",
+            attributes: ["name"],
+            required: !!stateName,
+            where: stateName
+              ? {
+                  name: {
+                    [db.Sequelize.Op.iLike]: `%${stateName.trim()}%`,
+                  },
+                }
+              : undefined,
+          },
+        ],
+      },
+      {
+        model: db.refStatuses,
+        as: "refStatus",
+        required: true,
+        where: { name: "APPROVED" },
+        attributes: [],
+      },
+      {
+        model: db.pqProjectTypes,
+        as: "pqProjectType",
+        attributes: ["name"],
+        required: false,
+      },
+      {
+        model: db.projectTypes,
+        as: "projectType",
+        attributes: ["name"],
+        required: false,
+      },
+      {
+        model: db.projectSubTypes,
+        as: "projectSubType",
+        attributes: ["name"],
+        required: false,
+      },
+      {
+        model: db.financialYears,
+        as: "approvalFinancialYear",
+        attributes: ["value"],
+        required: false,
+      },
+      {
+        model: db.sectors,
+        as: "sector",
+        attributes: ["name"],
+        required: false,
+      },
+      {
+        model: db.projectFinancialDetails,
+        as: "financialDetails",
+        attributes: [
+          "totalProjectCost",
+          "centralSupport",
+          "stateSupport",
+          "total_central_release",
+          "total_state_release",
+          "totalCentralUcReceived",
+          "total_central_expenditure",
+          "central_share_bill",
+        ],
+        required: requiresFinancialDetailsJoin,
+      },
+      {
+        model: db.sharingRatios,
+        as: "sharingRatio",
+        attributes: ["central_share", "state_share"],
+        required: false,
+      },
+    ];
+
     const exportRows = await projects.findAll({
-      attributes: listQueryAttributes,
+      attributes: exportAttributes,
       where: listWhere,
-      include: listIncludes,
+      include: exportIncludes,
       order: listOrder,
-      distinct: true,
+      subQuery: false,
     });
-    const exportUnitStatsByProjectId = await getProjectUnitStatsByProjectId(
-      exportRows.map((project) => project.Id)
-    );
-    const exportUcShareByProjectId = await getUcShareSummariesByProjectId(
+    const exportUnitStatsByProjectId = await getProjectUnitStatsForExportByProjectId(
       exportRows.map((project) => project.Id)
     );
     const exportPayload = await generateProjectListByRoleExport(
-      buildProjectListByRoleExportRows(
-        exportRows,
-        exportUnitStatsByProjectId,
-        exportUcShareByProjectId
-      ),
+      buildProjectListByRoleExportRows(exportRows, exportUnitStatsByProjectId),
       exportFormat
     );
     return {
@@ -2958,11 +3387,13 @@ const getProjectListByRole = async (
     unitStatsByProjectId,
     validationStatusesByProjectId,
     ucShareByProjectId,
+    majorInitiativeTypesByProjectId,
   ] = await Promise.all([
     getFirstGeoTaggedUnitsByProjectId(pageProjectIds),
     getProjectUnitStatsByProjectId(pageProjectIds),
     getProjectValidationStatuses(pageProjectIds),
     getUcShareSummariesByProjectId(pageProjectIds),
+    getMajorInitiativeTypesByProjectId(pageProjectIds),
   ]);
 
   let assignmentsByProjectId = null;
@@ -3061,10 +3492,14 @@ const getProjectListByRole = async (
       maxEligibleAmt,
       // In lakhs, matching centralShare/stateShare's convention — the
       // frontend's AllocateProjectModal multiplies by 100000 for display.
-      // maxEligibleAmt above already has this subtracted out; this is the
-      // same held_amount surfaced as its own field so "Amount on Hold
-      // (Pending Bills)" can show it instead of always reading 0.
+      // maxEligibleAmt above already has this subtracted out.
+      // heldAmount = the bill's full gross (central+state) reserved amount;
+      // heldAmountCentral = its central-only slice, which is what actually
+      // reduces maxEligibleAmt (state's share doesn't count against the
+      // central ceiling). The UI shows heldAmountCentral as "Amount on Hold"
+      // so the figure lines up with how much maxEligibleAmt actually dropped.
       heldAmount: toNumber(heldAmt),
+      heldAmountCentral: toNumber(heldAmtCentral),
       totalProjectCost,
       utilizationPercentage,
       financialProgress,
@@ -3105,6 +3540,10 @@ const getProjectListByRole = async (
       totalUcAgainstState: ucShare.totalUcAgainstState,
       totalBillAmountAgainstCenter: ucShare.totalBillAmountAgainstCenter,
       totalBillAmountAgainstState: ucShare.totalBillAmountAgainstState,
+      majorInitiativeTypes: majorInitiativeTypesByProjectId.get(project.Id) || [],
+      ...buildMaxUnitCostFields(
+        toNumberOrNull(project.getDataValue("maxUnitCost"))
+      ),
       updatedAt: project.updatedAt || null,
       lastActivityAt: formatExportDateTime(project.updatedAt)
     };
@@ -3314,6 +3753,7 @@ const getUnitsListByRole = async (
   sortOrder = null,
   onlySelectIds = "false",
   fetchAllMatchingIds = "false",
+  hideNonInfraProjects = "false",
   exportFlag = "false",
   exportFormat = "excel"
 ) => {
@@ -3322,6 +3762,7 @@ const getUnitsListByRole = async (
   const shouldFetchAllMatchingIds = isTruthyFlag(fetchAllMatchingIds);
   const shouldApplyRoleBasedListing = roleBasedListing === "true";
   const shouldOnlyIncludeGeoTagEligibleProjects = onlyIncludeGeoTagEligibleProjects === "true";
+  const shouldHideNonInfraProjects = hideNonInfraProjects === "true";
   const resolvedMinCost = normalizeProjectCostFilter(minCost);
   const resolvedMaxCost = normalizeProjectCostFilter(maxCost);
   const resolvedMinUnitCost = normalizeProjectCostFilter(minUnitCost);
@@ -3348,7 +3789,7 @@ const getUnitsListByRole = async (
     throw error;
   }
 
-  const cacheKey = `pms:project:unitslistbyrole:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${billDate || ""}:${amount || ""}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${resolvedSectorIds.join(",")}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${minUnitCost ?? ""}:${maxUnitCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${isEligibleForGeotagging ?? ""}:${isNigrani ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}`;
+  const cacheKey = `pms:project:unitslistbyrole:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${billDate || ""}:${amount || ""}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${resolvedSectorIds.join(",")}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${minUnitCost ?? ""}:${maxUnitCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${isEligibleForGeotagging ?? ""}:${isNigrani ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}:${shouldHideNonInfraProjects}`;
   let cached = null;
   if (!isExport && bypassCache !== "true") {
     cached = await redisService.get(cacheKey);
@@ -3622,7 +4063,15 @@ const getUnitsListByRole = async (
         model: db.pqProjectTypes,
         as: "pqProjectType",
         attributes: ["name"],
-        required: false,
+        required: shouldHideNonInfraProjects,
+        where: shouldHideNonInfraProjects
+          ? {
+              name: {
+                [Op.ne]:
+                  "Non Civil works- Bicycle/ furniture/ Equipment/ Training",
+              },
+            }
+          : undefined,
       },
       {
         model: db.projectFinancialDetails,
@@ -3953,7 +4402,9 @@ const markUnmarkForGeotagging = async (payload = {}, actorId = null) => {
   }
 
   const [updatedCount] = await db.projectUnitDetails.update(
-    { isNigrani: resolvedMark ? 1 : 0 },
+    resolvedMark
+      ? { isNigrani: 1, nigraniCurrentStatus: "new" }
+      : { isNigrani: 0 },
     { where: unitUpdateWhere }
   );
 
@@ -4525,15 +4976,13 @@ const buildUnitsListByRoleScope = async ({
 /**
  * Same filter universe as units-list-by-role (state/district/role/search/etc.).
  * Nigrani metrics always force isNigrani=1 on top of that scope.
- * India-wide (no filters / no role geo-scope): totalUnits keeps dashboard KPI.
- * Scoped: totalUnits = matching unit-row count under the same filters.
+ * India-wide (no filters / no role geo-scope): totalUnits / totalInfraUnits
+ * come from getPmjvkDashboard (totalUnits / infraUnits).
+ * Scoped: totalUnits = matching unit-row count; totalInfraUnits is that count
+ * excluding pqProjectType "Non Civil works- Bicycle/ furniture/ Equipment/ Training".
  */
 const getGeotaggingEligibleUnitsSummary = async (filters = {}, actorId = null) => {
-  const {
-    getPmjvkBaseStatsData,
-    getStatusAndScale,
-    getLegacyDropsIndiaWideTotal,
-  } = require("./dashboard/baseStats");
+  const { getPmjvkDashboard } = require("./dashboardService");
 
   const scopeArgs = {
     search: filters.search || "",
@@ -4602,23 +5051,15 @@ const getGeotaggingEligibleUnitsSummary = async (filters = {}, actorId = null) =
       col: "Id",
     });
 
-  const computeDashboardStyleTotalUnits = async () => {
-    const projects = await getPmjvkBaseStatsData({});
-    let liveTotalUnits = 0;
-    let totalDroppedUnits = 0;
+  const NON_CIVIL_PQ_PROJECT_TYPE_NAME =
+    "Non Civil works- Bicycle/ furniture/ Equipment/ Training";
 
-    for (const p of projects) {
-      const { matchesFilter, statusUnits } = getStatusAndScale(p, null);
-      if (!matchesFilter) continue;
-      liveTotalUnits += statusUnits;
-      totalDroppedUnits += parseFloat(
-        p.droppedUnitsNumber || p.droppedUnits || 0
-      );
-    }
-
-    const legacyDropsIndiaWide = await getLegacyDropsIndiaWideTotal();
-    const adjustment = Math.max(0, legacyDropsIndiaWide - totalDroppedUnits);
-    return Math.max(0, liveTotalUnits - (adjustment > 0 ? adjustment : 0));
+  const computeDashboardStyleTotals = async () => {
+    const dashboard = await getPmjvkDashboard({});
+    return {
+      totalUnits: dashboard.totalUnits,
+      totalInfraUnits: dashboard.infraUnits,
+    };
   };
 
   const countEligibleStates = async () => {
@@ -4656,21 +5097,51 @@ const getGeotaggingEligibleUnitsSummary = async (filters = {}, actorId = null) =
     return rows.filter((row) => row.stateId != null).length;
   };
 
+  const infraProjectInclude = {
+    ...totalScope.projectInclude,
+    include: (totalScope.projectInclude.include || []).map((inc) =>
+      inc.as === "pqProjectType"
+        ? {
+            ...inc,
+            required: true,
+            where: {
+              ...(inc.where || {}),
+              name: { [Op.ne]: NON_CIVIL_PQ_PROJECT_TYPE_NAME },
+            },
+          }
+        : inc
+    ),
+  };
+
+  const dashboardStyleTotalsPromise = metricScope.isIndiaWideUnfiltered
+    ? computeDashboardStyleTotals()
+    : Promise.resolve(null);
+
   const [
     totalGeotaggingEligibleUnits,
     geotaggedUnits,
     nonGeotaggedUnits,
     totalGeotaggingEligibleUnitsStates,
-    totalUnits,
+    scopedTotalUnits,
+    scopedInfraUnits,
+    dashboardStyleTotals,
   ] = await Promise.all([
     countScopedUnits(eligibleWhere, metricScope.projectInclude),
     countScopedUnits(geotaggedWhere, metricScope.projectInclude),
     countScopedUnits(nonGeotaggedWhere, metricScope.projectInclude),
     countEligibleStates(),
     metricScope.isIndiaWideUnfiltered
-      ? computeDashboardStyleTotalUnits()
+      ? Promise.resolve(null)
       : countScopedUnits(totalScope.unitWhere, totalScope.projectInclude),
+    metricScope.isIndiaWideUnfiltered
+      ? Promise.resolve(null)
+      : countScopedUnits(totalScope.unitWhere, infraProjectInclude),
+    dashboardStyleTotalsPromise,
   ]);
+
+  const totalUnits = dashboardStyleTotals?.totalUnits ?? scopedTotalUnits;
+  const totalInfraUnits =
+    dashboardStyleTotals?.totalInfraUnits ?? scopedInfraUnits;
 
   return {
     totalGeotaggingEligibleUnits,
@@ -4678,6 +5149,7 @@ const getGeotaggingEligibleUnitsSummary = async (filters = {}, actorId = null) =
     nonGeotaggedUnits,
     totalGeotaggingEligibleUnitsStates,
     totalUnits,
+    totalInfraUnits,
     totalUnitsNotEligibleForGeotagging:
       totalUnits - totalGeotaggingEligibleUnits,
   };
@@ -6682,9 +7154,7 @@ const getEligibleProjectIdsByScope = async ({ stateId, districtId }, transaction
     { [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }] },
 
     db.sequelize.literal(`
-      "projects"."projectName" IS NOT NULL
-      AND TRIM("projects"."projectName") <> ''
-      AND "projects"."typeString" NOT ILIKE 'central%'
+      "projects"."typeString" NOT ILIKE 'central%'
     `),
 
     db.sequelize.literal(NIGRANI_UNIT_EXISTS_FOR_ASSIGNMENT_SQL),
@@ -6744,6 +7214,366 @@ const getProjectUnitsForProjects = async (projectIds, transaction) => {
     allUnitIds: allUnits.map((unit) => unit.Id),
     eligibleUnitIds: eligibleUnits.map((unit) => unit.Id),
   };
+};
+
+/**
+ * Units that assignOfficer can create assignments for on a project
+ * (same filters as getProjectUnitsForProjects eligibleUnitIds).
+ */
+const parseFieldOfficerAssignedFilter = (value) => {
+  if (value === undefined || value === null || value === "") return null;
+  if (
+    value === true ||
+    value === 1 ||
+    value === "1" ||
+    String(value).toLowerCase() === "true"
+  ) {
+    return true;
+  }
+  if (
+    value === false ||
+    value === 0 ||
+    value === "0" ||
+    String(value).toLowerCase() === "false"
+  ) {
+    return false;
+  }
+  const error = new Error(
+    "fieldOfficerAssigned must be true/false or 1/0 when provided"
+  );
+  error.statusCode = 400;
+  throw error;
+};
+
+const UNIT_FIELD_OFFICER_ASSIGNED_EXISTS_SQL = `
+  EXISTS (
+    SELECT 1
+    FROM "userProjects" up
+    INNER JOIN "users" u ON u."Id" = up."userId"
+    INNER JOIN "roles" r ON r."Id" = u."roleId"
+    WHERE up."projectId" = "projectUnitDetails"."Id"
+      AND r."name" = '${FIELD_OFFICER_ROLE_NAME}'
+      AND up."isActive" = true
+  )
+`;
+
+const getAssignableUnitsForProject = async (
+  projectId,
+  { fieldOfficerAssigned = null, page = 1, size = 20, limit } = {}
+) => {
+  if (!projectId) {
+    const error = new Error("projectId is required");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const foAssignedFilter = parseFieldOfficerAssignedFilter(fieldOfficerAssigned);
+  const pageNum = Math.max(1, parseInt(page, 10) || 1);
+  const sizeNum = Math.max(1, parseInt(size ?? limit, 10) || 20);
+  const offset = (pageNum - 1) * sizeNum;
+
+  const project = await projects.findByPk(projectId, {
+    attributes: ["Id"],
+  });
+  if (!project) {
+    const error = new Error("Project not found");
+    error.statusCode = 404;
+    throw error;
+  }
+
+  const whereAnd = [
+    { [Op.or]: [{ droppedUnit: null }, { droppedUnit: { [Op.lte]: 0 } }] },
+    { [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }] },
+  ];
+
+  if (foAssignedFilter === true) {
+    whereAnd.push(db.Sequelize.literal(UNIT_FIELD_OFFICER_ASSIGNED_EXISTS_SQL));
+  } else if (foAssignedFilter === false) {
+    whereAnd.push(
+      db.Sequelize.literal(`NOT ${UNIT_FIELD_OFFICER_ASSIGNED_EXISTS_SQL.trim()}`)
+    );
+  }
+
+  const unitWhere = {
+    projectId,
+    isNigrani: 1,
+    [Op.and]: whereAnd,
+  };
+  const unitOrder = [
+    ["titleOrProjectName", "ASC"],
+    ["unitCode", "ASC"],
+  ];
+
+  // Paginate unit IDs first so the FO 1:N join cannot inflate page size/count.
+  const { count, rows: pageRows } = await db.projectUnitDetails.findAndCountAll({
+    where: unitWhere,
+    attributes: ["Id"],
+    order: unitOrder,
+    limit: sizeNum,
+    offset,
+    distinct: true,
+    col: "Id",
+  });
+
+  const pageUnitIds = pageRows.map((row) => row.Id);
+  let units = [];
+  if (pageUnitIds.length > 0) {
+    const fetched = await db.projectUnitDetails.findAll({
+      where: { Id: { [Op.in]: pageUnitIds } },
+      attributes: ["Id", "titleOrProjectName", "unitCode"],
+      include: [
+        {
+          model: db.userProjects,
+          as: "userProjects",
+          required: false,
+          where: { isActive: true },
+          attributes: ["Id", "userId", "status", "createdAt"],
+          include: [
+            {
+              model: db.users,
+              attributes: [
+                "Id",
+                "firstName",
+                "lastName",
+                "name",
+                "email",
+                "phoneNumber",
+                "username",
+              ],
+              required: true,
+              include: [
+                {
+                  model: db.roles,
+                  as: "role",
+                  attributes: ["name"],
+                  required: true,
+                  where: { name: FIELD_OFFICER_ROLE_NAME },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+
+    const byId = new Map(
+      fetched.map((unit) => [unit.Id, unit.get ? unit.get({ plain: true }) : unit])
+    );
+    units = pageUnitIds.map((id) => byId.get(id)).filter(Boolean);
+  }
+
+  const data = await Promise.all(
+    units.map(async (plain) => {
+      const foAssignment = (plain.userProjects || [])[0] || null;
+      const foUser = foAssignment?.user || null;
+
+      let fieldOfficer = null;
+      if (foUser) {
+        fieldOfficer = {
+          Id: foUser.Id,
+          firstName: await userService.decryptFieldIfEncrypted(foUser.firstName),
+          lastName: await userService.decryptFieldIfEncrypted(foUser.lastName),
+          name: await userService.decryptFieldIfEncrypted(foUser.name),
+          email: await userService.decryptFieldIfEncrypted(foUser.email),
+          phoneNumber: await userService.decryptFieldIfEncrypted(
+            foUser.phoneNumber
+          ),
+          username: await userService.decryptFieldIfEncrypted(foUser.username),
+          roleName: FIELD_OFFICER_ROLE_NAME,
+          assignmentId: foAssignment.Id,
+          assignedAt: foAssignment.createdAt,
+        };
+      }
+
+      return {
+        Id: plain.Id,
+        titleOrProjectName: plain.titleOrProjectName,
+        unitCode: plain.unitCode,
+        fieldOfficerAssigned: Boolean(fieldOfficer),
+        fieldOfficer,
+      };
+    })
+  );
+
+  return {
+    projectId,
+    data,
+    pagination: {
+      total: count,
+      page: pageNum,
+      size: sizeNum,
+      totalPages: Math.ceil(count / sizeNum) || 0,
+    },
+  };
+};
+
+/**
+ * Paginated active unit assignments for a user.
+ * Returns unit Id / titleOrProjectName / unitCode only.
+ */
+const getAssignedUnitsForUser = async ({
+  userId,
+  page = 1,
+  limit = 20,
+} = {}) => {
+  if (!userId) {
+    const error = new Error("userId is required");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const user = await db.users.findByPk(userId, { attributes: ["Id"] });
+  if (!user) {
+    const error = new Error("User not found");
+    error.statusCode = 404;
+    throw error;
+  }
+
+  const pageNum = Math.max(1, parseInt(page, 10) || 1);
+  const limitNum = Math.max(1, parseInt(limit, 10) || 20);
+  const offset = (pageNum - 1) * limitNum;
+
+  const { count, rows } = await db.userProjects.findAndCountAll({
+    where: {
+      userId,
+      isActive: true,
+    },
+    include: [
+      {
+        model: db.projectUnitDetails,
+        as: "unitDetails",
+        required: true,
+        attributes: ["Id", "titleOrProjectName", "unitCode"],
+      },
+    ],
+    order: [
+      [{ model: db.projectUnitDetails, as: "unitDetails" }, "titleOrProjectName", "ASC"],
+      [{ model: db.projectUnitDetails, as: "unitDetails" }, "unitCode", "ASC"],
+    ],
+    limit: limitNum,
+    offset,
+    distinct: true,
+    col: "Id",
+  });
+
+  return {
+    userId,
+    data: rows.map((row) => {
+      const unit = row.unitDetails || {};
+      return {
+        Id: unit.Id,
+        titleOrProjectName: unit.titleOrProjectName,
+        unitCode: unit.unitCode,
+      };
+    }),
+    page: pageNum,
+    limit: limitNum,
+    total: count,
+    totalPages: Math.ceil(count / limitNum),
+  };
+};
+
+/**
+ * Same eligible Nigrani unit set as getProjectUnitsForProjects, optionally
+ * restricted per project via projectsToUnits (explicit projectIds path only).
+ * Missing project keys keep all units; present keys use only listed unit ids.
+ */
+const getAssignOfficerUnitIds = async (
+  projectIds,
+  projectsToUnits = {},
+  transaction
+) => {
+  if (!projectIds.length) {
+    return { allUnitIds: [], eligibleUnitIds: [] };
+  }
+
+  const mappedEntries = Object.entries(projectsToUnits || {}).filter(([projectId]) =>
+    projectIds.includes(projectId)
+  );
+
+  if (mappedEntries.length === 0) {
+    return getProjectUnitsForProjects(projectIds, transaction);
+  }
+
+  for (const [projectId, unitIds] of mappedEntries) {
+    if (!Array.isArray(unitIds)) {
+      const error = new Error(
+        `projectsToUnits["${projectId}"] must be an array of unit ids`
+      );
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const requestedUnitIds = [...new Set(unitIds.filter(Boolean))];
+    if (requestedUnitIds.length === 0) {
+      continue;
+    }
+
+    const foundUnits = await db.projectUnitDetails.findAll({
+      where: {
+        Id: { [Op.in]: requestedUnitIds },
+        projectId,
+      },
+      attributes: ["Id"],
+      transaction,
+    });
+
+    if (foundUnits.length !== requestedUnitIds.length) {
+      const foundIds = new Set(foundUnits.map((unit) => unit.Id));
+      const missingIds = requestedUnitIds.filter((id) => !foundIds.has(id));
+      const error = new Error(
+        `Unit(s) not found under project ${projectId}: ${missingIds.join(", ")}`
+      );
+      error.statusCode = 400;
+      throw error;
+    }
+  }
+
+  const allUnits = await db.projectUnitDetails.findAll({
+    where: {
+      projectId: { [Op.in]: projectIds },
+      isNigrani: 1,
+    },
+    attributes: ["Id", "projectId", "droppedUnit", "isDeleted"],
+    transaction,
+  });
+
+  const unitsByProjectId = new Map();
+  for (const unit of allUnits) {
+    if (!unitsByProjectId.has(unit.projectId)) {
+      unitsByProjectId.set(unit.projectId, []);
+    }
+    unitsByProjectId.get(unit.projectId).push(unit);
+  }
+
+  const allUnitIds = [];
+  const eligibleUnitIds = [];
+
+  for (const projectId of projectIds) {
+    const projectUnits = unitsByProjectId.get(projectId) || [];
+    const hasMappedUnits = Object.prototype.hasOwnProperty.call(
+      projectsToUnits,
+      projectId
+    );
+    const allowedUnitIds = hasMappedUnits
+      ? new Set((projectsToUnits[projectId] || []).filter(Boolean))
+      : null;
+
+    for (const unit of projectUnits) {
+      if (allowedUnitIds && !allowedUnitIds.has(unit.Id)) {
+        continue;
+      }
+      allUnitIds.push(unit.Id);
+      if (
+        (unit.droppedUnit == null || Number(unit.droppedUnit) <= 0) &&
+        (unit.isDeleted == null || unit.isDeleted === 0)
+      ) {
+        eligibleUnitIds.push(unit.Id);
+      }
+    }
+  }
+
+  return { allUnitIds, eligibleUnitIds };
 };
 
 const deactivateAssignmentsForUserOnUnits = async (userId, unitIds, transaction) => {
@@ -6812,12 +7642,23 @@ const assignOfficer = async ({
   projectIds,
   userId,
   remarks,
+  projectsToUnits = {},
   actorId = null,
   transaction: externalTransaction = null,
   trigger = null,
 }) => {
   if (!userId) {
     const error = new Error("userId is required");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  if (
+    projectsToUnits !== undefined &&
+    projectsToUnits !== null &&
+    (typeof projectsToUnits !== "object" || Array.isArray(projectsToUnits))
+  ) {
+    const error = new Error("projectsToUnits must be an object");
     error.statusCode = 400;
     throw error;
   }
@@ -6972,8 +7813,9 @@ const assignOfficer = async ({
       }
     }
 
-    const { allUnitIds, eligibleUnitIds } = await getProjectUnitsForProjects(
+    const { allUnitIds, eligibleUnitIds } = await getAssignOfficerUnitIds(
       projectIdsToUse,
+      hasExplicitProjects ? projectsToUnits || {} : {},
       transaction
     );
 
@@ -7074,6 +7916,92 @@ const removeOfficers = async ({ projectIds, userIds }) => {
     return {
       projectIds: ids,
       userIds: officerUserIds,
+      deactivatedCount,
+    };
+  } catch (error) {
+    await transaction.rollback();
+    throw error;
+  }
+};
+
+const removeFieldOfficerAssignmentsForProject = async (projectId) => {
+  if (!projectId) {
+    const error = new Error("projectId is required");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const project = await projects.findByPk(projectId, {
+    attributes: ["Id"],
+  });
+  if (!project) {
+    const error = new Error("Project not found");
+    error.statusCode = 404;
+    throw error;
+  }
+
+  const transaction = await db.sequelize.transaction();
+  try {
+    const units = await db.projectUnitDetails.findAll({
+      where: { projectId },
+      attributes: ["Id"],
+      transaction,
+    });
+    const unitIds = units.map((unit) => unit.Id);
+    const deactivatedCount = await softDeleteFieldOfficerAssignmentsForUnits(
+      unitIds,
+      transaction
+    );
+
+    await transaction.commit();
+    await Promise.all([
+      invalidateProjectCache(projectId),
+      redisService.delPattern("pms:users:*"),
+    ]);
+
+    return {
+      projectId,
+      unitIds,
+      deactivatedCount,
+    };
+  } catch (error) {
+    await transaction.rollback();
+    throw error;
+  }
+};
+
+const removeFieldOfficerAssignmentsForUnit = async (unitId) => {
+  if (!unitId) {
+    const error = new Error("unitId is required");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const unit = await db.projectUnitDetails.findByPk(unitId, {
+    attributes: ["Id", "projectId"],
+  });
+  if (!unit) {
+    const error = new Error("Unit not found");
+    error.statusCode = 404;
+    throw error;
+  }
+
+  const transaction = await db.sequelize.transaction();
+  try {
+    const deactivatedCount = await softDeleteFieldOfficerAssignmentsForUnits(
+      [unitId],
+      transaction
+    );
+
+    await transaction.commit();
+    await Promise.all([
+      unit.projectId ? invalidateProjectCache(unit.projectId) : Promise.resolve(),
+      redisService.delPattern("pms:users:*"),
+    ]);
+
+    return {
+      unitId,
+      projectId: unit.projectId,
       deactivatedCount,
     };
   } catch (error) {
@@ -8808,6 +9736,39 @@ const buildProjectUnitAttachmentUsersPayload = async (projectId, options = {}) =
   const ucShareSummary = await getUcShareSummariesByProjectId([projectId]);
   const effectiveUnits = ucShareSummary.get(projectId)?.effectiveUnits ?? 0;
 
+  // Infra: replace the stale project-level financialDetails totals with the
+  // sum of actual per-unit cost/share fields across the currently non-dropped
+  // units, so the "Overall Cost Details" card matches the live unit data
+  // instead of the original (pre-drop) stored total.
+  const isInfraLike = plainProject.infrastructureType === "infra" || plainProject.infrastructureType === "central";
+  if (isInfraLike && plainProject.financialDetails) {
+    const costUnitRows = await db.projectUnitDetails.findAll({
+      where: {
+        projectId,
+        [Op.or]: [{ isDeleted: 0 }, { isDeleted: null }],
+        [Op.and]: [{ [Op.or]: [{ droppedUnit: 0 }, { droppedUnit: null }] }],
+      },
+      attributes: ["centralShare", "stateShare", "unitCost"],
+      raw: true,
+    });
+
+    let totalCost = 0;
+    let totalCentral = 0;
+    let totalState = 0;
+    for (const u of costUnitRows) {
+      const centralShare = parseFloat(u.centralShare) || 0;
+      const stateShare = parseFloat(u.stateShare) || 0;
+      const unitCost = parseFloat(u.unitCost) || (centralShare + stateShare);
+      totalCost += unitCost;
+      totalCentral += centralShare;
+      totalState += stateShare;
+    }
+
+    plainProject.financialDetails.totalProjectCost = Number(totalCost.toFixed(2));
+    plainProject.financialDetails.centralSupport = Number(totalCentral.toFixed(2));
+    plainProject.financialDetails.stateSupport = Number(totalState.toFixed(2));
+  }
+
   const includeAllUnits = parseIncludeAllUnits(options.includeAllUnits);
   const { unitIds: selectedUnitIds } = await getAttachmentUsersUnitSelection(
     projectId,
@@ -8852,38 +9813,10 @@ const buildProjectUnitAttachmentUsersPayload = async (projectId, options = {}) =
       },
     ],
   });
-
   const unitRecordById = new Map(unitRecords.map((unit) => [unit.Id, unit]));
   const orderedUnitRecords = selectedUnitIds
     .map((unitId) => unitRecordById.get(unitId))
     .filter(Boolean);
-
-  // Infra: replace the stale project-level financialDetails totals with the
-  // sum of actual per-unit cost/share fields across the currently non-dropped
-  // units, so the "Overall Cost Details" card matches the live unit data
-  // instead of the original (pre-drop) stored total.
-  if (plainProject.infrastructureType === "infra" && plainProject.financialDetails) {
-    let totalCost = 0;
-    let totalCentral = 0;
-    let totalState = 0;
-
-    for (const unitRecord of orderedUnitRecords) {
-      const u = unitRecord.get ? unitRecord.get({ plain: true }) : unitRecord;
-      const centralShare = parseFloat(u.centralShare) || 0;
-      const stateShare = parseFloat(u.stateShare) || 0;
-      const unitCost = parseFloat(u.unitCost) || (centralShare + stateShare);
-
-      totalCost += unitCost;
-      totalCentral += centralShare;
-      totalState += stateShare;
-    }
-
-    plainProject.financialDetails.totalProjectCost = Number(totalCost.toFixed(2));
-    plainProject.financialDetails.centralSupport = Number(totalCentral.toFixed(2));
-    plainProject.financialDetails.stateSupport = Number(totalState.toFixed(2));
-    // totalCentralUcReceived / totalStateUcReceived left as-is — already-received
-    // UC is a real disbursed amount, not tied to remaining unit count.
-  }
 
   const unitIds = orderedUnitRecords.map((unit) => unit.Id);
   const { entityIdToUnitId, entityIds } =
@@ -9903,6 +10836,7 @@ const getQprUnits = async (query, actorId) => {
       block: u.block?.name || u.blockTownName || "N/A",
       sector: u.project?.sector?.name || "N/A",
       district: u.district?.districtName || u.district?.name || u.block?.district?.districtName || u.block?.district?.name || "N/A",
+      stateId: u.stateId || null,
       stateName: u.state?.name || "N/A",
       cgoId: u.project?.cgo?.Id || u.project?.cgoId || null,
       cgoName: u.project?.cgo?.name || null,
@@ -10049,7 +10983,6 @@ const getQprProjectStats = async (query = {}, actorId) => {
        SELECT pu."projectId"
        FROM "projectUnitDetails" pu
        INNER JOIN projects p ON pu."projectId" = p."Id"
-       INNER JOIN "refStatuses" rs ON p."refStatusId"::text = rs."Id"::text AND rs.name IN ('APPROVED')
        WHERE ${baseFilter}
        GROUP BY pu."projectId"
        ${havingClause}
@@ -10120,7 +11053,6 @@ const getQprProjectStats = async (query = {}, actorId) => {
        MAX(sr."state_share"::numeric)                                                          AS "srState"
      FROM "projectUnitDetails" pu
      INNER JOIN projects p ON pu."projectId" = p."Id"
-     INNER JOIN "refStatuses" rs ON p."refStatusId"::text = rs."Id"::text AND rs.name IN ('APPROVED')
      LEFT JOIN cgos c ON p."cgoId" = c."Id"
      LEFT JOIN "pqProjectTypes" pqpt ON p."pqProjectTypeId" = pqpt."Id"
      LEFT JOIN "projectFinancialDetails" pfd ON p."Id" = pfd."projectId"
@@ -10317,6 +11249,10 @@ module.exports = {
   assignOfficer,
   CREATE_USER_API_TRIGGER,
   removeOfficers,
+  removeFieldOfficerAssignmentsForProject,
+  removeFieldOfficerAssignmentsForUnit,
+  getAssignableUnitsForProject,
+  getAssignedUnitsForUser,
   assignFieldOfficer,
   editFieldOfficer,
   getProjectAssignments,
@@ -10340,4 +11276,5 @@ module.exports = {
   getQprProjectStats,
   saveQprDrop,
   redistributeProjectUnitCosts,
+  updateProjectMajorInitiativeTypes,
 };

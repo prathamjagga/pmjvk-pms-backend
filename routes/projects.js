@@ -13,6 +13,10 @@ const requireOfficerAssignment = checkPermission(
 routes.get("/findAllProjects", projectController.getAllProjects);
 routes.get("/filterProject", projectController.searchProjects);
 routes.patch("/:id/saveSection", projectController.saveProjectSection);
+routes.put(
+  "/:id/major-initiative-types",
+  projectController.updateProjectMajorInitiativeTypes
+);
 routes.post("/documents", projectController.createProjectDocument);
 routes.post("/init", projectController.initProject);
 routes.post("/submit-batch", projectController.submitProjectBatch);

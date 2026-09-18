@@ -191,6 +191,13 @@ const getAllPqProjectTypes = async () => {
   });
 };
 
+const getAllMajorInitiativeTypes = async () => {
+  return db.majorInitiativeTypes.findAll({
+    attributes: ["Id", "name"],
+    order: [["name", "ASC"]],
+  });
+};
+
 const withMasterDataCaching = (fn, name) => {
   return async (...args) => {
     const keyParts = args.map(arg => arg ?? "").join(":");
@@ -226,6 +233,10 @@ module.exports = {
   getAllCgos: withMasterDataCaching(getAllCgos, "cgos"),
   getAllCGOs: withMasterDataCaching(getAllCgos, "cgos"),
   getAllPqProjectTypes: withMasterDataCaching(getAllPqProjectTypes, "pq_project_types"),
+  getAllMajorInitiativeTypes: withMasterDataCaching(
+    getAllMajorInitiativeTypes,
+    "major_initiative_types"
+  ),
   getStatePmjvkDetails,
   updateStatePmjvkDetails,
 };

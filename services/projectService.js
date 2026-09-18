@@ -458,6 +458,46 @@ const parseIdList = (value) => {
 const isTruthyFlag = (value) =>
   value === true || value === 1 || String(value).toLowerCase() === "true";
 
+const GREATER_THAN_150_CR_UNIT_COST_THRESHOLD = 15000;
+
+const MAX_UNIT_COST_SQL = `(
+  SELECT MAX(pud."unitCost")
+  FROM "projectUnitDetails" pud
+  WHERE pud."projectId" = "projects"."Id"
+    AND pud."isDeleted" = 0
+)`;
+
+const buildMaxUnitCostFields = (maxUnitCost) => ({
+  maxUnitCost: maxUnitCost ?? null,
+  isGreaterThan150CrProject:
+    maxUnitCost != null && maxUnitCost > GREATER_THAN_150_CR_UNIT_COST_THRESHOLD,
+});
+
+const buildMaxUnitCostFilterLiteral = (isGreaterThan150CrProject) => {
+  if (isGreaterThan150CrProject === true) {
+    return db.sequelize.literal(
+      `(${MAX_UNIT_COST_SQL}) > ${GREATER_THAN_150_CR_UNIT_COST_THRESHOLD}`
+    );
+  }
+  if (isGreaterThan150CrProject === false) {
+    return db.sequelize.literal(
+      `((${MAX_UNIT_COST_SQL}) IS NULL OR (${MAX_UNIT_COST_SQL}) <= ${GREATER_THAN_150_CR_UNIT_COST_THRESHOLD})`
+    );
+  }
+  return null;
+};
+
+const buildMajorInitiativeTypeIdsFilterLiteral = (typeIds) => {
+  if (!typeIds?.length) return null;
+  const escapedIds = typeIds.map((id) => db.sequelize.escape(String(id))).join(", ");
+  return db.sequelize.literal(`(
+    SELECT COUNT(DISTINCT pmit."majorInitiativeTypeId")
+    FROM "projectMajorInitiativeTypes" pmit
+    WHERE pmit."projectId" = "projects"."Id"
+      AND pmit."majorInitiativeTypeId" IN (${escapedIds})
+  ) = ${typeIds.length}`);
+};
+
 const parseProjectPhysicalStatusFilter = (value) => {
   if (value === undefined || value === null || String(value).trim() === "") return null;
   const trimmed = String(value).trim();
@@ -753,6 +793,9 @@ const searchProjects = async (options = {}) => {
     yearApproval = null,
     page = 1,
     size = 100,
+    isGreaterThan150CrProject = null,
+    majorInitiativeTypeIds = null,
+    majorInitiativeTypesIds = null,
   } = options;
 
   const stateId = await resolveUcSearchStateId({
@@ -770,6 +813,12 @@ const searchProjects = async (options = {}) => {
       : 100;
   const applyUcFilter =
     parsedMinUc != null && !Number.isNaN(parsedMinUc) && parsedMaxUc > parsedMinUc;
+  const resolvedIsGreaterThan150CrProject = parseBooleanQueryFilter(
+    isGreaterThan150CrProject
+  );
+  const resolvedMajorInitiativeTypeIds = [
+    ...new Set(parseIdList(majorInitiativeTypeIds || majorInitiativeTypesIds)),
+  ].sort();
 
   const andConditions = [];
 
@@ -847,6 +896,20 @@ const searchProjects = async (options = {}) => {
     });
   }
 
+  const maxUnitCostFilterLiteral = buildMaxUnitCostFilterLiteral(
+    resolvedIsGreaterThan150CrProject
+  );
+  if (maxUnitCostFilterLiteral) {
+    andConditions.push(maxUnitCostFilterLiteral);
+  }
+
+  const majorInitiativeTypeIdsFilterLiteral = buildMajorInitiativeTypeIdsFilterLiteral(
+    resolvedMajorInitiativeTypeIds
+  );
+  if (majorInitiativeTypeIdsFilterLiteral) {
+    andConditions.push(majorInitiativeTypeIdsFilterLiteral);
+  }
+
   if (andConditions.length === 0 && !applyUcFilter) {
     return [];
   }
@@ -888,6 +951,7 @@ const searchProjects = async (options = {}) => {
       "hasActiveTenderReconciliation",
       "hasActiveQprDrops",
       "hasActiveSparshBills",
+      [db.sequelize.literal(MAX_UNIT_COST_SQL), "maxUnitCost"],
     ],
     include: [
       financialInclude,
@@ -1012,7 +1076,7 @@ const searchProjects = async (options = {}) => {
   const unitStatsByProjectId = new Map();
   if (projectIds.length > 0) {
     const unitRows = await db.projectUnitDetails.findAll({
-      attributes: ["projectId", "droppedUnit", "unitCost"],
+      attributes: ["projectId", "droppedUnit"],
       where: {
         projectId: { [Op.in]: projectIds },
         [Op.or]: [{ isDeleted: 0 }, { isDeleted: null }],
@@ -1022,16 +1086,8 @@ const searchProjects = async (options = {}) => {
     for (const unit of unitRows) {
       const current = unitStatsByProjectId.get(unit.projectId) || {
         droppedUnits: 0,
-        maxUnitCost: null,
       };
       current.droppedUnits = toNumber(add(current.droppedUnits, unit.droppedUnit));
-      const unitCost = toNumberOrNull(unit.unitCost);
-      if (unitCost != null) {
-        current.maxUnitCost =
-          current.maxUnitCost == null
-            ? unitCost
-            : toNumber(max(current.maxUnitCost, unitCost));
-      }
       unitStatsByProjectId.set(unit.projectId, current);
     }
   }
@@ -1040,10 +1096,10 @@ const searchProjects = async (options = {}) => {
     const financialSummary = buildFinancialSummary(project);
     const unitStats = unitStatsByProjectId.get(project.Id) || {
       droppedUnits: 0,
-      maxUnitCost: null,
     };
     const nUnits = Number(project.nUnits) || 0;
     const effectiveUnits = Math.max(0, nUnits - unitStats.droppedUnits);
+    const maxUnitCost = toNumberOrNull(project.getDataValue("maxUnitCost"));
     // Same breakdown as list-by-role (getUcShareSummariesByProjectId /
     // buildUcShareSummaryFromProject): cert UC vs bill/SPARSH/PFMS amounts.
     const ucShare = buildUcShareSummaryFromProject(
@@ -1069,7 +1125,8 @@ const searchProjects = async (options = {}) => {
       projectTypeName: project.projectType?.name || null,
       approvalYear: project.approvalFinancialYear?.value || null,
       effectiveUnits,
-      unitCost: unitStats.maxUnitCost,
+      unitCost: maxUnitCost,
+      ...buildMaxUnitCostFields(maxUnitCost),
       stateName: project.district?.state?.name || null,
       districtName: project.district?.name || null,
       cgoId: project.cgoId || null,
@@ -1642,6 +1699,128 @@ const getFirstGeoTaggedUnitsByProjectId = async (projectIds) => {
   }
 
   return unitsByProjectId;
+};
+
+const getMajorInitiativeTypesByProjectId = async (projectIds) => {
+  if (!projectIds.length) {
+    return new Map();
+  }
+
+  const mappings = await db.projectMajorInitiativeTypes.findAll({
+    where: { projectId: { [Op.in]: projectIds } },
+    attributes: ["projectId"],
+    include: [
+      {
+        model: db.majorInitiativeTypes,
+        as: "majorInitiativeType",
+        attributes: ["Id", "name"],
+        required: true,
+      },
+    ],
+  });
+
+  const typesByProjectId = new Map();
+  for (const mapping of mappings) {
+    const list = typesByProjectId.get(mapping.projectId) || [];
+    list.push({
+      Id: mapping.majorInitiativeType.Id,
+      name: mapping.majorInitiativeType.name,
+    });
+    typesByProjectId.set(mapping.projectId, list);
+  }
+
+  for (const list of typesByProjectId.values()) {
+    list.sort((a, b) => String(a.name || "").localeCompare(String(b.name || "")));
+  }
+
+  return typesByProjectId;
+};
+
+const updateProjectMajorInitiativeTypes = async (
+  projectId,
+  majorInitiativeTypeIds = []
+) => {
+  const resolvedProjectId = String(projectId || "").trim();
+  if (!resolvedProjectId) {
+    const error = new Error("Project ID is required");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  if (!Array.isArray(majorInitiativeTypeIds)) {
+    const error = new Error("majorInitiativeTypeIds must be an array");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const resolvedTypeIds = [
+    ...new Set(
+      majorInitiativeTypeIds
+        .map((id) => String(id || "").trim())
+        .filter(Boolean)
+    ),
+  ];
+
+  const project = await projects.findByPk(resolvedProjectId, {
+    attributes: ["Id"],
+  });
+  if (!project) {
+    const error = new Error("Project not found");
+    error.statusCode = 404;
+    throw error;
+  }
+
+  if (resolvedTypeIds.length > 0) {
+    const existingTypes = await db.majorInitiativeTypes.findAll({
+      where: { Id: { [Op.in]: resolvedTypeIds } },
+      attributes: ["Id"],
+      raw: true,
+    });
+    const existingIds = new Set(existingTypes.map((row) => row.Id));
+    const missingIds = resolvedTypeIds.filter((id) => !existingIds.has(id));
+    if (missingIds.length > 0) {
+      const error = new Error(
+        `Invalid majorInitiativeTypeIds: ${missingIds.join(", ")}`
+      );
+      error.statusCode = 400;
+      throw error;
+    }
+  }
+
+  const transaction = await db.sequelize.transaction();
+  try {
+    await db.projectMajorInitiativeTypes.destroy({
+      where: { projectId: resolvedProjectId },
+      transaction,
+    });
+
+    if (resolvedTypeIds.length > 0) {
+      await db.projectMajorInitiativeTypes.bulkCreate(
+        resolvedTypeIds.map((majorInitiativeTypeId) => ({
+          Id: genrateUUI(),
+          projectId: resolvedProjectId,
+          majorInitiativeTypeId,
+        })),
+        { transaction }
+      );
+    }
+
+    await transaction.commit();
+  } catch (error) {
+    await transaction.rollback();
+    throw error;
+  }
+
+  await invalidateProjectCache(resolvedProjectId);
+
+  const typesByProjectId = await getMajorInitiativeTypesByProjectId([
+    resolvedProjectId,
+  ]);
+
+  return {
+    projectId: resolvedProjectId,
+    majorInitiativeTypes: typesByProjectId.get(resolvedProjectId) || [],
+  };
 };
 
 const getProjectValidationStatuses = async (projectIds) => {
@@ -2482,7 +2661,9 @@ const getProjectListByRole = async (
   hideActiveQprDropsProjects = null,
   hideActiveSparshBillsProjects = null,
   hideCgoProjects = null,
-  postSnaPage = null
+  postSnaPage = null,
+  isGreaterThan150CrProject = null,
+  majorInitiativeTypeIds = null
 ) => {
   const isExport = String(exportFlag).toLowerCase() === "true";
   const shouldOnlySelectIds = isTruthyFlag(onlySelectIds);
@@ -2513,8 +2694,14 @@ const getProjectListByRole = async (
   );
   const resolvedHideCgoProjects = parseBooleanQueryFilter(hideCgoProjects);
   const resolvedPostSnaPage = parseBooleanQueryFilter(postSnaPage);
+  const resolvedIsGreaterThan150CrProject = parseBooleanQueryFilter(
+    isGreaterThan150CrProject
+  );
   const resolvedProjectPhysicalStatus = parseProjectPhysicalStatusFilter(projectPhysicalStatus);
   const resolvedPqProjectTypeIds = [...new Set(parseIdList(pqProjectTypeId))].sort();
+  const resolvedMajorInitiativeTypeIds = [
+    ...new Set(parseIdList(majorInitiativeTypeIds)),
+  ].sort();
 
   if (resolvedMinCost != null && resolvedMaxCost != null && resolvedMinCost > resolvedMaxCost) {
     const error = new Error("Invalid cost filter. minCost cannot be greater than maxCost.");
@@ -2522,7 +2709,7 @@ const getProjectListByRole = async (
     throw error;
   }
 
-  const cacheKey = `pms:project:listbyrole:v11:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${cgoId || ""}:${billDate || ""}:${amount || ""}:${fieldOfficerAssigned ?? ""}:${stateOfficerAssigned ?? ""}:${districtOfficerAssigned ?? ""}:${includeProjectAssignments}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${sectorId || ""}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${hideActivePostSnaUcProjects ?? ""}:${hideActiveUcReconciliationProjects ?? ""}:${hideActiveTenderReconciliationProjects ?? ""}:${hideActiveQprDropsProjects ?? ""}:${hideActiveSparshBillsProjects ?? ""}:${hideCgoProjects ?? ""}:${postSnaPage ?? ""}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}`;
+  const cacheKey = `pms:project:listbyrole:v15:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${cgoId || ""}:${billDate || ""}:${amount || ""}:${fieldOfficerAssigned ?? ""}:${stateOfficerAssigned ?? ""}:${districtOfficerAssigned ?? ""}:${includeProjectAssignments}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${sectorId || ""}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${hideActivePostSnaUcProjects ?? ""}:${hideActiveUcReconciliationProjects ?? ""}:${hideActiveTenderReconciliationProjects ?? ""}:${hideActiveQprDropsProjects ?? ""}:${hideActiveSparshBillsProjects ?? ""}:${hideCgoProjects ?? ""}:${postSnaPage ?? ""}:${isGreaterThan150CrProject ?? ""}:${resolvedMajorInitiativeTypeIds.join(",")}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}`;
   let cached = null;
   if (!isExport && bypassCache !== "true") {
     cached = await redisService.get(cacheKey);
@@ -2691,6 +2878,20 @@ const getProjectListByRole = async (
     andConditions.push(db.sequelize.literal(LIST_BY_ROLE_STATE_UC_PENDING_SQL));
   } else if (resolvedStateUcPending === false) {
     andConditions.push(db.sequelize.literal(LIST_BY_ROLE_STATE_UC_NOT_PENDING_SQL));
+  }
+
+  const maxUnitCostFilterLiteral = buildMaxUnitCostFilterLiteral(
+    resolvedIsGreaterThan150CrProject
+  );
+  if (maxUnitCostFilterLiteral) {
+    andConditions.push(maxUnitCostFilterLiteral);
+  }
+
+  const majorInitiativeTypeIdsFilterLiteral = buildMajorInitiativeTypeIdsFilterLiteral(
+    resolvedMajorInitiativeTypeIds
+  );
+  if (majorInitiativeTypeIdsFilterLiteral) {
+    andConditions.push(majorInitiativeTypeIdsFilterLiteral);
   }
 
   if (shouldApplyRoleBasedListing) {
@@ -2898,12 +3099,10 @@ const getProjectListByRole = async (
     "hasActiveQprDrops",
     "hasActiveSparshBills",
     [
-      // total_billed_amount is stored in plain rupees (unlike centralSupport/
-      // totalCentralUcReceived, which are lakhs) — divide by 100000 to bring
-      // it into the same lakhs unit as the rest of this subtraction.
       db.sequelize.literal(SQL_REMAINING_CENTRAL_UC),
       "maxEligibleAmt",
     ],
+    [db.sequelize.literal(MAX_UNIT_COST_SQL), "maxUnitCost"],
     [
       db.sequelize.literal(
         `(SELECT b."name" FROM "projectUnitDetails" pud JOIN "blocks" b ON pud."blockId" = b."Id" WHERE pud."projectId" = "projects"."Id" LIMIT 1)`
@@ -3188,11 +3387,13 @@ const getProjectListByRole = async (
     unitStatsByProjectId,
     validationStatusesByProjectId,
     ucShareByProjectId,
+    majorInitiativeTypesByProjectId,
   ] = await Promise.all([
     getFirstGeoTaggedUnitsByProjectId(pageProjectIds),
     getProjectUnitStatsByProjectId(pageProjectIds),
     getProjectValidationStatuses(pageProjectIds),
     getUcShareSummariesByProjectId(pageProjectIds),
+    getMajorInitiativeTypesByProjectId(pageProjectIds),
   ]);
 
   let assignmentsByProjectId = null;
@@ -3339,6 +3540,10 @@ const getProjectListByRole = async (
       totalUcAgainstState: ucShare.totalUcAgainstState,
       totalBillAmountAgainstCenter: ucShare.totalBillAmountAgainstCenter,
       totalBillAmountAgainstState: ucShare.totalBillAmountAgainstState,
+      majorInitiativeTypes: majorInitiativeTypesByProjectId.get(project.Id) || [],
+      ...buildMaxUnitCostFields(
+        toNumberOrNull(project.getDataValue("maxUnitCost"))
+      ),
       updatedAt: project.updatedAt || null,
       lastActivityAt: formatExportDateTime(project.updatedAt)
     };
@@ -4197,7 +4402,9 @@ const markUnmarkForGeotagging = async (payload = {}, actorId = null) => {
   }
 
   const [updatedCount] = await db.projectUnitDetails.update(
-    { isNigrani: resolvedMark ? 1 : 0 },
+    resolvedMark
+      ? { isNigrani: 1, nigraniCurrentStatus: "new" }
+      : { isNigrani: 0 },
     { where: unitUpdateWhere }
   );
 
@@ -11069,4 +11276,5 @@ module.exports = {
   getQprProjectStats,
   saveQprDrop,
   redistributeProjectUnitCosts,
+  updateProjectMajorInitiativeTypes,
 };

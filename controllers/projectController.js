@@ -125,6 +125,9 @@ const getProjectListByRole = async (req, res) => {
       hideActiveSparshBillsProjects,
       hideCgoProjects,
       postSnaPage,
+      isGreaterThan150CrProject,
+      majorInitiativeTypeIds,
+      majorInitiativeTypesIds,
       sortKey,
       sortOrder,
       export: exportFlag,
@@ -176,7 +179,9 @@ const getProjectListByRole = async (req, res) => {
       hideActiveQprDropsProjects,
       hideActiveSparshBillsProjects,
       hideCgoProjects,
-      postSnaPage
+      postSnaPage,
+      isGreaterThan150CrProject,
+      majorInitiativeTypeIds || majorInitiativeTypesIds
     );
     if (result?.isExport) {
       return sendExportResponse(res, result);
@@ -284,6 +289,26 @@ const markUnmarkForGeotagging = async (req, res) => {
     const result = await projectService.markUnmarkForGeotagging(req.body || {}, actorId);
     return resFound(res, result);
   } catch (error) {
+    if (error.statusCode === 400) {
+      return resReqError(res, error.message);
+    }
+    return resServerError(res, error);
+  }
+};
+
+const updateProjectMajorInitiativeTypes = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { majorInitiativeTypeIds } = req.body || {};
+    const result = await projectService.updateProjectMajorInitiativeTypes(
+      id,
+      majorInitiativeTypeIds
+    );
+    return resDocUpdated(res, result);
+  } catch (error) {
+    if (error.statusCode === 404) {
+      return resNotFound(res, error.message);
+    }
     if (error.statusCode === 400) {
       return resReqError(res, error.message);
     }
@@ -1216,6 +1241,9 @@ const searchProjects = async (req, res) => {
       hideActiveSparshBillsProjects,
       hideCgoProjects,
       excludeCgoProjects,
+      isGreaterThan150CrProject,
+      majorInitiativeTypeIds,
+      majorInitiativeTypesIds,
       page = 1,
       size = 100,
     } = req.query;
@@ -1278,6 +1306,8 @@ const searchProjects = async (req, res) => {
       hideActiveSparshBillsProjects: shouldHideActiveSparshBillsProjects,
       hideCgoProjects: shouldHideCgoProjects,
       excludeCgoProjects: shouldExcludeCgoProjects,
+      isGreaterThan150CrProject,
+      majorInitiativeTypeIds: majorInitiativeTypeIds || majorInitiativeTypesIds,
       page,
       size,
       actorId: req.user?.userId || null,
@@ -1387,6 +1417,7 @@ module.exports = {
   getProjectListByRole,
   getUnitsListByRole,
   markUnmarkForGeotagging,
+  updateProjectMajorInitiativeTypes,
   getMarkUnmarkActivity,
   getGeotaggingEligibleUnitsSummary,
   getProjectUnitAttachments,

@@ -1,11 +1,25 @@
 const dashboardService = require("../services/dashboardService");
 const { startNigraniGeotagSync, getNigraniGeotagSyncStatus, startNigraniAttachmentBackfill, getBackfillStatus } = require("../services/nigraniGeotagSyncService");
 const { resFound, resServerError, resReqError } = require("../utils/response");
+const {
+  parseNigraniNestedExcelMode,
+  buildNigraniNestedGeotaggedExcel,
+} = require("../utils/nigraniGeotaggedNestedExport");
+
+const sendExportResponse = (res, result) => {
+  res.setHeader("Content-Type", result.contentType);
+  res.setHeader(
+    "Content-Disposition",
+    `attachment; filename="${result.fileName}"`
+  );
+  return res.send(result.buffer);
+};
 
 const getPmjvkQueryFilters = (query) => {
   const {
     stateId,
     districtId,
+    blockId,
     sectorId,
     year,
     status,
@@ -31,6 +45,7 @@ const getPmjvkQueryFilters = (query) => {
   return {
     stateId,
     districtId,
+    blockId,
     sectorId,
     year,
     status,
@@ -207,6 +222,31 @@ const getPmjvkStatewiseGeotaggedBreakdown = async (req, res) => {
   }
 };
 
+const getPmjvkStateDistrictBlockwiseGeotaggedBreakdown = async (req, res) => {
+  try {
+    const excelMode = parseNigraniNestedExcelMode(req.query.excel);
+    const filters = getPmjvkQueryFilters(req.query);
+    const data =
+      await dashboardService.getPmjvkStateDistrictBlockwiseGeotaggedBreakdown(
+        filters
+      );
+    if (excelMode) {
+      const exportResult = await buildNigraniNestedGeotaggedExcel(
+        data,
+        excelMode,
+        filters
+      );
+      return sendExportResponse(res, exportResult);
+    }
+    return resFound(res, data);
+  } catch (error) {
+    if (error.statusCode === 400) {
+      return resReqError(res, error.message);
+    }
+    return resServerError(res, error);
+  }
+};
+
 const getPmjvkDistrictwiseGeotaggedBreakdown = async (req, res) => {
   try {
     const data = await dashboardService.getPmjvkDistrictwiseGeotaggedBreakdown(
@@ -292,6 +332,7 @@ module.exports = {
   getPmjvkYearwiseStatusCounts,
   getPmjvkStatewiseAspirationalBlockCounts,
   getPmjvkStatewiseGeotaggedBreakdown,
+  getPmjvkStateDistrictBlockwiseGeotaggedBreakdown,
   getPmjvkDistrictwiseGeotaggedBreakdown,
   getPmjvkYearwiseUcStatus,
   getPmjvkDashboardMotherSanction,

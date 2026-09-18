@@ -70,7 +70,7 @@ const resolveExpandedSectorIds = async (sectorId) => {
 };
 
 const buildPmjvkOrmFilters = async (filters = {}) => {
-  const { stateId, districtId, sectorId, year, yearUpTo, yearFrom } = filters;
+  const { stateId, districtId, blockId, sectorId, year, yearUpTo, yearFrom } = filters;
 
   const projectWhere = {
     [db.Sequelize.Op.and]: [
@@ -85,6 +85,9 @@ const buildPmjvkOrmFilters = async (filters = {}) => {
   }
   if (districtId) {
     projectWhere.districtId = districtId;
+  }
+  if (blockId) {
+    projectWhere.blockId = blockId;
   }
   if (sectorId) {
     const expandedSectorIds = await resolveExpandedSectorIds(sectorId);
@@ -250,6 +253,13 @@ const buildNigraniUnitDetailsInclude = (filters = {}) => {
     { isNigrani: 1 },
     { droppedUnit: 0 },
   ];
+  // Nigrani units can differ from project geography — filter on unit rows.
+  if (hasFilterValue(filters.districtId)) {
+    whereConditions.push({ districtId: String(filters.districtId).trim() });
+  }
+  if (hasFilterValue(filters.blockId)) {
+    whereConditions.push({ blockId: String(filters.blockId).trim() });
+  }
   if (hasFilterValue(filters.organization)) {
     whereConditions.push({ organization: String(filters.organization).trim() });
   }

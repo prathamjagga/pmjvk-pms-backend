@@ -230,6 +230,21 @@ async function getDistrictId(client, districtName, stateId) {
     return districtIdResult;
 }
 
+async function getDistrictLocation(client, districtName) {
+    if (!districtName) return null;
+    const normalized = normalizeName(districtName);
+    const result = await client.query(
+        `SELECT "Id" AS "districtId", "stateId"
+        FROM "districts"
+        WHERE LOWER(REGEXP_REPLACE("name",'[^a-zA-Z0-9]','','g'))
+        = LOWER(REGEXP_REPLACE($1,'[^a-zA-Z0-9]','','g'))
+        LIMIT 1`,
+        [normalized]
+    );
+
+    return result.rows.length ? result.rows[0] : null;
+}
+
 async function getBlockId(client, blockName, districtId) {
     if (!blockName) return null;
     const normalized = normalizeName(blockName);
@@ -265,12 +280,21 @@ async function getRoleId(client, roleLabel) {
         return roleCache.get(normalized);
     }
 
-    const query = `SELECT "Id" AS id FROM "roles" WHERE LOWER("label") = LOWER($1) OR LOWER("name") = LOWER($1) LIMIT 1`;
-
-    const roleLookupLabel = normalized === "cgo officer"
-        ? "CGO Field Officer"
-        : roleLabel;
-    const roleId = await findScalar(client, query, [roleLookupLabel]);
+    const roleLookupLabels = normalized === "cgo officer"
+        ? ["CGO Field Officer"]
+        : [roleLabel];
+    let roleId = null;
+    for (const roleLookupLabel of roleLookupLabels) {
+        roleId = await findScalar(
+            client,
+            `SELECT "Id" AS id
+             FROM "roles"
+             WHERE LOWER("label") = LOWER($1) OR LOWER("name") = LOWER($1)
+             LIMIT 1`,
+            [roleLookupLabel]
+        );
+        if (roleId) break;
+    }
     roleCache.set(normalized, roleId);
     return roleId;
 }
@@ -340,6 +364,30 @@ async function validateUserLocation(client, user) {
     let districtId = null;
     let blockId = null;
     let cgoId = null;
+    const isCgoOfficer = String(user.Designation || '').trim().toLowerCase() === 'cgo officer';
+
+    if (isCgoOfficer) {
+        cgoId = await getCgoId(client, user.State);
+        if (!cgoId) {
+            throw new Error(`CGO not found : ${user.State}`);
+        }
+
+        const districtLocation = await getDistrictLocation(client, user.District);
+        if (!districtLocation) {
+            throw new Error(`District not found : ${user.District}`);
+        }
+
+        stateId = districtLocation.stateId;
+        districtId = districtLocation.districtId;
+
+        return {
+            stateId,
+            districtId,
+            blockId,
+            cgoId
+        };
+    }
+
     // ============================================================
 
     // STATE VALIDATION

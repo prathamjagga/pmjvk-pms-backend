@@ -4217,7 +4217,9 @@ const markUnmarkForGeotagging = async (payload = {}, actorId = null) => {
   }
 
   const [updatedCount] = await db.projectUnitDetails.update(
-    { isNigrani: resolvedMark ? 1 : 0 },
+    resolvedMark
+      ? { isNigrani: 1, nigraniCurrentStatus: "new" }
+      : { isNigrani: 0 },
     { where: unitUpdateWhere }
   );
 

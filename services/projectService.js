@@ -311,7 +311,7 @@ const getUcShareSummariesByProjectId = async (projectIds = []) => {
   for (const project of rows) {
     const nUnits = Number(project.nUnits) || 0;
     const droppedUnits = droppedByProjectId.get(project.Id) || 0;
-    console.log("EFFECTIVE UNITS CALC:", { projectId: project.Id, nUnits, droppedUnits, result: nUnits - droppedUnits });
+    //console.log("EFFECTIVE UNITS CALC:", { projectId: project.Id, nUnits, droppedUnits, result: nUnits - droppedUnits });
     summaryById.set(project.Id, {
       ...buildUcShareSummaryFromProject(project, aggregatesById.get(project.Id)),
       effectiveUnits: Math.max(0, nUnits - droppedUnits),
@@ -528,41 +528,83 @@ const computeListByRoleFinancialProgressPercent = (shareSupport, totalUtilized) 
 const computeListByRoleStateFinancialProgressPercent = (shareSupport, totalUtilized) =>
   computeListByRoleFinancialProgressPercent(shareSupport, totalUtilized);
 
+const toExportRupeesFromLakhs = (lakhsValue) =>
+  toNumber(lakhsToRupees(lakhsValue));
+
+const toExportUnitCostRupees = (unitCost) => {
+  const value = D(unitCost);
+  // Same heuristic as units-list mapping: small values are treated as lakhs.
+  return toNumber(lt(value, 10000) ? lakhsToRupees(value) : value);
+};
+
 const buildProjectListByRoleExportRows = (
   rows,
-  unitStatsByProjectId = new Map(),
-  ucShareByProjectId = new Map()
+  unitStatsByProjectId = new Map()
 ) =>
   rows.map((project, index) => {
-    const totalProjectCostLakhs = toNumber(project.financialDetails?.totalProjectCost);
+    const fin = project.financialDetails;
     const totalUnits = toNumber(project.nUnits);
     const unitStats = unitStatsByProjectId.get(project.Id) || {
       totalDroppedUnits: 0,
       totalCompletedUnits: 0,
+      totalWipUnits: 0,
+      totalToBeDroppedUnits: 0,
     };
-    const totalEffectiveUnits = toNumber(max(0, sub(totalUnits, unitStats.totalDroppedUnits)));
-    const ucShare = ucShareByProjectId.get(project.Id) || {
-      totalUtilizedAgainstCenter: 0,
-    };
+    const totalDroppedUnits = toNumber(unitStats.totalDroppedUnits);
+    const totalCompletedUnits = toNumber(unitStats.totalCompletedUnits);
+    const totalWipUnits = toNumber(unitStats.totalWipUnits);
+    const totalToBeDroppedUnits = toNumber(unitStats.totalToBeDroppedUnits);
+    const totalEffectiveUnits = toNumber(max(0, sub(totalUnits, totalDroppedUnits)));
+    const unitsNotStarted = toNumber(
+      max(
+        0,
+        sub(
+          sub(sub(totalEffectiveUnits, totalCompletedUnits), totalWipUnits),
+          totalToBeDroppedUnits
+        )
+      )
+    );
+    // Same Completed/WIP/Not Started rules as list-by-role physical-status filters
+    // (completed/WIP unit sums only — no expensive attachment EXISTS scan).
+    const projectPhysicalStatus =
+      totalEffectiveUnits > 0 && totalCompletedUnits >= totalEffectiveUnits
+        ? "Completed"
+        : totalWipUnits > 0
+          ? "Work In Progress"
+          : "Not Started";
+
     return {
       sno: index + 1,
       projectId: project.projectUniqueId || project.Id,
-      projectName: project.projectName || "",
       stateName: project.district?.state?.name || project.stateName || "",
       districtName: project.district?.name || project.districtName || "",
-      blockName: project.getDataValue("blockName") || project.blockTownName || "",
-      sectorName: project.sector?.name || "",
-      totalProjectCost: totalProjectCostLakhs,
+      blockName: project.blockTownName || "",
+      ecNumber: project.ec_number || project.ecNumber || "",
+      sharingRatio: formatProjectSharingRatio(project.sharingRatio) || "",
       approvalYear: project.approvalFinancialYear?.value || "",
-      physicalProgress: computeListByRolePhysicalProgressPercent(
-        unitStats.totalCompletedUnits,
-        totalEffectiveUnits
-      ),
-      financialProgress: computeListByRoleFinancialProgressPercent(
-        project.financialDetails?.centralSupport,
-        ucShare.totalUtilizedAgainstCenter
-      ),
-      lastActivity: formatExportDateTime(project.updatedAt),
+      ecMeetingDate: project.ec_meeting_date || "",
+      asDate: project.asDate || "",
+      projectName: project.projectName || "",
+      sectorName: project.sector?.name || "",
+      pqProjectType: project.pqProjectType?.name || "",
+      projectType: project.projectType?.name || "",
+      projectSubType: project.projectSubType?.name || "",
+      totalCost: toExportRupeesFromLakhs(fin?.totalProjectCost),
+      unitCost: toExportUnitCostRupees(project.unit_cost),
+      centralShare: toExportRupeesFromLakhs(fin?.centralSupport),
+      stateShare: toExportRupeesFromLakhs(fin?.stateSupport),
+      totalCentralRelease: toExportRupeesFromLakhs(fin?.total_central_release),
+      totalStateRelease: toExportRupeesFromLakhs(fin?.total_state_release),
+      numberOfUnits: totalUnits,
+      unitsCompleted: totalCompletedUnits,
+      unitsDropped: totalDroppedUnits,
+      workInProgressUnits: totalWipUnits,
+      unitsToBeDropped: totalToBeDroppedUnits,
+      unitsNotStarted,
+      totalCentralUcReceived: toExportRupeesFromLakhs(fin?.totalCentralUcReceived),
+      totalCentralExpenditure: toExportRupeesFromLakhs(fin?.total_central_expenditure),
+      totalCentralBilledAmount: toNumber(fin?.central_share_bill),
+      projectPhysicalStatus,
     };
   });
 
@@ -1835,6 +1877,60 @@ const getProjectUnitStatsByProjectId = async (projectIds) => {
   return statsByProjectId;
 };
 
+/** Single aggregate query for export-only unit columns (no attachment/geo scans). */
+const getProjectUnitStatsForExportByProjectId = async (projectIds) => {
+  if (!projectIds.length) {
+    return new Map();
+  }
+
+  const rows = await db.projectUnitDetails.findAll({
+    attributes: [
+      "projectId",
+      [db.sequelize.fn("SUM", db.sequelize.col("droppedUnit")), "totalDroppedUnits"],
+      [
+        db.sequelize.fn(
+          "SUM",
+          db.sequelize.literal(
+            'COALESCE("noOfUnitsCompleted", 0) + COALESCE("noOfUnitsCompletedNotFunctional", 0) + COALESCE("noOfUnitsFunctional", 0)'
+          )
+        ),
+        "totalCompletedUnits",
+      ],
+      [db.sequelize.fn("SUM", db.sequelize.col("noOfUnitsWorkInProgress")), "totalWipUnits"],
+      [db.sequelize.fn("SUM", db.sequelize.col("noOfUnitsTobedropped")), "totalToBeDroppedUnits"],
+    ],
+    where: {
+      projectId: { [Op.in]: projectIds },
+      ...ACTIVE_UNIT_DETAIL_WHERE,
+    },
+    group: ["projectId"],
+    raw: true,
+  });
+
+  const statsByProjectId = new Map(
+    projectIds.map((projectId) => [
+      projectId,
+      {
+        totalDroppedUnits: 0,
+        totalCompletedUnits: 0,
+        totalWipUnits: 0,
+        totalToBeDroppedUnits: 0,
+      },
+    ])
+  );
+
+  for (const row of rows) {
+    const stats = statsByProjectId.get(row.projectId);
+    if (!stats) continue;
+    stats.totalDroppedUnits = Number(row.totalDroppedUnits || 0);
+    stats.totalCompletedUnits = Number(row.totalCompletedUnits || 0);
+    stats.totalWipUnits = Number(row.totalWipUnits || 0);
+    stats.totalToBeDroppedUnits = Number(row.totalToBeDroppedUnits || 0);
+  }
+
+  return statsByProjectId;
+};
+
 const PROJECT_UNIT_ASSIGN_FILTERS = {
   ALL: "ALL",
   DISTRICT_OFFICER_UNASSIGNED: "DISTRICT_OFFICER_UNASSIGNED",
@@ -2817,25 +2913,114 @@ const getProjectListByRole = async (
   ];
 
   if (isExport) {
+    const exportAttributes = [
+      "Id",
+      "projectUniqueId",
+      "projectName",
+      "nUnits",
+      "unit_cost",
+      "blockTownName",
+      "stateName",
+      "districtName",
+      "ec_number",
+      "ecNumber",
+      "ec_meeting_date",
+      "asDate",
+    ];
+    const exportIncludes = [
+      {
+        model: db.districts,
+        as: "district",
+        attributes: ["name"],
+        required: !!stateName,
+        include: [
+          {
+            model: db.states,
+            as: "state",
+            attributes: ["name"],
+            required: !!stateName,
+            where: stateName
+              ? {
+                  name: {
+                    [db.Sequelize.Op.iLike]: `%${stateName.trim()}%`,
+                  },
+                }
+              : undefined,
+          },
+        ],
+      },
+      {
+        model: db.refStatuses,
+        as: "refStatus",
+        required: true,
+        where: { name: "APPROVED" },
+        attributes: [],
+      },
+      {
+        model: db.pqProjectTypes,
+        as: "pqProjectType",
+        attributes: ["name"],
+        required: false,
+      },
+      {
+        model: db.projectTypes,
+        as: "projectType",
+        attributes: ["name"],
+        required: false,
+      },
+      {
+        model: db.projectSubTypes,
+        as: "projectSubType",
+        attributes: ["name"],
+        required: false,
+      },
+      {
+        model: db.financialYears,
+        as: "approvalFinancialYear",
+        attributes: ["value"],
+        required: false,
+      },
+      {
+        model: db.sectors,
+        as: "sector",
+        attributes: ["name"],
+        required: false,
+      },
+      {
+        model: db.projectFinancialDetails,
+        as: "financialDetails",
+        attributes: [
+          "totalProjectCost",
+          "centralSupport",
+          "stateSupport",
+          "total_central_release",
+          "total_state_release",
+          "totalCentralUcReceived",
+          "total_central_expenditure",
+          "central_share_bill",
+        ],
+        required: requiresFinancialDetailsJoin,
+      },
+      {
+        model: db.sharingRatios,
+        as: "sharingRatio",
+        attributes: ["central_share", "state_share"],
+        required: false,
+      },
+    ];
+
     const exportRows = await projects.findAll({
-      attributes: listQueryAttributes,
+      attributes: exportAttributes,
       where: listWhere,
-      include: listIncludes,
+      include: exportIncludes,
       order: listOrder,
-      distinct: true,
+      subQuery: false,
     });
-    const exportUnitStatsByProjectId = await getProjectUnitStatsByProjectId(
-      exportRows.map((project) => project.Id)
-    );
-    const exportUcShareByProjectId = await getUcShareSummariesByProjectId(
+    const exportUnitStatsByProjectId = await getProjectUnitStatsForExportByProjectId(
       exportRows.map((project) => project.Id)
     );
     const exportPayload = await generateProjectListByRoleExport(
-      buildProjectListByRoleExportRows(
-        exportRows,
-        exportUnitStatsByProjectId,
-        exportUcShareByProjectId
-      ),
+      buildProjectListByRoleExportRows(exportRows, exportUnitStatsByProjectId),
       exportFormat
     );
     return {

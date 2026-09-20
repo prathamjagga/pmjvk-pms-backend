@@ -1495,7 +1495,25 @@ const uploadMilestoneFiles = async (files, req) => {
   // -----------------------------
   // Update Project Details — skip lat/lng if already set
   // -----------------------------
-  const projectUpdateData = { isNigrani: 1, isGeotagged: 1 };
+  const projectUpdateData = {
+  isNigrani: 1,
+  isGeotagged: 1,
+    };
+
+    if (projectStatus === "In Progress") {
+      projectUpdateData.nigraniCurrentStatus = "wip";
+      projectUpdateData.noOfUnitsWorkInProgress = 1;
+    }
+
+    if (projectStatus === "Completed") {
+      projectUpdateData.nigraniCurrentStatus = "completed";
+      projectUpdateData.noOfUnitsCompleted = 1;
+    }
+
+    if (projectStatus === "Not Started") {
+      projectUpdateData.nigraniCurrentStatus = "notStarted";
+      projectUpdateData.noOfUnitsNotStarted = 1;
+    }
   if (!(projectUnitDetail.lat && projectUnitDetail.lng)) {
     if (lat) projectUpdateData.lat = lat;
     if (lng) projectUpdateData.lng = lng;

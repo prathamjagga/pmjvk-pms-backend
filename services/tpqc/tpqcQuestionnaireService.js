@@ -359,6 +359,8 @@ const createQuestionnaire = async (payload, actorId) => {
                             questionIndex + 1,
                         status: "ACTIVE",
                         isActive: true,
+                        visibleWhen:
+                            questionPayload.visibleWhen ?? null,
                     },
                     { transaction }
                 );

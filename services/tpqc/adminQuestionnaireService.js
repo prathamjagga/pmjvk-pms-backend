@@ -863,6 +863,9 @@ const addHeading = async ({
 
                     isActive:
                         payload.isActive !== false,
+
+                    visibleWhen:
+                        payload.visibleWhen ?? null,
                 },
                 {
                     transaction,
@@ -1723,6 +1726,23 @@ const updateQuestion = async ({
                 Boolean(
                     payload.isActive
                 );
+        }
+
+
+        if (
+            payload.visibleWhen !== undefined
+        ) {
+            if (
+                payload.visibleWhen !== null &&
+                !Array.isArray(payload.visibleWhen)
+            ) {
+                throw new Error(
+                    "visibleWhen must be an array or null"
+                );
+            }
+
+            updateData.visibleWhen =
+                payload.visibleWhen;
         }
 
 

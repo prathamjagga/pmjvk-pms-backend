@@ -16,7 +16,7 @@ const db = require("../models");
 
 // ─── Allowed-type sets ────────────────────────────────────────────────────────
 
-const PROFILE_EXTS  = new Set([".jpg", ".jpeg", ".png"]);
+const PROFILE_EXTS = new Set([".jpg", ".jpeg", ".png"]);
 const PROFILE_MIMES = new Set(["image/jpeg", "image/png"]);
 
 const IMAGE_EXTS = new Set([
@@ -50,7 +50,16 @@ const VIDEO_MIMES = new Set([
   "video/quicktime"
 ]);
 
-const DOC_EXTS  = new Set([".pdf", ".doc", ".docx", ".xls", ".xlsx"]);
+const AUDIO_EXTS = new Set([".mp3", ".wav", ".m4a", ".ogg"]);
+const AUDIO_MIMES = new Set([
+  "audio/mpeg",
+  "audio/wav",
+  "audio/x-wav",
+  "audio/mp4",
+  "audio/ogg",
+]);
+
+const DOC_EXTS = new Set([".pdf", ".doc", ".docx", ".xls", ".xlsx"]);
 const DOC_MIMES = new Set([
   "application/pdf",
   "application/msword",
@@ -59,7 +68,7 @@ const DOC_MIMES = new Set([
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 ]);
 
-const ALL_EXTS  = new Set([...IMAGE_EXTS, ...DOC_EXTS]);
+const ALL_EXTS = new Set([...IMAGE_EXTS, ...DOC_EXTS]);
 const ALL_MIMES = new Set([...IMAGE_MIMES, ...DOC_MIMES]);
 
 // ─── Magic-byte signatures ────────────────────────────────────────────────────
@@ -140,6 +149,11 @@ const magicMatches = (buf, ext) => {
   // WebM
   if (ext === ".webm") {
     return isWebM(buf);
+  }
+
+  // Audio
+  if ([".mp3", ".wav", ".m4a", ".ogg"].includes(ext)) {
+    return isAudio(buf, ext);
   }
 
   for (const { sig, exts } of MAGIC_SIGS) {
@@ -228,6 +242,25 @@ const isWebP = (buf) => {
     buf.toString("ascii", 8, 12) === "WEBP"
   );
 };
+
+const isAudio = (buf, ext) => {
+  if (ext === ".wav") {
+    return buf.toString("ascii", 0, 4) === "RIFF" &&
+      buf.toString("ascii", 8, 12) === "WAVE";
+  }
+
+  if (ext === ".ogg") {
+    return buf.toString("ascii", 0, 4) === "OggS";
+  }
+
+  if (ext === ".m4a") {
+    return buf.length >= 12 &&
+      buf.toString("ascii", 4, 8) === "ftyp";
+  }
+
+  return buf.toString("ascii", 0, 3) === "ID3" ||
+    (buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0);
+};
 // Read the first N bytes of a file on disk (used for diskStorage uploads).
 const readFirstBytes = (filePath, n = 8) => {
   try {
@@ -244,7 +277,7 @@ const readFirstBytes = (filePath, n = 8) => {
 // Get the magic-byte buffer regardless of storage type.
 const getMagicBuf = (file) => {
   if (file.buffer) return file.buffer;   // memoryStorage
-  if (file.path)   return readFirstBytes(file.path); // diskStorage
+  if (file.path) return readFirstBytes(file.path); // diskStorage
   return null;
 };
 
@@ -252,7 +285,7 @@ const getMagicBuf = (file) => {
 const readFullFile = (file) => {
   try {
     if (file.buffer) return file.buffer;
-    if (file.path)   return fs.readFileSync(file.path);
+    if (file.path) return fs.readFileSync(file.path);
     return null;
   } catch { return null; }
 };
@@ -565,7 +598,7 @@ function getProfileUpload() {
 function getGenericFileUpload() {
   const storage = multer.diskStorage({
     destination: (req, file, cb) => {
-      const year  = new Date().getFullYear();
+      const year = new Date().getFullYear();
       const month = String(new Date().getMonth() + 1).padStart(2, "0");
       const dir = path.join(__dirname, "..", "uploads", "files", year.toString(), month);
       fs.mkdirSync(dir, { recursive: true });
@@ -590,7 +623,7 @@ function getGenericFileUpload() {
 function getDocumentUpload(fieldName = "document") {
   const storage = multer.diskStorage({
     destination: (req, file, cb) => {
-      const year  = new Date().getFullYear();
+      const year = new Date().getFullYear();
       const month = String(new Date().getMonth() + 1).padStart(2, "0");
       const dir = path.join(__dirname, "..", "uploads", "mother-sanction", year.toString(), month);
       fs.mkdirSync(dir, { recursive: true });
@@ -611,4 +644,58 @@ function getDocumentUpload(fieldName = "document") {
   return withMagicValidation(inner);
 }
 
-module.exports = { getMulterUpload, getProfileUpload, getGenericFileUpload, getDocumentUpload };
+// TPQC answers may contain optional image, video, or audio files.
+function getTpqcAnswerUpload() {
+  const storage = multer.diskStorage({
+    destination: (req, file, cb) => {
+      const date = new Date();
+      const dir = path.join(
+        __dirname,
+        "..",
+        "uploads",
+        "tpqc",
+        String(date.getFullYear()),
+        String(date.getMonth() + 1).padStart(2, "0")
+      );
+      fs.mkdirSync(dir, { recursive: true });
+      cb(null, dir);
+    },
+    filename: (req, file, cb) => {
+      const ext = path.extname(file.originalname).toLowerCase();
+      cb(null, `${Date.now()}-${Math.round(Math.random() * 1e9)}${ext}`);
+    },
+  });
+
+  const inner = multer({
+    storage,
+    limits: { fileSize: 20 * 1024 * 1024 },
+    fileFilter: (req, file, cb) => {
+      if (file.fieldname !== "answer") {
+        return cb(new Error("TPQC file field must be named answer"));
+      }
+
+      const ext = path.extname(file.originalname).toLowerCase();
+      if (IMAGE_EXTS.has(ext)) {
+        return makeFileFilter(IMAGE_EXTS, IMAGE_MIMES)(req, file, cb);
+      }
+      if (VIDEO_EXTS.has(ext)) {
+        return makeFileFilter(VIDEO_EXTS, VIDEO_MIMES)(req, file, cb);
+      }
+      if (AUDIO_EXTS.has(ext)) {
+        return makeFileFilter(AUDIO_EXTS, AUDIO_MIMES)(req, file, cb);
+      }
+
+      return cb(new Error("Only image, video, and audio files are allowed"));
+    },
+  }).array("answer", 20);
+
+  return withMagicValidation(inner);
+}
+
+module.exports = {
+  getMulterUpload,
+  getProfileUpload,
+  getGenericFileUpload,
+  getDocumentUpload,
+  getTpqcAnswerUpload,
+};

@@ -1,5 +1,6 @@
 "use strict";
 
+const path = require("path");
 const assessmentService = require("../../services/tpqc/tpqcAssessmentService");
 
 const {
@@ -257,10 +258,52 @@ const saveDeveloperQuestionnaire = async (
 const submitProjectAnswers = async (req, res) => {
     try {
         const userId = getUserId(req);
+        let answers = req.body.answers;
+
+        if (typeof answers === "string") {
+            try {
+                answers = JSON.parse(answers);
+            } catch {
+                return errorResponse(res, {
+                    statusCode: 400,
+                    message: "answers must be valid JSON",
+                });
+            }
+        }
+
+        const files = Array.isArray(req.files) ? req.files : [];
+        let fileIndex = 0;
+
+        if (Array.isArray(answers)) {
+            answers = answers.map((item) => {
+                if (
+                    item?.answer !== "FILE" &&
+                    item?.answer !== "__FILE__"
+                ) {
+                    return item;
+                }
+
+                const file = files[fileIndex++];
+                if (!file) {
+                    return item;
+                }
+
+                return {
+                    ...item,
+                    answer: `/uploads/${path.relative(
+                        path.join(__dirname, "../../uploads"),
+                        file.path
+                    ).replace(/\\/g, "/")}`,
+                };
+            });
+        }
 
         const result =
             await assessmentService.submitProjectAnswers(
-                req.body,
+                {
+                    ...req.body,
+                    answers,
+                },
                 userId
             );
 

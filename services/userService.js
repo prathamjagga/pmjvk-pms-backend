@@ -673,6 +673,11 @@ const buildViewableUsersScopeFilter = async (
 const isOfficerRole = (role) =>
   !!role && OFFICER_ROLE_NAMES.includes(role.name);
 
+const isFieldOfficerRole = (role) =>
+  !!role &&
+  (role.name === FIELD_OFFICER_ROLE_NAME ||
+    role.name === CGO_FIELD_OFFICER_ROLE_NAME);
+
 const resolveOfficerUsername = (phoneNumber, firstName, lastName) => {
   const phone = normalize(phoneNumber);
   if (phone) {
@@ -913,7 +918,9 @@ class UserService {
       );
 
       let assignResult = null;
-      if (isOfficer) {
+      // FO / CGO FO: skip auto-assign on create — assignOfficer soft-deletes
+      // other active FO assignments on those units (1 FO per unit).
+      if (isOfficer && !isFieldOfficerRole(targetRole)) {
         const { assignOfficer } = require("./projectService");
         assignResult = await assignOfficer({
           userId: user.Id,

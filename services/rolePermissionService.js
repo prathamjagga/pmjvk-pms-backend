@@ -5,7 +5,14 @@ const { Op } = require("sequelize");
 const utils = require("../utils/generateUniqueId");
 const userService = require("./userService");
 
-const PERMISSION_MAPPING_SCOPE_TYPES = ["all", "same_state", "same_district"];
+const PERMISSION_MAPPING_SCOPE_TYPES = [
+    "all",
+    "same_state",
+    "same_district",
+    "same_cgo",
+    "same_state_same_cgo",
+    "same_district_same_cgo",
+];
 const OFFICER_ROLE_NAMES = userService.OFFICER_ROLE_NAMES;
 
 const ROLES_ADMIN_MODULE_SLUG = "roles-admin";

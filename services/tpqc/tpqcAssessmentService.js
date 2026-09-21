@@ -645,6 +645,35 @@ const formatQuestionsForDeveloperApi = (
 
     let displayOrder = 1;
 
+    const questionIdTypes = new Map(
+        (questionnaire.headings || [])
+            .flatMap((heading) => heading.questions || [])
+            .map((question) => [
+                question.Id,
+                question.questionType,
+            ])
+    );
+
+    const normalizeVisibleWhen = (visibleWhen) =>
+        (Array.isArray(visibleWhen) ? visibleWhen : null)?.map(
+            (condition) => {
+                const sourceType =
+                    questionIdTypes.get(condition?.key);
+
+                if (
+                    sourceType === "YES_NO" &&
+                    typeof condition?.value === "boolean"
+                ) {
+                    return {
+                        ...condition,
+                        value: condition.value ? "YES" : "NO",
+                    };
+                }
+
+                return condition;
+            }
+        ) ?? null;
+
     for (
         const heading of questionnaire.headings || []
     ) {
@@ -794,8 +823,9 @@ const formatQuestionsForDeveloperApi = (
                     null,
 
                 visibleWhen:
-                    question.visibleWhen ??
-                    null,
+                    normalizeVisibleWhen(
+                        question.visibleWhen
+                    ),
 
                 dateFormat:
                     question.dateFormat ??

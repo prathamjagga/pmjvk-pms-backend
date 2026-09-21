@@ -1391,7 +1391,20 @@ const PROJECT_UNIT_OFFICER_TYPE_TO_ROLE = {
 };
 const ROLE_BASED_LISTING_STATE_ROLES = [STATE_AGENCY_ROLE_NAME, STATE_OFFICER_ROLE_NAME, "Implementing Agency"];
 const ROLE_BASED_LISTING_DISTRICT_ROLES = [DISTRICT_OFFICER_ROLE_NAME, FIELD_OFFICER_ROLE_NAME, DISTRICT_AGENCY_ROLE_NAME];
-const ROLE_BASED_LISTING_CGO_ROLES = ["CGO( Central Government Organization)"];
+const CGO_ORG_ROLE_NAME = "CGO( Central Government Organization)";
+const CGO_FIELD_OFFICER_ROLE_NAME = "CGO Field Officer";
+const CGO_DISTRICT_OFFICER_ROLE_NAME = "CGO District Officer";
+const CGO_STATE_OFFICER_ROLE_NAME = "CGO State Officer";
+const ROLE_BASED_LISTING_CGO_ROLES = [
+  CGO_ORG_ROLE_NAME,
+  CGO_FIELD_OFFICER_ROLE_NAME,
+  CGO_DISTRICT_OFFICER_ROLE_NAME,
+  CGO_STATE_OFFICER_ROLE_NAME,
+];
+const ROLE_BASED_LISTING_CGO_DISTRICT_ROLES = [
+  CGO_FIELD_OFFICER_ROLE_NAME,
+  CGO_DISTRICT_OFFICER_ROLE_NAME,
+];
 
 const buildOfficerAssignmentExistsSql = (roleName) => `
   EXISTS (
@@ -1438,6 +1451,26 @@ const FIELD_OFFICER_NOT_ASSIGNED_EXISTS_SQL = `
         WHERE up."projectId" = pud."Id"
           AND up."isActive" = true
           AND r."name" = '${FIELD_OFFICER_ROLE_NAME}'
+      )
+  )
+`;
+const CGO_FIELD_OFFICER_ASSIGNED_EXISTS_SQL = buildOfficerAssignmentExistsSql(
+  CGO_FIELD_OFFICER_ROLE_NAME
+);
+const CGO_FIELD_OFFICER_NOT_ASSIGNED_EXISTS_SQL = `
+  EXISTS (
+    SELECT 1
+    FROM "projectUnitDetails" pud
+    WHERE pud."projectId" = "projects"."Id"
+      AND COALESCE(pud."isNigrani", 0) = 1
+      AND NOT EXISTS (
+        SELECT 1
+        FROM "userProjects" up
+        INNER JOIN "users" u ON u."Id" = up."userId"
+        INNER JOIN "roles" r ON r."Id" = u."roleId"
+        WHERE up."projectId" = pud."Id"
+          AND up."isActive" = true
+          AND r."name" = '${CGO_FIELD_OFFICER_ROLE_NAME}'
       )
   )
 `;
@@ -1635,7 +1668,7 @@ const applyRoleBasedListingScope = async (where, actorId) => {
   }
 
   const actor = await db.users.findByPk(actorId, {
-    attributes: ["stateId", "districtId"],
+    attributes: ["stateId", "districtId", "cgoId"],
     include: [{ model: db.roles, as: "role", attributes: ["name"] }],
   });
 
@@ -1643,13 +1676,34 @@ const applyRoleBasedListingScope = async (where, actorId) => {
     return;
   }
 
-  if (ROLE_BASED_LISTING_STATE_ROLES.includes(actor.role.name) && actor.stateId) {
-    where.stateId = { [db.Sequelize.Op.in]: [actor.stateId] };
+  const roleName = actor.role.name;
+
+  if (ROLE_BASED_LISTING_CGO_ROLES.includes(roleName)) {
+    if (!actor.cgoId) {
+      return;
+    }
+    where.cgoId = { [db.Sequelize.Op.in]: [actor.cgoId] };
+
+    if (
+      ROLE_BASED_LISTING_CGO_DISTRICT_ROLES.includes(roleName) &&
+      actor.districtId
+    ) {
+      where.districtId = { [db.Sequelize.Op.in]: [actor.districtId] };
+    } else if (roleName === CGO_STATE_OFFICER_ROLE_NAME && actor.stateId) {
+      where.stateId = { [db.Sequelize.Op.in]: [actor.stateId] };
+    }
     return;
   }
 
-  if (ROLE_BASED_LISTING_DISTRICT_ROLES.includes(actor.role.name) && actor.districtId) {
+  if (ROLE_BASED_LISTING_STATE_ROLES.includes(roleName) && actor.stateId) {
+    where.stateId = { [db.Sequelize.Op.in]: [actor.stateId] };
+    where.cgoId = null;
+    return;
+  }
+
+  if (ROLE_BASED_LISTING_DISTRICT_ROLES.includes(roleName) && actor.districtId) {
     where.districtId = { [db.Sequelize.Op.in]: [actor.districtId] };
+    where.cgoId = null;
   }
 };
 
@@ -1659,19 +1713,6 @@ const hasStateOrDistrictListingScope = (where = {}, stateId = null, districtId =
   Boolean(districtId) ||
   where.stateId != null ||
   where.districtId != null;
-
-/**
- * Central/CGO projects (typeString like central%):
- * - India-wide list: include
- * - State/district scoped list (query filter or role scope): exclude
- */
-const shouldExcludeCentralProjectsForListing = ({
-  where = {},
-  stateId = null,
-  districtId = null,
-}) => hasStateOrDistrictListingScope(where, stateId, districtId);
-
-const EXCLUDE_CENTRAL_TYPE_STRING_SQL = `"projects"."typeString" NOT LIKE 'central%'`;
 
 const isCentralTypeString = (typeString) =>
   typeof typeString === "string" &&
@@ -2635,6 +2676,7 @@ const getProjectListByRole = async (
   includeProjectAssignments = "false",
   stateOfficerAssigned = null,
   districtOfficerAssigned = null,
+  cgoFieldOfficerAssigned = null,
   roleBasedListing = "false",
   actorId = null,
   onlyIncludeGeoTagEligibleProjects = "false",
@@ -2709,7 +2751,7 @@ const getProjectListByRole = async (
     throw error;
   }
 
-  const cacheKey = `pms:project:listbyrole:v15:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${cgoId || ""}:${billDate || ""}:${amount || ""}:${fieldOfficerAssigned ?? ""}:${stateOfficerAssigned ?? ""}:${districtOfficerAssigned ?? ""}:${includeProjectAssignments}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${sectorId || ""}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${hideActivePostSnaUcProjects ?? ""}:${hideActiveUcReconciliationProjects ?? ""}:${hideActiveTenderReconciliationProjects ?? ""}:${hideActiveQprDropsProjects ?? ""}:${hideActiveSparshBillsProjects ?? ""}:${hideCgoProjects ?? ""}:${postSnaPage ?? ""}:${isGreaterThan150CrProject ?? ""}:${resolvedMajorInitiativeTypeIds.join(",")}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}`;
+  const cacheKey = `pms:project:listbyrole:v18:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${cgoId || ""}:${billDate || ""}:${amount || ""}:${fieldOfficerAssigned ?? ""}:${stateOfficerAssigned ?? ""}:${districtOfficerAssigned ?? ""}:${cgoFieldOfficerAssigned ?? ""}:${includeProjectAssignments}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${sectorId || ""}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${hideActivePostSnaUcProjects ?? ""}:${hideActiveUcReconciliationProjects ?? ""}:${hideActiveTenderReconciliationProjects ?? ""}:${hideActiveQprDropsProjects ?? ""}:${hideActiveSparshBillsProjects ?? ""}:${hideCgoProjects ?? ""}:${postSnaPage ?? ""}:${isGreaterThan150CrProject ?? ""}:${resolvedMajorInitiativeTypeIds.join(",")}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}`;
   let cached = null;
   if (!isExport && bypassCache !== "true") {
     cached = await redisService.get(cacheKey);
@@ -2905,15 +2947,6 @@ const getProjectListByRole = async (
     )
   );
 
-  const excludeCentralProjects = shouldExcludeCentralProjectsForListing({
-    where,
-    stateId,
-    districtId,
-  });
-  if (excludeCentralProjects) {
-    andConditions.push(db.sequelize.literal(EXCLUDE_CENTRAL_TYPE_STRING_SQL));
-  }
-
   if (shouldOnlyIncludeGeoTagEligibleProjects) {
     andConditions.push(
       db.sequelize.literal(GEO_TAG_ELIGIBLE_UNIT_EXISTS_SQL)
@@ -2928,6 +2961,12 @@ const getProjectListByRole = async (
     fieldOfficerAssigned,
     FIELD_OFFICER_ASSIGNED_EXISTS_SQL,
     FIELD_OFFICER_NOT_ASSIGNED_EXISTS_SQL
+  );
+  applyOfficerAssignmentFilter(
+    listAndConditions,
+    cgoFieldOfficerAssigned,
+    CGO_FIELD_OFFICER_ASSIGNED_EXISTS_SQL,
+    CGO_FIELD_OFFICER_NOT_ASSIGNED_EXISTS_SQL
   );
   applyOfficerAssignmentFilter(
     listAndConditions,
@@ -2954,6 +2993,7 @@ const getProjectListByRole = async (
   const listWhere = buildWhereFromConditions(listAndConditions);
   const hasOfficerListFilters =
     isOfficerAssignmentFilterApplied(fieldOfficerAssigned) ||
+    isOfficerAssignmentFilterApplied(cgoFieldOfficerAssigned) ||
     isOfficerAssignmentFilterApplied(stateOfficerAssigned) ||
     isOfficerAssignmentFilterApplied(districtOfficerAssigned);
 
@@ -3269,12 +3309,9 @@ const getProjectListByRole = async (
   let totalGeoTaggedUnits = 0;
 
   const matchingProjectIds = matchingProjectRows.map((row) => row.Id);
-  // India-wide only: count central/CGO projects in the current result set.
-  // State/district scope excludes them from the list, so count stays 0.
-  const centralProjectCount = excludeCentralProjects
-    ? 0
-    : matchingProjectRows.filter((row) => isCentralTypeString(row.typeString))
-        .length;
+  const centralProjectCount = matchingProjectRows.filter((row) =>
+    isCentralTypeString(row.typeString)
+  ).length;
 
   let totalCostSum = 0;
   let totalCentralUcReceivedSum = 0;
@@ -3789,7 +3826,7 @@ const getUnitsListByRole = async (
     throw error;
   }
 
-  const cacheKey = `pms:project:unitslistbyrole:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${billDate || ""}:${amount || ""}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${resolvedSectorIds.join(",")}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${minUnitCost ?? ""}:${maxUnitCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${isEligibleForGeotagging ?? ""}:${isNigrani ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}:${shouldHideNonInfraProjects}`;
+  const cacheKey = `pms:project:unitslistbyrole:v3:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${billDate || ""}:${amount || ""}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${resolvedSectorIds.join(",")}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${minUnitCost ?? ""}:${maxUnitCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${isEligibleForGeotagging ?? ""}:${isNigrani ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}:${shouldHideNonInfraProjects}`;
   let cached = null;
   if (!isExport && bypassCache !== "true") {
     cached = await redisService.get(cacheKey);
@@ -3942,21 +3979,11 @@ const getUnitsListByRole = async (
     [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }],
   });
 
-  // India-wide: include central. State/district scope (query or role): exclude.
   const unitsListScopeWhere = {};
   if (stateId) unitsListScopeWhere.stateId = stateId;
   if (districtId) unitsListScopeWhere.districtId = districtId;
   if (shouldApplyRoleBasedListing) {
     await applyRoleBasedListingScope(unitsListScopeWhere, actorId);
-  }
-  if (
-    shouldExcludeCentralProjectsForListing({
-      where: unitsListScopeWhere,
-      stateId,
-      districtId,
-    })
-  ) {
-    projectListConditions.push({ typeString: { [Op.notLike]: "central%" } });
   }
 
   let projectListWhere =
@@ -4797,15 +4824,6 @@ const buildUnitsListByRoleScope = async ({
   if (districtId) unitsListScopeWhere.districtId = districtId;
   if (shouldApplyRoleBasedListing) {
     await applyRoleBasedListingScope(unitsListScopeWhere, actorId);
-  }
-  if (
-    shouldExcludeCentralProjectsForListing({
-      where: unitsListScopeWhere,
-      stateId,
-      districtId,
-    })
-  ) {
-    projectListConditions.push({ typeString: { [Op.notLike]: "central%" } });
   }
 
   let projectListWhere =
@@ -7015,7 +7033,7 @@ const softDeleteFieldOfficerAssignmentsForUnits = async (unitIds, transaction) =
   });
 
   const assignmentIdsToDeactivate = existingAssignments
-    .filter((row) => row.user?.role?.name === FIELD_OFFICER_ROLE_NAME)
+    .filter((row) => isFieldOfficerAssignableRole(row.user?.role?.name))
     .map((row) => row.Id);
 
   if (assignmentIdsToDeactivate.length > 0) {
@@ -7133,9 +7151,17 @@ const ASSIGNABLE_OFFICER_ROLE_NAMES = [
   FIELD_OFFICER_ROLE_NAME,
   DISTRICT_OFFICER_ROLE_NAME,
   STATE_OFFICER_ROLE_NAME,
+  CGO_FIELD_OFFICER_ROLE_NAME,
+  CGO_DISTRICT_OFFICER_ROLE_NAME,
+  CGO_STATE_OFFICER_ROLE_NAME,
 ];
 
-const CREATE_USER_API_TRIGGER = "create-user-api";
+const isCgoAssignableOfficerRole = (roleName) =>
+  ROLE_BASED_LISTING_CGO_ROLES.includes(roleName);
+
+const isFieldOfficerAssignableRole = (roleName) =>
+  roleName === FIELD_OFFICER_ROLE_NAME ||
+  roleName === CGO_FIELD_OFFICER_ROLE_NAME;
 
 /** Projects that have at least one active Nigrani unit (isNigrani = 1). */
 const NIGRANI_UNIT_EXISTS_FOR_ASSIGNMENT_SQL = `
@@ -7149,16 +7175,25 @@ const NIGRANI_UNIT_EXISTS_FOR_ASSIGNMENT_SQL = `
   )
 `;
 
-const getEligibleProjectIdsByScope = async ({ stateId, districtId }, transaction) => {
+/**
+ * Eligible projects for auto-assignment by geo.
+ * requireCgo=true  → cgoId IS NOT NULL (CGO officers)
+ * requireCgo=false → cgoId IS NULL (regular officers)
+ */
+const getEligibleProjectIdsByScope = async (
+  { stateId, districtId, requireCgo = false },
+  transaction
+) => {
   const andConditions = [
     { [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }] },
-
-    db.sequelize.literal(`
-      "projects"."typeString" NOT ILIKE 'central%'
-    `),
-
     db.sequelize.literal(NIGRANI_UNIT_EXISTS_FOR_ASSIGNMENT_SQL),
   ];
+
+  if (requireCgo) {
+    andConditions.push({ cgoId: { [Op.ne]: null } });
+  } else {
+    andConditions.push({ cgoId: null });
+  }
 
   const where = {
     //refStatusId: 1,
@@ -7220,7 +7255,7 @@ const getProjectUnitsForProjects = async (projectIds, transaction) => {
  * Units that assignOfficer can create assignments for on a project
  * (same filters as getProjectUnitsForProjects eligibleUnitIds).
  */
-const parseFieldOfficerAssignedFilter = (value) => {
+const parseOfficerAssignedFilter = (value, paramName) => {
   if (value === undefined || value === null || value === "") return null;
   if (
     value === true ||
@@ -7239,7 +7274,7 @@ const parseFieldOfficerAssignedFilter = (value) => {
     return false;
   }
   const error = new Error(
-    "fieldOfficerAssigned must be true/false or 1/0 when provided"
+    `${paramName} must be true/false or 1/0 when provided`
   );
   error.statusCode = 400;
   throw error;
@@ -7257,9 +7292,27 @@ const UNIT_FIELD_OFFICER_ASSIGNED_EXISTS_SQL = `
   )
 `;
 
+const UNIT_CGO_FIELD_OFFICER_ASSIGNED_EXISTS_SQL = `
+  EXISTS (
+    SELECT 1
+    FROM "userProjects" up
+    INNER JOIN "users" u ON u."Id" = up."userId"
+    INNER JOIN "roles" r ON r."Id" = u."roleId"
+    WHERE up."projectId" = "projectUnitDetails"."Id"
+      AND r."name" = '${CGO_FIELD_OFFICER_ROLE_NAME}'
+      AND up."isActive" = true
+  )
+`;
+
 const getAssignableUnitsForProject = async (
   projectId,
-  { fieldOfficerAssigned = null, page = 1, size = 20, limit } = {}
+  {
+    fieldOfficerAssigned = null,
+    cgoFieldOfficerAssigned = null,
+    page = 1,
+    size = 20,
+    limit,
+  } = {}
 ) => {
   if (!projectId) {
     const error = new Error("projectId is required");
@@ -7267,7 +7320,14 @@ const getAssignableUnitsForProject = async (
     throw error;
   }
 
-  const foAssignedFilter = parseFieldOfficerAssignedFilter(fieldOfficerAssigned);
+  const foAssignedFilter = parseOfficerAssignedFilter(
+    fieldOfficerAssigned,
+    "fieldOfficerAssigned"
+  );
+  const cgoFoAssignedFilter = parseOfficerAssignedFilter(
+    cgoFieldOfficerAssigned,
+    "cgoFieldOfficerAssigned"
+  );
   const pageNum = Math.max(1, parseInt(page, 10) || 1);
   const sizeNum = Math.max(1, parseInt(size ?? limit, 10) || 20);
   const offset = (pageNum - 1) * sizeNum;
@@ -7291,6 +7351,18 @@ const getAssignableUnitsForProject = async (
   } else if (foAssignedFilter === false) {
     whereAnd.push(
       db.Sequelize.literal(`NOT ${UNIT_FIELD_OFFICER_ASSIGNED_EXISTS_SQL.trim()}`)
+    );
+  }
+
+  if (cgoFoAssignedFilter === true) {
+    whereAnd.push(
+      db.Sequelize.literal(UNIT_CGO_FIELD_OFFICER_ASSIGNED_EXISTS_SQL)
+    );
+  } else if (cgoFoAssignedFilter === false) {
+    whereAnd.push(
+      db.Sequelize.literal(
+        `NOT ${UNIT_CGO_FIELD_OFFICER_ASSIGNED_EXISTS_SQL.trim()}`
+      )
     );
   }
 
@@ -7347,7 +7419,14 @@ const getAssignableUnitsForProject = async (
                   as: "role",
                   attributes: ["name"],
                   required: true,
-                  where: { name: FIELD_OFFICER_ROLE_NAME },
+                  where: {
+                    name: {
+                      [Op.in]: [
+                        FIELD_OFFICER_ROLE_NAME,
+                        CGO_FIELD_OFFICER_ROLE_NAME,
+                      ],
+                    },
+                  },
                 },
               ],
             },
@@ -7362,28 +7441,45 @@ const getAssignableUnitsForProject = async (
     units = pageUnitIds.map((id) => byId.get(id)).filter(Boolean);
   }
 
+  const buildOfficerPayload = async (assignment, roleName) => {
+    const officerUser = assignment?.user || null;
+    if (!officerUser) return null;
+    return {
+      Id: officerUser.Id,
+      firstName: await userService.decryptFieldIfEncrypted(officerUser.firstName),
+      lastName: await userService.decryptFieldIfEncrypted(officerUser.lastName),
+      name: await userService.decryptFieldIfEncrypted(officerUser.name),
+      email: await userService.decryptFieldIfEncrypted(officerUser.email),
+      phoneNumber: await userService.decryptFieldIfEncrypted(
+        officerUser.phoneNumber
+      ),
+      username: await userService.decryptFieldIfEncrypted(officerUser.username),
+      roleName,
+      assignmentId: assignment.Id,
+      assignedAt: assignment.createdAt,
+    };
+  };
+
   const data = await Promise.all(
     units.map(async (plain) => {
-      const foAssignment = (plain.userProjects || [])[0] || null;
-      const foUser = foAssignment?.user || null;
+      const assignments = plain.userProjects || [];
+      const foAssignment =
+        assignments.find(
+          (row) => row.user?.role?.name === FIELD_OFFICER_ROLE_NAME
+        ) || null;
+      const cgoFoAssignment =
+        assignments.find(
+          (row) => row.user?.role?.name === CGO_FIELD_OFFICER_ROLE_NAME
+        ) || null;
 
-      let fieldOfficer = null;
-      if (foUser) {
-        fieldOfficer = {
-          Id: foUser.Id,
-          firstName: await userService.decryptFieldIfEncrypted(foUser.firstName),
-          lastName: await userService.decryptFieldIfEncrypted(foUser.lastName),
-          name: await userService.decryptFieldIfEncrypted(foUser.name),
-          email: await userService.decryptFieldIfEncrypted(foUser.email),
-          phoneNumber: await userService.decryptFieldIfEncrypted(
-            foUser.phoneNumber
-          ),
-          username: await userService.decryptFieldIfEncrypted(foUser.username),
-          roleName: FIELD_OFFICER_ROLE_NAME,
-          assignmentId: foAssignment.Id,
-          assignedAt: foAssignment.createdAt,
-        };
-      }
+      const fieldOfficer = await buildOfficerPayload(
+        foAssignment,
+        FIELD_OFFICER_ROLE_NAME
+      );
+      const cgoFieldOfficer = await buildOfficerPayload(
+        cgoFoAssignment,
+        CGO_FIELD_OFFICER_ROLE_NAME
+      );
 
       return {
         Id: plain.Id,
@@ -7391,6 +7487,8 @@ const getAssignableUnitsForProject = async (
         unitCode: plain.unitCode,
         fieldOfficerAssigned: Boolean(fieldOfficer),
         fieldOfficer,
+        cgoFieldOfficerAssigned: Boolean(cgoFieldOfficer),
+        cgoFieldOfficer,
       };
     })
   );
@@ -7645,7 +7743,6 @@ const assignOfficer = async ({
   projectsToUnits = {},
   actorId = null,
   transaction: externalTransaction = null,
-  trigger = null,
 }) => {
   if (!userId) {
     const error = new Error("userId is required");
@@ -7695,17 +7792,19 @@ const assignOfficer = async ({
     const targetRoleName = targetUser.role?.name;
     if (!ASSIGNABLE_OFFICER_ROLE_NAMES.includes(targetRoleName)) {
       const error = new Error(
-        "User must have one of these roles: Field Officer, District Officer, State Officer"
+        "User must have one of these roles: Field Officer, District Officer, State Officer, CGO Field Officer, CGO District Officer, CGO State Officer"
       );
       error.statusCode = 400;
       throw error;
     }
 
+    const requireCgo = isCgoAssignableOfficerRole(targetRoleName);
+
     let projectIdsToUse = ids;
     if (hasExplicitProjects) {
       const foundProjects = await projects.findAll({
         where: { Id: { [Op.in]: ids } },
-        attributes: ["Id"],
+        attributes: ["Id", "cgoId"],
         transaction,
       });
 
@@ -7718,6 +7817,12 @@ const assignOfficer = async ({
         error.statusCode = 404;
         throw error;
       }
+
+      projectIdsToUse = foundProjects
+        .filter((project) =>
+          requireCgo ? project.cgoId != null : project.cgoId == null
+        )
+        .map((project) => project.Id);
     } else {
       const actorRoleName = actorUser?.role?.name;
 
@@ -7726,7 +7831,7 @@ const assignOfficer = async ({
         targetRoleName === STATE_OFFICER_ROLE_NAME
       ) {
         projectIdsToUse = await getEligibleProjectIdsByScope(
-          { stateId: targetUser.stateId },
+          { stateId: targetUser.stateId, requireCgo },
           transaction
         );
       } else if (
@@ -7734,7 +7839,7 @@ const assignOfficer = async ({
         targetRoleName === DISTRICT_OFFICER_ROLE_NAME
       ) {
         projectIdsToUse = await getEligibleProjectIdsByScope(
-          { districtId: targetUser.districtId },
+          { districtId: targetUser.districtId, requireCgo },
           transaction
         );
       } else if (
@@ -7742,7 +7847,7 @@ const assignOfficer = async ({
         targetRoleName === DISTRICT_OFFICER_ROLE_NAME
       ) {
         projectIdsToUse = await getEligibleProjectIdsByScope(
-          { districtId: targetUser.districtId },
+          { districtId: targetUser.districtId, requireCgo },
           transaction
         );
       } else if (
@@ -7750,7 +7855,7 @@ const assignOfficer = async ({
         targetRoleName === STATE_OFFICER_ROLE_NAME
       ) {
         projectIdsToUse = await getEligibleProjectIdsByScope(
-          { stateId: targetUser.stateId },
+          { stateId: targetUser.stateId, requireCgo },
           transaction
         );
       } else if (
@@ -7758,44 +7863,90 @@ const assignOfficer = async ({
         targetRoleName === DISTRICT_OFFICER_ROLE_NAME
       ) {
         projectIdsToUse = await getEligibleProjectIdsByScope(
-          { districtId: targetUser.districtId },
+          { districtId: targetUser.districtId, requireCgo },
           transaction
         );
       } else if (
         actorRoleName === STATE_OFFICER_ROLE_NAME &&
-        targetRoleName === FIELD_OFFICER_ROLE_NAME && trigger !== CREATE_USER_API_TRIGGER
+        targetRoleName === FIELD_OFFICER_ROLE_NAME
       ) {
         projectIdsToUse = await getEligibleProjectIdsByScope(
-          { districtId: targetUser.districtId },
+          { districtId: targetUser.districtId, requireCgo },
           transaction
         );
       } else if (
         actorRoleName === DISTRICT_OFFICER_ROLE_NAME &&
-        targetRoleName === FIELD_OFFICER_ROLE_NAME && trigger != CREATE_USER_API_TRIGGER
+        targetRoleName === FIELD_OFFICER_ROLE_NAME
       ) {
         projectIdsToUse = await getEligibleProjectIdsByScope(
-          { districtId: targetUser.districtId },
+          { districtId: targetUser.districtId, requireCgo },
           transaction
         );
-      } else if (actorRoleName === STATE_AGENCY_ROLE_NAME && targetRoleName === FIELD_OFFICER_ROLE_NAME && trigger !== CREATE_USER_API_TRIGGER) {
+      } else if (
+        actorRoleName === STATE_AGENCY_ROLE_NAME &&
+        targetRoleName === FIELD_OFFICER_ROLE_NAME
+      ) {
         projectIdsToUse = await getEligibleProjectIdsByScope(
-          { districtId: targetUser.districtId },
+          { districtId: targetUser.districtId, requireCgo },
           transaction
         );
-      }
-      else if (actorRoleName === DISTRICT_AGENCY_ROLE_NAME && targetRoleName === FIELD_OFFICER_ROLE_NAME && trigger !== CREATE_USER_API_TRIGGER) {
+      } else if (
+        actorRoleName === DISTRICT_AGENCY_ROLE_NAME &&
+        targetRoleName === FIELD_OFFICER_ROLE_NAME
+      ) {
         projectIdsToUse = await getEligibleProjectIdsByScope(
-          { districtId: targetUser.districtId },
+          { districtId: targetUser.districtId, requireCgo },
           transaction
         );
-      }
-      else if (actorRoleName === DISTRICT_AGENCY_ROLE_NAME && targetRoleName === FIELD_OFFICER_ROLE_NAME && trigger !== CREATE_USER_API_TRIGGER) {
+      } else if (
+        actorRoleName === CGO_STATE_OFFICER_ROLE_NAME &&
+        targetRoleName === CGO_STATE_OFFICER_ROLE_NAME
+      ) {
         projectIdsToUse = await getEligibleProjectIdsByScope(
-          { districtId: targetUser.districtId },
+          { stateId: targetUser.stateId, requireCgo: true },
           transaction
         );
-      }
-      else {
+      } else if (
+        actorRoleName === CGO_STATE_OFFICER_ROLE_NAME &&
+        targetRoleName === CGO_DISTRICT_OFFICER_ROLE_NAME
+      ) {
+        projectIdsToUse = await getEligibleProjectIdsByScope(
+          { districtId: targetUser.districtId, requireCgo: true },
+          transaction
+        );
+      } else if (
+        actorRoleName === CGO_STATE_OFFICER_ROLE_NAME &&
+        targetRoleName === CGO_FIELD_OFFICER_ROLE_NAME
+      ) {
+        projectIdsToUse = await getEligibleProjectIdsByScope(
+          { districtId: targetUser.districtId, requireCgo: true },
+          transaction
+        );
+      } else if (
+        actorRoleName === CGO_DISTRICT_OFFICER_ROLE_NAME &&
+        targetRoleName === CGO_DISTRICT_OFFICER_ROLE_NAME
+      ) {
+        projectIdsToUse = await getEligibleProjectIdsByScope(
+          { districtId: targetUser.districtId, requireCgo: true },
+          transaction
+        );
+      } else if (
+        actorRoleName === CGO_DISTRICT_OFFICER_ROLE_NAME &&
+        targetRoleName === CGO_FIELD_OFFICER_ROLE_NAME
+      ) {
+        projectIdsToUse = await getEligibleProjectIdsByScope(
+          { districtId: targetUser.districtId, requireCgo: true },
+          transaction
+        );
+      } else if (
+        actorRoleName === CGO_FIELD_OFFICER_ROLE_NAME &&
+        targetRoleName === CGO_FIELD_OFFICER_ROLE_NAME
+      ) {
+        projectIdsToUse = await getEligibleProjectIdsByScope(
+          { districtId: targetUser.districtId, requireCgo: true },
+          transaction
+        );
+      } else {
         const skippedResult = {
           userId,
           projectIds: [],
@@ -7820,7 +7971,7 @@ const assignOfficer = async ({
     );
 
     let deactivatedCount = 0;
-    if (targetRoleName === FIELD_OFFICER_ROLE_NAME) {
+    if (isFieldOfficerAssignableRole(targetRoleName)) {
       deactivatedCount = await softDeleteFieldOfficerAssignmentsForUnits(
         allUnitIds,
         transaction
@@ -11247,7 +11398,6 @@ module.exports = {
   getIncompleteProjectsByStateId,
   getMilestoneList,
   assignOfficer,
-  CREATE_USER_API_TRIGGER,
   removeOfficers,
   removeFieldOfficerAssignmentsForProject,
   removeFieldOfficerAssignmentsForUnit,

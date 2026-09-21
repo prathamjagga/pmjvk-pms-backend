@@ -242,6 +242,38 @@ const createQuestionnaire = async (payload, actorId) => {
         //     throw createError("At least one main heading is required");
         // }
 
+        const questions = headings.flatMap(
+            (heading) => heading?.questions || []
+        );
+        const suppliedQuestionIds = new Set(
+            questions
+                .map((question) => question?.questionId)
+                .filter(Boolean)
+                .map(String)
+        );
+
+        const resolveVisibleWhen = (question) => {
+            if (!Array.isArray(question.visibleWhen)) {
+                return null;
+            }
+
+            return question.visibleWhen.map((condition) => {
+                if (
+                    !condition?.key ||
+                    !suppliedQuestionIds.has(String(condition.key))
+                ) {
+                    throw createError(
+                        "visibleWhen.key must contain an actual questionId from this questionnaire"
+                    );
+                }
+
+                return {
+                    key: String(condition.key),
+                    value: condition.value,
+                };
+            });
+        };
+
         // Validate sector
         const sector = await db.sectors.findByPk(sectorId, {
             transaction,
@@ -341,7 +373,8 @@ const createQuestionnaire = async (payload, actorId) => {
 
                 validateQuestion(questionPayload);
 
-                const questionId = generateId();
+                const questionId =
+                    questionPayload.questionId || generateId();
 
                 await db.tpqcQuestions.create(
                     {
@@ -361,7 +394,7 @@ const createQuestionnaire = async (payload, actorId) => {
                         status: "ACTIVE",
                         isActive: true,
                         visibleWhen:
-                            questionPayload.visibleWhen ?? null,
+                            resolveVisibleWhen(questionPayload),
                     },
                     { transaction }
                 );

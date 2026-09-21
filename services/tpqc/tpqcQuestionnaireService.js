@@ -156,6 +156,7 @@ const validateQuestion = (question) => {
             `Dropdown question "${question.questionText}" requires options`
         );
     }
+
 };
 
 const createQuestionnaire = async (payload, actorId) => {

@@ -1398,6 +1398,9 @@ const addQuestion = async ({
 
                     isActive:
                         payload.isActive !== false,
+
+                    visibleWhen:
+                        payload.visibleWhen ?? null,
                 },
                 {
                     transaction,
@@ -1607,7 +1610,6 @@ const updateQuestion = async ({
                 questionText;
         }
 
-
         if (
             payload.questionType !== undefined
         ) {
@@ -1691,6 +1693,22 @@ const updateQuestion = async ({
                 Number(
                     payload.displayOrder
                 );
+        }
+
+        if (
+            payload.visibleWhen !== undefined
+        ) {
+            if (
+                payload.visibleWhen !== null &&
+                !Array.isArray(payload.visibleWhen)
+            ) {
+                throw new Error(
+                    "visibleWhen must be an array or null"
+                );
+            }
+
+            updateData.visibleWhen =
+                payload.visibleWhen;
         }
 
 

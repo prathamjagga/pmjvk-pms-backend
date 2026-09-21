@@ -116,12 +116,29 @@ const ASSIGNMENT_ELIGIBLE_UNIT_WHERE = {
 };
 
 /** Same project eligibility as assignOfficer getEligibleProjectIdsByScope. */
-const buildAssignmentEligibleProjectWhere = ({ requireCgo = false } = {}) => ({
-  [Op.and]: [
+const buildAssignmentEligibleProjectWhere = ({
+  requireCgo = false,
+  cgoIds = null,
+} = {}) => {
+  const andConditions = [
     { [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }] },
-    requireCgo ? { cgoId: { [Op.ne]: null } } : { cgoId: null },
-  ],
-});
+  ];
+
+  if (requireCgo) {
+    const uniqueCgoIds = [...new Set((cgoIds || []).filter(Boolean))];
+    if (uniqueCgoIds.length) {
+      andConditions.push({ cgoId: { [Op.in]: uniqueCgoIds } });
+    } else {
+      andConditions.push({ cgoId: { [Op.ne]: null } });
+    }
+  } else {
+    andConditions.push({ cgoId: null });
+  }
+
+  return { [Op.and]: andConditions };
+};
+
+const buildCgoGeoTotalsKey = (geoId, cgoId) => `${geoId}::${cgoId}`;
 
 const getAssignedUnitCountsByUserId = async (
   userIds,
@@ -129,6 +146,22 @@ const getAssignedUnitCountsByUserId = async (
 ) => {
   if (!userIds.length) {
     return new Map();
+  }
+
+  const projectWhereAnd = [
+    { [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }] },
+  ];
+  if (requireCgo) {
+    // Only count units on the officer's own CGO (project.cgoId = user.cgoId).
+    projectWhereAnd.push(
+      db.sequelize.where(
+        db.sequelize.col("unitDetails.project.cgoId"),
+        Op.eq,
+        db.sequelize.col("user.cgoId")
+      )
+    );
+  } else {
+    projectWhereAnd.push({ cgoId: null });
   }
 
   const rows = await db.userProjects.findAll({
@@ -147,6 +180,15 @@ const getAssignedUnitCountsByUserId = async (
       isActive: true,
     },
     include: [
+      ...(requireCgo
+        ? [
+            {
+              model: db.users,
+              attributes: [],
+              required: true,
+            },
+          ]
+        : []),
       {
         model: db.projectUnitDetails,
         as: "unitDetails",
@@ -159,7 +201,7 @@ const getAssignedUnitCountsByUserId = async (
             as: "project",
             attributes: [],
             required: true,
-            where: buildAssignmentEligibleProjectWhere({ requireCgo }),
+            where: { [Op.and]: projectWhereAnd },
           },
         ],
       },
@@ -202,17 +244,24 @@ const buildFieldOfficerAssignedUnitCountAttr = (requireCgo = false) => {
 
 /**
  * Unit totals matching assignOfficer eligibility, by project districtId/stateId.
+ * For CGO officers, pass cgoIds so totals are scoped to those CGOs and keyed as
+ * `${geoId}::${cgoId}` (not "any CGO in the geo").
  * Optionally include Field Officer assignment count (only needed for FO card unassigned).
  */
 const getEligibleUnitTotalsByGeoIds = async (
   fieldName,
   geoIds,
-  { includeFieldOfficerAssigned = false, requireCgo = false } = {}
+  { includeFieldOfficerAssigned = false, requireCgo = false, cgoIds = null } = {}
 ) => {
   const uniqueIds = [...new Set(geoIds.filter(Boolean))];
   if (!uniqueIds.length) {
     return new Map();
   }
+
+  const uniqueCgoIds = requireCgo
+    ? [...new Set((cgoIds || []).filter(Boolean))]
+    : [];
+  const groupByCgo = requireCgo && uniqueCgoIds.length > 0;
 
   const attributes = [
     [db.sequelize.col(`project.${fieldName}`), fieldName],
@@ -221,8 +270,16 @@ const getEligibleUnitTotalsByGeoIds = async (
       "totalUnits",
     ],
   ];
+  if (groupByCgo) {
+    attributes.push([db.sequelize.col("project.cgoId"), "cgoId"]);
+  }
   if (includeFieldOfficerAssigned) {
     attributes.push(buildFieldOfficerAssignedUnitCountAttr(requireCgo));
+  }
+
+  const group = [db.sequelize.col(`project.${fieldName}`)];
+  if (groupByCgo) {
+    group.push(db.sequelize.col("project.cgoId"));
   }
 
   const rows = await db.projectUnitDetails.findAll({
@@ -236,28 +293,34 @@ const getEligibleUnitTotalsByGeoIds = async (
         required: true,
         where: {
           [fieldName]: { [Op.in]: uniqueIds },
-          ...buildAssignmentEligibleProjectWhere({ requireCgo }),
+          ...buildAssignmentEligibleProjectWhere({
+            requireCgo,
+            cgoIds: groupByCgo ? uniqueCgoIds : null,
+          }),
         },
       },
     ],
-    group: [db.sequelize.col(`project.${fieldName}`)],
+    group,
     subQuery: false,
     raw: true,
   });
 
-  const counts = new Map(
-    uniqueIds.map((id) => [
-      id,
-      { totalUnits: 0, totalFieldOfficerAssignedUnits: 0 },
-    ])
-  );
+  const counts = new Map();
+  if (!groupByCgo) {
+    for (const id of uniqueIds) {
+      counts.set(id, { totalUnits: 0, totalFieldOfficerAssignedUnits: 0 });
+    }
+  }
+
   for (const row of rows) {
-    const key =
+    const geoId =
       uniqueIds.find((id) => String(id) === String(row[fieldName])) ??
       row[fieldName];
-    const totalUnits = Number(row.totalUnits || 0);
+    const key = groupByCgo
+      ? buildCgoGeoTotalsKey(geoId, row.cgoId)
+      : geoId;
     counts.set(key, {
-      totalUnits,
+      totalUnits: Number(row.totalUnits || 0),
       totalFieldOfficerAssignedUnits: Number(
         row.totalFieldOfficerAssignedUnits || 0
       ),
@@ -1078,7 +1141,7 @@ class UserService {
     const offset = (currentPage - 1) * limit;
     const officerOnly = parseOfficerFilter(officer) === true;
 
-    const cacheKey = `pms:users:list:v7:${actorId || "anon"}:p${currentPage}:sz${limit}:s${(search || "").trim()}:r${roleId || ""}:st${stateId || ""}:d${districtId || ""}:a${isActive || ""}:o${officer || ""}`;
+    const cacheKey = `pms:users:list:v8:${actorId || "anon"}:p${currentPage}:sz${limit}:s${(search || "").trim()}:r${roleId || ""}:st${stateId || ""}:d${districtId || ""}:a${isActive || ""}:o${officer || ""}`;
     const cached = await redisService.get(cacheKey);
     if (cached) return cached;
 
@@ -1134,7 +1197,7 @@ class UserService {
       andConditions.length === 1 ? andConditions[0] : { [Op.and]: andConditions };
 
     const userAttributes = officerOnly
-      ? ["Id", "firstName", "lastName", "name", "isActive", "roleId", "stateId", "districtId", "createdAt", "updatedAt"]
+      ? ["Id", "firstName", "lastName", "name", "isActive", "roleId", "stateId", "districtId", "cgoId", "createdAt", "updatedAt"]
       : [
           "Id",
           "firstName",
@@ -1201,6 +1264,7 @@ class UserService {
       const nonCgoUsers = rows.filter(
         (user) => !cgoOfficerRoleIdSet.has(String(user.roleId))
       );
+      const cgoUserCgoIds = cgoUsers.map((user) => user.cgoId);
 
       const [
         nonCgoAssigned,
@@ -1226,7 +1290,11 @@ class UserService {
         getEligibleUnitTotalsByGeoIds(
           "districtId",
           cgoUsers.map((user) => user.districtId),
-          { includeFieldOfficerAssigned: true, requireCgo: true }
+          {
+            includeFieldOfficerAssigned: true,
+            requireCgo: true,
+            cgoIds: cgoUserCgoIds,
+          }
         ),
         getEligibleUnitTotalsByGeoIds(
           "stateId",
@@ -1236,7 +1304,11 @@ class UserService {
         getEligibleUnitTotalsByGeoIds(
           "stateId",
           cgoUsers.map((user) => user.stateId),
-          { includeFieldOfficerAssigned: false, requireCgo: true }
+          {
+            includeFieldOfficerAssigned: false,
+            requireCgo: true,
+            cgoIds: cgoUserCgoIds,
+          }
         ),
       ]);
 
@@ -1286,11 +1358,19 @@ class UserService {
           ? cgoDistrictTotals
           : nonCgoDistrictTotals;
         const stateTotals = requireCgo ? cgoStateTotals : nonCgoStateTotals;
-        const districtStats = user.districtId
-          ? districtTotals.get(user.districtId) || emptyGeoStats
+        const districtKey =
+          requireCgo && user.districtId && user.cgoId
+            ? buildCgoGeoTotalsKey(user.districtId, user.cgoId)
+            : user.districtId;
+        const stateKey =
+          requireCgo && user.stateId && user.cgoId
+            ? buildCgoGeoTotalsKey(user.stateId, user.cgoId)
+            : user.stateId;
+        const districtStats = districtKey
+          ? districtTotals.get(districtKey) || emptyGeoStats
           : emptyGeoStats;
-        const stateStats = user.stateId
-          ? stateTotals.get(user.stateId) || emptyGeoStats
+        const stateStats = stateKey
+          ? stateTotals.get(stateKey) || emptyGeoStats
           : emptyGeoStats;
 
         const totalUnitsInDistrict = districtStats.totalUnits;

@@ -7177,11 +7177,11 @@ const NIGRANI_UNIT_EXISTS_FOR_ASSIGNMENT_SQL = `
 
 /**
  * Eligible projects for auto-assignment by geo.
- * requireCgo=true  → cgoId IS NOT NULL (CGO officers)
+ * requireCgo=true  → project.cgoId must equal target officer's cgoId
  * requireCgo=false → cgoId IS NULL (regular officers)
  */
 const getEligibleProjectIdsByScope = async (
-  { stateId, districtId, requireCgo = false },
+  { stateId, districtId, requireCgo = false, cgoId = null },
   transaction
 ) => {
   const andConditions = [
@@ -7190,7 +7190,10 @@ const getEligibleProjectIdsByScope = async (
   ];
 
   if (requireCgo) {
-    andConditions.push({ cgoId: { [Op.ne]: null } });
+    if (!cgoId) {
+      return [];
+    }
+    andConditions.push({ cgoId });
   } else {
     andConditions.push({ cgoId: null });
   }
@@ -7770,7 +7773,7 @@ const assignOfficer = async ({
   try {
     const [targetUser, actorUser] = await Promise.all([
       db.users.findByPk(userId, {
-        attributes: ["Id", "stateId", "districtId"],
+        attributes: ["Id", "stateId", "districtId", "cgoId"],
         include: [{ model: db.roles, as: "role", attributes: ["name"] }],
         transaction,
       }),
@@ -7799,6 +7802,7 @@ const assignOfficer = async ({
     }
 
     const requireCgo = isCgoAssignableOfficerRole(targetRoleName);
+    const targetCgoId = targetUser.cgoId || null;
 
     let projectIdsToUse = ids;
     if (hasExplicitProjects) {
@@ -7820,18 +7824,21 @@ const assignOfficer = async ({
 
       projectIdsToUse = foundProjects
         .filter((project) =>
-          requireCgo ? project.cgoId != null : project.cgoId == null
+          requireCgo
+            ? targetCgoId != null && project.cgoId === targetCgoId
+            : project.cgoId == null
         )
         .map((project) => project.Id);
     } else {
       const actorRoleName = actorUser?.role?.name;
+      const scopeCgo = { requireCgo, cgoId: targetCgoId };
 
       if (
         actorRoleName === STATE_AGENCY_ROLE_NAME &&
         targetRoleName === STATE_OFFICER_ROLE_NAME
       ) {
         projectIdsToUse = await getEligibleProjectIdsByScope(
-          { stateId: targetUser.stateId, requireCgo },
+          { stateId: targetUser.stateId, ...scopeCgo },
           transaction
         );
       } else if (
@@ -7839,7 +7846,7 @@ const assignOfficer = async ({
         targetRoleName === DISTRICT_OFFICER_ROLE_NAME
       ) {
         projectIdsToUse = await getEligibleProjectIdsByScope(
-          { districtId: targetUser.districtId, requireCgo },
+          { districtId: targetUser.districtId, ...scopeCgo },
           transaction
         );
       } else if (
@@ -7847,7 +7854,7 @@ const assignOfficer = async ({
         targetRoleName === DISTRICT_OFFICER_ROLE_NAME
       ) {
         projectIdsToUse = await getEligibleProjectIdsByScope(
-          { districtId: targetUser.districtId, requireCgo },
+          { districtId: targetUser.districtId, ...scopeCgo },
           transaction
         );
       } else if (
@@ -7855,7 +7862,7 @@ const assignOfficer = async ({
         targetRoleName === STATE_OFFICER_ROLE_NAME
       ) {
         projectIdsToUse = await getEligibleProjectIdsByScope(
-          { stateId: targetUser.stateId, requireCgo },
+          { stateId: targetUser.stateId, ...scopeCgo },
           transaction
         );
       } else if (
@@ -7863,7 +7870,7 @@ const assignOfficer = async ({
         targetRoleName === DISTRICT_OFFICER_ROLE_NAME
       ) {
         projectIdsToUse = await getEligibleProjectIdsByScope(
-          { districtId: targetUser.districtId, requireCgo },
+          { districtId: targetUser.districtId, ...scopeCgo },
           transaction
         );
       } else if (
@@ -7871,7 +7878,7 @@ const assignOfficer = async ({
         targetRoleName === FIELD_OFFICER_ROLE_NAME
       ) {
         projectIdsToUse = await getEligibleProjectIdsByScope(
-          { districtId: targetUser.districtId, requireCgo },
+          { districtId: targetUser.districtId, ...scopeCgo },
           transaction
         );
       } else if (
@@ -7879,7 +7886,7 @@ const assignOfficer = async ({
         targetRoleName === FIELD_OFFICER_ROLE_NAME
       ) {
         projectIdsToUse = await getEligibleProjectIdsByScope(
-          { districtId: targetUser.districtId, requireCgo },
+          { districtId: targetUser.districtId, ...scopeCgo },
           transaction
         );
       } else if (
@@ -7887,7 +7894,7 @@ const assignOfficer = async ({
         targetRoleName === FIELD_OFFICER_ROLE_NAME
       ) {
         projectIdsToUse = await getEligibleProjectIdsByScope(
-          { districtId: targetUser.districtId, requireCgo },
+          { districtId: targetUser.districtId, ...scopeCgo },
           transaction
         );
       } else if (
@@ -7895,7 +7902,7 @@ const assignOfficer = async ({
         targetRoleName === FIELD_OFFICER_ROLE_NAME
       ) {
         projectIdsToUse = await getEligibleProjectIdsByScope(
-          { districtId: targetUser.districtId, requireCgo },
+          { districtId: targetUser.districtId, ...scopeCgo },
           transaction
         );
       } else if (
@@ -7903,7 +7910,7 @@ const assignOfficer = async ({
         targetRoleName === CGO_STATE_OFFICER_ROLE_NAME
       ) {
         projectIdsToUse = await getEligibleProjectIdsByScope(
-          { stateId: targetUser.stateId, requireCgo: true },
+          { stateId: targetUser.stateId, requireCgo: true, cgoId: targetCgoId },
           transaction
         );
       } else if (
@@ -7911,7 +7918,11 @@ const assignOfficer = async ({
         targetRoleName === CGO_DISTRICT_OFFICER_ROLE_NAME
       ) {
         projectIdsToUse = await getEligibleProjectIdsByScope(
-          { districtId: targetUser.districtId, requireCgo: true },
+          {
+            districtId: targetUser.districtId,
+            requireCgo: true,
+            cgoId: targetCgoId,
+          },
           transaction
         );
       } else if (
@@ -7919,7 +7930,11 @@ const assignOfficer = async ({
         targetRoleName === CGO_FIELD_OFFICER_ROLE_NAME
       ) {
         projectIdsToUse = await getEligibleProjectIdsByScope(
-          { districtId: targetUser.districtId, requireCgo: true },
+          {
+            districtId: targetUser.districtId,
+            requireCgo: true,
+            cgoId: targetCgoId,
+          },
           transaction
         );
       } else if (
@@ -7927,7 +7942,11 @@ const assignOfficer = async ({
         targetRoleName === CGO_DISTRICT_OFFICER_ROLE_NAME
       ) {
         projectIdsToUse = await getEligibleProjectIdsByScope(
-          { districtId: targetUser.districtId, requireCgo: true },
+          {
+            districtId: targetUser.districtId,
+            requireCgo: true,
+            cgoId: targetCgoId,
+          },
           transaction
         );
       } else if (
@@ -7935,7 +7954,11 @@ const assignOfficer = async ({
         targetRoleName === CGO_FIELD_OFFICER_ROLE_NAME
       ) {
         projectIdsToUse = await getEligibleProjectIdsByScope(
-          { districtId: targetUser.districtId, requireCgo: true },
+          {
+            districtId: targetUser.districtId,
+            requireCgo: true,
+            cgoId: targetCgoId,
+          },
           transaction
         );
       } else if (
@@ -7943,7 +7966,11 @@ const assignOfficer = async ({
         targetRoleName === CGO_FIELD_OFFICER_ROLE_NAME
       ) {
         projectIdsToUse = await getEligibleProjectIdsByScope(
-          { districtId: targetUser.districtId, requireCgo: true },
+          {
+            districtId: targetUser.districtId,
+            requireCgo: true,
+            cgoId: targetCgoId,
+          },
           transaction
         );
       } else {

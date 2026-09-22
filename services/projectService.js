@@ -11074,6 +11074,291 @@ const getQprUnits = async (query, actorId) => {
 
   return mapped;
 };
+// const getQprProjectStats = async (query = {}, actorId) => {
+//   const parsedPage = Math.max(1, parseInt(query.page) || 1);
+//   const parsedLimit = Math.min(200, Math.max(1, parseInt(query.limit) || 100));
+//   const offset = (parsedPage - 1) * parsedLimit;
+
+//   const replacements = { limit: parsedLimit, offset };
+//   let stateFilter = "";
+//   let searchFilter = "";
+//   let hideFlagsFilter = "";
+//   let cgosFilter = "";
+//   let cgoIdFilter = "";
+
+//   if (actorId) {
+//     const actor = await db.users.findByPk(actorId, {
+//       attributes: ["stateId"],
+//       include: [{ model: db.roles, as: "role", attributes: ["name"] }],
+//     });
+//     if (actor?.role?.name && ROLE_BASED_LISTING_STATE_ROLES.includes(actor.role.name) && actor.stateId) {
+//       stateFilter = `AND pu."stateId" = :stateId`;
+//       replacements.stateId = actor.stateId;
+//       // CGOS projects are central-only — state users should not see them
+//       cgosFilter = `AND p."projectUniqueId" NOT ILIKE 'CGOS%'`;
+//     }
+//   }
+
+//   if (query.search && query.search.trim()) {
+//     searchFilter = `AND (p."projectUniqueId" ILIKE :search OR p."projectName" ILIKE :search)`;
+//     replacements.search = `%${query.search.trim()}%`;
+//   }
+
+//   if (query.cgoId && String(query.cgoId).trim()) {
+//     cgoIdFilter = `AND p."cgoId" = :cgoId`;
+//     replacements.cgoId = String(query.cgoId).trim();
+//   }
+
+//   if (parseBooleanQueryFilter(query.hideCgoProjects) === true) {
+//     cgoIdFilter = `AND p."cgoId" IS NULL`;
+//   }
+
+//   // Same hide flags as list-by-role / filterProjects.
+//   const hideFlagColumnMap = [
+//     ["hideActivePostSnaUcProjects", "hasActivePostSnaUc"],
+//     ["hideActiveUcReconciliationProjects", "hasActiveUcReconciliation"],
+//     ["hideActiveTenderReconciliationProjects", "hasActiveTenderReconciliation"],
+//     ["hideActiveQprDropsProjects", "hasActiveQprDrops"],
+//     ["hideActiveSparshBillsProjects", "hasActiveSparshBills"],
+//   ];
+//   for (const [queryKey, column] of hideFlagColumnMap) {
+//     if (parseBooleanQueryFilter(query[queryKey]) === true) {
+//       hideFlagsFilter += ` AND p."${column}" = false`;
+//     }
+//   }
+
+//   // Base filter: exclude soft-deleted units, LEGACY_NULL/null-coded projects, and CGOS for state roles.
+//   // droppedUnit is NOT filtered here — handled via CASE + HAVING so fully-dropped projects
+//   // are excluded while partially-dropped projects still appear.
+//   const baseFilter = `(pu."isDeleted" IS NULL OR pu."isDeleted" = 0)
+//     AND p."projectUniqueId" IS NOT NULL
+//     AND TRIM(p."projectUniqueId") != ''
+//     AND p."projectUniqueId" NOT ILIKE 'LEGACY_NULL%'
+//     ${cgosFilter}
+//     ${cgoIdFilter}
+//     ${stateFilter}
+//     ${searchFilter}
+//     ${hideFlagsFilter}`;
+
+//   // HAVING: only show projects that still have at least 1 active unit.
+//   // "Active" mirrors resolveQprWorkStatusKey: droppedUnit=0 is the normal case;
+//   // legacy aggregate rows (droppedUnit>0 on a single row) are still active when
+//   // they carry completed or WIP counts. When ministry approves an individual drop
+//   // → droppedUnit=1 with no completion counts → disappears. Rejected → restored.
+//   // Non-infra: a row with droppedUnit>0 is still active when nUnits-droppedUnit>0
+//   // (more units remain to be dropped in a future batch).
+//   const isActiveExpr = `(
+//     (pu."droppedUnit" IS NULL OR pu."droppedUnit" = 0)
+//     OR COALESCE(pu."noOfUnitsCompleted"::int,0)+COALESCE(pu."noOfUnitsCompletedNotFunctional"::int,0)+COALESCE(pu."noOfUnitsFunctional"::int,0) > 0
+//     OR COALESCE(pu."noOfUnitsWorkInProgress"::int,0) > 0
+//     OR (p."infrastructureType" = 'non-infra' AND COALESCE(pu."droppedUnit"::int,0) < COALESCE(p."nUnits"::int,0))
+//   )`;
+//   const havingClause = `HAVING COUNT(CASE WHEN ${isActiveExpr} THEN 1 END) > 0`;
+
+//   // Total count — subquery with HAVING to match the same visibility rules as the data query
+//   const countRows = await db.sequelize.query(
+//     `SELECT COUNT(*) AS total FROM (
+//        SELECT pu."projectId"
+//        FROM "projectUnitDetails" pu
+//        INNER JOIN projects p ON pu."projectId" = p."Id"
+//        WHERE ${baseFilter}
+//        GROUP BY pu."projectId"
+//        ${havingClause}
+//      ) sub`,
+//     { replacements, type: db.Sequelize.QueryTypes.SELECT }
+//   );
+//   const total = parseInt(countRows[0]?.total) || 0;
+
+//   // Aggregated stats per project — fully computed in SQL.
+//   // grandTotal = ALL units (including dropped); used to compute per-unit cost.
+//   // total (non-dropped) drives status counts and adjusted financials.
+//   const rows = await db.sequelize.query(
+//     `SELECT
+//        pu."projectId",
+//        p."projectUniqueId"                                                                    AS "projectCode",
+//        p."projectName",
+//        c."Id"                                                                                 AS "cgoId",
+//        c."name"                                                                               AS "cgoName",
+//        pqpt."name"                                                                            AS "pqProjectType",
+//        p."infrastructureType",
+//        p."hasActivePostSnaUc",
+//        p."hasActiveUcReconciliation",
+//        p."hasActiveTenderReconciliation",
+//        p."hasActiveQprDrops",
+//        p."hasActiveSparshBills",
+//        pfd."centralSupport",
+//        pfd."totalProjectCost",
+//        pfd."totalCentralUcReceived",
+//        pfd."central_share_bill",
+//        STRING_AGG(DISTINCT COALESCE(
+//          NULLIF(TRIM(d."districtName"), ''), d."name",
+//          NULLIF(TRIM(bd."districtName"), ''), bd."name"
+//        ), ',')                                                                                AS districts,
+//        COUNT(*)::int                                                                           AS "grandTotal",
+//        COUNT(CASE WHEN ${isActiveExpr} THEN 1 END)::int                                        AS total,
+//        COUNT(CASE WHEN NOT ${isActiveExpr} THEN 1 END)::int                                   AS dropped,
+//        COUNT(CASE WHEN ${isActiveExpr} AND (
+//            COALESCE(pu."noOfUnitsCompleted"::int, 0)
+//            + COALESCE(pu."noOfUnitsCompletedNotFunctional"::int, 0)
+//            + COALESCE(pu."noOfUnitsFunctional"::int, 0) > 0
+//            OR LOWER(COALESCE(pu."nigraniCurrentStatus", '')) = 'completed')
+//          THEN 1 END)::int                                                                      AS completed,
+//        COUNT(CASE WHEN ${isActiveExpr} AND (
+//            COALESCE(pu."noOfUnitsCompleted"::int, 0)
+//            + COALESCE(pu."noOfUnitsCompletedNotFunctional"::int, 0)
+//            + COALESCE(pu."noOfUnitsFunctional"::int, 0) = 0
+//            AND LOWER(COALESCE(pu."nigraniCurrentStatus", '')) != 'completed') AND (
+//            COALESCE(pu."noOfUnitsWorkInProgress"::int, 0) > 0
+//            OR LOWER(COALESCE(pu."nigraniCurrentStatus", '')) = 'wip')
+//          THEN 1 END)::int                                                                      AS wip,
+//        COUNT(CASE WHEN ${isActiveExpr} AND (
+//            COALESCE(pu."noOfUnitsCompleted"::int, 0)
+//            + COALESCE(pu."noOfUnitsCompletedNotFunctional"::int, 0)
+//            + COALESCE(pu."noOfUnitsFunctional"::int, 0) = 0
+//            AND COALESCE(pu."noOfUnitsWorkInProgress"::int, 0) = 0
+//            AND LOWER(COALESCE(pu."nigraniCurrentStatus", '')) NOT IN ('completed', 'wip'))
+//          THEN 1 END)::int                                                                      AS "notStarted",
+//        COUNT(CASE WHEN ${isActiveExpr}
+//          AND COALESCE(pu."isGeotagged"::int, 0) > 0
+//          THEN 1 END)::int                                                                      AS geotagged,
+//        COALESCE(SUM(COALESCE(pu."noOfUnitsCompleted"::int, 0)), 0)::int                        AS "sumNoOfUnitsCompleted",
+//        COALESCE(SUM(COALESCE(pu."noOfUnitsWorkInProgress"::int, 0)), 0)::int                   AS "sumNoOfUnitsWorkInProgress",
+//        COALESCE(SUM(COALESCE(pu."noOfUnitsNotStarted"::int, 0)), 0)::int                       AS "sumNoOfUnitsNotStarted",
+//        COALESCE(SUM(COALESCE(pu."noOfUnitsTobedropped"::int, 0)), 0)::int                      AS "sumNoOfUnitsTobedropped",
+//        COALESCE(SUM(COALESCE(pu."droppedUnit"::int, 0)), 0)::int                               AS "sumDroppedUnit",
+//        MAX(p."nUnits"::numeric)                                                                AS "nUnits",
+//        MAX(sr."central_share"::numeric)                                                        AS "srCentral",
+//        MAX(sr."state_share"::numeric)                                                          AS "srState"
+//      FROM "projectUnitDetails" pu
+//      INNER JOIN projects p ON pu."projectId" = p."Id"
+//      LEFT JOIN cgos c ON p."cgoId" = c."Id"
+//      LEFT JOIN "pqProjectTypes" pqpt ON p."pqProjectTypeId" = pqpt."Id"
+//      LEFT JOIN "projectFinancialDetails" pfd ON p."Id" = pfd."projectId"
+//      LEFT JOIN "sharingRatios" sr ON p."sharingRatioId" = sr."Id"
+//      LEFT JOIN districts d ON pu."districtId" = d."Id"
+//      LEFT JOIN blocks b ON pu."blockId" = b."Id"
+//      LEFT JOIN districts bd ON b."districtId" = bd."Id"
+//      WHERE ${baseFilter}
+//      GROUP BY pu."projectId", p."projectUniqueId", p."projectName",
+//               c."Id", c."name", pqpt."name", p."infrastructureType",
+//               p."hasActivePostSnaUc", p."hasActiveUcReconciliation",
+//               p."hasActiveTenderReconciliation", p."hasActiveQprDrops",
+//               p."hasActiveSparshBills",
+//               pfd."centralSupport", pfd."totalProjectCost",
+//               pfd."totalCentralUcReceived", pfd."central_share_bill"
+//      ${havingClause}
+//      ORDER BY p."projectUniqueId" ASC
+//      LIMIT :limit OFFSET :offset`,
+//     { replacements, type: db.Sequelize.QueryTypes.SELECT }
+//   );
+
+//   const data = rows.map(row => {
+//     const originalCs = D(row.centralSupport);
+//     const originalTotalCost = D(row.totalProjectCost);
+//     const grandTotal = D(row.grandTotal);
+//     const nonDropped = D(row.total);
+
+//     const dropRatio = gt(grandTotal, 0) ? div(nonDropped, grandTotal) : D(1);
+//     //const cs = mul(originalCs, dropRatio);
+//     //const totalCostLakh = mul(originalTotalCost, dropRatio);
+//     const cs = originalCs;
+//     const totalCostLakh = originalTotalCost;
+
+//     const snaUc = D(row.totalCentralUcReceived);
+//     // central_share_bill is the exact central-only portion of the billed
+//     // amount already tracked on the project — not an approximation via the
+//     // centralSupport/totalProjectCost ratio applied to the gross total.
+//     const sparshUc = rupeesToLakhs(row.central_share_bill);
+//     const totalUcLakh = add(snaUc, sparshUc);
+//     const notStarted = toNumber(row.notStarted);
+
+//     let maxDroppable; 
+//     let sumWipNs;  
+//     if (row.infrastructureType === "non-infra") {
+//        sumWipNs = row?.sumNoOfUnitsWorkInProgress + row?.sumNoOfUnitsNotStarted;
+
+//       // Non-infra: same formula as infra — nUnits maps to grandTotal, (nUnits - dropped) maps to nonDropped.
+//       const nUnits = D(row.nUnits ?? 0);
+//       const actualDropped = D(row.sumDroppedUnit ?? 0);
+//       const nonDropped = sub(nUnits, actualDropped);
+//       console.log({
+//         nUnits: toNumber(nUnits),
+//         actualDropped: toNumber(actualDropped),
+//         nonDropped: toNumber(nonDropped),
+//         originalCs: toNumber(originalCs),
+//         totalUcLakh: toNumber(totalUcLakh),
+//       });
+//       if (gt(nUnits, 0) && gt(originalCs, 0)) {
+//         const perUnitCostLakh = div(originalCs, nUnits);
+//         const unitsCoveredByUc = Math.ceil(toNumber(div(totalUcLakh, perUnitCostLakh)));
+//         maxDroppable = toNumber(max(0, sub(nonDropped, unitsCoveredByUc))) > sumWipNs ? sumWipNs : toNumber(max(0, sub(nonDropped, unitsCoveredByUc)));
+//           console.log({
+//   perUnitCostLakh: toNumber(perUnitCostLakh),
+//   unitsCoveredByUc,
+// });
+//       } else {
+//         maxDroppable = toNumber(nonDropped) > sumWipNs ? sumWipNs : toNumber(nonDropped) > sumWipNs;
+//       }
+//     } else if (gt(grandTotal, 0) && gt(originalCs, 0)) {
+//       sumWipNs = row?.wip + notStarted;
+//       const perUnitCostLakh = div(originalCs, grandTotal);
+//       const unitsCoveredByUc = Math.ceil(toNumber(div(totalUcLakh, perUnitCostLakh)));
+//       maxDroppable = toNumber(max(0, sub(nonDropped, unitsCoveredByUc))) > sumWipNs ? sumWipNs : toNumber(max(0, sub(nonDropped, unitsCoveredByUc)));
+//     } else {
+//       maxDroppable = notStarted;
+//     }
+//     return {
+//       projectId: row.projectId,
+//       projectCode: row.projectCode || "N/A",
+//       projectName: row.projectName || "N/A",
+//       pqProjectType: row.pqProjectType || null,
+//       infrastructureType: row.infrastructureType || null,
+//       unitSanctioned: row.nUnits != null ? Number(row.nUnits) : null,
+//       sumNoOfUnitsCompleted: row.sumNoOfUnitsCompleted || 0,
+//       sumNoOfUnitsWorkInProgress: row.sumNoOfUnitsWorkInProgress || 0,
+//       sumNoOfUnitsNotStarted: row.sumNoOfUnitsNotStarted || 0,
+//       sumNoOfUnitsTobedropped: row.sumNoOfUnitsTobedropped || 0,
+//       sumUnitDropped: row.sumDroppedUnit || 0,
+//       cgoId: row.cgoId || null,
+//       cgo: row.cgoId
+//         ? { Id: row.cgoId, name: row.cgoName || null }
+//         : null,
+//       hasActivePostSnaUc: Boolean(row.hasActivePostSnaUc),
+//       hasActiveUcReconciliation: Boolean(row.hasActiveUcReconciliation),
+//       hasActiveTenderReconciliation: Boolean(row.hasActiveTenderReconciliation),
+//       hasActiveQprDrops: Boolean(row.hasActiveQprDrops),
+//       hasActiveSparshBills: Boolean(row.hasActiveSparshBills),
+//       districts: row.districts ? row.districts.split(",").filter(Boolean) : [],
+//       centralSupportLakh: toNumber(cs),
+//       stateSupportLakh: toNumber(sub(totalCostLakh, cs)),
+//       totalProjectCostLakh: toNumber(totalCostLakh),
+//       snaUcReceivedLakh: toNumber(snaUc),
+//       sparshUcLakh: toNumber(sparshUc),
+//       totalUcLakh: toNumber(totalUcLakh),
+//       grandTotal: toNumber(grandTotal),
+//       total: toNumber(nonDropped),
+//       dropped: row.dropped || 0,
+//       completed: row.completed || 0,
+//       wip: row.wip || 0,
+//       notStarted,
+//       geotagged: row.geotagged || 0,
+//       eligible: notStarted,
+//       maxDroppable,
+//       sharingRatio: formatProjectSharingRatio({ central_share: row.srCentral, state_share: row.srState }) ?? null,
+//     };
+//   });
+
+//   return {
+//     data,
+//     pagination: {
+//       page: parsedPage,
+//       limit: parsedLimit,
+//       total,
+//       totalPages: Math.ceil(total / parsedLimit),
+//     },
+//   };
+// };
+
 const getQprProjectStats = async (query = {}, actorId) => {
   const parsedPage = Math.max(1, parseInt(query.page) || 1);
   const parsedLimit = Math.min(200, Math.max(1, parseInt(query.limit) || 100));
@@ -11170,8 +11455,9 @@ const getQprProjectStats = async (query = {}, actorId) => {
   const total = parseInt(countRows[0]?.total) || 0;
 
   // Aggregated stats per project — fully computed in SQL.
-  // grandTotal = ALL units (including dropped); used to compute per-unit cost.
-  // total (non-dropped) drives status counts and adjusted financials.
+  // grandTotal = ALL units (including dropped); used only for display/reference now.
+  // total (non-dropped) drives status counts, and (as of the fix below) also
+  // drives the per-unit-cost rate used for maxDroppable.
   const rows = await db.sequelize.query(
     `SELECT
        pu."projectId",
@@ -11258,9 +11544,12 @@ const getQprProjectStats = async (query = {}, actorId) => {
     const grandTotal = D(row.grandTotal);
     const nonDropped = D(row.total);
 
-    const dropRatio = gt(grandTotal, 0) ? div(nonDropped, grandTotal) : D(1);
-    //const cs = mul(originalCs, dropRatio);
-    //const totalCostLakh = mul(originalTotalCost, dropRatio);
+    // NOTE: centralSupport/totalProjectCost (as persisted by
+    // redistributeProjectUnitCosts) already reflect ONLY the currently
+    // active (non-dropped) units, not the full grandTotal ever sanctioned.
+    // Do not re-apply any drop-based ratio here — that would double-discount
+    // a value that's already correct. (This was already correctly disabled
+    // below; kept as-is.)
     const cs = originalCs;
     const totalCostLakh = originalTotalCost;
 
@@ -11272,37 +11561,37 @@ const getQprProjectStats = async (query = {}, actorId) => {
     const totalUcLakh = add(snaUc, sparshUc);
     const notStarted = toNumber(row.notStarted);
 
-    let maxDroppable; 
-    let sumWipNs;  
+    let maxDroppable;
+    let sumWipNs;
     if (row.infrastructureType === "non-infra") {
-       sumWipNs = row?.sumNoOfUnitsWorkInProgress + row?.sumNoOfUnitsNotStarted;
+      sumWipNs = row?.sumNoOfUnitsWorkInProgress + row?.sumNoOfUnitsNotStarted;
 
-      // Non-infra: same formula as infra — nUnits maps to grandTotal, (nUnits - dropped) maps to nonDropped.
+      // Non-infra: nUnits (original sanctioned count) vs. nonDropped (currently active).
       const nUnits = D(row.nUnits ?? 0);
       const actualDropped = D(row.sumDroppedUnit ?? 0);
       const nonDropped = sub(nUnits, actualDropped);
-      console.log({
-        nUnits: toNumber(nUnits),
-        actualDropped: toNumber(actualDropped),
-        nonDropped: toNumber(nonDropped),
-        originalCs: toNumber(originalCs),
-        totalUcLakh: toNumber(totalUcLakh),
-      });
+
       if (gt(nUnits, 0) && gt(originalCs, 0)) {
-        const perUnitCostLakh = div(originalCs, nUnits);
-        const unitsCoveredByUc = Math.ceil(toNumber(div(totalUcLakh, perUnitCostLakh)));
+        // FIX: originalCs (centralSupport) already corresponds to `nonDropped`
+        // active units, not the full `nUnits` ever sanctioned — dividing by
+        // nUnits understates the real per-unit rate. Divide by nonDropped.
+        const perUnitCostLakh = div(originalCs, nonDropped);
+        // Business rule: round (not ceil) totalUc / perUnitCost to get the
+        // number of units already "covered" by UC received — those units
+        // cannot be dropped.
+        const unitsCoveredByUc = Math.round(toNumber(div(totalUcLakh, perUnitCostLakh)));
         maxDroppable = toNumber(max(0, sub(nonDropped, unitsCoveredByUc))) > sumWipNs ? sumWipNs : toNumber(max(0, sub(nonDropped, unitsCoveredByUc)));
-          console.log({
-  perUnitCostLakh: toNumber(perUnitCostLakh),
-  unitsCoveredByUc,
-});
       } else {
         maxDroppable = toNumber(nonDropped) > sumWipNs ? sumWipNs : toNumber(nonDropped) > sumWipNs;
       }
     } else if (gt(grandTotal, 0) && gt(originalCs, 0)) {
       sumWipNs = row?.wip + notStarted;
-      const perUnitCostLakh = div(originalCs, grandTotal);
-      const unitsCoveredByUc = Math.ceil(toNumber(div(totalUcLakh, perUnitCostLakh)));
+      // FIX: originalCs (centralSupport, infra) is the sum over only the
+      // NON-DROPPED unit rows — dividing by grandTotal (which includes
+      // dropped units) understates the real per-unit rate. Divide by
+      // nonDropped (the active-unit count) instead.
+      const perUnitCostLakh = div(originalCs, nonDropped);
+      const unitsCoveredByUc = Math.round(toNumber(div(totalUcLakh, perUnitCostLakh)));
       maxDroppable = toNumber(max(0, sub(nonDropped, unitsCoveredByUc))) > sumWipNs ? sumWipNs : toNumber(max(0, sub(nonDropped, unitsCoveredByUc)));
     } else {
       maxDroppable = notStarted;

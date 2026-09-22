@@ -72,6 +72,12 @@ router.post("/projects/batch", verifyServiceKey, async (req, res) => {
           as: "sharingRatio",
         },
         {
+          model: db.sectors,
+          as: "sector",
+          attributes: ["Id", "name"],
+          required: false,
+        },
+        {
           model: db.districts,
           as: "district",
           attributes: ["Id", "name"],
@@ -168,6 +174,16 @@ router.post("/projects/batch", verifyServiceKey, async (req, res) => {
         effectiveUnits: summary.effectiveUnits,
         unitCost: maxUnitCostByProjectId.get(project.Id) ?? null,
       });
+      // FMS (pmjvk-fms-ms) reads financialDetails.totalCentralUcReceived /
+      // totalStateUcReceived directly (readFinancialsInLakhs) — it doesn't know
+      // about the top-level totalUtilizedAgainst* fields above. Overwrite the
+      // nested values too, or FMS falls back to the raw cert-only cached
+      // column and undercounts any project whose UC is carried via approved
+      // bills/PFMS/SPARSH rather than a certificate.
+      if (project.financialDetails) {
+        project.financialDetails.totalCentralUcReceived = summary.totalUtilizedAgainstCenter;
+        project.financialDetails.totalStateUcReceived = summary.totalUtilizedAgainstState;
+      }
     }
 
     return res.status(200).json({
@@ -604,11 +620,16 @@ router.put(
 );
 
 // Route: GET /api/internal/projects/all-financials
-// Fetches all projects with their financial and sharing ratio details
+// Fetches all projects with their financial and sharing ratio details.
+// Optional ?stateId= filters to one state; omitted returns every state
+// (used by FMS's Ministry-wide UC report, which also needs district/sector/
+// approval-year names for display, hence the extra includes below).
 router.get("/projects/all-financials", verifyServiceKey, async (req, res) => {
   try {
+    const { stateId } = req.query;
     const projects = await db.projects.findAll({
       attributes: ["Id", "projectUniqueId", "projectName", "stateId", "sharingRatioId", "legacyId"],
+      ...(stateId ? { where: { stateId } } : {}),
       include: [
         {
           model: db.projectFinancialDetails,
@@ -620,10 +641,44 @@ router.get("/projects/all-financials", verifyServiceKey, async (req, res) => {
           as: "sharingRatio",
           attributes: ["central_share", "state_share"],
         },
+        {
+          model: db.districts,
+          as: "district",
+          attributes: ["Id", "name"],
+          include: [{ model: db.states, as: "state", attributes: ["Id", "name"] }],
+        },
+        {
+          model: db.sectors,
+          as: "sector",
+          attributes: ["Id", "name"],
+          required: false,
+        },
+        {
+          model: db.financialYears,
+          as: "approvalFinancialYear",
+          attributes: ["Id", "value"],
+          required: false,
+        },
       ]
     });
 
     const projectsJson = projects.map((p) => p.get({ plain: true }));
+
+    // Same fix as /projects/batch: overwrite financialDetails.totalCentralUcReceived /
+    // totalStateUcReceived with the combined cert+bills+PFMS/SPARSH evidence, since
+    // FMS reads those nested fields directly and would otherwise see the raw,
+    // cert-only cached value.
+    const projectService = require("../services/projectService");
+    const ucShareByProjectId = await projectService.getUcShareSummariesByProjectId(
+      projectsJson.map((p) => p.Id)
+    );
+    for (const project of projectsJson) {
+      const summary = ucShareByProjectId.get(project.Id);
+      if (summary && project.financialDetails) {
+        project.financialDetails.totalCentralUcReceived = summary.totalUtilizedAgainstCenter;
+        project.financialDetails.totalStateUcReceived = summary.totalUtilizedAgainstState;
+      }
+    }
 
     return res.status(200).json({
       status: "success",
@@ -671,6 +726,17 @@ router.get("/projects/:projectId", verifyServiceKey, async (req, res) => {
     }
 
     const projectJson = project.get({ plain: true });
+
+    // Same fix as /projects/batch and /projects/all-financials — overwrite the
+    // nested financialDetails UC fields with the combined cert+bills+PFMS/SPARSH
+    // evidence so FMS's readFinancialsInLakhs doesn't see the raw, cert-only value.
+    const projectService = require("../services/projectService");
+    const ucShareByProjectId = await projectService.getUcShareSummariesByProjectId([projectJson.Id]);
+    const summary = ucShareByProjectId.get(projectJson.Id);
+    if (summary && projectJson.financialDetails) {
+      projectJson.financialDetails.totalCentralUcReceived = summary.totalUtilizedAgainstCenter;
+      projectJson.financialDetails.totalStateUcReceived = summary.totalUtilizedAgainstState;
+    }
 
     return res.status(200).json({
       status: "success",

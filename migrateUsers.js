@@ -652,26 +652,38 @@ async function insertUserProject(client, userId, projectId) {
             "isActive",
             "isManu"
         )
-        VALUES (
+        SELECT
             $1::varchar(15),
             $2::text,
-            $3::text,
+            unit."Id"::text,
+            CASE
+                WHEN COALESCE(unit."noOfUnitsCompleted", 0) > 0
+                    OR COALESCE(unit."noOfUnitsFunctional", 0) > 0
+                    OR COALESCE(unit."noOfUnitsCompletedNotFunctional", 0) > 0
+                    THEN 'Completed'
+                WHEN COALESCE(unit."noOfUnitsWorkInProgress", 0) > 0
+                    THEN 'Work In Progress'
+                WHEN COALESCE(unit."noOfUnitsNotStarted", 0) > 0
+                    THEN 'Not Started'
+                ELSE NULL
+            END,
+            now(),
+            now(),
             $4,
-            now(),
-            now(),
             $5,
-            $6,
-            $7
-        )
+            $6
+        FROM "projectUnitDetails" unit
+        WHERE unit."Id" = $3::text
 
         ON CONFLICT ("userId", "projectId") WHERE "isActive" = true
-        DO NOTHING
+        DO UPDATE SET
+            "status" = EXCLUDED."status",
+            "updatedAt" = now()
     `;
     const result = await client.query(query, [
         truncate(uuidv4().replace(/-/g, ""), 15),
         String(userId),
         String(projectId),
-        "Assigned",
         null,
         true,
         1

@@ -7771,20 +7771,11 @@ const assignOfficer = async ({
   const transaction = externalTransaction || (await db.sequelize.transaction());
 
   try {
-    const [targetUser, actorUser] = await Promise.all([
-      db.users.findByPk(userId, {
-        attributes: ["Id", "stateId", "districtId", "cgoId"],
-        include: [{ model: db.roles, as: "role", attributes: ["name"] }],
-        transaction,
-      }),
-      actorId
-        ? db.users.findByPk(actorId, {
-            attributes: ["Id"],
-            include: [{ model: db.roles, as: "role", attributes: ["name"] }],
-            transaction,
-          })
-        : Promise.resolve(null),
-    ]);
+    const targetUser = await db.users.findByPk(userId, {
+      attributes: ["Id", "stateId", "districtId", "cgoId"],
+      include: [{ model: db.roles, as: "role", attributes: ["name"] }],
+      transaction,
+    });
 
     if (!targetUser) {
       const error = new Error("User not found");
@@ -7830,147 +7821,24 @@ const assignOfficer = async ({
         )
         .map((project) => project.Id);
     } else {
-      const actorRoleName = actorUser?.role?.name;
       const scopeCgo = { requireCgo, cgoId: targetCgoId };
 
       if (
-        actorRoleName === STATE_AGENCY_ROLE_NAME &&
-        targetRoleName === STATE_OFFICER_ROLE_NAME
-      ) {
-        projectIdsToUse = await getEligibleProjectIdsByScope(
-          { stateId: targetUser.stateId, ...scopeCgo },
-          transaction
-        );
-      } else if (
-        actorRoleName === STATE_AGENCY_ROLE_NAME &&
-        targetRoleName === DISTRICT_OFFICER_ROLE_NAME
-      ) {
-        projectIdsToUse = await getEligibleProjectIdsByScope(
-          { districtId: targetUser.districtId, ...scopeCgo },
-          transaction
-        );
-      } else if (
-        actorRoleName === DISTRICT_OFFICER_ROLE_NAME &&
-        targetRoleName === DISTRICT_OFFICER_ROLE_NAME
-      ) {
-        projectIdsToUse = await getEligibleProjectIdsByScope(
-          { districtId: targetUser.districtId, ...scopeCgo },
-          transaction
-        );
-      } else if (
-        actorRoleName === STATE_OFFICER_ROLE_NAME &&
-        targetRoleName === STATE_OFFICER_ROLE_NAME
-      ) {
-        projectIdsToUse = await getEligibleProjectIdsByScope(
-          { stateId: targetUser.stateId, ...scopeCgo },
-          transaction
-        );
-      } else if (
-        actorRoleName === STATE_OFFICER_ROLE_NAME &&
-        targetRoleName === DISTRICT_OFFICER_ROLE_NAME
-      ) {
-        projectIdsToUse = await getEligibleProjectIdsByScope(
-          { districtId: targetUser.districtId, ...scopeCgo },
-          transaction
-        );
-      } else if (
-        actorRoleName === STATE_OFFICER_ROLE_NAME &&
-        targetRoleName === FIELD_OFFICER_ROLE_NAME
-      ) {
-        projectIdsToUse = await getEligibleProjectIdsByScope(
-          { districtId: targetUser.districtId, ...scopeCgo },
-          transaction
-        );
-      } else if (
-        actorRoleName === DISTRICT_OFFICER_ROLE_NAME &&
-        targetRoleName === FIELD_OFFICER_ROLE_NAME
-      ) {
-        projectIdsToUse = await getEligibleProjectIdsByScope(
-          { districtId: targetUser.districtId, ...scopeCgo },
-          transaction
-        );
-      } else if (
-        actorRoleName === STATE_AGENCY_ROLE_NAME &&
-        targetRoleName === FIELD_OFFICER_ROLE_NAME
-      ) {
-        projectIdsToUse = await getEligibleProjectIdsByScope(
-          { districtId: targetUser.districtId, ...scopeCgo },
-          transaction
-        );
-      } else if (
-        actorRoleName === DISTRICT_AGENCY_ROLE_NAME &&
-        targetRoleName === FIELD_OFFICER_ROLE_NAME
-      ) {
-        projectIdsToUse = await getEligibleProjectIdsByScope(
-          { districtId: targetUser.districtId, ...scopeCgo },
-          transaction
-        );
-      } else if (
-        actorRoleName === CGO_STATE_OFFICER_ROLE_NAME &&
+        targetRoleName === STATE_OFFICER_ROLE_NAME ||
         targetRoleName === CGO_STATE_OFFICER_ROLE_NAME
       ) {
         projectIdsToUse = await getEligibleProjectIdsByScope(
-          { stateId: targetUser.stateId, requireCgo: true, cgoId: targetCgoId },
+          { stateId: targetUser.stateId, ...scopeCgo },
           transaction
         );
       } else if (
-        actorRoleName === CGO_STATE_OFFICER_ROLE_NAME &&
-        targetRoleName === CGO_DISTRICT_OFFICER_ROLE_NAME
-      ) {
-        projectIdsToUse = await getEligibleProjectIdsByScope(
-          {
-            districtId: targetUser.districtId,
-            requireCgo: true,
-            cgoId: targetCgoId,
-          },
-          transaction
-        );
-      } else if (
-        actorRoleName === CGO_STATE_OFFICER_ROLE_NAME &&
+        targetRoleName === DISTRICT_OFFICER_ROLE_NAME ||
+        targetRoleName === FIELD_OFFICER_ROLE_NAME ||
+        targetRoleName === CGO_DISTRICT_OFFICER_ROLE_NAME ||
         targetRoleName === CGO_FIELD_OFFICER_ROLE_NAME
       ) {
         projectIdsToUse = await getEligibleProjectIdsByScope(
-          {
-            districtId: targetUser.districtId,
-            requireCgo: true,
-            cgoId: targetCgoId,
-          },
-          transaction
-        );
-      } else if (
-        actorRoleName === CGO_DISTRICT_OFFICER_ROLE_NAME &&
-        targetRoleName === CGO_DISTRICT_OFFICER_ROLE_NAME
-      ) {
-        projectIdsToUse = await getEligibleProjectIdsByScope(
-          {
-            districtId: targetUser.districtId,
-            requireCgo: true,
-            cgoId: targetCgoId,
-          },
-          transaction
-        );
-      } else if (
-        actorRoleName === CGO_DISTRICT_OFFICER_ROLE_NAME &&
-        targetRoleName === CGO_FIELD_OFFICER_ROLE_NAME
-      ) {
-        projectIdsToUse = await getEligibleProjectIdsByScope(
-          {
-            districtId: targetUser.districtId,
-            requireCgo: true,
-            cgoId: targetCgoId,
-          },
-          transaction
-        );
-      } else if (
-        actorRoleName === CGO_FIELD_OFFICER_ROLE_NAME &&
-        targetRoleName === CGO_FIELD_OFFICER_ROLE_NAME
-      ) {
-        projectIdsToUse = await getEligibleProjectIdsByScope(
-          {
-            districtId: targetUser.districtId,
-            requireCgo: true,
-            cgoId: targetCgoId,
-          },
+          { districtId: targetUser.districtId, ...scopeCgo },
           transaction
         );
       } else {

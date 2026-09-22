@@ -13,6 +13,18 @@ module.exports = (sequelize, DataTypes) => {
         foreignKey: "cgoId",
         as: "users",
       });
+      cgos.hasMany(models.cfiReturns, {
+        foreignKey: "cgoId",
+        as: "cfiReturns",
+      });
+      cgos.hasMany(models.cgoCentralRelease, {
+        foreignKey: "cgoId",
+        as: "cgoCentralReleases",
+      });
+      cgos.hasMany(models.interestRemit, {
+        foreignKey: "cgoId",
+        as: "interestRemits",
+      });
     }
   }
 

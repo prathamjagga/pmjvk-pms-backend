@@ -9,6 +9,10 @@ module.exports = (sequelize, DataTypes) => {
         foreignKey: "stateId",
         as: "state",
       });
+      interestRemit.belongsTo(models.cgos, {
+        foreignKey: "cgoId",
+        as: "cgo",
+      });
       interestRemit.belongsTo(models.users, {
         foreignKey: "createdBy",
         as: "creator",
@@ -39,6 +43,7 @@ module.exports = (sequelize, DataTypes) => {
       amount: DataTypes.DECIMAL(20, 4),
       remittanceDate: DataTypes.DATEONLY,
       stateId: DataTypes.STRING(15),
+      cgoId: DataTypes.STRING(15),
       sanctionNo: DataTypes.STRING(255),
       remarks: DataTypes.TEXT,
       financialYear: DataTypes.STRING(15),

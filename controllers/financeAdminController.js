@@ -11,12 +11,44 @@ const {
   resPaginationDoc,
 } = require("../utils/response");
 
+const CGO_LIST_SCOPE_ROLE_NAMES = [
+  "CGO( Central Government Organization)",
+  "CGO Field Officer",
+  "CGO District Officer",
+  "CGO State Officer",
+];
+
 const getActorStateId = async (actorId) => {
   if (!actorId) return null;
   const user = await db.users.findByPk(actorId, {
     attributes: ["Id", "stateId"],
   });
   return user?.stateId || null;
+};
+
+const getActorListScope = async (actorId) => {
+  if (!actorId) return { stateId: null, cgoId: null };
+
+  const user = await db.users.findByPk(actorId, {
+    attributes: ["Id", "stateId", "cgoId", "roleId"],
+    include: [
+      {
+        model: db.roles,
+        as: "role",
+        attributes: ["Id", "name"],
+        required: false,
+      },
+    ],
+  });
+
+  if (!user) return { stateId: null, cgoId: null };
+
+  const roleName = user.role?.name || null;
+  if (roleName && CGO_LIST_SCOPE_ROLE_NAMES.includes(roleName)) {
+    return { stateId: null, cgoId: user.cgoId || null };
+  }
+
+  return { stateId: user.stateId || null, cgoId: null };
 };
 
 const buildPatchPayload = (body, fields) => {
@@ -91,6 +123,7 @@ const handleList = async (
       page = 1,
       size = 10,
       stateId,
+      cgoId,
       financialYear,
       search,
       status,
@@ -98,10 +131,18 @@ const handleList = async (
     } = req.query || {};
 
     let resolvedStateId = stateId || null;
+    let resolvedCgoId = cgoId || null;
+
     if (scopeOwnState) {
-      resolvedStateId = await getActorStateId(req.user?.userId);
-      if (!resolvedStateId) {
-        return resReqError(res, "User state is required");
+      const scope = await getActorListScope(req.user?.userId);
+      if (scope.cgoId) {
+        resolvedStateId = null;
+        resolvedCgoId = scope.cgoId;
+      } else if (scope.stateId) {
+        resolvedStateId = scope.stateId;
+        resolvedCgoId = null;
+      } else {
+        return resReqError(res, "User state or CGO is required");
       }
     }
 
@@ -109,6 +150,7 @@ const handleList = async (
       page,
       size,
       stateId: resolvedStateId,
+      cgoId: resolvedCgoId,
       financialYear: financialYear || null,
       search: search || null,
       excel: isExcelFlag(excel),
@@ -202,20 +244,41 @@ const listAllMotherSanctions = (req, res) =>
 
 const createCfiReturn = async (req, res) => {
   try {
-    const { amount, returnDate, stateId, sanctionNo, remarks, financialYear } =
-      req.body || {};
-    if (!stateId || !financialYear) {
-      return resReqError(res, "stateId and financialYear are required");
+    const {
+      amount,
+      returnDate,
+      stateId,
+      cgoId,
+      sanctionNo,
+      remarks,
+      financialYear,
+    } = req.body || {};
+    if (!financialYear) {
+      return resReqError(res, "financialYear is required");
+    }
+    if (!!stateId === !!cgoId) {
+      return resReqError(res, "Exactly one of stateId or cgoId is required");
     }
 
     const result = await financeAdminService.createCfiReturn({
-      payload: { amount, returnDate, stateId, sanctionNo, remarks, financialYear },
+      payload: {
+        amount,
+        returnDate,
+        stateId,
+        cgoId,
+        sanctionNo,
+        remarks,
+        financialYear,
+      },
       file: req.file || null,
       actorId: req.user?.userId || null,
     });
     return resDocCreated(res, result);
   } catch (error) {
     console.error("createCfiReturn error:", error);
+    if (error.statusCode === 400) {
+      return resReqError(res, error.message);
+    }
     return resServerError(res, error);
   }
 };
@@ -226,6 +289,7 @@ const updateCfiReturn = (req, res) =>
       "amount",
       "returnDate",
       "stateId",
+      "cgoId",
       "sanctionNo",
       "remarks",
       "financialYear",
@@ -250,16 +314,17 @@ const createCgoCentralRelease = async (req, res) => {
       amount,
       releaseDate,
       stateId,
+      cgoId,
       cgoType,
       sanctionNo,
       remarks,
       financialYear,
     } = req.body || {};
-    if (!financialYear || (!stateId && !cgoType)) {
-      return resReqError(
-        res,
-        "financialYear is required, and either stateId or cgoType is required"
-      );
+    if (!financialYear) {
+      return resReqError(res, "financialYear is required");
+    }
+    if (!!stateId === !!cgoId) {
+      return resReqError(res, "Exactly one of stateId or cgoId is required");
     }
 
     const result = await financeAdminService.createCgoCentralRelease({
@@ -267,6 +332,7 @@ const createCgoCentralRelease = async (req, res) => {
         amount,
         releaseDate,
         stateId,
+        cgoId,
         cgoType,
         sanctionNo,
         remarks,
@@ -278,6 +344,9 @@ const createCgoCentralRelease = async (req, res) => {
     return resDocCreated(res, result);
   } catch (error) {
     console.error("createCgoCentralRelease error:", error);
+    if (error.statusCode === 400) {
+      return resReqError(res, error.message);
+    }
     return resServerError(res, error);
   }
 };
@@ -288,6 +357,7 @@ const updateCgoCentralRelease = (req, res) =>
       "amount",
       "releaseDate",
       "stateId",
+      "cgoId",
       "cgoType",
       "sanctionNo",
       "remarks",
@@ -322,12 +392,16 @@ const createInterestRemit = async (req, res) => {
       amount,
       remittanceDate,
       stateId,
+      cgoId,
       sanctionNo,
       remarks,
       financialYear,
     } = req.body || {};
-    if (!stateId || !financialYear) {
-      return resReqError(res, "stateId and financialYear are required");
+    if (!financialYear) {
+      return resReqError(res, "financialYear is required");
+    }
+    if (!!stateId === !!cgoId) {
+      return resReqError(res, "Exactly one of stateId or cgoId is required");
     }
 
     const result = await financeAdminService.createInterestRemit({
@@ -335,6 +409,7 @@ const createInterestRemit = async (req, res) => {
         amount,
         remittanceDate,
         stateId,
+        cgoId,
         sanctionNo,
         remarks,
         financialYear,
@@ -358,6 +433,7 @@ const updateInterestRemit = (req, res) =>
       "amount",
       "remittanceDate",
       "stateId",
+      "cgoId",
       "sanctionNo",
       "remarks",
       "financialYear",

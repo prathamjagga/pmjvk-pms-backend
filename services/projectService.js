@@ -10793,7 +10793,7 @@ const getQprUnits = async (query, actorId) => {
       model: db.projects,
       as: "project",
       required: true,
-      attributes: ["projectUniqueId", "projectName", "cgoId", "infrastructureType", "nUnits"],
+      attributes: ["projectUniqueId", "projectName", "cgoId", "infrastructureType", "nUnits", "droppedUnitsNumber"],
       include: [
         {
           model: db.refStatuses,
@@ -11039,6 +11039,7 @@ const getQprUnits = async (query, actorId) => {
       pqProjectType: u.project?.pqProjectType?.name || null,
       infrastructureType: u.project?.infrastructureType || null,
       unitSanctioned: u.project?.nUnits != null ? Number(u.project.nUnits) : null,
+      droppedUnitsNumber: u.project?.droppedUnitsNumber != null ? Number(u.project.droppedUnitsNumber) : 0,
       noOfUnitsCompleted: u.noOfUnitsCompleted ?? null,
       noOfUnitsWorkInProgress: u.noOfUnitsWorkInProgress ?? null,
       noOfUnitsNotStarted: u.noOfUnitsNotStarted ?? null,

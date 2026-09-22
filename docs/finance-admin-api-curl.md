@@ -93,13 +93,14 @@ Alias: `GET /motherSanction/list` (same filters)
 ## CFI Returns
 
 ### Create
-Required: `stateId`, `financialYear`.
+Required: `financialYear`, and exactly one of `stateId` or `cgoId`.
 
 | Param | Meaning |
 |---|---|
 | amount | Amount |
 | returnDate | Return date |
-| stateId | State id |
+| stateId | State id (xor with cgoId) |
+| cgoId | CGO id (xor with stateId) |
 | sanctionNo | UTR/Challan |
 | remarks | Remarks |
 | financialYear | FY id |
@@ -117,13 +118,28 @@ curl -X POST "http://localhost:3002/api/v1/pms/finance-admin/cfiReturns" \
   -F "document=@/path/to/file.pdf"
 ```
 
+CGO-scoped create (use `cgoId` instead of `stateId`):
+
+```bash
+curl -X POST "http://localhost:3002/api/v1/pms/finance-admin/cfiReturns" \
+  -H "Authorization: Bearer <TOKEN>" \
+  -F "amount=50000" \
+  -F "returnDate=2026-05-01" \
+  -F "cgoId=<CGO_ID>" \
+  -F "sanctionNo=UTR123" \
+  -F "remarks=remarks" \
+  -F "financialYear=<FY_ID>"
+```
+
 ### Update
 
 | Param | Meaning |
 |---|---|
 | id | Path – record id |
-| amount / returnDate / stateId / sanctionNo / remarks / financialYear | Optional fields |
+| amount / returnDate / stateId / cgoId / sanctionNo / remarks / financialYear | Optional fields |
 | document | Optional file |
+
+Setting `stateId` clears `cgoId` (and vice versa). Exactly one must remain.
 
 ```bash
 curl -X PATCH "http://localhost:3002/api/v1/pms/finance-admin/cfiReturns/<ID>" \
@@ -142,31 +158,41 @@ curl -X PATCH "http://localhost:3002/api/v1/pms/finance-admin/cfiReturns/<ID>" \
 | Param | Meaning |
 |---|---|
 | page / size | Pagination |
-| stateId | Filter by state |
+| stateId | Filter by state (list-all; ignored on scoped `/list`) |
+| cgoId | Filter by CGO (list-all; ignored on scoped `/list`) |
 | financialYear | Filter by FY |
 | search | ILIKE on `sanctionNo` |
-| excel | `true` → Excel |
+| excel | `true` → Excel (same scope/filters as list) |
+
+Scoped `/list` (`listing:state`): state users are filtered by actor `stateId`; CGO org / field / district / state officer roles are filtered by actor `cgoId`.
 
 ```bash
-curl -X GET "http://localhost:3002/api/v1/pms/finance-admin/cfiReturns/list?page=1&size=10&stateId=<STATE_ID>&financialYear=<FY_ID>&search=UTR&excel=false" \
+curl -X GET "http://localhost:3002/api/v1/pms/finance-admin/cfiReturns/list?page=1&size=10&financialYear=<FY_ID>&search=UTR&excel=false" \
   -H "Authorization: Bearer <TOKEN>"
 ```
 
-Alias: `GET /cfiReturns/list`
+```bash
+curl -X GET "http://localhost:3002/api/v1/pms/finance-admin/cfiReturns/list-all?page=1&size=10&stateId=<STATE_ID>&cgoId=<CGO_ID>&financialYear=<FY_ID>&excel=false" \
+  -H "Authorization: Bearer <TOKEN>"
+```
+
+Alias: `GET /cfiReturns/list`, `GET /cfiReturns/list-all`
 
 ---
 
 ## CGO Central Release
 
 ### Create
-Required: `stateId`, `financialYear`.
+Required: `financialYear`, and exactly one of `stateId` or `cgoId`.  
+`cgoType` is retained on the table but is no longer required.
 
 | Param | Meaning |
 |---|---|
 | amount | Amount |
 | releaseDate | Release date |
-| stateId | State id |
-| cgoType | CGO type |
+| stateId | State id (xor with cgoId) |
+| cgoId | CGO id (xor with stateId) |
+| cgoType | Legacy optional field |
 | sanctionNo | Sanction number |
 | remarks | Remarks |
 | financialYear | FY id |
@@ -178,11 +204,21 @@ curl -X POST "http://localhost:3002/api/v1/pms/finance-admin/cgoCentralRelease" 
   -F "amount=75000" \
   -F "releaseDate=2026-05-10" \
   -F "stateId=<STATE_ID>" \
-  -F "cgoType=<CGO_TYPE>" \
   -F "sanctionNo=CGO-001" \
   -F "remarks=remarks" \
   -F "financialYear=<FY_ID>" \
   -F "document=@/path/to/file.pdf"
+```
+
+```bash
+curl -X POST "http://localhost:3002/api/v1/pms/finance-admin/cgoCentralRelease" \
+  -H "Authorization: Bearer <TOKEN>" \
+  -F "amount=75000" \
+  -F "releaseDate=2026-05-10" \
+  -F "cgoId=<CGO_ID>" \
+  -F "sanctionNo=CGO-001" \
+  -F "remarks=remarks" \
+  -F "financialYear=<FY_ID>"
 ```
 
 ### Update
@@ -190,7 +226,7 @@ curl -X POST "http://localhost:3002/api/v1/pms/finance-admin/cgoCentralRelease" 
 | Param | Meaning |
 |---|---|
 | id | Path – record id |
-| amount / releaseDate / stateId / cgoType / sanctionNo / remarks / financialYear | Optional fields |
+| amount / releaseDate / stateId / cgoId / cgoType / sanctionNo / remarks / financialYear | Optional fields |
 | document | Optional file |
 
 ```bash
@@ -198,8 +234,7 @@ curl -X PATCH "http://localhost:3002/api/v1/pms/finance-admin/cgoCentralRelease/
   -H "Authorization: Bearer <TOKEN>" \
   -F "amount=80000" \
   -F "releaseDate=2026-05-11" \
-  -F "stateId=<STATE_ID>" \
-  -F "cgoType=<CGO_TYPE>" \
+  -F "cgoId=<CGO_ID>" \
   -F "sanctionNo=CGO-001" \
   -F "remarks=updated" \
   -F "financialYear=<FY_ID>" \
@@ -211,13 +246,19 @@ curl -X PATCH "http://localhost:3002/api/v1/pms/finance-admin/cgoCentralRelease/
 | Param | Meaning |
 |---|---|
 | page / size | Pagination |
-| stateId | Filter by state |
+| stateId | Filter by state (list-all) |
+| cgoId | Filter by CGO (list-all) |
 | financialYear | Filter by FY |
 | search | ILIKE on `sanctionNo` |
 | excel | `true` → Excel |
 
 ```bash
-curl -X GET "http://localhost:3002/api/v1/pms/finance-admin/cgoCentralRelease/list?page=1&size=10&stateId=<STATE_ID>&financialYear=<FY_ID>&search=CGO&excel=false" \
+curl -X GET "http://localhost:3002/api/v1/pms/finance-admin/cgoCentralRelease/list?page=1&size=10&financialYear=<FY_ID>&search=CGO&excel=false" \
+  -H "Authorization: Bearer <TOKEN>"
+```
+
+```bash
+curl -X GET "http://localhost:3002/api/v1/pms/finance-admin/cgoCentralRelease/list-all?page=1&size=10&cgoId=<CGO_ID>&financialYear=<FY_ID>&excel=false" \
   -H "Authorization: Bearer <TOKEN>"
 ```
 
@@ -228,14 +269,15 @@ Alias: `GET /cgoCentralRelease/list`
 ## Interest Remit
 
 ### Create
-Required: `stateId`, `financialYear`.  
+Required: `financialYear`, and exactly one of `stateId` or `cgoId`.  
 Status: `APPROVED` if actor is Ministry Agency / Ministry Admin / PMU Ministry Agency; else `DRAFT`.
 
 | Param | Meaning |
 |---|---|
 | amount | Amount |
 | remittanceDate | Remittance date |
-| stateId | State id |
+| stateId | State id (xor with cgoId) |
+| cgoId | CGO id (xor with stateId) |
 | sanctionNo | UTR/Challan |
 | remarks | Remarks |
 | financialYear | FY id |
@@ -253,12 +295,23 @@ curl -X POST "http://localhost:3002/api/v1/pms/finance-admin/interestRemit" \
   -F "document=@/path/to/file.pdf"
 ```
 
+```bash
+curl -X POST "http://localhost:3002/api/v1/pms/finance-admin/interestRemit" \
+  -H "Authorization: Bearer <TOKEN>" \
+  -F "amount=25000" \
+  -F "remittanceDate=2026-06-01" \
+  -F "cgoId=<CGO_ID>" \
+  -F "sanctionNo=UTR456" \
+  -F "remarks=remarks" \
+  -F "financialYear=<FY_ID>"
+```
+
 ### Update
 
 | Param | Meaning |
 |---|---|
 | id | Path – record id |
-| amount / remittanceDate / stateId / sanctionNo / remarks / financialYear | Optional fields |
+| amount / remittanceDate / stateId / cgoId / sanctionNo / remarks / financialYear | Optional fields |
 | document | Optional file |
 
 ```bash
@@ -266,7 +319,7 @@ curl -X PATCH "http://localhost:3002/api/v1/pms/finance-admin/interestRemit/<ID>
   -H "Authorization: Bearer <TOKEN>" \
   -F "amount=26000" \
   -F "remittanceDate=2026-06-02" \
-  -F "stateId=<STATE_ID>" \
+  -F "cgoId=<CGO_ID>" \
   -F "sanctionNo=UTR456" \
   -F "remarks=updated" \
   -F "financialYear=<FY_ID>" \
@@ -294,13 +347,19 @@ curl -X POST "http://localhost:3002/api/v1/pms/finance-admin/interestRemit/<ID>/
 | Param | Meaning |
 |---|---|
 | page / size | Pagination |
-| stateId | Filter by state |
+| stateId | Filter by state (list-all) |
+| cgoId | Filter by CGO (list-all) |
 | financialYear | Filter by FY |
 | search | ILIKE on `sanctionNo` |
 | excel | `true` → Excel |
 
 ```bash
-curl -X GET "http://localhost:3002/api/v1/pms/finance-admin/interestRemit/list?page=1&size=10&stateId=<STATE_ID>&financialYear=<FY_ID>&search=UTR&excel=false" \
+curl -X GET "http://localhost:3002/api/v1/pms/finance-admin/interestRemit/list?page=1&size=10&financialYear=<FY_ID>&search=UTR&excel=false" \
+  -H "Authorization: Bearer <TOKEN>"
+```
+
+```bash
+curl -X GET "http://localhost:3002/api/v1/pms/finance-admin/interestRemit/list-all?page=1&size=10&cgoId=<CGO_ID>&financialYear=<FY_ID>&excel=false" \
   -H "Authorization: Bearer <TOKEN>"
 ```
 

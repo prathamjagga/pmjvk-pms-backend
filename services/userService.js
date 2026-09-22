@@ -1041,9 +1041,7 @@ class UserService {
       user.roleId = roleId;
       user.stateId = stateId;
       user.districtId = districtId;
-      if (cgoId !== undefined) {
-        user.cgoId = cgoId;
-      }
+      user.cgoId = cgoId ?? null;
       if (isOfficer) {
         user.blockId = blockId ?? null;
       } else {

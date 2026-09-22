@@ -1391,7 +1391,20 @@ const PROJECT_UNIT_OFFICER_TYPE_TO_ROLE = {
 };
 const ROLE_BASED_LISTING_STATE_ROLES = [STATE_AGENCY_ROLE_NAME, STATE_OFFICER_ROLE_NAME, "Implementing Agency"];
 const ROLE_BASED_LISTING_DISTRICT_ROLES = [DISTRICT_OFFICER_ROLE_NAME, FIELD_OFFICER_ROLE_NAME, DISTRICT_AGENCY_ROLE_NAME];
-const ROLE_BASED_LISTING_CGO_ROLES = ["CGO( Central Government Organization)"];
+const CGO_ORG_ROLE_NAME = "CGO( Central Government Organization)";
+const CGO_FIELD_OFFICER_ROLE_NAME = "CGO Field Officer";
+const CGO_DISTRICT_OFFICER_ROLE_NAME = "CGO District Officer";
+const CGO_STATE_OFFICER_ROLE_NAME = "CGO State Officer";
+const ROLE_BASED_LISTING_CGO_ROLES = [
+  CGO_ORG_ROLE_NAME,
+  CGO_FIELD_OFFICER_ROLE_NAME,
+  CGO_DISTRICT_OFFICER_ROLE_NAME,
+  CGO_STATE_OFFICER_ROLE_NAME,
+];
+const ROLE_BASED_LISTING_CGO_DISTRICT_ROLES = [
+  CGO_FIELD_OFFICER_ROLE_NAME,
+  CGO_DISTRICT_OFFICER_ROLE_NAME,
+];
 
 const buildOfficerAssignmentExistsSql = (roleName) => `
   EXISTS (
@@ -1438,6 +1451,26 @@ const FIELD_OFFICER_NOT_ASSIGNED_EXISTS_SQL = `
         WHERE up."projectId" = pud."Id"
           AND up."isActive" = true
           AND r."name" = '${FIELD_OFFICER_ROLE_NAME}'
+      )
+  )
+`;
+const CGO_FIELD_OFFICER_ASSIGNED_EXISTS_SQL = buildOfficerAssignmentExistsSql(
+  CGO_FIELD_OFFICER_ROLE_NAME
+);
+const CGO_FIELD_OFFICER_NOT_ASSIGNED_EXISTS_SQL = `
+  EXISTS (
+    SELECT 1
+    FROM "projectUnitDetails" pud
+    WHERE pud."projectId" = "projects"."Id"
+      AND COALESCE(pud."isNigrani", 0) = 1
+      AND NOT EXISTS (
+        SELECT 1
+        FROM "userProjects" up
+        INNER JOIN "users" u ON u."Id" = up."userId"
+        INNER JOIN "roles" r ON r."Id" = u."roleId"
+        WHERE up."projectId" = pud."Id"
+          AND up."isActive" = true
+          AND r."name" = '${CGO_FIELD_OFFICER_ROLE_NAME}'
       )
   )
 `;
@@ -1635,7 +1668,7 @@ const applyRoleBasedListingScope = async (where, actorId) => {
   }
 
   const actor = await db.users.findByPk(actorId, {
-    attributes: ["stateId", "districtId"],
+    attributes: ["stateId", "districtId", "cgoId"],
     include: [{ model: db.roles, as: "role", attributes: ["name"] }],
   });
 
@@ -1643,13 +1676,34 @@ const applyRoleBasedListingScope = async (where, actorId) => {
     return;
   }
 
-  if (ROLE_BASED_LISTING_STATE_ROLES.includes(actor.role.name) && actor.stateId) {
-    where.stateId = { [db.Sequelize.Op.in]: [actor.stateId] };
+  const roleName = actor.role.name;
+
+  if (ROLE_BASED_LISTING_CGO_ROLES.includes(roleName)) {
+    if (!actor.cgoId) {
+      return;
+    }
+    where.cgoId = { [db.Sequelize.Op.in]: [actor.cgoId] };
+
+    if (
+      ROLE_BASED_LISTING_CGO_DISTRICT_ROLES.includes(roleName) &&
+      actor.districtId
+    ) {
+      where.districtId = { [db.Sequelize.Op.in]: [actor.districtId] };
+    } else if (roleName === CGO_STATE_OFFICER_ROLE_NAME && actor.stateId) {
+      where.stateId = { [db.Sequelize.Op.in]: [actor.stateId] };
+    }
     return;
   }
 
-  if (ROLE_BASED_LISTING_DISTRICT_ROLES.includes(actor.role.name) && actor.districtId) {
+  if (ROLE_BASED_LISTING_STATE_ROLES.includes(roleName) && actor.stateId) {
+    where.stateId = { [db.Sequelize.Op.in]: [actor.stateId] };
+    where.cgoId = null;
+    return;
+  }
+
+  if (ROLE_BASED_LISTING_DISTRICT_ROLES.includes(roleName) && actor.districtId) {
     where.districtId = { [db.Sequelize.Op.in]: [actor.districtId] };
+    where.cgoId = null;
   }
 };
 
@@ -1659,19 +1713,6 @@ const hasStateOrDistrictListingScope = (where = {}, stateId = null, districtId =
   Boolean(districtId) ||
   where.stateId != null ||
   where.districtId != null;
-
-/**
- * Central/CGO projects (typeString like central%):
- * - India-wide list: include
- * - State/district scoped list (query filter or role scope): exclude
- */
-const shouldExcludeCentralProjectsForListing = ({
-  where = {},
-  stateId = null,
-  districtId = null,
-}) => hasStateOrDistrictListingScope(where, stateId, districtId);
-
-const EXCLUDE_CENTRAL_TYPE_STRING_SQL = `"projects"."typeString" NOT LIKE 'central%'`;
 
 const isCentralTypeString = (typeString) =>
   typeof typeString === "string" &&
@@ -2635,6 +2676,7 @@ const getProjectListByRole = async (
   includeProjectAssignments = "false",
   stateOfficerAssigned = null,
   districtOfficerAssigned = null,
+  cgoFieldOfficerAssigned = null,
   roleBasedListing = "false",
   actorId = null,
   onlyIncludeGeoTagEligibleProjects = "false",
@@ -2709,7 +2751,7 @@ const getProjectListByRole = async (
     throw error;
   }
 
-  const cacheKey = `pms:project:listbyrole:v15:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${cgoId || ""}:${billDate || ""}:${amount || ""}:${fieldOfficerAssigned ?? ""}:${stateOfficerAssigned ?? ""}:${districtOfficerAssigned ?? ""}:${includeProjectAssignments}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${sectorId || ""}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${hideActivePostSnaUcProjects ?? ""}:${hideActiveUcReconciliationProjects ?? ""}:${hideActiveTenderReconciliationProjects ?? ""}:${hideActiveQprDropsProjects ?? ""}:${hideActiveSparshBillsProjects ?? ""}:${hideCgoProjects ?? ""}:${postSnaPage ?? ""}:${isGreaterThan150CrProject ?? ""}:${resolvedMajorInitiativeTypeIds.join(",")}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}`;
+  const cacheKey = `pms:project:listbyrole:v18:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${cgoId || ""}:${billDate || ""}:${amount || ""}:${fieldOfficerAssigned ?? ""}:${stateOfficerAssigned ?? ""}:${districtOfficerAssigned ?? ""}:${cgoFieldOfficerAssigned ?? ""}:${includeProjectAssignments}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${sectorId || ""}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${hideActivePostSnaUcProjects ?? ""}:${hideActiveUcReconciliationProjects ?? ""}:${hideActiveTenderReconciliationProjects ?? ""}:${hideActiveQprDropsProjects ?? ""}:${hideActiveSparshBillsProjects ?? ""}:${hideCgoProjects ?? ""}:${postSnaPage ?? ""}:${isGreaterThan150CrProject ?? ""}:${resolvedMajorInitiativeTypeIds.join(",")}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}`;
   let cached = null;
   if (!isExport && bypassCache !== "true") {
     cached = await redisService.get(cacheKey);
@@ -2905,15 +2947,6 @@ const getProjectListByRole = async (
     )
   );
 
-  const excludeCentralProjects = shouldExcludeCentralProjectsForListing({
-    where,
-    stateId,
-    districtId,
-  });
-  if (excludeCentralProjects) {
-    andConditions.push(db.sequelize.literal(EXCLUDE_CENTRAL_TYPE_STRING_SQL));
-  }
-
   if (shouldOnlyIncludeGeoTagEligibleProjects) {
     andConditions.push(
       db.sequelize.literal(GEO_TAG_ELIGIBLE_UNIT_EXISTS_SQL)
@@ -2928,6 +2961,12 @@ const getProjectListByRole = async (
     fieldOfficerAssigned,
     FIELD_OFFICER_ASSIGNED_EXISTS_SQL,
     FIELD_OFFICER_NOT_ASSIGNED_EXISTS_SQL
+  );
+  applyOfficerAssignmentFilter(
+    listAndConditions,
+    cgoFieldOfficerAssigned,
+    CGO_FIELD_OFFICER_ASSIGNED_EXISTS_SQL,
+    CGO_FIELD_OFFICER_NOT_ASSIGNED_EXISTS_SQL
   );
   applyOfficerAssignmentFilter(
     listAndConditions,
@@ -2954,6 +2993,7 @@ const getProjectListByRole = async (
   const listWhere = buildWhereFromConditions(listAndConditions);
   const hasOfficerListFilters =
     isOfficerAssignmentFilterApplied(fieldOfficerAssigned) ||
+    isOfficerAssignmentFilterApplied(cgoFieldOfficerAssigned) ||
     isOfficerAssignmentFilterApplied(stateOfficerAssigned) ||
     isOfficerAssignmentFilterApplied(districtOfficerAssigned);
 
@@ -3269,12 +3309,9 @@ const getProjectListByRole = async (
   let totalGeoTaggedUnits = 0;
 
   const matchingProjectIds = matchingProjectRows.map((row) => row.Id);
-  // India-wide only: count central/CGO projects in the current result set.
-  // State/district scope excludes them from the list, so count stays 0.
-  const centralProjectCount = excludeCentralProjects
-    ? 0
-    : matchingProjectRows.filter((row) => isCentralTypeString(row.typeString))
-        .length;
+  const centralProjectCount = matchingProjectRows.filter((row) =>
+    isCentralTypeString(row.typeString)
+  ).length;
 
   let totalCostSum = 0;
   let totalCentralUcReceivedSum = 0;
@@ -3789,7 +3826,7 @@ const getUnitsListByRole = async (
     throw error;
   }
 
-  const cacheKey = `pms:project:unitslistbyrole:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${billDate || ""}:${amount || ""}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${resolvedSectorIds.join(",")}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${minUnitCost ?? ""}:${maxUnitCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${isEligibleForGeotagging ?? ""}:${isNigrani ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}:${shouldHideNonInfraProjects}`;
+  const cacheKey = `pms:project:unitslistbyrole:v3:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${billDate || ""}:${amount || ""}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${resolvedSectorIds.join(",")}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${minUnitCost ?? ""}:${maxUnitCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${isEligibleForGeotagging ?? ""}:${isNigrani ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}:${shouldHideNonInfraProjects}`;
   let cached = null;
   if (!isExport && bypassCache !== "true") {
     cached = await redisService.get(cacheKey);
@@ -3942,21 +3979,11 @@ const getUnitsListByRole = async (
     [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }],
   });
 
-  // India-wide: include central. State/district scope (query or role): exclude.
   const unitsListScopeWhere = {};
   if (stateId) unitsListScopeWhere.stateId = stateId;
   if (districtId) unitsListScopeWhere.districtId = districtId;
   if (shouldApplyRoleBasedListing) {
     await applyRoleBasedListingScope(unitsListScopeWhere, actorId);
-  }
-  if (
-    shouldExcludeCentralProjectsForListing({
-      where: unitsListScopeWhere,
-      stateId,
-      districtId,
-    })
-  ) {
-    projectListConditions.push({ typeString: { [Op.notLike]: "central%" } });
   }
 
   let projectListWhere =
@@ -4797,15 +4824,6 @@ const buildUnitsListByRoleScope = async ({
   if (districtId) unitsListScopeWhere.districtId = districtId;
   if (shouldApplyRoleBasedListing) {
     await applyRoleBasedListingScope(unitsListScopeWhere, actorId);
-  }
-  if (
-    shouldExcludeCentralProjectsForListing({
-      where: unitsListScopeWhere,
-      stateId,
-      districtId,
-    })
-  ) {
-    projectListConditions.push({ typeString: { [Op.notLike]: "central%" } });
   }
 
   let projectListWhere =
@@ -7015,7 +7033,7 @@ const softDeleteFieldOfficerAssignmentsForUnits = async (unitIds, transaction) =
   });
 
   const assignmentIdsToDeactivate = existingAssignments
-    .filter((row) => row.user?.role?.name === FIELD_OFFICER_ROLE_NAME)
+    .filter((row) => isFieldOfficerAssignableRole(row.user?.role?.name))
     .map((row) => row.Id);
 
   if (assignmentIdsToDeactivate.length > 0) {
@@ -7133,9 +7151,17 @@ const ASSIGNABLE_OFFICER_ROLE_NAMES = [
   FIELD_OFFICER_ROLE_NAME,
   DISTRICT_OFFICER_ROLE_NAME,
   STATE_OFFICER_ROLE_NAME,
+  CGO_FIELD_OFFICER_ROLE_NAME,
+  CGO_DISTRICT_OFFICER_ROLE_NAME,
+  CGO_STATE_OFFICER_ROLE_NAME,
 ];
 
-const CREATE_USER_API_TRIGGER = "create-user-api";
+const isCgoAssignableOfficerRole = (roleName) =>
+  ROLE_BASED_LISTING_CGO_ROLES.includes(roleName);
+
+const isFieldOfficerAssignableRole = (roleName) =>
+  roleName === FIELD_OFFICER_ROLE_NAME ||
+  roleName === CGO_FIELD_OFFICER_ROLE_NAME;
 
 /** Projects that have at least one active Nigrani unit (isNigrani = 1). */
 const NIGRANI_UNIT_EXISTS_FOR_ASSIGNMENT_SQL = `
@@ -7149,16 +7175,28 @@ const NIGRANI_UNIT_EXISTS_FOR_ASSIGNMENT_SQL = `
   )
 `;
 
-const getEligibleProjectIdsByScope = async ({ stateId, districtId }, transaction) => {
+/**
+ * Eligible projects for auto-assignment by geo.
+ * requireCgo=true  → project.cgoId must equal target officer's cgoId
+ * requireCgo=false → cgoId IS NULL (regular officers)
+ */
+const getEligibleProjectIdsByScope = async (
+  { stateId, districtId, requireCgo = false, cgoId = null },
+  transaction
+) => {
   const andConditions = [
     { [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }] },
-
-    db.sequelize.literal(`
-      "projects"."typeString" NOT ILIKE 'central%'
-    `),
-
     db.sequelize.literal(NIGRANI_UNIT_EXISTS_FOR_ASSIGNMENT_SQL),
   ];
+
+  if (requireCgo) {
+    if (!cgoId) {
+      return [];
+    }
+    andConditions.push({ cgoId });
+  } else {
+    andConditions.push({ cgoId: null });
+  }
 
   const where = {
     //refStatusId: 1,
@@ -7220,7 +7258,7 @@ const getProjectUnitsForProjects = async (projectIds, transaction) => {
  * Units that assignOfficer can create assignments for on a project
  * (same filters as getProjectUnitsForProjects eligibleUnitIds).
  */
-const parseFieldOfficerAssignedFilter = (value) => {
+const parseOfficerAssignedFilter = (value, paramName) => {
   if (value === undefined || value === null || value === "") return null;
   if (
     value === true ||
@@ -7239,7 +7277,7 @@ const parseFieldOfficerAssignedFilter = (value) => {
     return false;
   }
   const error = new Error(
-    "fieldOfficerAssigned must be true/false or 1/0 when provided"
+    `${paramName} must be true/false or 1/0 when provided`
   );
   error.statusCode = 400;
   throw error;
@@ -7257,9 +7295,27 @@ const UNIT_FIELD_OFFICER_ASSIGNED_EXISTS_SQL = `
   )
 `;
 
+const UNIT_CGO_FIELD_OFFICER_ASSIGNED_EXISTS_SQL = `
+  EXISTS (
+    SELECT 1
+    FROM "userProjects" up
+    INNER JOIN "users" u ON u."Id" = up."userId"
+    INNER JOIN "roles" r ON r."Id" = u."roleId"
+    WHERE up."projectId" = "projectUnitDetails"."Id"
+      AND r."name" = '${CGO_FIELD_OFFICER_ROLE_NAME}'
+      AND up."isActive" = true
+  )
+`;
+
 const getAssignableUnitsForProject = async (
   projectId,
-  { fieldOfficerAssigned = null, page = 1, size = 20, limit } = {}
+  {
+    fieldOfficerAssigned = null,
+    cgoFieldOfficerAssigned = null,
+    page = 1,
+    size = 20,
+    limit,
+  } = {}
 ) => {
   if (!projectId) {
     const error = new Error("projectId is required");
@@ -7267,7 +7323,14 @@ const getAssignableUnitsForProject = async (
     throw error;
   }
 
-  const foAssignedFilter = parseFieldOfficerAssignedFilter(fieldOfficerAssigned);
+  const foAssignedFilter = parseOfficerAssignedFilter(
+    fieldOfficerAssigned,
+    "fieldOfficerAssigned"
+  );
+  const cgoFoAssignedFilter = parseOfficerAssignedFilter(
+    cgoFieldOfficerAssigned,
+    "cgoFieldOfficerAssigned"
+  );
   const pageNum = Math.max(1, parseInt(page, 10) || 1);
   const sizeNum = Math.max(1, parseInt(size ?? limit, 10) || 20);
   const offset = (pageNum - 1) * sizeNum;
@@ -7291,6 +7354,18 @@ const getAssignableUnitsForProject = async (
   } else if (foAssignedFilter === false) {
     whereAnd.push(
       db.Sequelize.literal(`NOT ${UNIT_FIELD_OFFICER_ASSIGNED_EXISTS_SQL.trim()}`)
+    );
+  }
+
+  if (cgoFoAssignedFilter === true) {
+    whereAnd.push(
+      db.Sequelize.literal(UNIT_CGO_FIELD_OFFICER_ASSIGNED_EXISTS_SQL)
+    );
+  } else if (cgoFoAssignedFilter === false) {
+    whereAnd.push(
+      db.Sequelize.literal(
+        `NOT ${UNIT_CGO_FIELD_OFFICER_ASSIGNED_EXISTS_SQL.trim()}`
+      )
     );
   }
 
@@ -7347,7 +7422,14 @@ const getAssignableUnitsForProject = async (
                   as: "role",
                   attributes: ["name"],
                   required: true,
-                  where: { name: FIELD_OFFICER_ROLE_NAME },
+                  where: {
+                    name: {
+                      [Op.in]: [
+                        FIELD_OFFICER_ROLE_NAME,
+                        CGO_FIELD_OFFICER_ROLE_NAME,
+                      ],
+                    },
+                  },
                 },
               ],
             },
@@ -7362,28 +7444,45 @@ const getAssignableUnitsForProject = async (
     units = pageUnitIds.map((id) => byId.get(id)).filter(Boolean);
   }
 
+  const buildOfficerPayload = async (assignment, roleName) => {
+    const officerUser = assignment?.user || null;
+    if (!officerUser) return null;
+    return {
+      Id: officerUser.Id,
+      firstName: await userService.decryptFieldIfEncrypted(officerUser.firstName),
+      lastName: await userService.decryptFieldIfEncrypted(officerUser.lastName),
+      name: await userService.decryptFieldIfEncrypted(officerUser.name),
+      email: await userService.decryptFieldIfEncrypted(officerUser.email),
+      phoneNumber: await userService.decryptFieldIfEncrypted(
+        officerUser.phoneNumber
+      ),
+      username: await userService.decryptFieldIfEncrypted(officerUser.username),
+      roleName,
+      assignmentId: assignment.Id,
+      assignedAt: assignment.createdAt,
+    };
+  };
+
   const data = await Promise.all(
     units.map(async (plain) => {
-      const foAssignment = (plain.userProjects || [])[0] || null;
-      const foUser = foAssignment?.user || null;
+      const assignments = plain.userProjects || [];
+      const foAssignment =
+        assignments.find(
+          (row) => row.user?.role?.name === FIELD_OFFICER_ROLE_NAME
+        ) || null;
+      const cgoFoAssignment =
+        assignments.find(
+          (row) => row.user?.role?.name === CGO_FIELD_OFFICER_ROLE_NAME
+        ) || null;
 
-      let fieldOfficer = null;
-      if (foUser) {
-        fieldOfficer = {
-          Id: foUser.Id,
-          firstName: await userService.decryptFieldIfEncrypted(foUser.firstName),
-          lastName: await userService.decryptFieldIfEncrypted(foUser.lastName),
-          name: await userService.decryptFieldIfEncrypted(foUser.name),
-          email: await userService.decryptFieldIfEncrypted(foUser.email),
-          phoneNumber: await userService.decryptFieldIfEncrypted(
-            foUser.phoneNumber
-          ),
-          username: await userService.decryptFieldIfEncrypted(foUser.username),
-          roleName: FIELD_OFFICER_ROLE_NAME,
-          assignmentId: foAssignment.Id,
-          assignedAt: foAssignment.createdAt,
-        };
-      }
+      const fieldOfficer = await buildOfficerPayload(
+        foAssignment,
+        FIELD_OFFICER_ROLE_NAME
+      );
+      const cgoFieldOfficer = await buildOfficerPayload(
+        cgoFoAssignment,
+        CGO_FIELD_OFFICER_ROLE_NAME
+      );
 
       return {
         Id: plain.Id,
@@ -7391,6 +7490,8 @@ const getAssignableUnitsForProject = async (
         unitCode: plain.unitCode,
         fieldOfficerAssigned: Boolean(fieldOfficer),
         fieldOfficer,
+        cgoFieldOfficerAssigned: Boolean(cgoFieldOfficer),
+        cgoFieldOfficer,
       };
     })
   );
@@ -7645,7 +7746,6 @@ const assignOfficer = async ({
   projectsToUnits = {},
   actorId = null,
   transaction: externalTransaction = null,
-  trigger = null,
 }) => {
   if (!userId) {
     const error = new Error("userId is required");
@@ -7671,20 +7771,11 @@ const assignOfficer = async ({
   const transaction = externalTransaction || (await db.sequelize.transaction());
 
   try {
-    const [targetUser, actorUser] = await Promise.all([
-      db.users.findByPk(userId, {
-        attributes: ["Id", "stateId", "districtId"],
-        include: [{ model: db.roles, as: "role", attributes: ["name"] }],
-        transaction,
-      }),
-      actorId
-        ? db.users.findByPk(actorId, {
-            attributes: ["Id"],
-            include: [{ model: db.roles, as: "role", attributes: ["name"] }],
-            transaction,
-          })
-        : Promise.resolve(null),
-    ]);
+    const targetUser = await db.users.findByPk(userId, {
+      attributes: ["Id", "stateId", "districtId", "cgoId"],
+      include: [{ model: db.roles, as: "role", attributes: ["name"] }],
+      transaction,
+    });
 
     if (!targetUser) {
       const error = new Error("User not found");
@@ -7695,17 +7786,20 @@ const assignOfficer = async ({
     const targetRoleName = targetUser.role?.name;
     if (!ASSIGNABLE_OFFICER_ROLE_NAMES.includes(targetRoleName)) {
       const error = new Error(
-        "User must have one of these roles: Field Officer, District Officer, State Officer"
+        "User must have one of these roles: Field Officer, District Officer, State Officer, CGO Field Officer, CGO District Officer, CGO State Officer"
       );
       error.statusCode = 400;
       throw error;
     }
 
+    const requireCgo = isCgoAssignableOfficerRole(targetRoleName);
+    const targetCgoId = targetUser.cgoId || null;
+
     let projectIdsToUse = ids;
     if (hasExplicitProjects) {
       const foundProjects = await projects.findAll({
         where: { Id: { [Op.in]: ids } },
-        attributes: ["Id"],
+        attributes: ["Id", "cgoId"],
         transaction,
       });
 
@@ -7718,84 +7812,36 @@ const assignOfficer = async ({
         error.statusCode = 404;
         throw error;
       }
+
+      projectIdsToUse = foundProjects
+        .filter((project) =>
+          requireCgo
+            ? targetCgoId != null && project.cgoId === targetCgoId
+            : project.cgoId == null
+        )
+        .map((project) => project.Id);
     } else {
-      const actorRoleName = actorUser?.role?.name;
+      const scopeCgo = { requireCgo, cgoId: targetCgoId };
 
       if (
-        actorRoleName === STATE_AGENCY_ROLE_NAME &&
-        targetRoleName === STATE_OFFICER_ROLE_NAME
+        targetRoleName === STATE_OFFICER_ROLE_NAME ||
+        targetRoleName === CGO_STATE_OFFICER_ROLE_NAME
       ) {
         projectIdsToUse = await getEligibleProjectIdsByScope(
-          { stateId: targetUser.stateId },
+          { stateId: targetUser.stateId, ...scopeCgo },
           transaction
         );
       } else if (
-        actorRoleName === STATE_AGENCY_ROLE_NAME &&
-        targetRoleName === DISTRICT_OFFICER_ROLE_NAME
+        targetRoleName === DISTRICT_OFFICER_ROLE_NAME ||
+        targetRoleName === FIELD_OFFICER_ROLE_NAME ||
+        targetRoleName === CGO_DISTRICT_OFFICER_ROLE_NAME ||
+        targetRoleName === CGO_FIELD_OFFICER_ROLE_NAME
       ) {
         projectIdsToUse = await getEligibleProjectIdsByScope(
-          { districtId: targetUser.districtId },
+          { districtId: targetUser.districtId, ...scopeCgo },
           transaction
         );
-      } else if (
-        actorRoleName === DISTRICT_OFFICER_ROLE_NAME &&
-        targetRoleName === DISTRICT_OFFICER_ROLE_NAME
-      ) {
-        projectIdsToUse = await getEligibleProjectIdsByScope(
-          { districtId: targetUser.districtId },
-          transaction
-        );
-      } else if (
-        actorRoleName === STATE_OFFICER_ROLE_NAME &&
-        targetRoleName === STATE_OFFICER_ROLE_NAME
-      ) {
-        projectIdsToUse = await getEligibleProjectIdsByScope(
-          { stateId: targetUser.stateId },
-          transaction
-        );
-      } else if (
-        actorRoleName === STATE_OFFICER_ROLE_NAME &&
-        targetRoleName === DISTRICT_OFFICER_ROLE_NAME
-      ) {
-        projectIdsToUse = await getEligibleProjectIdsByScope(
-          { districtId: targetUser.districtId },
-          transaction
-        );
-      } else if (
-        actorRoleName === STATE_OFFICER_ROLE_NAME &&
-        targetRoleName === FIELD_OFFICER_ROLE_NAME && trigger !== CREATE_USER_API_TRIGGER
-      ) {
-        projectIdsToUse = await getEligibleProjectIdsByScope(
-          { districtId: targetUser.districtId },
-          transaction
-        );
-      } else if (
-        actorRoleName === DISTRICT_OFFICER_ROLE_NAME &&
-        targetRoleName === FIELD_OFFICER_ROLE_NAME && trigger != CREATE_USER_API_TRIGGER
-      ) {
-        projectIdsToUse = await getEligibleProjectIdsByScope(
-          { districtId: targetUser.districtId },
-          transaction
-        );
-      } else if (actorRoleName === STATE_AGENCY_ROLE_NAME && targetRoleName === FIELD_OFFICER_ROLE_NAME && trigger !== CREATE_USER_API_TRIGGER) {
-        projectIdsToUse = await getEligibleProjectIdsByScope(
-          { districtId: targetUser.districtId },
-          transaction
-        );
-      }
-      else if (actorRoleName === DISTRICT_AGENCY_ROLE_NAME && targetRoleName === FIELD_OFFICER_ROLE_NAME && trigger !== CREATE_USER_API_TRIGGER) {
-        projectIdsToUse = await getEligibleProjectIdsByScope(
-          { districtId: targetUser.districtId },
-          transaction
-        );
-      }
-      else if (actorRoleName === DISTRICT_AGENCY_ROLE_NAME && targetRoleName === FIELD_OFFICER_ROLE_NAME && trigger !== CREATE_USER_API_TRIGGER) {
-        projectIdsToUse = await getEligibleProjectIdsByScope(
-          { districtId: targetUser.districtId },
-          transaction
-        );
-      }
-      else {
+      } else {
         const skippedResult = {
           userId,
           projectIds: [],
@@ -7820,7 +7866,7 @@ const assignOfficer = async ({
     );
 
     let deactivatedCount = 0;
-    if (targetRoleName === FIELD_OFFICER_ROLE_NAME) {
+    if (isFieldOfficerAssignableRole(targetRoleName)) {
       deactivatedCount = await softDeleteFieldOfficerAssignmentsForUnits(
         allUnitIds,
         transaction
@@ -10615,7 +10661,7 @@ const getQprUnits = async (query, actorId) => {
       model: db.projects,
       as: "project",
       required: true,
-      attributes: ["projectUniqueId", "projectName", "cgoId", "infrastructureType", "nUnits"],
+      attributes: ["projectUniqueId", "projectName", "cgoId", "infrastructureType", "nUnits", "droppedUnitsNumber"],
       include: [
         {
           model: db.refStatuses,
@@ -10861,6 +10907,7 @@ const getQprUnits = async (query, actorId) => {
       pqProjectType: u.project?.pqProjectType?.name || null,
       infrastructureType: u.project?.infrastructureType || null,
       unitSanctioned: u.project?.nUnits != null ? Number(u.project.nUnits) : null,
+      droppedUnitsNumber: u.project?.droppedUnitsNumber != null ? Number(u.project.droppedUnitsNumber) : 0,
       noOfUnitsCompleted: u.noOfUnitsCompleted ?? null,
       noOfUnitsWorkInProgress: u.noOfUnitsWorkInProgress ?? null,
       noOfUnitsNotStarted: u.noOfUnitsNotStarted ?? null,
@@ -10896,6 +10943,291 @@ const getQprUnits = async (query, actorId) => {
 
   return mapped;
 };
+// const getQprProjectStats = async (query = {}, actorId) => {
+//   const parsedPage = Math.max(1, parseInt(query.page) || 1);
+//   const parsedLimit = Math.min(200, Math.max(1, parseInt(query.limit) || 100));
+//   const offset = (parsedPage - 1) * parsedLimit;
+
+//   const replacements = { limit: parsedLimit, offset };
+//   let stateFilter = "";
+//   let searchFilter = "";
+//   let hideFlagsFilter = "";
+//   let cgosFilter = "";
+//   let cgoIdFilter = "";
+
+//   if (actorId) {
+//     const actor = await db.users.findByPk(actorId, {
+//       attributes: ["stateId"],
+//       include: [{ model: db.roles, as: "role", attributes: ["name"] }],
+//     });
+//     if (actor?.role?.name && ROLE_BASED_LISTING_STATE_ROLES.includes(actor.role.name) && actor.stateId) {
+//       stateFilter = `AND pu."stateId" = :stateId`;
+//       replacements.stateId = actor.stateId;
+//       // CGOS projects are central-only — state users should not see them
+//       cgosFilter = `AND p."projectUniqueId" NOT ILIKE 'CGOS%'`;
+//     }
+//   }
+
+//   if (query.search && query.search.trim()) {
+//     searchFilter = `AND (p."projectUniqueId" ILIKE :search OR p."projectName" ILIKE :search)`;
+//     replacements.search = `%${query.search.trim()}%`;
+//   }
+
+//   if (query.cgoId && String(query.cgoId).trim()) {
+//     cgoIdFilter = `AND p."cgoId" = :cgoId`;
+//     replacements.cgoId = String(query.cgoId).trim();
+//   }
+
+//   if (parseBooleanQueryFilter(query.hideCgoProjects) === true) {
+//     cgoIdFilter = `AND p."cgoId" IS NULL`;
+//   }
+
+//   // Same hide flags as list-by-role / filterProjects.
+//   const hideFlagColumnMap = [
+//     ["hideActivePostSnaUcProjects", "hasActivePostSnaUc"],
+//     ["hideActiveUcReconciliationProjects", "hasActiveUcReconciliation"],
+//     ["hideActiveTenderReconciliationProjects", "hasActiveTenderReconciliation"],
+//     ["hideActiveQprDropsProjects", "hasActiveQprDrops"],
+//     ["hideActiveSparshBillsProjects", "hasActiveSparshBills"],
+//   ];
+//   for (const [queryKey, column] of hideFlagColumnMap) {
+//     if (parseBooleanQueryFilter(query[queryKey]) === true) {
+//       hideFlagsFilter += ` AND p."${column}" = false`;
+//     }
+//   }
+
+//   // Base filter: exclude soft-deleted units, LEGACY_NULL/null-coded projects, and CGOS for state roles.
+//   // droppedUnit is NOT filtered here — handled via CASE + HAVING so fully-dropped projects
+//   // are excluded while partially-dropped projects still appear.
+//   const baseFilter = `(pu."isDeleted" IS NULL OR pu."isDeleted" = 0)
+//     AND p."projectUniqueId" IS NOT NULL
+//     AND TRIM(p."projectUniqueId") != ''
+//     AND p."projectUniqueId" NOT ILIKE 'LEGACY_NULL%'
+//     ${cgosFilter}
+//     ${cgoIdFilter}
+//     ${stateFilter}
+//     ${searchFilter}
+//     ${hideFlagsFilter}`;
+
+//   // HAVING: only show projects that still have at least 1 active unit.
+//   // "Active" mirrors resolveQprWorkStatusKey: droppedUnit=0 is the normal case;
+//   // legacy aggregate rows (droppedUnit>0 on a single row) are still active when
+//   // they carry completed or WIP counts. When ministry approves an individual drop
+//   // → droppedUnit=1 with no completion counts → disappears. Rejected → restored.
+//   // Non-infra: a row with droppedUnit>0 is still active when nUnits-droppedUnit>0
+//   // (more units remain to be dropped in a future batch).
+//   const isActiveExpr = `(
+//     (pu."droppedUnit" IS NULL OR pu."droppedUnit" = 0)
+//     OR COALESCE(pu."noOfUnitsCompleted"::int,0)+COALESCE(pu."noOfUnitsCompletedNotFunctional"::int,0)+COALESCE(pu."noOfUnitsFunctional"::int,0) > 0
+//     OR COALESCE(pu."noOfUnitsWorkInProgress"::int,0) > 0
+//     OR (p."infrastructureType" = 'non-infra' AND COALESCE(pu."droppedUnit"::int,0) < COALESCE(p."nUnits"::int,0))
+//   )`;
+//   const havingClause = `HAVING COUNT(CASE WHEN ${isActiveExpr} THEN 1 END) > 0`;
+
+//   // Total count — subquery with HAVING to match the same visibility rules as the data query
+//   const countRows = await db.sequelize.query(
+//     `SELECT COUNT(*) AS total FROM (
+//        SELECT pu."projectId"
+//        FROM "projectUnitDetails" pu
+//        INNER JOIN projects p ON pu."projectId" = p."Id"
+//        WHERE ${baseFilter}
+//        GROUP BY pu."projectId"
+//        ${havingClause}
+//      ) sub`,
+//     { replacements, type: db.Sequelize.QueryTypes.SELECT }
+//   );
+//   const total = parseInt(countRows[0]?.total) || 0;
+
+//   // Aggregated stats per project — fully computed in SQL.
+//   // grandTotal = ALL units (including dropped); used to compute per-unit cost.
+//   // total (non-dropped) drives status counts and adjusted financials.
+//   const rows = await db.sequelize.query(
+//     `SELECT
+//        pu."projectId",
+//        p."projectUniqueId"                                                                    AS "projectCode",
+//        p."projectName",
+//        c."Id"                                                                                 AS "cgoId",
+//        c."name"                                                                               AS "cgoName",
+//        pqpt."name"                                                                            AS "pqProjectType",
+//        p."infrastructureType",
+//        p."hasActivePostSnaUc",
+//        p."hasActiveUcReconciliation",
+//        p."hasActiveTenderReconciliation",
+//        p."hasActiveQprDrops",
+//        p."hasActiveSparshBills",
+//        pfd."centralSupport",
+//        pfd."totalProjectCost",
+//        pfd."totalCentralUcReceived",
+//        pfd."central_share_bill",
+//        STRING_AGG(DISTINCT COALESCE(
+//          NULLIF(TRIM(d."districtName"), ''), d."name",
+//          NULLIF(TRIM(bd."districtName"), ''), bd."name"
+//        ), ',')                                                                                AS districts,
+//        COUNT(*)::int                                                                           AS "grandTotal",
+//        COUNT(CASE WHEN ${isActiveExpr} THEN 1 END)::int                                        AS total,
+//        COUNT(CASE WHEN NOT ${isActiveExpr} THEN 1 END)::int                                   AS dropped,
+//        COUNT(CASE WHEN ${isActiveExpr} AND (
+//            COALESCE(pu."noOfUnitsCompleted"::int, 0)
+//            + COALESCE(pu."noOfUnitsCompletedNotFunctional"::int, 0)
+//            + COALESCE(pu."noOfUnitsFunctional"::int, 0) > 0
+//            OR LOWER(COALESCE(pu."nigraniCurrentStatus", '')) = 'completed')
+//          THEN 1 END)::int                                                                      AS completed,
+//        COUNT(CASE WHEN ${isActiveExpr} AND (
+//            COALESCE(pu."noOfUnitsCompleted"::int, 0)
+//            + COALESCE(pu."noOfUnitsCompletedNotFunctional"::int, 0)
+//            + COALESCE(pu."noOfUnitsFunctional"::int, 0) = 0
+//            AND LOWER(COALESCE(pu."nigraniCurrentStatus", '')) != 'completed') AND (
+//            COALESCE(pu."noOfUnitsWorkInProgress"::int, 0) > 0
+//            OR LOWER(COALESCE(pu."nigraniCurrentStatus", '')) = 'wip')
+//          THEN 1 END)::int                                                                      AS wip,
+//        COUNT(CASE WHEN ${isActiveExpr} AND (
+//            COALESCE(pu."noOfUnitsCompleted"::int, 0)
+//            + COALESCE(pu."noOfUnitsCompletedNotFunctional"::int, 0)
+//            + COALESCE(pu."noOfUnitsFunctional"::int, 0) = 0
+//            AND COALESCE(pu."noOfUnitsWorkInProgress"::int, 0) = 0
+//            AND LOWER(COALESCE(pu."nigraniCurrentStatus", '')) NOT IN ('completed', 'wip'))
+//          THEN 1 END)::int                                                                      AS "notStarted",
+//        COUNT(CASE WHEN ${isActiveExpr}
+//          AND COALESCE(pu."isGeotagged"::int, 0) > 0
+//          THEN 1 END)::int                                                                      AS geotagged,
+//        COALESCE(SUM(COALESCE(pu."noOfUnitsCompleted"::int, 0)), 0)::int                        AS "sumNoOfUnitsCompleted",
+//        COALESCE(SUM(COALESCE(pu."noOfUnitsWorkInProgress"::int, 0)), 0)::int                   AS "sumNoOfUnitsWorkInProgress",
+//        COALESCE(SUM(COALESCE(pu."noOfUnitsNotStarted"::int, 0)), 0)::int                       AS "sumNoOfUnitsNotStarted",
+//        COALESCE(SUM(COALESCE(pu."noOfUnitsTobedropped"::int, 0)), 0)::int                      AS "sumNoOfUnitsTobedropped",
+//        COALESCE(SUM(COALESCE(pu."droppedUnit"::int, 0)), 0)::int                               AS "sumDroppedUnit",
+//        MAX(p."nUnits"::numeric)                                                                AS "nUnits",
+//        MAX(sr."central_share"::numeric)                                                        AS "srCentral",
+//        MAX(sr."state_share"::numeric)                                                          AS "srState"
+//      FROM "projectUnitDetails" pu
+//      INNER JOIN projects p ON pu."projectId" = p."Id"
+//      LEFT JOIN cgos c ON p."cgoId" = c."Id"
+//      LEFT JOIN "pqProjectTypes" pqpt ON p."pqProjectTypeId" = pqpt."Id"
+//      LEFT JOIN "projectFinancialDetails" pfd ON p."Id" = pfd."projectId"
+//      LEFT JOIN "sharingRatios" sr ON p."sharingRatioId" = sr."Id"
+//      LEFT JOIN districts d ON pu."districtId" = d."Id"
+//      LEFT JOIN blocks b ON pu."blockId" = b."Id"
+//      LEFT JOIN districts bd ON b."districtId" = bd."Id"
+//      WHERE ${baseFilter}
+//      GROUP BY pu."projectId", p."projectUniqueId", p."projectName",
+//               c."Id", c."name", pqpt."name", p."infrastructureType",
+//               p."hasActivePostSnaUc", p."hasActiveUcReconciliation",
+//               p."hasActiveTenderReconciliation", p."hasActiveQprDrops",
+//               p."hasActiveSparshBills",
+//               pfd."centralSupport", pfd."totalProjectCost",
+//               pfd."totalCentralUcReceived", pfd."central_share_bill"
+//      ${havingClause}
+//      ORDER BY p."projectUniqueId" ASC
+//      LIMIT :limit OFFSET :offset`,
+//     { replacements, type: db.Sequelize.QueryTypes.SELECT }
+//   );
+
+//   const data = rows.map(row => {
+//     const originalCs = D(row.centralSupport);
+//     const originalTotalCost = D(row.totalProjectCost);
+//     const grandTotal = D(row.grandTotal);
+//     const nonDropped = D(row.total);
+
+//     const dropRatio = gt(grandTotal, 0) ? div(nonDropped, grandTotal) : D(1);
+//     //const cs = mul(originalCs, dropRatio);
+//     //const totalCostLakh = mul(originalTotalCost, dropRatio);
+//     const cs = originalCs;
+//     const totalCostLakh = originalTotalCost;
+
+//     const snaUc = D(row.totalCentralUcReceived);
+//     // central_share_bill is the exact central-only portion of the billed
+//     // amount already tracked on the project — not an approximation via the
+//     // centralSupport/totalProjectCost ratio applied to the gross total.
+//     const sparshUc = rupeesToLakhs(row.central_share_bill);
+//     const totalUcLakh = add(snaUc, sparshUc);
+//     const notStarted = toNumber(row.notStarted);
+
+//     let maxDroppable; 
+//     let sumWipNs;  
+//     if (row.infrastructureType === "non-infra") {
+//        sumWipNs = row?.sumNoOfUnitsWorkInProgress + row?.sumNoOfUnitsNotStarted;
+
+//       // Non-infra: same formula as infra — nUnits maps to grandTotal, (nUnits - dropped) maps to nonDropped.
+//       const nUnits = D(row.nUnits ?? 0);
+//       const actualDropped = D(row.sumDroppedUnit ?? 0);
+//       const nonDropped = sub(nUnits, actualDropped);
+//       console.log({
+//         nUnits: toNumber(nUnits),
+//         actualDropped: toNumber(actualDropped),
+//         nonDropped: toNumber(nonDropped),
+//         originalCs: toNumber(originalCs),
+//         totalUcLakh: toNumber(totalUcLakh),
+//       });
+//       if (gt(nUnits, 0) && gt(originalCs, 0)) {
+//         const perUnitCostLakh = div(originalCs, nUnits);
+//         const unitsCoveredByUc = Math.ceil(toNumber(div(totalUcLakh, perUnitCostLakh)));
+//         maxDroppable = toNumber(max(0, sub(nonDropped, unitsCoveredByUc))) > sumWipNs ? sumWipNs : toNumber(max(0, sub(nonDropped, unitsCoveredByUc)));
+//           console.log({
+//   perUnitCostLakh: toNumber(perUnitCostLakh),
+//   unitsCoveredByUc,
+// });
+//       } else {
+//         maxDroppable = toNumber(nonDropped) > sumWipNs ? sumWipNs : toNumber(nonDropped) > sumWipNs;
+//       }
+//     } else if (gt(grandTotal, 0) && gt(originalCs, 0)) {
+//       sumWipNs = row?.wip + notStarted;
+//       const perUnitCostLakh = div(originalCs, grandTotal);
+//       const unitsCoveredByUc = Math.ceil(toNumber(div(totalUcLakh, perUnitCostLakh)));
+//       maxDroppable = toNumber(max(0, sub(nonDropped, unitsCoveredByUc))) > sumWipNs ? sumWipNs : toNumber(max(0, sub(nonDropped, unitsCoveredByUc)));
+//     } else {
+//       maxDroppable = notStarted;
+//     }
+//     return {
+//       projectId: row.projectId,
+//       projectCode: row.projectCode || "N/A",
+//       projectName: row.projectName || "N/A",
+//       pqProjectType: row.pqProjectType || null,
+//       infrastructureType: row.infrastructureType || null,
+//       unitSanctioned: row.nUnits != null ? Number(row.nUnits) : null,
+//       sumNoOfUnitsCompleted: row.sumNoOfUnitsCompleted || 0,
+//       sumNoOfUnitsWorkInProgress: row.sumNoOfUnitsWorkInProgress || 0,
+//       sumNoOfUnitsNotStarted: row.sumNoOfUnitsNotStarted || 0,
+//       sumNoOfUnitsTobedropped: row.sumNoOfUnitsTobedropped || 0,
+//       sumUnitDropped: row.sumDroppedUnit || 0,
+//       cgoId: row.cgoId || null,
+//       cgo: row.cgoId
+//         ? { Id: row.cgoId, name: row.cgoName || null }
+//         : null,
+//       hasActivePostSnaUc: Boolean(row.hasActivePostSnaUc),
+//       hasActiveUcReconciliation: Boolean(row.hasActiveUcReconciliation),
+//       hasActiveTenderReconciliation: Boolean(row.hasActiveTenderReconciliation),
+//       hasActiveQprDrops: Boolean(row.hasActiveQprDrops),
+//       hasActiveSparshBills: Boolean(row.hasActiveSparshBills),
+//       districts: row.districts ? row.districts.split(",").filter(Boolean) : [],
+//       centralSupportLakh: toNumber(cs),
+//       stateSupportLakh: toNumber(sub(totalCostLakh, cs)),
+//       totalProjectCostLakh: toNumber(totalCostLakh),
+//       snaUcReceivedLakh: toNumber(snaUc),
+//       sparshUcLakh: toNumber(sparshUc),
+//       totalUcLakh: toNumber(totalUcLakh),
+//       grandTotal: toNumber(grandTotal),
+//       total: toNumber(nonDropped),
+//       dropped: row.dropped || 0,
+//       completed: row.completed || 0,
+//       wip: row.wip || 0,
+//       notStarted,
+//       geotagged: row.geotagged || 0,
+//       eligible: notStarted,
+//       maxDroppable,
+//       sharingRatio: formatProjectSharingRatio({ central_share: row.srCentral, state_share: row.srState }) ?? null,
+//     };
+//   });
+
+//   return {
+//     data,
+//     pagination: {
+//       page: parsedPage,
+//       limit: parsedLimit,
+//       total,
+//       totalPages: Math.ceil(total / parsedLimit),
+//     },
+//   };
+// };
+
 const getQprProjectStats = async (query = {}, actorId) => {
   const parsedPage = Math.max(1, parseInt(query.page) || 1);
   const parsedLimit = Math.min(200, Math.max(1, parseInt(query.limit) || 100));
@@ -10992,8 +11324,9 @@ const getQprProjectStats = async (query = {}, actorId) => {
   const total = parseInt(countRows[0]?.total) || 0;
 
   // Aggregated stats per project — fully computed in SQL.
-  // grandTotal = ALL units (including dropped); used to compute per-unit cost.
-  // total (non-dropped) drives status counts and adjusted financials.
+  // grandTotal = ALL units (including dropped); used only for display/reference now.
+  // total (non-dropped) drives status counts, and (as of the fix below) also
+  // drives the per-unit-cost rate used for maxDroppable.
   const rows = await db.sequelize.query(
     `SELECT
        pu."projectId",
@@ -11080,9 +11413,12 @@ const getQprProjectStats = async (query = {}, actorId) => {
     const grandTotal = D(row.grandTotal);
     const nonDropped = D(row.total);
 
-    const dropRatio = gt(grandTotal, 0) ? div(nonDropped, grandTotal) : D(1);
-    //const cs = mul(originalCs, dropRatio);
-    //const totalCostLakh = mul(originalTotalCost, dropRatio);
+    // NOTE: centralSupport/totalProjectCost (as persisted by
+    // redistributeProjectUnitCosts) already reflect ONLY the currently
+    // active (non-dropped) units, not the full grandTotal ever sanctioned.
+    // Do not re-apply any drop-based ratio here — that would double-discount
+    // a value that's already correct. (This was already correctly disabled
+    // below; kept as-is.)
     const cs = originalCs;
     const totalCostLakh = originalTotalCost;
 
@@ -11094,37 +11430,37 @@ const getQprProjectStats = async (query = {}, actorId) => {
     const totalUcLakh = add(snaUc, sparshUc);
     const notStarted = toNumber(row.notStarted);
 
-    let maxDroppable; 
-    let sumWipNs;  
+    let maxDroppable;
+    let sumWipNs;
     if (row.infrastructureType === "non-infra") {
-       sumWipNs = row?.sumNoOfUnitsWorkInProgress + row?.sumNoOfUnitsNotStarted;
+      sumWipNs = row?.sumNoOfUnitsWorkInProgress + row?.sumNoOfUnitsNotStarted;
 
-      // Non-infra: same formula as infra — nUnits maps to grandTotal, (nUnits - dropped) maps to nonDropped.
+      // Non-infra: nUnits (original sanctioned count) vs. nonDropped (currently active).
       const nUnits = D(row.nUnits ?? 0);
       const actualDropped = D(row.sumDroppedUnit ?? 0);
       const nonDropped = sub(nUnits, actualDropped);
-      console.log({
-        nUnits: toNumber(nUnits),
-        actualDropped: toNumber(actualDropped),
-        nonDropped: toNumber(nonDropped),
-        originalCs: toNumber(originalCs),
-        totalUcLakh: toNumber(totalUcLakh),
-      });
+
       if (gt(nUnits, 0) && gt(originalCs, 0)) {
-        const perUnitCostLakh = div(originalCs, nUnits);
-        const unitsCoveredByUc = Math.ceil(toNumber(div(totalUcLakh, perUnitCostLakh)));
+        // FIX: originalCs (centralSupport) already corresponds to `nonDropped`
+        // active units, not the full `nUnits` ever sanctioned — dividing by
+        // nUnits understates the real per-unit rate. Divide by nonDropped.
+        const perUnitCostLakh = div(originalCs, nonDropped);
+        // Business rule: round (not ceil) totalUc / perUnitCost to get the
+        // number of units already "covered" by UC received — those units
+        // cannot be dropped.
+        const unitsCoveredByUc = Math.round(toNumber(div(totalUcLakh, perUnitCostLakh)));
         maxDroppable = toNumber(max(0, sub(nonDropped, unitsCoveredByUc))) > sumWipNs ? sumWipNs : toNumber(max(0, sub(nonDropped, unitsCoveredByUc)));
-          console.log({
-  perUnitCostLakh: toNumber(perUnitCostLakh),
-  unitsCoveredByUc,
-});
       } else {
         maxDroppable = toNumber(nonDropped) > sumWipNs ? sumWipNs : toNumber(nonDropped) > sumWipNs;
       }
     } else if (gt(grandTotal, 0) && gt(originalCs, 0)) {
       sumWipNs = row?.wip + notStarted;
-      const perUnitCostLakh = div(originalCs, grandTotal);
-      const unitsCoveredByUc = Math.ceil(toNumber(div(totalUcLakh, perUnitCostLakh)));
+      // FIX: originalCs (centralSupport, infra) is the sum over only the
+      // NON-DROPPED unit rows — dividing by grandTotal (which includes
+      // dropped units) understates the real per-unit rate. Divide by
+      // nonDropped (the active-unit count) instead.
+      const perUnitCostLakh = div(originalCs, nonDropped);
+      const unitsCoveredByUc = Math.round(toNumber(div(totalUcLakh, perUnitCostLakh)));
       maxDroppable = toNumber(max(0, sub(nonDropped, unitsCoveredByUc))) > sumWipNs ? sumWipNs : toNumber(max(0, sub(nonDropped, unitsCoveredByUc)));
     } else {
       maxDroppable = notStarted;
@@ -11247,7 +11583,6 @@ module.exports = {
   getIncompleteProjectsByStateId,
   getMilestoneList,
   assignOfficer,
-  CREATE_USER_API_TRIGGER,
   removeOfficers,
   removeFieldOfficerAssignmentsForProject,
   removeFieldOfficerAssignmentsForUnit,

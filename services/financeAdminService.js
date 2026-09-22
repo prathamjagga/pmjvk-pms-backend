@@ -27,6 +27,83 @@ const INTEREST_REMIT_MINISTRY_ROLES = [
 
 const USER_ATTRIBUTES = ["Id", "name", "firstName", "lastName", "phoneNumber", "email"];
 
+const normalizeOptionalId = (value) => {
+  if (value == null || value === "") return null;
+  return String(value);
+};
+
+const assertExactlyOneStateOrCgo = ({ stateId, cgoId }) => {
+  const hasState = !!stateId;
+  const hasCgo = !!cgoId;
+  if (hasState === hasCgo) {
+    const err = new Error("Exactly one of stateId or cgoId is required");
+    err.statusCode = 400;
+    throw err;
+  }
+};
+
+const resolveCreateStateAndCgo = async (payload) => {
+  const stateId = normalizeOptionalId(payload.stateId);
+  const cgoId = normalizeOptionalId(payload.cgoId);
+  assertExactlyOneStateOrCgo({ stateId, cgoId });
+
+  if (stateId) {
+    const state = await db.states.findByPk(stateId, { attributes: ["Id"] });
+    if (!state) {
+      const err = new Error("Invalid stateId");
+      err.statusCode = 400;
+      throw err;
+    }
+  }
+  if (cgoId) {
+    const cgo = await db.cgos.findByPk(cgoId, { attributes: ["Id"] });
+    if (!cgo) {
+      const err = new Error("Invalid cgoId");
+      err.statusCode = 400;
+      throw err;
+    }
+  }
+
+  return { stateId, cgoId };
+};
+
+const buildStateOrCgoPatch = async (payload, existing) => {
+  const hasState = Object.prototype.hasOwnProperty.call(payload, "stateId");
+  const hasCgo = Object.prototype.hasOwnProperty.call(payload, "cgoId");
+  if (!hasState && !hasCgo) return null;
+
+  let stateId = existing.stateId || null;
+  let cgoId = existing.cgoId || null;
+
+  if (hasState) stateId = normalizeOptionalId(payload.stateId);
+  if (hasCgo) cgoId = normalizeOptionalId(payload.cgoId);
+
+  // Setting one side clears the other when only that side is sent
+  if (hasState && !hasCgo && stateId) cgoId = null;
+  if (hasCgo && !hasState && cgoId) stateId = null;
+
+  assertExactlyOneStateOrCgo({ stateId, cgoId });
+
+  if (stateId) {
+    const state = await db.states.findByPk(stateId, { attributes: ["Id"] });
+    if (!state) {
+      const err = new Error("Invalid stateId");
+      err.statusCode = 400;
+      throw err;
+    }
+  }
+  if (cgoId) {
+    const cgo = await db.cgos.findByPk(cgoId, { attributes: ["Id"] });
+    if (!cgo) {
+      const err = new Error("Invalid cgoId");
+      err.statusCode = 400;
+      throw err;
+    }
+  }
+
+  return { stateId, cgoId };
+};
+
 const buildAttachmentPath = (file) => {
   if (!file?.path) return null;
   const marker = `${path.sep}uploads${path.sep}`;
@@ -154,6 +231,13 @@ const decryptCreatorUpdaterFields = async (user) => {
 const stateInclude = () => ({
   model: db.states,
   as: "state",
+  attributes: ["Id", "name"],
+  required: false,
+});
+
+const cgoInclude = () => ({
+  model: db.cgos,
+  as: "cgo",
   attributes: ["Id", "name"],
   required: false,
 });
@@ -345,6 +429,7 @@ const listWithRelations = async ({
   page = 1,
   size = 10,
   stateId = null,
+  cgoId = null,
   financialYear = null,
   status = null,
   search = null,
@@ -357,13 +442,20 @@ const listWithRelations = async ({
 
   const where = {};
   if (stateId) where.stateId = stateId;
+  const modelHasCgoId = !!model?.rawAttributes?.cgoId;
+  if (cgoId && modelHasCgoId) where.cgoId = cgoId;
   if (financialYear) where.financialYear = financialYear;
   if (status) where.status = status;
   if (searchColumn && search && String(search).trim()) {
     where[searchColumn] = { [Op.iLike]: `%${String(search).trim()}%` };
   }
 
-  const include = [stateInclude(), ...userIncludes(), ...extraIncludes];
+  const include = [
+    stateInclude(),
+    ...(modelHasCgoId ? [cgoInclude()] : []),
+    ...userIncludes(),
+    ...extraIncludes,
+  ];
   const order = [["createdAt", "DESC"]];
 
   if (isExcel) {
@@ -590,14 +682,17 @@ const listMotherSanctions = async (opts = {}) => {
 
 // ─── CFI Returns ───────────────────────────────────────────────────
 
-const createCfiReturn = async ({ payload, file, actorId }) =>
-  createWithDocument({
+const createCfiReturn = async ({ payload, file, actorId }) => {
+  const { stateId, cgoId } = await resolveCreateStateAndCgo(payload);
+
+  return createWithDocument({
     model: db.cfiReturns,
     entityType: ENTITY_TYPES.cfiReturns,
     data: {
       amount: parseOptionalNumber(payload.amount),
       returnDate: payload.returnDate || null,
-      stateId: payload.stateId || null,
+      stateId,
+      cgoId,
       sanctionNo: payload.sanctionNo || null,
       remarks: payload.remarks || null,
       financialYear: payload.financialYear || null,
@@ -605,16 +700,25 @@ const createCfiReturn = async ({ payload, file, actorId }) =>
     file,
     actorId,
   });
+};
 
 const updateCfiReturn = async ({ id, payload, file, actorId }) => {
+  const record = await db.cfiReturns.findByPk(id);
+  if (!record) throw notFoundError("CFI return");
+
   const updates = {};
   if (payload.amount !== undefined) updates.amount = parseOptionalNumber(payload.amount);
   if (payload.returnDate !== undefined) updates.returnDate = payload.returnDate || null;
-  if (payload.stateId !== undefined) updates.stateId = payload.stateId || null;
   if (payload.sanctionNo !== undefined) updates.sanctionNo = payload.sanctionNo || null;
   if (payload.remarks !== undefined) updates.remarks = payload.remarks || null;
   if (payload.financialYear !== undefined) {
     updates.financialYear = payload.financialYear || null;
+  }
+
+  const scopePatch = await buildStateOrCgoPatch(payload, record);
+  if (scopePatch) {
+    updates.stateId = scopePatch.stateId;
+    updates.cgoId = scopePatch.cgoId;
   }
 
   return patchWithDocument({
@@ -646,14 +750,17 @@ const listCfiReturns = async (opts) =>
 
 // ─── CGO Central Release ───────────────────────────────────────────
 
-const createCgoCentralRelease = async ({ payload, file, actorId }) =>
-  createWithDocument({
+const createCgoCentralRelease = async ({ payload, file, actorId }) => {
+  const { stateId, cgoId } = await resolveCreateStateAndCgo(payload);
+
+  return createWithDocument({
     model: db.cgoCentralRelease,
     entityType: ENTITY_TYPES.cgoCentralRelease,
     data: {
       amount: parseOptionalNumber(payload.amount),
       releaseDate: payload.releaseDate || null,
-      stateId: payload.stateId || null,
+      stateId,
+      cgoId,
       cgoType: payload.cgoType || null,
       sanctionNo: payload.sanctionNo || null,
       remarks: payload.remarks || null,
@@ -662,17 +769,26 @@ const createCgoCentralRelease = async ({ payload, file, actorId }) =>
     file,
     actorId,
   });
+};
 
 const updateCgoCentralRelease = async ({ id, payload, file, actorId }) => {
+  const record = await db.cgoCentralRelease.findByPk(id);
+  if (!record) throw notFoundError("CGO central release");
+
   const updates = {};
   if (payload.amount !== undefined) updates.amount = parseOptionalNumber(payload.amount);
   if (payload.releaseDate !== undefined) updates.releaseDate = payload.releaseDate || null;
-  if (payload.stateId !== undefined) updates.stateId = payload.stateId || null;
   if (payload.cgoType !== undefined) updates.cgoType = payload.cgoType || null;
   if (payload.sanctionNo !== undefined) updates.sanctionNo = payload.sanctionNo || null;
   if (payload.remarks !== undefined) updates.remarks = payload.remarks || null;
   if (payload.financialYear !== undefined) {
     updates.financialYear = payload.financialYear || null;
+  }
+
+  const scopePatch = await buildStateOrCgoPatch(payload, record);
+  if (scopePatch) {
+    updates.stateId = scopePatch.stateId;
+    updates.cgoId = scopePatch.cgoId;
   }
 
   return patchWithDocument({
@@ -706,6 +822,7 @@ const listCgoCentralReleases = async (opts) =>
 
 const interestRemitIncludes = () => [
   stateInclude(),
+  cgoInclude(),
   {
     model: db.financialYears,
     as: "financialYearDetails",
@@ -748,6 +865,7 @@ const formatInterestRemitResponse = async (id, document = null) => {
 };
 
 const createInterestRemit = async ({ payload, file, actorId }) => {
+  const { stateId, cgoId } = await resolveCreateStateAndCgo(payload);
   const roleName = await getActorRoleNameByUserId(actorId);
   const statusName = isInterestRemitMinistryRole(roleName)
     ? "APPROVED"
@@ -760,7 +878,8 @@ const createInterestRemit = async ({ payload, file, actorId }) => {
     data: {
       amount: parseOptionalNumber(payload.amount),
       remittanceDate: payload.remittanceDate || null,
-      stateId: payload.stateId || null,
+      stateId,
+      cgoId,
       sanctionNo: payload.sanctionNo || null,
       remarks: payload.remarks || null,
       financialYear: payload.financialYear || null,
@@ -774,16 +893,24 @@ const createInterestRemit = async ({ payload, file, actorId }) => {
 };
 
 const updateInterestRemit = async ({ id, payload, file, actorId }) => {
+  const record = await db.interestRemit.findByPk(id);
+  if (!record) throw notFoundError("Interest remit");
+
   const updates = {};
   if (payload.amount !== undefined) updates.amount = parseOptionalNumber(payload.amount);
   if (payload.remittanceDate !== undefined) {
     updates.remittanceDate = payload.remittanceDate || null;
   }
-  if (payload.stateId !== undefined) updates.stateId = payload.stateId || null;
   if (payload.sanctionNo !== undefined) updates.sanctionNo = payload.sanctionNo || null;
   if (payload.remarks !== undefined) updates.remarks = payload.remarks || null;
   if (payload.financialYear !== undefined) {
     updates.financialYear = payload.financialYear || null;
+  }
+
+  const scopePatch = await buildStateOrCgoPatch(payload, record);
+  if (scopePatch) {
+    updates.stateId = scopePatch.stateId;
+    updates.cgoId = scopePatch.cgoId;
   }
 
   const updated = await patchWithDocument({

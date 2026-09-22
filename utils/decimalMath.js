@@ -61,6 +61,10 @@ const lakhsToRupees = (lakhs) => D(lakhs).times(LAKHS_TO_RUPEES);
 
 const toFixedNumber = (value, digits = 2) => Number(D(value).toFixed(digits));
 
+/** Truncate toward zero to `digits` decimal places (no rounding). */
+const toTruncatedNumber = (value, digits = 2) =>
+  Number(D(value).toDecimalPlaces(digits, Decimal.ROUND_DOWN));
+
 const percent = (numerator, denominator) =>
   gt(denominator, 0) ? mul(div(numerator, denominator), 100) : new Decimal(0);
 
@@ -109,6 +113,7 @@ module.exports = {
   rupeesToLakhs,
   lakhsToRupees,
   toFixedNumber,
+  toTruncatedNumber,
   percent,
   pendingAmount,
   accum,

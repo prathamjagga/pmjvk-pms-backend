@@ -28,6 +28,7 @@ const {
   rupeesToLakhs,
   lakhsToRupees,
   toFixedNumber,
+  toTruncatedNumber,
   sqlNumeric,
   sqlRupeesToLakhs,
   SQL_REMAINING_CENTRAL_UC,
@@ -552,7 +553,7 @@ const computeListByRolePhysicalProgressPercent = (
   totalEffectiveUnits
 ) =>
   gt(totalEffectiveUnits, 0)
-    ? toFixedNumber(mul(div(totalCompletedUnits, totalEffectiveUnits), 100))
+    ? toTruncatedNumber(min(100, mul(div(totalCompletedUnits, totalEffectiveUnits), 100)))
     : gte(totalCompletedUnits, totalEffectiveUnits)
       ? 100
       : 0;
@@ -561,7 +562,7 @@ const computeListByRoleFinancialProgressPercent = (shareSupport, totalUtilized) 
   const support = D(shareSupport);
   const utilized = D(totalUtilized);
   return gt(support, 0)
-    ? toFixedNumber(min(100, mul(div(utilized, support), 100)))
+    ? toTruncatedNumber(min(100, mul(div(utilized, support), 100)))
     : 0;
 };
 
@@ -1056,7 +1057,19 @@ const searchProjects = async (options = {}) => {
   if (applyUcFilter) {
     filteredRows = rows.filter((project) => {
       const pct = getUtilizationPercentage(project);
-      return pct >= parsedMinUc && pct < parsedMaxUc;
+      // Eligibility is no longer percentage-band based (98-99.9% was dropped —
+      // a project can sit at 98.06% with Rs 16,000 remaining on a large budget
+      // and that's too big a jump for a single reconciliation, while a small-
+      // budget project at 80% might only need Rs 800). Two criteria instead:
+      if (pct > 100) return true;
+      const centralShare = D(project.financialDetails?.centralSupport);
+      if (gt(centralShare, 0)) {
+        const remainingRupees = lakhsToRupees(sub(centralShare, getUcReceivedLakh(project)));
+        // Strictly > 0: a project already at exactly 100% (Rs 0 remaining) stays
+        // excluded, matching the "exactly 100% is not eligible" rule.
+        if (remainingRupees.gt(0) && remainingRupees.lte(1000)) return true;
+      }
+      return false;
     });
   }
 
@@ -2751,7 +2764,7 @@ const getProjectListByRole = async (
     throw error;
   }
 
-  const cacheKey = `pms:project:listbyrole:v18:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${cgoId || ""}:${billDate || ""}:${amount || ""}:${fieldOfficerAssigned ?? ""}:${stateOfficerAssigned ?? ""}:${districtOfficerAssigned ?? ""}:${cgoFieldOfficerAssigned ?? ""}:${includeProjectAssignments}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${sectorId || ""}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${hideActivePostSnaUcProjects ?? ""}:${hideActiveUcReconciliationProjects ?? ""}:${hideActiveTenderReconciliationProjects ?? ""}:${hideActiveQprDropsProjects ?? ""}:${hideActiveSparshBillsProjects ?? ""}:${hideCgoProjects ?? ""}:${postSnaPage ?? ""}:${isGreaterThan150CrProject ?? ""}:${resolvedMajorInitiativeTypeIds.join(",")}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}`;
+  const cacheKey = `pms:project:listbyrole:v21:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${cgoId || ""}:${billDate || ""}:${amount || ""}:${fieldOfficerAssigned ?? ""}:${stateOfficerAssigned ?? ""}:${districtOfficerAssigned ?? ""}:${cgoFieldOfficerAssigned ?? ""}:${includeProjectAssignments}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${sectorId || ""}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${hideActivePostSnaUcProjects ?? ""}:${hideActiveUcReconciliationProjects ?? ""}:${hideActiveTenderReconciliationProjects ?? ""}:${hideActiveQprDropsProjects ?? ""}:${hideActiveSparshBillsProjects ?? ""}:${hideCgoProjects ?? ""}:${postSnaPage ?? ""}:${isGreaterThan150CrProject ?? ""}:${resolvedMajorInitiativeTypeIds.join(",")}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}`;
   let cached = null;
   if (!isExport && bypassCache !== "true") {
     cached = await redisService.get(cacheKey);
@@ -3307,6 +3320,8 @@ const getProjectListByRole = async (
   let totalDroppedUnits = 0;
   let totalCompletedUnits = 0;
   let totalGeoTaggedUnits = 0;
+  let totalNigraniUnits = 0;
+  let totalNigraniDroppedUnits = 0;
 
   const matchingProjectIds = matchingProjectRows.map((row) => row.Id);
   const centralProjectCount = matchingProjectRows.filter((row) =>
@@ -3378,7 +3393,33 @@ const getProjectListByRole = async (
         0
       );
     }
+
+    const nigraniAgg = await db.projectUnitDetails.findOne({
+      attributes: [
+        [db.sequelize.fn("COUNT", db.sequelize.col("Id")), "totalNigraniUnits"],
+        [
+          db.sequelize.fn(
+            "COUNT",
+            db.sequelize.literal('CASE WHEN "droppedUnit" > 0 THEN 1 END')
+          ),
+          "totalNigraniDroppedUnits",
+        ],
+      ],
+      where: {
+        projectId: { [Op.in]: matchingProjectIds },
+        isNigrani: 1,
+        ...ACTIVE_UNIT_DETAIL_WHERE,
+      },
+      raw: true,
+    });
+    totalNigraniUnits = Number(nigraniAgg?.totalNigraniUnits || 0);
+    totalNigraniDroppedUnits = Number(nigraniAgg?.totalNigraniDroppedUnits || 0);
   }
+
+  const totalNigraniEffectiveUnits = Math.max(
+    0,
+    totalNigraniUnits - totalNigraniDroppedUnits
+  );
 
   const totalEffectiveUnits = shouldOnlyIncludeGeoTagEligibleProjects
     ? totalUnitCount
@@ -3737,6 +3778,9 @@ if (shouldOnlyIncludeGeoTagEligibleProjects) {
     totalCompletedUnits,
     totalGeoTaggedUnits,
     totalEffectiveUnits,
+    totalNigraniUnits,
+    totalNigraniDroppedUnits,
+    totalNigraniEffectiveUnits,
     totalCostSum,
     totalProjectCostSum: totalCostSum,
     totalCentralUcReceivedSum,

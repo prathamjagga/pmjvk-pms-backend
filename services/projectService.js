@@ -28,6 +28,7 @@ const {
   rupeesToLakhs,
   lakhsToRupees,
   toFixedNumber,
+  toTruncatedNumber,
   sqlNumeric,
   sqlRupeesToLakhs,
   SQL_REMAINING_CENTRAL_UC,
@@ -552,7 +553,7 @@ const computeListByRolePhysicalProgressPercent = (
   totalEffectiveUnits
 ) =>
   gt(totalEffectiveUnits, 0)
-    ? toFixedNumber(mul(div(totalCompletedUnits, totalEffectiveUnits), 100))
+    ? toTruncatedNumber(min(100, mul(div(totalCompletedUnits, totalEffectiveUnits), 100)))
     : gte(totalCompletedUnits, totalEffectiveUnits)
       ? 100
       : 0;
@@ -561,7 +562,7 @@ const computeListByRoleFinancialProgressPercent = (shareSupport, totalUtilized) 
   const support = D(shareSupport);
   const utilized = D(totalUtilized);
   return gt(support, 0)
-    ? toFixedNumber(min(100, mul(div(utilized, support), 100)))
+    ? toTruncatedNumber(min(100, mul(div(utilized, support), 100)))
     : 0;
 };
 
@@ -2751,7 +2752,7 @@ const getProjectListByRole = async (
     throw error;
   }
 
-  const cacheKey = `pms:project:listbyrole:v19:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${cgoId || ""}:${billDate || ""}:${amount || ""}:${fieldOfficerAssigned ?? ""}:${stateOfficerAssigned ?? ""}:${districtOfficerAssigned ?? ""}:${cgoFieldOfficerAssigned ?? ""}:${includeProjectAssignments}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${sectorId || ""}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${hideActivePostSnaUcProjects ?? ""}:${hideActiveUcReconciliationProjects ?? ""}:${hideActiveTenderReconciliationProjects ?? ""}:${hideActiveQprDropsProjects ?? ""}:${hideActiveSparshBillsProjects ?? ""}:${hideCgoProjects ?? ""}:${postSnaPage ?? ""}:${isGreaterThan150CrProject ?? ""}:${resolvedMajorInitiativeTypeIds.join(",")}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}`;
+  const cacheKey = `pms:project:listbyrole:v21:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${cgoId || ""}:${billDate || ""}:${amount || ""}:${fieldOfficerAssigned ?? ""}:${stateOfficerAssigned ?? ""}:${districtOfficerAssigned ?? ""}:${cgoFieldOfficerAssigned ?? ""}:${includeProjectAssignments}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${sectorId || ""}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${hideActivePostSnaUcProjects ?? ""}:${hideActiveUcReconciliationProjects ?? ""}:${hideActiveTenderReconciliationProjects ?? ""}:${hideActiveQprDropsProjects ?? ""}:${hideActiveSparshBillsProjects ?? ""}:${hideCgoProjects ?? ""}:${postSnaPage ?? ""}:${isGreaterThan150CrProject ?? ""}:${resolvedMajorInitiativeTypeIds.join(",")}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}`;
   let cached = null;
   if (!isExport && bypassCache !== "true") {
     cached = await redisService.get(cacheKey);

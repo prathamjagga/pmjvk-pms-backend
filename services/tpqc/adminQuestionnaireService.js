@@ -863,6 +863,9 @@ const addHeading = async ({
 
                     isActive:
                         payload.isActive !== false,
+
+                    visibleWhen:
+                        payload.visibleWhen ?? null,
                 },
                 {
                     transaction,
@@ -1395,6 +1398,9 @@ const addQuestion = async ({
 
                     isActive:
                         payload.isActive !== false,
+
+                    visibleWhen:
+                        payload.visibleWhen ?? null,
                 },
                 {
                     transaction,
@@ -1604,7 +1610,6 @@ const updateQuestion = async ({
                 questionText;
         }
 
-
         if (
             payload.questionType !== undefined
         ) {
@@ -1690,6 +1695,22 @@ const updateQuestion = async ({
                 );
         }
 
+        if (
+            payload.visibleWhen !== undefined
+        ) {
+            if (
+                payload.visibleWhen !== null &&
+                !Array.isArray(payload.visibleWhen)
+            ) {
+                throw new Error(
+                    "visibleWhen must be an array or null"
+                );
+            }
+
+            updateData.visibleWhen =
+                payload.visibleWhen;
+        }
+
 
         if (
             payload.status !== undefined
@@ -1723,6 +1744,23 @@ const updateQuestion = async ({
                 Boolean(
                     payload.isActive
                 );
+        }
+
+
+        if (
+            payload.visibleWhen !== undefined
+        ) {
+            if (
+                payload.visibleWhen !== null &&
+                !Array.isArray(payload.visibleWhen)
+            ) {
+                throw new Error(
+                    "visibleWhen must be an array or null"
+                );
+            }
+
+            updateData.visibleWhen =
+                payload.visibleWhen;
         }
 
 

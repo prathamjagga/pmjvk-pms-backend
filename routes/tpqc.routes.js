@@ -18,6 +18,7 @@ const questionnaireController = require(
 const assessmentController = require(
   "../controllers/tpqc/assessmentController"
 );
+const { getTpqcAnswerUpload } = require("../middlewares/uploadFiles");
 
 
 // ==========================================================================
@@ -246,6 +247,7 @@ router.post(
 // Submit answers directly after fetching project questions.
 router.post(
   "/projects/:projectId/submit",
+  getTpqcAnswerUpload(),
   (req, res, next) => {
     req.body = {
       ...req.body,

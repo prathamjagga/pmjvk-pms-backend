@@ -60,6 +60,8 @@ module.exports = (sequelize, DataTypes) => {
             selectedOptionId: DataTypes.STRING(15),
 
             noReason: DataTypes.TEXT,
+
+            proof: DataTypes.JSONB,
         },
         {
             sequelize,

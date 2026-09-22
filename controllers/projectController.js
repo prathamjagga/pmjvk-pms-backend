@@ -106,6 +106,7 @@ const getProjectListByRole = async (req, res) => {
       includeProjectAssignments = "false",
       stateOfficerAssigned,
       districtOfficerAssigned,
+      cgoFieldOfficerAssigned,
       onlyIncludeGeoTagEligibleProjects,
       sectorId,
       projectId,
@@ -153,6 +154,7 @@ const getProjectListByRole = async (req, res) => {
       includeProjectAssignments,
       stateOfficerAssigned,
       districtOfficerAssigned,
+      cgoFieldOfficerAssigned,
       roleBasedListing,
       actorId,
       onlyIncludeGeoTagEligibleProjects,
@@ -1015,6 +1017,7 @@ const getAssignableUnitsForProject = async (req, res) => {
     const {
       projectId,
       fieldOfficerAssigned,
+      cgoFieldOfficerAssigned,
       page = 1,
       size = 20,
       limit,
@@ -1024,6 +1027,7 @@ const getAssignableUnitsForProject = async (req, res) => {
     }
     const result = await projectService.getAssignableUnitsForProject(projectId, {
       fieldOfficerAssigned,
+      cgoFieldOfficerAssigned,
       page,
       size,
       limit,

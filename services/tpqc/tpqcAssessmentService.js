@@ -645,6 +645,35 @@ const formatQuestionsForDeveloperApi = (
 
     let displayOrder = 1;
 
+    const questionIdTypes = new Map(
+        (questionnaire.headings || [])
+            .flatMap((heading) => heading.questions || [])
+            .map((question) => [
+                question.Id,
+                question.questionType,
+            ])
+    );
+
+    const normalizeVisibleWhen = (visibleWhen) =>
+        (Array.isArray(visibleWhen) ? visibleWhen : null)?.map(
+            (condition) => {
+                const sourceType =
+                    questionIdTypes.get(condition?.key);
+
+                if (
+                    sourceType === "YES_NO" &&
+                    typeof condition?.value === "boolean"
+                ) {
+                    return {
+                        ...condition,
+                        value: condition.value ? "YES" : "NO",
+                    };
+                }
+
+                return condition;
+            }
+        ) ?? null;
+
     for (
         const heading of questionnaire.headings || []
     ) {
@@ -794,8 +823,9 @@ const formatQuestionsForDeveloperApi = (
                     null,
 
                 visibleWhen:
-                    question.visibleWhen ??
-                    null,
+                    normalizeVisibleWhen(
+                        question.visibleWhen
+                    ),
 
                 dateFormat:
                     question.dateFormat ??
@@ -1067,6 +1097,11 @@ const saveDeveloperQuestionnaire = async (
                     item.noReason ??
                     null,
 
+                proof:
+                    item.proof ??
+                    item.proofs ??
+                    null,
+
                 selectedOptionId:
                     item.selectedOptionId ??
                     null,
@@ -1120,13 +1155,9 @@ const createAssessment = async (
     try {
 
         const context =
-
             await getCurrentUserContext(
-
                 userId,
-
                 transaction
-
             );
 
         const {
@@ -1186,23 +1217,23 @@ const createAssessment = async (
 
 
         /*
- 
+         
          * If questionnaireId is supplied, it must still belong to this
- 
+         
          * project. This prevents a user from creating an assessment for
- 
+         
          * Project A using a questionnaire mapped to Project B.
- 
+         
          *
- 
+         
          * Project mapping:
- 
+         
          * project.sectorId       = questionnaire.sectorId
- 
+         
          * project.projectTypeId  = questionnaire.projectTypeId
- 
+         
          * project.projectSubTypeId = questionnaire.archetypeId
- 
+         
          */
 
         let questionnaire;
@@ -1276,9 +1307,9 @@ const createAssessment = async (
 
 
         /*
- 
+         
          * Prevent a draft duplicate for same user/project/questionnaire.
- 
+         
          */
 
         const existing =
@@ -1903,38 +1934,6 @@ const saveResponses = async (
              
              */
 
-            if (
-
-                question.questionType ===
-
-                "YES_NO" &&
-
-                String(response).toUpperCase() ===
-
-                "NO"
-
-            ) {
-
-                if (
-
-                    !item.noReason ||
-
-                    !String(item.noReason).trim()
-
-                ) {
-
-                    throw createError(
-
-                        `Reason for No is required for: ${question.questionText}`
-
-                    );
-
-                }
-
-            }
-
-
-
             /*
              
              * Dropdown validation.
@@ -2011,9 +2010,15 @@ const saveResponses = async (
 
                         "NO"
 
-                        ? String(item.noReason).trim()
-
+                        ? item.noReason
+                            ? String(item.noReason).trim()
+                            : null
                         : null,
+
+                proof:
+                    item.proof ??
+                    item.proofs ??
+                    null,
 
             };
 
@@ -2467,26 +2472,6 @@ const submitAssessment = async (
                         null;
 
 
-
-                    if (
-
-                        answered &&
-
-                        response.responseBoolean ===
-
-                        false &&
-
-                        !response.noReason?.trim()
-
-                    ) {
-
-                        throw createError(
-
-                            `Reason for No is required for: ${question.questionText}`
-
-                        );
-
-                    }
 
                     break;
 

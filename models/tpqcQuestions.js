@@ -91,6 +91,11 @@ module.exports = (sequelize, DataTypes) => {
                 type: DataTypes.BOOLEAN,
                 defaultValue: true,
             },
+
+            visibleWhen: {
+                type: DataTypes.JSONB,
+                allowNull: true,
+            },
         },
         {
             sequelize,

@@ -205,6 +205,42 @@ async function getProjectsByCgo(client, cgoId) {
     return result.rows.map(r => String(r.Id));
 }
 
+async function getCgoLocation(client, cgoId, districtName) {
+    if (!cgoId) return null;
+
+    const locationQuery = `SELECT p."stateId", p."districtId"
+        FROM "projectUnitDetails" p
+        INNER JOIN "projects" pr ON pr."Id" = p."projectId"
+        LEFT JOIN "districts" d ON d."Id" = p."districtId"
+        WHERE pr."cgoId" = $1
+          AND p."stateId" IS NOT NULL
+          AND p."districtId" IS NOT NULL
+          ${districtName
+            ? `AND LOWER(REGEXP_REPLACE(d."name", '[^a-zA-Z0-9]', '', 'g'))
+            = LOWER(REGEXP_REPLACE($2, '[^a-zA-Z0-9]', '', 'g'))`
+            : ''}
+        ORDER BY p."Id"
+        LIMIT 1`;
+    const result = await client.query(
+        locationQuery,
+        districtName ? [cgoId, districtName] : [cgoId]
+    );
+
+    if (result.rows.length || !districtName) {
+        return result.rows.length ? result.rows[0] : null;
+    }
+
+    const fallbackResult = await client.query(
+        locationQuery.replace(
+            `AND LOWER(REGEXP_REPLACE(d."name", '[^a-zA-Z0-9]', '', 'g'))
+            = LOWER(REGEXP_REPLACE($2, '[^a-zA-Z0-9]', '', 'g'))`,
+            ''
+        ),
+        [cgoId]
+    );
+    return fallbackResult.rows.length ? fallbackResult.rows[0] : null;
+}
+
 async function getDistrictId(client, districtName, stateId) {
     if (!districtName) return null;
     const normalized = normalizeName(districtName);
@@ -372,7 +408,14 @@ async function validateUserLocation(client, user) {
             throw new Error(`CGO not found : ${user.State}`);
         }
 
-        const districtLocation = await getDistrictLocation(client, user.District);
+        const districtLocation = await getDistrictLocation(
+            client,
+            user.District
+        ) || await getCgoLocation(
+            client,
+            cgoId,
+            user.District
+        );
         if (!districtLocation) {
             throw new Error(`District not found : ${user.District}`);
         }

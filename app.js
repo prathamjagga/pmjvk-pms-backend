@@ -219,6 +219,15 @@ const tpqcRoutes = require("./routes/tpqc.routes");
 
 app.use("/api/v1/pms/tpqc", tpqcRoutes);
 
+// Admin HTML UIs — static CSS/JS (Helmet CSP blocks inline style/script)
+app.use(
+  "/api/v1/pms/admin",
+  express.static(path.join(__dirname, "public/admin"), {
+    index: false,
+    fallthrough: true,
+  })
+);
+
 const sendAdminHtmlPage = (pagePath) => (req, res, next) => {
   res.sendFile(pagePath, (err) => {
     if (err) next(err);

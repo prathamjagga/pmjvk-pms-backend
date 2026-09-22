@@ -2751,7 +2751,7 @@ const getProjectListByRole = async (
     throw error;
   }
 
-  const cacheKey = `pms:project:listbyrole:v18:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${cgoId || ""}:${billDate || ""}:${amount || ""}:${fieldOfficerAssigned ?? ""}:${stateOfficerAssigned ?? ""}:${districtOfficerAssigned ?? ""}:${cgoFieldOfficerAssigned ?? ""}:${includeProjectAssignments}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${sectorId || ""}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${hideActivePostSnaUcProjects ?? ""}:${hideActiveUcReconciliationProjects ?? ""}:${hideActiveTenderReconciliationProjects ?? ""}:${hideActiveQprDropsProjects ?? ""}:${hideActiveSparshBillsProjects ?? ""}:${hideCgoProjects ?? ""}:${postSnaPage ?? ""}:${isGreaterThan150CrProject ?? ""}:${resolvedMajorInitiativeTypeIds.join(",")}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}`;
+  const cacheKey = `pms:project:listbyrole:v19:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${cgoId || ""}:${billDate || ""}:${amount || ""}:${fieldOfficerAssigned ?? ""}:${stateOfficerAssigned ?? ""}:${districtOfficerAssigned ?? ""}:${cgoFieldOfficerAssigned ?? ""}:${includeProjectAssignments}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${sectorId || ""}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${hideActivePostSnaUcProjects ?? ""}:${hideActiveUcReconciliationProjects ?? ""}:${hideActiveTenderReconciliationProjects ?? ""}:${hideActiveQprDropsProjects ?? ""}:${hideActiveSparshBillsProjects ?? ""}:${hideCgoProjects ?? ""}:${postSnaPage ?? ""}:${isGreaterThan150CrProject ?? ""}:${resolvedMajorInitiativeTypeIds.join(",")}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}`;
   let cached = null;
   if (!isExport && bypassCache !== "true") {
     cached = await redisService.get(cacheKey);
@@ -3307,6 +3307,8 @@ const getProjectListByRole = async (
   let totalDroppedUnits = 0;
   let totalCompletedUnits = 0;
   let totalGeoTaggedUnits = 0;
+  let totalNigraniUnits = 0;
+  let totalNigraniDroppedUnits = 0;
 
   const matchingProjectIds = matchingProjectRows.map((row) => row.Id);
   const centralProjectCount = matchingProjectRows.filter((row) =>
@@ -3378,7 +3380,33 @@ const getProjectListByRole = async (
         0
       );
     }
+
+    const nigraniAgg = await db.projectUnitDetails.findOne({
+      attributes: [
+        [db.sequelize.fn("COUNT", db.sequelize.col("Id")), "totalNigraniUnits"],
+        [
+          db.sequelize.fn(
+            "COUNT",
+            db.sequelize.literal('CASE WHEN "droppedUnit" > 0 THEN 1 END')
+          ),
+          "totalNigraniDroppedUnits",
+        ],
+      ],
+      where: {
+        projectId: { [Op.in]: matchingProjectIds },
+        isNigrani: 1,
+        ...ACTIVE_UNIT_DETAIL_WHERE,
+      },
+      raw: true,
+    });
+    totalNigraniUnits = Number(nigraniAgg?.totalNigraniUnits || 0);
+    totalNigraniDroppedUnits = Number(nigraniAgg?.totalNigraniDroppedUnits || 0);
   }
+
+  const totalNigraniEffectiveUnits = Math.max(
+    0,
+    totalNigraniUnits - totalNigraniDroppedUnits
+  );
 
   const totalEffectiveUnits = shouldOnlyIncludeGeoTagEligibleProjects
     ? totalUnitCount
@@ -3737,6 +3765,9 @@ if (shouldOnlyIncludeGeoTagEligibleProjects) {
     totalCompletedUnits,
     totalGeoTaggedUnits,
     totalEffectiveUnits,
+    totalNigraniUnits,
+    totalNigraniDroppedUnits,
+    totalNigraniEffectiveUnits,
     totalCostSum,
     totalProjectCostSum: totalCostSum,
     totalCentralUcReceivedSum,

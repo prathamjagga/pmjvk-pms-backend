@@ -652,32 +652,101 @@ async function insertUserProject(client, userId, projectId) {
             "isActive",
             "isManu"
         )
-        VALUES (
+        SELECT
             $1::varchar(15),
             $2::text,
-            $3::text,
+            unit."Id"::text,
+            CASE
+                WHEN COALESCE(unit."noOfUnitsCompleted", 0) > 0
+                    OR COALESCE(unit."noOfUnitsFunctional", 0) > 0
+                    OR COALESCE(unit."noOfUnitsCompletedNotFunctional", 0) > 0
+                    THEN 'Completed'
+                WHEN COALESCE(unit."noOfUnitsWorkInProgress", 0) > 0
+                    THEN 'Work In Progress'
+                WHEN COALESCE(unit."noOfUnitsNotStarted", 0) > 0
+                    THEN 'Not Started'
+                ELSE NULL
+            END,
+            now(),
+            now(),
             $4,
-            now(),
-            now(),
             $5,
-            $6,
-            $7
-        )
+            $6
+        FROM "projectUnitDetails" unit
+        WHERE unit."Id" = $3::text
 
         ON CONFLICT ("userId", "projectId") WHERE "isActive" = true
-        DO NOTHING
+        DO UPDATE SET
+            "status" = EXCLUDED."status",
+            "updatedAt" = now()
     `;
     const result = await client.query(query, [
         truncate(uuidv4().replace(/-/g, ""), 15),
         String(userId),
         String(projectId),
-        "Assigned",
         null,
         true,
         1
     ]);
 
     return result.rowCount === 1;
+}
+
+async function updateExistingUserProjectStatuses(client, userId, projectIds) {
+    if (!userId || projectIds.size === 0) return 0;
+
+    const projectIdList = Array.from(projectIds).map(String);
+    const placeholders = projectIdList
+        .map((_, index) => `$${index + 2}::text`)
+        .join(",");
+    const result = await client.query(
+        `UPDATE "userProjects" assignment
+        SET
+            "status" = CASE
+                WHEN COALESCE(unit."noOfUnitsCompleted", 0) > 0
+                    OR COALESCE(unit."noOfUnitsFunctional", 0) > 0
+                    OR COALESCE(unit."noOfUnitsCompletedNotFunctional", 0) > 0
+                    THEN 'Completed'
+                WHEN COALESCE(unit."noOfUnitsWorkInProgress", 0) > 0
+                    THEN 'Work In Progress'
+                WHEN COALESCE(unit."noOfUnitsNotStarted", 0) > 0
+                    THEN 'Not Started'
+                ELSE NULL
+            END,
+            "updatedAt" = now()
+        FROM "projectUnitDetails" unit
+        WHERE assignment."userId" = $1::text
+          AND assignment."projectId" = unit."Id"::text
+          AND assignment."projectId" IN (${placeholders})
+          AND assignment."isActive" = true`,
+        [String(userId), ...projectIdList]
+    );
+
+    return result.rowCount;
+}
+
+async function updateAllUserProjectStatuses(client) {
+    const result = await client.query(`
+        UPDATE "userProjects" assignment
+        SET
+            "status" = CASE
+                WHEN COALESCE(unit."noOfUnitsCompleted", 0) > 0
+                    OR COALESCE(unit."noOfUnitsFunctional", 0) > 0
+                    OR COALESCE(unit."noOfUnitsCompletedNotFunctional", 0) > 0
+                    THEN 'Completed'
+                WHEN COALESCE(unit."noOfUnitsWorkInProgress", 0) > 0
+                    THEN 'Work In Progress'
+                WHEN COALESCE(unit."noOfUnitsNotStarted", 0) > 0
+                    THEN 'Not Started'
+                ELSE NULL
+            END,
+            "updatedAt" = now()
+        FROM "projectUnitDetails" unit
+        WHERE assignment."projectId" = unit."Id"::text
+          AND assignment."isActive" = true
+    `);
+
+    return result.rowCount;
 }
 
 async function deleteUserProjectsNotIn(client, userId, keepProjectIds = new Set()) {
@@ -827,6 +896,10 @@ async function main() {
     try {
         await cleanupDuplicateUserProjects(client);
         await ensureUserProjectUniqueIndex(client);
+        const refreshedAssignmentCount = await updateAllUserProjectStatuses(client);
+        console.log(
+            `Refreshed status for ${refreshedAssignmentCount} active project assignment(s)`
+        );
         for (let index = 0; index < dedupedUsers.length; index++) {
             const user = dedupedUsers[index];
             console.log(
@@ -1254,6 +1327,16 @@ async function main() {
                         console.log(duplicateMsg);
                         writeLog(SKIPPED_LOG, duplicateMsg);
                     }
+                }
+                const updatedStatusCount = await updateExistingUserProjectStatuses(
+                    client,
+                    activeUserId,
+                    targetProjectIdsSet
+                );
+                if (updatedStatusCount > 0) {
+                    console.log(
+                        `Updated status for ${updatedStatusCount} existing project assignment(s)`
+                    );
                 }
                 console.log(
                     `Assigned ${projectCount} project(s)`

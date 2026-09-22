@@ -1056,7 +1056,19 @@ const searchProjects = async (options = {}) => {
   if (applyUcFilter) {
     filteredRows = rows.filter((project) => {
       const pct = getUtilizationPercentage(project);
-      return pct >= parsedMinUc && pct < parsedMaxUc;
+      // Eligibility is no longer percentage-band based (98-99.9% was dropped —
+      // a project can sit at 98.06% with Rs 16,000 remaining on a large budget
+      // and that's too big a jump for a single reconciliation, while a small-
+      // budget project at 80% might only need Rs 800). Two criteria instead:
+      if (pct > 100) return true;
+      const centralShare = D(project.financialDetails?.centralSupport);
+      if (gt(centralShare, 0)) {
+        const remainingRupees = lakhsToRupees(sub(centralShare, getUcReceivedLakh(project)));
+        // Strictly > 0: a project already at exactly 100% (Rs 0 remaining) stays
+        // excluded, matching the "exactly 100% is not eligible" rule.
+        if (remainingRupees.gt(0) && remainingRupees.lte(1000)) return true;
+      }
+      return false;
     });
   }
 

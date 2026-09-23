@@ -10,7 +10,7 @@ const {
 } = require("../utils/response");
 const userService = require("../services/userService");
 const db = require("../models");
-const { encryptObject, decryptStringWithPrivateKey } = require("../utils/crypto");
+const { encryptObject, encryptStringWithPublicKey, decryptStringWithPrivateKey } = require("../utils/crypto");
 const notificationService = require("../services/notificationService");
 const { changePasswordSchema } = require("../validations/users");
 const { checkContextualPassword, isPasswordReused, buildUpdatedHistory } = require("../utils/passwordPolicy");
@@ -377,7 +377,7 @@ const completeProfile = async (req, res) => {
     const needsDecrypt = (s) =>
       typeof s === "string" && (s.startsWith("eyJ") || s.startsWith("forge:"));
 
-    let { firstName, lastName, username, password, phoneNumber } = req.body;
+    let { firstName, lastName, username, password, phoneNumber, email } = req.body;
 
     try {
       if (needsDecrypt(password))
@@ -395,6 +395,11 @@ const completeProfile = async (req, res) => {
           phoneNumber,
           process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
         );
+      if (needsDecrypt(email))
+        email = await decryptStringWithPrivateKey(
+          email,
+          process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
+        );
     } catch {
       return resReqError(res, "Decryption error");
     }
@@ -405,15 +410,20 @@ const completeProfile = async (req, res) => {
     if (!password) return resReqError(res, "Password is required");
     if (password.length < 8) return resReqError(res, "Password must be at least 8 characters");
 
-    // Phone number required only if user doesn't already have one
-    const needsPhone = !user.phoneNumber;
-    if (needsPhone) {
-      if (!phoneNumber?.trim()) return resReqError(res, "Phone number is required");
-      if (!/^\d{10}$/.test(phoneNumber.trim())) return resReqError(res, "Please enter a valid 10-digit phone number");
-      const existingPhone = await db.users.findOne({ where: { phoneNumber: phoneNumber.trim() } });
-      if (existingPhone && existingPhone.Id !== userId) {
-        return resReqError(res, "This phone number is already registered with another account");
-      }
+    // Mobile number and email are always collected on this one-time form so every
+    // migrated legacy user leaves it with verified, up-to-date contact details.
+    if (!phoneNumber?.trim()) return resReqError(res, "Phone number is required");
+    if (!/^\d{10}$/.test(phoneNumber.trim())) return resReqError(res, "Please enter a valid 10-digit phone number");
+    const existingPhone = await db.users.findOne({ where: { phoneNumber: phoneNumber.trim() } });
+    if (existingPhone && existingPhone.Id !== userId) {
+      return resReqError(res, "This phone number is already registered with another account");
+    }
+
+    if (!email?.trim()) return resReqError(res, "Email is required");
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return resReqError(res, "Please enter a valid email address");
+    const existingEmail = await db.users.findOne({ where: { email: email.trim() } });
+    if (existingEmail && existingEmail.Id !== userId) {
+      return resReqError(res, "This email is already registered with another account");
     }
 
     // Username uniqueness check (excluding self)
@@ -428,15 +438,20 @@ const completeProfile = async (req, res) => {
     if (contextErr) return resReqError(res, contextErr);
 
     const newHash = await bcrypt.hash(password, 10);
+    const publicKey = process.env.LOGIN_CREDENTIALS_ENCRYPTION_PUBLIC_KEY;
+    const encryptedPhone = publicKey
+      ? await encryptStringWithPublicKey(phoneNumber.trim(), publicKey)
+      : phoneNumber.trim();
 
     const updatePayload = {
       firstName: firstName.trim(),
       lastName: lastName.trim(),
       username: username.trim(),
+      email: email.trim(),
+      phoneNumber: encryptedPhone,
       passwordHash: newHash,
       passwordHistory: [],
     };
-    if (needsPhone) updatePayload.phoneNumber = phoneNumber.trim();
 
     await user.update(updatePayload);
 

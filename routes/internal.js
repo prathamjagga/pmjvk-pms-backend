@@ -80,8 +80,14 @@ router.post("/projects/batch", verifyServiceKey, async (req, res) => {
         {
           model: db.districts,
           as: "district",
-          attributes: ["Id", "name"],
+          attributes: ["Id", "name", "districtCode"],
           include: [{ model: db.states, as: "state", attributes: ["Id", "name"] }]
+        },
+        {
+          model: db.projectSchemes,
+          as: "projectScheme",
+          attributes: ["Id", "name", "label"],
+          required: false,
         },
         {
           model: db.financialYears,
@@ -1547,7 +1553,7 @@ router.post("/users/by-roles", verifyServiceKey, async (req, res) => {
 // Fetches all states
 router.get("/states", verifyServiceKey, async (req, res) => {
   try {
-    const states = await db.states.findAll({ attributes: ["Id", "name", "shortName", "stateCode", "pmjvkBankAccount"] });
+    const states = await db.states.findAll({ attributes: ["Id", "name", "shortName", "stateCode", "pmjvkSlsCode", "pmjvkBankName", "pmjvkBankAccount", "pmjvkIfscCode"] });
     return res.status(200).json({ status: "success", data: states });
   } catch (error) {
     console.error("Internal API /states Error:", error.message);

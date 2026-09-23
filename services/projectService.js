@@ -9829,34 +9829,41 @@ const buildProjectUnitAttachmentUsersPayload = async (projectId, options = {}) =
   // Infra: replace the stale project-level financialDetails totals with the
   // sum of actual per-unit cost/share fields across the currently non-dropped
   // units, so the "Overall Cost Details" card matches the live unit data
-  // instead of the original (pre-drop) stored total.
+  // instead of the original (pre-drop) stored total. Only do this when a
+  // unit was actually dropped — otherwise financialDetails is already
+  // correct, and per-unit centralShare/stateShare (legacy-imported data)
+  // can be stale/wrong even though nothing was dropped.
   const isInfraLike = plainProject.infrastructureType === "infra" || plainProject.infrastructureType === "central";
   if (isInfraLike && plainProject.financialDetails) {
-    const costUnitRows = await db.projectUnitDetails.findAll({
+    const allUnitRows = await db.projectUnitDetails.findAll({
       where: {
         projectId,
         [Op.or]: [{ isDeleted: 0 }, { isDeleted: null }],
-        [Op.and]: [{ [Op.or]: [{ droppedUnit: 0 }, { droppedUnit: null }] }],
       },
-      attributes: ["centralShare", "stateShare", "unitCost"],
+      attributes: ["centralShare", "stateShare", "unitCost", "droppedUnit"],
       raw: true,
     });
 
-    let totalCost = 0;
-    let totalCentral = 0;
-    let totalState = 0;
-    for (const u of costUnitRows) {
-      const centralShare = parseFloat(u.centralShare) || 0;
-      const stateShare = parseFloat(u.stateShare) || 0;
-      const unitCost = parseFloat(u.unitCost) || (centralShare + stateShare);
-      totalCost += unitCost;
-      totalCentral += centralShare;
-      totalState += stateShare;
-    }
+    const hasDroppedUnit = allUnitRows.some((u) => u.droppedUnit === 1);
 
-    plainProject.financialDetails.totalProjectCost = Number(totalCost.toFixed(2));
-    plainProject.financialDetails.centralSupport = Number(totalCentral.toFixed(2));
-    plainProject.financialDetails.stateSupport = Number(totalState.toFixed(2));
+    if (hasDroppedUnit) {
+      let totalCost = 0;
+      let totalCentral = 0;
+      let totalState = 0;
+      for (const u of allUnitRows) {
+        if (u.droppedUnit === 1) continue;
+        const centralShare = parseFloat(u.centralShare) || 0;
+        const stateShare = parseFloat(u.stateShare) || 0;
+        const unitCost = parseFloat(u.unitCost) || (centralShare + stateShare);
+        totalCost += unitCost;
+        totalCentral += centralShare;
+        totalState += stateShare;
+      }
+
+      plainProject.financialDetails.totalProjectCost = Number(totalCost.toFixed(2));
+      plainProject.financialDetails.centralSupport = Number(totalCentral.toFixed(2));
+      plainProject.financialDetails.stateSupport = Number(totalState.toFixed(2));
+    }
   }
 
   const includeAllUnits = parseIncludeAllUnits(options.includeAllUnits);

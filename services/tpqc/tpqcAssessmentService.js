@@ -822,14 +822,14 @@ const formatQuestionsForDeveloperApi = (
                     question.maxLength ??
                     null,
 
+                dateFormat:
+                    question.dateFormat ??
+                    null,
+
                 visibleWhen:
                     normalizeVisibleWhen(
                         question.visibleWhen
                     ),
-
-                dateFormat:
-                    question.dateFormat ??
-                    null,
 
                 ...(question.questionType ===
                     "DROPDOWN"
@@ -1630,6 +1630,7 @@ const submitProjectAnswers = async (
                 noReason: item.noReason ?? null,
                 selectedOptionId:
                     item.selectedOptionId ?? null,
+                proof: item.proof ?? null,
             })),
         },
         userId
@@ -1925,6 +1926,32 @@ const saveResponses = async (
                 response
 
             );
+
+            const normalizedResponse = String(response).toUpperCase();
+            const isYesNoAnswerQuestion = [
+                "YES_NO",
+                "DROPDOWN",
+            ].includes(question.questionType);
+
+            if (
+                isYesNoAnswerQuestion &&
+                normalizedResponse === "YES" &&
+                !item.proof
+            ) {
+                throw createError(
+                    `Image or video is required for YES: ${question.questionText}`
+                );
+            }
+
+            if (
+                isYesNoAnswerQuestion &&
+                normalizedResponse === "NO" &&
+                !item.noReason?.trim()
+            ) {
+                throw createError(
+                    `Reason for No is required for: ${question.questionText}`
+                );
+            }
 
 
 
@@ -2229,6 +2256,17 @@ const submitAssessment = async (
 
                                             as: "questions",
 
+                                            include: [
+                                                {
+                                                    model: db.tpqcQuestionOptions,
+                                                    as: "options",
+                                                    where: {
+                                                        isActive: true,
+                                                    },
+                                                    required: false,
+                                                },
+                                            ],
+
                                         },
 
                                     ],
@@ -2471,6 +2509,26 @@ const submitAssessment = async (
 
                         null;
 
+                    if (
+                        answered &&
+                        response.responseBoolean === false &&
+                        !response.noReason?.trim()
+                    ) {
+                        throw createError(
+                            `Reason for No is required for: ${question.questionText}`
+                        );
+                    }
+
+                    if (
+                        answered &&
+                        response.responseBoolean === true &&
+                        !response.proof
+                    ) {
+                        throw createError(
+                            `Image or video is required for YES: ${question.questionText}`
+                        );
+                    }
+
 
 
                     break;
@@ -2484,6 +2542,35 @@ const submitAssessment = async (
                         response.selectedOptionId !==
 
                         null;
+
+                    const selectedOption =
+                        question.options?.find(
+                            (option) =>
+                                String(option.Id) ===
+                                String(response.selectedOptionId)
+                        );
+
+                    const selectedValue = String(
+                        selectedOption?.optionValue || ""
+                    ).toUpperCase();
+
+                    if (
+                        selectedValue === "NO" &&
+                        !response.noReason?.trim()
+                    ) {
+                        throw createError(
+                            `Reason for No is required for: ${question.questionText}`
+                        );
+                    }
+
+                    if (
+                        selectedValue === "YES" &&
+                        !response.proof
+                    ) {
+                        throw createError(
+                            `Image or video is required for YES: ${question.questionText}`
+                        );
+                    }
 
                     break;
 

@@ -276,24 +276,45 @@ const submitProjectAnswers = async (req, res) => {
 
         if (Array.isArray(answers)) {
             answers = answers.map((item) => {
-                if (
-                    item?.answer !== "FILE" &&
-                    item?.answer !== "__FILE__"
-                ) {
+                const answer = String(item?.answer || "").toUpperCase();
+                const requiresMedia =
+                    answer === "YES" ||
+                    answer === "FILE" ||
+                    answer === "__FILE__";
+
+                if (!requiresMedia) {
                     return item;
                 }
 
                 const file = files[fileIndex++];
                 if (!file) {
-                    return item;
+                    throw Object.assign(
+                        new Error(
+                            `Uploaded file is required for question: ${item.questionId}`
+                        ),
+                        { statusCode: 400 }
+                    );
+                }
+
+                const filePath = `/uploads/${path.relative(
+                    path.join(__dirname, "../../uploads"),
+                    file.path
+                ).replace(/\\/g, "/")}`;
+
+                if (answer === "YES") {
+                    return {
+                        ...item,
+                        proof: {
+                            path: filePath,
+                            originalName: file.originalname,
+                            mimeType: file.mimetype,
+                        },
+                    };
                 }
 
                 return {
                     ...item,
-                    answer: `/uploads/${path.relative(
-                        path.join(__dirname, "../../uploads"),
-                        file.path
-                    ).replace(/\\/g, "/")}`,
+                    answer: filePath,
                 };
             });
         }

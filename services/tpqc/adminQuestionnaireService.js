@@ -41,13 +41,6 @@ const {
     projectSubTypes,
 } = db;
 
-
-/*
-|--------------------------------------------------------------------------
-| Helpers
-|--------------------------------------------------------------------------
-*/
-
 const generateId = () => utils.genrateUUI();
 
 const normalizeRole = (role) => {
@@ -613,7 +606,6 @@ const cloneQuestionnaire = async ({
                 }
             );
 
-
         /*
         |--------------------------------------------------------------------------
         | Clone headings
@@ -690,12 +682,12 @@ const cloneQuestionnaire = async ({
 
                             isActive:
                                 sourceQuestion.isActive,
+
                         },
                         {
                             transaction,
                         }
                     );
-
 
                 /*
                 |--------------------------------------------------------------------------
@@ -731,7 +723,6 @@ const cloneQuestionnaire = async ({
                 }
             }
         }
-
 
         await createAuditLog({
             userId,
@@ -866,6 +857,7 @@ const addHeading = async ({
 
                     visibleWhen:
                         payload.visibleWhen ?? null,
+
                 },
                 {
                     transaction,
@@ -1349,7 +1341,6 @@ const addQuestion = async ({
             );
         }
 
-
         let displayOrder =
             payload.displayOrder;
 
@@ -1590,7 +1581,6 @@ const updateQuestion = async ({
 
         const updateData = {};
 
-
         if (
             payload.questionText !== undefined
         ) {
@@ -1694,23 +1684,6 @@ const updateQuestion = async ({
                     payload.displayOrder
                 );
         }
-
-        if (
-            payload.visibleWhen !== undefined
-        ) {
-            if (
-                payload.visibleWhen !== null &&
-                !Array.isArray(payload.visibleWhen)
-            ) {
-                throw new Error(
-                    "visibleWhen must be an array or null"
-                );
-            }
-
-            updateData.visibleWhen =
-                payload.visibleWhen;
-        }
-
 
         if (
             payload.status !== undefined

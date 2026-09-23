@@ -1,7 +1,7 @@
 "use strict";
 
 const db = require("../../models");
-const { buildPmjvkOrmFilters, applyNigraniApprovalYearRangeFilter, getApprovedRefStatusInclude, buildNigraniGeotaggedUnitSql, buildNigraniNonGeotaggedUnitSql, buildUnitDetailsInclude, buildNigraniUnitDetailsInclude, buildPmjvkProjectExclusionHaving } = require("./filterUtils");
+const { buildPmjvkOrmFilters, applyNigraniApprovalYearRangeFilter, getApprovedRefStatusInclude, buildNigraniGeotaggedUnitSql, buildNigraniNonGeotaggedUnitSql, buildUnitDetailsInclude, buildNigraniUnitDetailsInclude, buildPmjvkProjectExclusionHaving, parseProjectCostFilter } = require("./filterUtils");
 const { D, toNumber, div, gt } = require("../../utils/decimalMath");
 const toInt = (value) => Math.round(Number(value) || 0);
 
@@ -64,6 +64,9 @@ const loadPmjvkBaseStatsData = async (filters = {}, options = {}) => {
   const unitDetailsInclude = buildUnitDetailsInclude(filters);
   const includeFieldOfficer =
     options.includeFieldOfficer === true || options.isGeotaggedBreakdown === true;
+  const hasProjectCostFilter =
+    parseProjectCostFilter(filters.minCost) !== null ||
+    parseProjectCostFilter(filters.maxCost) !== null;
 
   const attributes = [
     "Id",
@@ -129,7 +132,7 @@ const loadPmjvkBaseStatsData = async (filters = {}, options = {}) => {
           model: db.projectFinancialDetails,
           as: "financialDetails",
           attributes: [],
-          required: false,
+          required: hasProjectCostFilter,
         },
         {
           model: db.pqProjectTypes,
@@ -222,9 +225,12 @@ const getPmjvkBaseStatsData = async (filters = {}, options = {}) => {
 
 const getNigraniBaseStatsData = async (filters = {}, options = {}) => {
   // districtId/blockId apply on unitDetails for Nigrani (units may differ from project geo).
+  // minCost/maxCost are PMJVK-only (non-Nigrani) project-cost filters — never apply here.
   const projectFilters = { ...filters };
   delete projectFilters.districtId;
   delete projectFilters.blockId;
+  delete projectFilters.minCost;
+  delete projectFilters.maxCost;
   const projectWhere = await applyNigraniApprovalYearRangeFilter(
     await buildPmjvkOrmFilters(projectFilters),
     filters

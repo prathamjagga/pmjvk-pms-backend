@@ -2029,9 +2029,9 @@ const saveResponses = async (
 
                 noReason:
 
-                    question.questionType ===
-
-                        "YES_NO" &&
+                    ["YES_NO", "DROPDOWN"].includes(
+                        question.questionType
+                    ) &&
 
                         String(response).toUpperCase() ===
 

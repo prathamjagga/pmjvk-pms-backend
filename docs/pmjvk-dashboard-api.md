@@ -189,8 +189,8 @@ All [common query parameters](#common-query-parameters), plus:
 |-----------|------|---------|-------------|
 | `page` | number | `1` | Page number (1-based) |
 | `size` | number | `1000000` | Page size (max `100000`) |
-| `amount` | number | `20` | Minimum project cost filter in lakhs (`project.totalProjectCost >= amount`) |
-| `amountInLakhs` | number | - | Minimum project cost in lakhs. If provided, this takes precedence over `amount`. |
+| `minCost` | number | - | Minimum `projectFinancialDetails.totalProjectCost` (non-Nigrani only; applied as-is) |
+| `maxCost` | number | - | Maximum `projectFinancialDetails.totalProjectCost` (non-Nigrani only; applied as-is) |
 
 ### Sample request
 

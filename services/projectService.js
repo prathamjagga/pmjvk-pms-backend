@@ -2716,6 +2716,7 @@ const getProjectListByRole = async (
   hideActiveQprDropsProjects = null,
   hideActiveSparshBillsProjects = null,
   hideCgoProjects = null,
+  hideNonCgoProjects = null,
   postSnaPage = null,
   isGreaterThan150CrProject = null,
   majorInitiativeTypeIds = null
@@ -2748,6 +2749,7 @@ const getProjectListByRole = async (
     hideActiveSparshBillsProjects
   );
   const resolvedHideCgoProjects = parseBooleanQueryFilter(hideCgoProjects);
+  const resolvedHideNonCgoProjects = parseBooleanQueryFilter(hideNonCgoProjects);
   const resolvedPostSnaPage = parseBooleanQueryFilter(postSnaPage);
   const resolvedIsGreaterThan150CrProject = parseBooleanQueryFilter(
     isGreaterThan150CrProject
@@ -2764,7 +2766,7 @@ const getProjectListByRole = async (
     throw error;
   }
 
-  const cacheKey = `pms:project:listbyrole:v21:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${cgoId || ""}:${billDate || ""}:${amount || ""}:${fieldOfficerAssigned ?? ""}:${stateOfficerAssigned ?? ""}:${districtOfficerAssigned ?? ""}:${cgoFieldOfficerAssigned ?? ""}:${includeProjectAssignments}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${sectorId || ""}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${hideActivePostSnaUcProjects ?? ""}:${hideActiveUcReconciliationProjects ?? ""}:${hideActiveTenderReconciliationProjects ?? ""}:${hideActiveQprDropsProjects ?? ""}:${hideActiveSparshBillsProjects ?? ""}:${hideCgoProjects ?? ""}:${postSnaPage ?? ""}:${isGreaterThan150CrProject ?? ""}:${resolvedMajorInitiativeTypeIds.join(",")}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}`;
+  const cacheKey = `pms:project:listbyrole:v23:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${cgoId || ""}:${billDate || ""}:${amount || ""}:${fieldOfficerAssigned ?? ""}:${stateOfficerAssigned ?? ""}:${districtOfficerAssigned ?? ""}:${cgoFieldOfficerAssigned ?? ""}:${includeProjectAssignments}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${sectorId || ""}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${hideActivePostSnaUcProjects ?? ""}:${hideActiveUcReconciliationProjects ?? ""}:${hideActiveTenderReconciliationProjects ?? ""}:${hideActiveQprDropsProjects ?? ""}:${hideActiveSparshBillsProjects ?? ""}:${hideCgoProjects ?? ""}:${hideNonCgoProjects ?? ""}:${postSnaPage ?? ""}:${isGreaterThan150CrProject ?? ""}:${resolvedMajorInitiativeTypeIds.join(",")}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}`;
   let cached = null;
   if (!isExport && bypassCache !== "true") {
     cached = await redisService.get(cacheKey);
@@ -2851,6 +2853,8 @@ const getProjectListByRole = async (
   }
   if (resolvedHideCgoProjects === true) {
     where.cgoId = null;
+  } else if (resolvedHideNonCgoProjects === true) {
+    where.cgoId = { [db.Sequelize.Op.ne]: null };
   } else if (cgoId) {
     where.cgoId = { [db.Sequelize.Op.in]: [cgoId] };
   }
@@ -3156,6 +3160,12 @@ const getProjectListByRole = async (
       "maxEligibleAmt",
     ],
     [db.sequelize.literal(MAX_UNIT_COST_SQL), "maxUnitCost"],
+    [
+      db.sequelize.literal(
+        `(SELECT pud."blockId" FROM "projectUnitDetails" pud JOIN "blocks" b ON pud."blockId" = b."Id" WHERE pud."projectId" = "projects"."Id" LIMIT 1)`
+      ),
+      "blockId",
+    ],
     [
       db.sequelize.literal(
         `(SELECT b."name" FROM "projectUnitDetails" pud JOIN "blocks" b ON pud."blockId" = b."Id" WHERE pud."projectId" = "projects"."Id" LIMIT 1)`
@@ -3564,6 +3574,7 @@ const getProjectListByRole = async (
       stateName: project.district?.state?.name || null,
       districtName: project.district?.name || null,
       yearOfApproval: project.approvalFinancialYear?.value || null,
+      blockId: project.getDataValue("blockId") || null,
       blockName: project.getDataValue("blockName"),
       projectUniqueId: project.projectUniqueId,
       unit_cost: toNumberOrNull(project.unit_cost),
@@ -9829,34 +9840,41 @@ const buildProjectUnitAttachmentUsersPayload = async (projectId, options = {}) =
   // Infra: replace the stale project-level financialDetails totals with the
   // sum of actual per-unit cost/share fields across the currently non-dropped
   // units, so the "Overall Cost Details" card matches the live unit data
-  // instead of the original (pre-drop) stored total.
+  // instead of the original (pre-drop) stored total. Only do this when a
+  // unit was actually dropped — otherwise financialDetails is already
+  // correct, and per-unit centralShare/stateShare (legacy-imported data)
+  // can be stale/wrong even though nothing was dropped.
   const isInfraLike = plainProject.infrastructureType === "infra" || plainProject.infrastructureType === "central";
   if (isInfraLike && plainProject.financialDetails) {
-    const costUnitRows = await db.projectUnitDetails.findAll({
+    const allUnitRows = await db.projectUnitDetails.findAll({
       where: {
         projectId,
         [Op.or]: [{ isDeleted: 0 }, { isDeleted: null }],
-        [Op.and]: [{ [Op.or]: [{ droppedUnit: 0 }, { droppedUnit: null }] }],
       },
-      attributes: ["centralShare", "stateShare", "unitCost"],
+      attributes: ["centralShare", "stateShare", "unitCost", "droppedUnit"],
       raw: true,
     });
 
-    let totalCost = 0;
-    let totalCentral = 0;
-    let totalState = 0;
-    for (const u of costUnitRows) {
-      const centralShare = parseFloat(u.centralShare) || 0;
-      const stateShare = parseFloat(u.stateShare) || 0;
-      const unitCost = parseFloat(u.unitCost) || (centralShare + stateShare);
-      totalCost += unitCost;
-      totalCentral += centralShare;
-      totalState += stateShare;
-    }
+    const hasDroppedUnit = allUnitRows.some((u) => u.droppedUnit === 1);
 
-    plainProject.financialDetails.totalProjectCost = Number(totalCost.toFixed(2));
-    plainProject.financialDetails.centralSupport = Number(totalCentral.toFixed(2));
-    plainProject.financialDetails.stateSupport = Number(totalState.toFixed(2));
+    if (hasDroppedUnit) {
+      let totalCost = 0;
+      let totalCentral = 0;
+      let totalState = 0;
+      for (const u of allUnitRows) {
+        if (u.droppedUnit === 1) continue;
+        const centralShare = parseFloat(u.centralShare) || 0;
+        const stateShare = parseFloat(u.stateShare) || 0;
+        const unitCost = parseFloat(u.unitCost) || (centralShare + stateShare);
+        totalCost += unitCost;
+        totalCentral += centralShare;
+        totalState += stateShare;
+      }
+
+      plainProject.financialDetails.totalProjectCost = Number(totalCost.toFixed(2));
+      plainProject.financialDetails.centralSupport = Number(totalCentral.toFixed(2));
+      plainProject.financialDetails.stateSupport = Number(totalState.toFixed(2));
+    }
   }
 
   const includeAllUnits = parseIncludeAllUnits(options.includeAllUnits);

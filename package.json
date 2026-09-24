@@ -12,6 +12,7 @@
     "seed:sparsh-view-financial-transaction": "npx sequelize-cli db:seed --seed 20260726160000-add-sparsh-view-financial-transaction-permission.js",
     "seed:chatbot-module": "npx sequelize-cli db:seed --seed 20260807120000-add-chatbot-module-permission.js",
     "seed:drop-audit-voucher-batch-permissions": "npx sequelize-cli db:seed --seed 20260902120000-add-drop-audit-voucher-batch-permissions.js",
+    "seed:reset-msdp-legacy-users-password": "npx sequelize-cli db:seed --seed 20260923120000-reset-msdp-legacy-users-password.js",
     "hash:user-sensitive-fields": "node scripts/hashExistingUserSensitiveFields.js",
     "mark:aspirational-blocks": "node scripts/markAspirationalBlocks.js",
     "backfill:project-block-ids": "node scripts/backfillProjectBlockIds.js",

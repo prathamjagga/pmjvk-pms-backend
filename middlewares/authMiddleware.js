@@ -114,6 +114,47 @@ const isValidServiceKey = (req) => {
   return Boolean(serviceKey && serviceKey === expectedKey);
 };
 
+// Migrated legacy users (legacyId set, firstName never filled in) must complete the
+// one-time profile/registration form before they can use the rest of the app.
+// Only the routes needed to load and submit that form stay reachable while incomplete.
+const PROFILE_COMPLETION_ALLOWLIST = new Set([
+  "GET /api/v1/pms/login/me",
+  "PUT /api/v1/pms/user/completeProfile",
+]);
+
+const isProfileCompletionAllowlisted = (req) =>
+  PROFILE_COMPLETION_ALLOWLIST.has(`${req.method} ${req.originalUrl.split("?")[0]}`);
+
+// Cached alongside tokenVersion's own lookup pattern: fails open on Redis/DB errors so an
+// infra hiccup never locks out users who have nothing to do with this legacy migration.
+const isProfileIncomplete = async (userId) => {
+  if (!userId) return false;
+  const cacheKey = `user:profileIncomplete:${userId}`;
+
+  if (redisService.isConnected()) {
+    try {
+      const cached = await redisService.get(cacheKey);
+      if (cached !== null) return cached === "1";
+    } catch { /* fall through to DB */ }
+  }
+
+  try {
+    const user = await db.users.findOne({
+      where: { Id: userId },
+      attributes: ["legacyId", "firstName"],
+    });
+    const incomplete = !!(user?.legacyId && !user?.firstName);
+
+    if (redisService.isConnected()) {
+      try { await redisService.set(cacheKey, incomplete ? "1" : "0", 300); } catch { /* ignore */ }
+    }
+
+    return incomplete;
+  } catch {
+    return false; // fail open
+  }
+};
+
 const authMiddleware = async (req, res, next) => {
   try {
     // Case I: web clients send JWT via httpOnly cookie (set at login, never in response body).
@@ -152,6 +193,15 @@ const authMiddleware = async (req, res, next) => {
         res,
         "Session expired due to inactivity. Please log in again."
       );
+    }
+
+    // One-time registration gate for migrated legacy users (see completeProfile).
+    if (!isProfileCompletionAllowlisted(req) && await isProfileIncomplete(decoded.userId)) {
+      return res.status(403).json({
+        statusCode: "403",
+        statusMessage: "Please complete your profile setup before continuing.",
+        requiresProfileCompletion: true,
+      });
     }
 
     req.user = decoded;

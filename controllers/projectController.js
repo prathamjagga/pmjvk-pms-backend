@@ -125,6 +125,7 @@ const getProjectListByRole = async (req, res) => {
       hideActiveQprDropsProjects,
       hideActiveSparshBillsProjects,
       hideCgoProjects,
+      hideNonCgoProjects,
       postSnaPage,
       isGreaterThan150CrProject,
       majorInitiativeTypeIds,
@@ -181,6 +182,7 @@ const getProjectListByRole = async (req, res) => {
       hideActiveQprDropsProjects,
       hideActiveSparshBillsProjects,
       hideCgoProjects,
+      hideNonCgoProjects,
       postSnaPage,
       isGreaterThan150CrProject,
       majorInitiativeTypeIds || majorInitiativeTypesIds

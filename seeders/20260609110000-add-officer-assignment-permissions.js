@@ -56,7 +56,14 @@ module.exports = {
         { name: "View Project", slug: "view_project_officer_assignment" },
         { name: "View Roles", slug: "view_roles_officer_assignment" },
         { name: "Project Assignment", slug: "project_assignment" },
-        { name: "View Users", slug: "view_users_officer_assignment" }
+        { name: "View Users", slug: "view_users_officer_assignment" },
+        { name: "View State filter", slug: "view_state_filter_officer_assignment" },
+        { name: "View CGO filter", slug: "view_cgo_filter_officer_assignment" },
+        { name: "View District Filter", slug: "view_district_filter_officer_assignment" },
+        { name: "View CGO Officer", slug: "view_cgo_officer_assignment" },
+        { name: "Assign Field Officer", slug: "assign_field_officer" },
+        { name: "Create Field Officer", slug: "create_field_officer" },
+        { name: "View officers", slug: "view_officers" },
       ];
 
       const insertedPerms = [];

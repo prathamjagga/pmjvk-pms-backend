@@ -65,7 +65,7 @@ module.exports = (sequelize, DataTypes) => {
 
             archetypeId: {
                 type: DataTypes.STRING(15),
-                allowNull: false,
+                allowNull: true,
             },
 
             projectTypeId: {

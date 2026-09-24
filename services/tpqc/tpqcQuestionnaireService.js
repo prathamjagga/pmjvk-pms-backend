@@ -230,10 +230,6 @@ const createQuestionnaire = async (payload, actorId) => {
             throw createError("sectorId is required");
         }
 
-        if (!archetypeId) {
-            throw createError("archetypeId is required");
-        }
-
         if (!projectTypeId) {
             throw createError("projectTypeId is required");
         }
@@ -283,14 +279,19 @@ const createQuestionnaire = async (payload, actorId) => {
             throw createError("Sector not found", 404);
         }
 
-        // Archetype and project type must match the project mapping.
-        const archetype = await db.projectSubTypes.findByPk(
-            archetypeId,
-            { transaction }
-        );
+        // Archetype is optional because some project types do not have one.
+        if (archetypeId) {
+            const archetype = await db.projectSubTypes.findByPk(
+                archetypeId,
+                { transaction }
+            );
 
-        if (!archetype) {
-            throw createError("Archetype / Project Sub Type not found", 404);
+            if (!archetype) {
+                throw createError(
+                    "Archetype / Project Sub Type not found",
+                    404
+                );
+            }
         }
 
         const projectType = await db.projectTypes.findByPk(

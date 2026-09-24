@@ -15,6 +15,10 @@ const questionnaireController = require(
   "../controllers/tpqc/questionnaireController"
 );
 
+const masterDataController = require(
+  "../controllers/tpqc/masterDataController"
+);
+
 const assessmentController = require(
   "../controllers/tpqc/assessmentController"
 );
@@ -42,6 +46,22 @@ router.use(useTpqcTestAuth ? tpqcTestUser : authMiddleware);
 | authentication middleware.
 |
 */
+
+// Cascading questionnaire master data
+router.get(
+  "/master/sectors",
+  masterDataController.getSectors
+);
+
+router.get(
+  "/master/sectors/:sectorId/project-types",
+  masterDataController.getProjectTypesBySector
+);
+
+router.get(
+  "/master/project-types/:projectTypeId/archetypes",
+  masterDataController.getArchetypesByProjectType
+);
 
 // const authMiddleware = require("../middlewares/authMiddleware");
 // router.use(authMiddleware);

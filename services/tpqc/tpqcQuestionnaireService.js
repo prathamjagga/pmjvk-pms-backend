@@ -222,6 +222,11 @@ const createQuestionnaire = async (payload, actorId) => {
             headings = [],
         } = payload || {};
 
+        const normalizedArchetypeId =
+            archetypeId === null || archetypeId === undefined
+                ? null
+                : String(archetypeId).trim() || null;
+
         if (!questionnaireName?.trim()) {
             throw createError("questionnaireName is required");
         }
@@ -280,9 +285,9 @@ const createQuestionnaire = async (payload, actorId) => {
         }
 
         // Archetype is optional because some project types do not have one.
-        if (archetypeId) {
+        if (normalizedArchetypeId) {
             const archetype = await db.projectSubTypes.findByPk(
-                archetypeId,
+                normalizedArchetypeId,
                 { transaction }
             );
 
@@ -314,7 +319,7 @@ const createQuestionnaire = async (payload, actorId) => {
                     Id: questionnaireId,
                     questionnaireName: questionnaireName.trim(),
                     sectorId,
-                    archetypeId,
+                    archetypeId: normalizedArchetypeId,
                     projectTypeId,
                     unitCost: unitCost ?? null,
                     version: 1,

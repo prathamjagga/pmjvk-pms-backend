@@ -174,22 +174,49 @@ const buildSoapEnvelope = (pageno) =>
   </soap:Body>
 </soap:Envelope>`;
 
+const NIGRANI_SYNC_PAGE_FETCH_RETRIES = Number(
+  process.env.NIGRANI_SYNC_PAGE_FETCH_RETRIES || 3
+);
+const NIGRANI_SYNC_PAGE_FETCH_RETRY_DELAY_MS = Number(
+  process.env.NIGRANI_SYNC_PAGE_FETCH_RETRY_DELAY_MS || 2000
+);
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Retries with exponential backoff — the upstream Nigrani SOAP source
+// occasionally 504s on a single page under load, which used to fail the
+// entire sync even when the other pages were fine.
 const fetchSoapPage = async (pageno) => {
-  const response = await fetch(SOAP_URL, {
-    method: "POST",
-    headers: {
-      "Content-Type": "text/xml; charset=utf-8",
-      Accept: "text/xml",
-      SOAPAction: `"${SOAP_ACTION}"`,
-    },
-    body: buildSoapEnvelope(pageno),
-  });
+  let lastErr;
+  for (let attempt = 1; attempt <= NIGRANI_SYNC_PAGE_FETCH_RETRIES; attempt++) {
+    try {
+      const response = await fetch(SOAP_URL, {
+        method: "POST",
+        headers: {
+          "Content-Type": "text/xml; charset=utf-8",
+          Accept: "text/xml",
+          SOAPAction: `"${SOAP_ACTION}"`,
+        },
+        body: buildSoapEnvelope(pageno),
+      });
 
-  if (!response.ok) {
-    throw new Error(`HTTP ${response.status} on page ${pageno}: ${response.statusText}`);
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status} on page ${pageno}: ${response.statusText}`);
+      }
+
+      return await response.text();
+    } catch (err) {
+      lastErr = err;
+      if (attempt < NIGRANI_SYNC_PAGE_FETCH_RETRIES) {
+        const delay = NIGRANI_SYNC_PAGE_FETCH_RETRY_DELAY_MS * 2 ** (attempt - 1);
+        console.error(
+          `[NigraniSync] page ${pageno} fetch failed (attempt ${attempt}/${NIGRANI_SYNC_PAGE_FETCH_RETRIES}): ${err.message} — retrying in ${delay}ms`
+        );
+        await sleep(delay);
+      }
+    }
   }
-
-  return response.text();
+  throw lastErr;
 };
 
 const parsePageRecords = async (rawText) => {

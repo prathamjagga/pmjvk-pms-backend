@@ -1408,6 +1408,11 @@ const CGO_ORG_ROLE_NAME = "CGO( Central Government Organization)";
 const CGO_FIELD_OFFICER_ROLE_NAME = "CGO Field Officer";
 const CGO_DISTRICT_OFFICER_ROLE_NAME = "CGO District Officer";
 const CGO_STATE_OFFICER_ROLE_NAME = "CGO State Officer";
+/** Normal FO + CGO FO — both count as "field officer" for assignment stats/filters. */
+const FIELD_OFFICER_ROLE_NAMES = [
+  FIELD_OFFICER_ROLE_NAME,
+  CGO_FIELD_OFFICER_ROLE_NAME,
+];
 const ROLE_BASED_LISTING_CGO_ROLES = [
   CGO_ORG_ROLE_NAME,
   CGO_FIELD_OFFICER_ROLE_NAME,
@@ -1447,8 +1452,28 @@ const buildOfficerAssignmentNotExistsSql = (roleName) => `
   )
 `;
 
-const FIELD_OFFICER_ASSIGNED_EXISTS_SQL = buildOfficerAssignmentExistsSql(FIELD_OFFICER_ROLE_NAME);
-// FO "unassigned" = project has ≥1 nigrani unit with no active FO (partial OK).
+const buildAnyOfficerAssignmentExistsSql = (roleNames) => {
+  const rolesSql = roleNames.map((name) => `'${name}'`).join(", ");
+  return `
+  EXISTS (
+    SELECT 1
+    FROM "userProjects" up
+    INNER JOIN "users" u ON u."Id" = up."userId"
+    INNER JOIN "roles" r ON r."Id" = u."roleId"
+    INNER JOIN "projectUnitDetails" pud ON up."projectId" = pud."Id"
+    WHERE pud."projectId" = "projects"."Id"
+      AND r."name" IN (${rolesSql})
+      AND up."isActive" = true
+      AND COALESCE(pud."isNigrani", 0) = 1
+      AND (pud."droppedUnit" IS NULL OR pud."droppedUnit" = 0)
+  )
+`;
+};
+
+const FIELD_OFFICER_ASSIGNED_EXISTS_SQL = buildAnyOfficerAssignmentExistsSql(
+  FIELD_OFFICER_ROLE_NAMES
+);
+// FO "unassigned" = project has ≥1 non-dropped nigrani unit with no active FO or CGO FO (partial OK).
 // Differs from state/district officer "0", which still means fully unassigned.
 const FIELD_OFFICER_NOT_ASSIGNED_EXISTS_SQL = `
   EXISTS (
@@ -1456,6 +1481,7 @@ const FIELD_OFFICER_NOT_ASSIGNED_EXISTS_SQL = `
     FROM "projectUnitDetails" pud
     WHERE pud."projectId" = "projects"."Id"
       AND COALESCE(pud."isNigrani", 0) = 1
+      AND (pud."droppedUnit" IS NULL OR pud."droppedUnit" = 0)
       AND NOT EXISTS (
         SELECT 1
         FROM "userProjects" up
@@ -1463,7 +1489,7 @@ const FIELD_OFFICER_NOT_ASSIGNED_EXISTS_SQL = `
         INNER JOIN "roles" r ON r."Id" = u."roleId"
         WHERE up."projectId" = pud."Id"
           AND up."isActive" = true
-          AND r."name" = '${FIELD_OFFICER_ROLE_NAME}'
+          AND r."name" IN (${FIELD_OFFICER_ROLE_NAMES.map((n) => `'${n}'`).join(", ")})
       )
   )
 `;
@@ -1502,7 +1528,7 @@ const ELIGIBLE_GEO_TAGGED_UNIT_WHERE = {
   ],
 };
 
-/** Projects with at least one active Nigrani unit (isNigrani = 1). */
+/** Projects with at least one active Nigrani unit (isNigrani = 1, not deleted/dropped). */
 const GEO_TAG_ELIGIBLE_UNIT_EXISTS_SQL = `
  EXISTS (
   SELECT 1
@@ -1510,6 +1536,7 @@ const GEO_TAG_ELIGIBLE_UNIT_EXISTS_SQL = `
   WHERE pud."projectId" = "projects"."Id"
     AND COALESCE(pud."isNigrani", 0) = 1
     AND (pud."isDeleted" IS NULL OR pud."isDeleted" = 0)
+    AND (pud."droppedUnit" IS NULL OR pud."droppedUnit" = 0)
 )
 `;
 
@@ -1596,7 +1623,11 @@ const getOfficerAssignmentProjectCounts = async (
   const [assignmentCounts] = await db.sequelize.query(
     `
       SELECT
-        COUNT(DISTINCT CASE WHEN r."name" = :fieldOfficerRole THEN pud."projectId" END)::int AS "fieldOfficerAssignedCount",
+        COUNT(DISTINCT CASE
+          WHEN r."name" IN (:fieldOfficerRoles)
+           AND (pud."droppedUnit" IS NULL OR pud."droppedUnit" = 0)
+          THEN pud."projectId"
+        END)::int AS "fieldOfficerAssignedCount",
         COUNT(DISTINCT CASE WHEN r."name" = :stateOfficerRole THEN pud."projectId" END)::int AS "stateOfficerAssignedCount",
         COUNT(DISTINCT CASE WHEN r."name" = :districtOfficerRole THEN pud."projectId" END)::int AS "districtOfficerAssignedCount",
         COUNT(DISTINCT pud."projectId")::int AS "atLeastOneOfficerAssignedCount"
@@ -1611,22 +1642,27 @@ const getOfficerAssignmentProjectCounts = async (
     `,
     {
       replacements: {
-        fieldOfficerRole: FIELD_OFFICER_ROLE_NAME,
+        fieldOfficerRoles: FIELD_OFFICER_ROLE_NAMES,
         stateOfficerRole: STATE_OFFICER_ROLE_NAME,
         districtOfficerRole: DISTRICT_OFFICER_ROLE_NAME,
         projectIds,
-        nigraniOfficerRoles: NIGRANI_OFFICER_ROLE_ORDER,
+        // Include CGO FO so fieldOfficerAssignedCount can see those assignments.
+        nigraniOfficerRoles: [
+          ...NIGRANI_OFFICER_ROLE_ORDER,
+          CGO_FIELD_OFFICER_ROLE_NAME,
+        ],
       },
       type: db.Sequelize.QueryTypes.SELECT,
     }
   );
 
-  // Matches fieldOfficerAssigned=0 filter: ≥1 nigrani unit with no active FO.
+  // Matches fieldOfficerAssigned=0 filter: ≥1 non-dropped nigrani unit with no active FO/CGO FO.
   const [foPartialUnassigned] = await db.sequelize.query(
     `
       SELECT COUNT(DISTINCT pud."projectId")::int AS "fieldOfficerUnassignedCount"
       FROM "projectUnitDetails" pud
       WHERE COALESCE(pud."isNigrani", 0) = 1
+        AND (pud."droppedUnit" IS NULL OR pud."droppedUnit" = 0)
         AND pud."projectId" IN (:projectIds)
         AND NOT EXISTS (
           SELECT 1
@@ -1635,13 +1671,13 @@ const getOfficerAssignmentProjectCounts = async (
           INNER JOIN "roles" r ON r."Id" = u."roleId"
           WHERE up."projectId" = pud."Id"
             AND up."isActive" = true
-            AND r."name" = :fieldOfficerRole
+            AND r."name" IN (:fieldOfficerRoles)
         )
     `,
     {
       replacements: {
         projectIds,
-        fieldOfficerRole: FIELD_OFFICER_ROLE_NAME,
+        fieldOfficerRoles: FIELD_OFFICER_ROLE_NAMES,
       },
       type: db.Sequelize.QueryTypes.SELECT,
     }
@@ -2766,7 +2802,7 @@ const getProjectListByRole = async (
     throw error;
   }
 
-  const cacheKey = `pms:project:listbyrole:v23:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${cgoId || ""}:${billDate || ""}:${amount || ""}:${fieldOfficerAssigned ?? ""}:${stateOfficerAssigned ?? ""}:${districtOfficerAssigned ?? ""}:${cgoFieldOfficerAssigned ?? ""}:${includeProjectAssignments}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${sectorId || ""}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${hideActivePostSnaUcProjects ?? ""}:${hideActiveUcReconciliationProjects ?? ""}:${hideActiveTenderReconciliationProjects ?? ""}:${hideActiveQprDropsProjects ?? ""}:${hideActiveSparshBillsProjects ?? ""}:${hideCgoProjects ?? ""}:${hideNonCgoProjects ?? ""}:${postSnaPage ?? ""}:${isGreaterThan150CrProject ?? ""}:${resolvedMajorInitiativeTypeIds.join(",")}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}`;
+  const cacheKey = `pms:project:listbyrole:v26:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${cgoId || ""}:${billDate || ""}:${amount || ""}:${fieldOfficerAssigned ?? ""}:${stateOfficerAssigned ?? ""}:${districtOfficerAssigned ?? ""}:${cgoFieldOfficerAssigned ?? ""}:${includeProjectAssignments}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${sectorId || ""}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${hideActivePostSnaUcProjects ?? ""}:${hideActiveUcReconciliationProjects ?? ""}:${hideActiveTenderReconciliationProjects ?? ""}:${hideActiveQprDropsProjects ?? ""}:${hideActiveSparshBillsProjects ?? ""}:${hideCgoProjects ?? ""}:${hideNonCgoProjects ?? ""}:${postSnaPage ?? ""}:${isGreaterThan150CrProject ?? ""}:${resolvedMajorInitiativeTypeIds.join(",")}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}`;
   let cached = null;
   if (!isExport && bypassCache !== "true") {
     cached = await redisService.get(cacheKey);
@@ -3881,7 +3917,7 @@ const getUnitsListByRole = async (
     throw error;
   }
 
-  const cacheKey = `pms:project:unitslistbyrole:v3:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${billDate || ""}:${amount || ""}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${resolvedSectorIds.join(",")}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${minUnitCost ?? ""}:${maxUnitCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${isEligibleForGeotagging ?? ""}:${isNigrani ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}:${shouldHideNonInfraProjects}`;
+  const cacheKey = `pms:project:unitslistbyrole:v4:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${billDate || ""}:${amount || ""}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${resolvedSectorIds.join(",")}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${minUnitCost ?? ""}:${maxUnitCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${isEligibleForGeotagging ?? ""}:${isNigrani ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}:${shouldHideNonInfraProjects}`;
   let cached = null;
   if (!isExport && bypassCache !== "true") {
     cached = await redisService.get(cacheKey);

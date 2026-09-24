@@ -277,6 +277,20 @@ const getPmjvkYearwiseUcStatus = async (req, res) => {
   }
 };
 
+const getPmjvkDashboardSummary = async (req, res) => {
+  try {
+    const data = await dashboardService.getPmjvkDashboardSummary(
+      getPmjvkQueryFilters(req.query)
+    );
+    return resFound(res, data);
+  } catch (error) {
+    if (error.statusCode === 400) {
+      return resReqError(res, error.message);
+    }
+    return resServerError(res, error);
+  }
+};
+
 const syncNigraniGeotag = async (req, res) => {
   try {
     const data = startNigraniGeotagSync();
@@ -339,6 +353,7 @@ module.exports = {
   getPmjvkYearwiseUcStatus,
   getPmjvkDashboardMotherSanction,
   getPfmsDataAggregates,
+  getPmjvkDashboardSummary,
   syncNigraniGeotag,
   getNigraniGeotagSyncStatusHandler,
   startBackfillNigraniAttachments: async (req, res) => {

@@ -19060,38 +19060,24 @@
     "JurisdictionMapping": [
       {
         "Jurisdiction_Type": "Project",
-        "ProjectName": "MLED20110042/1",
-        "State": "Meghalaya",
-        "District": "WEST GARO HILLS",
-        "Block": ""
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "MLED20110042/2",
-        "State": "Meghalaya",
-        "District": "WEST GARO HILLS",
-        "Block": ""
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "MLED20110042/3",
-        "State": "Meghalaya",
-        "District": "WEST GARO HILLS",
-        "Block": ""
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "MLED20110042/4",
-        "State": "Meghalaya",
-        "District": "WEST GARO HILLS",
-        "Block": ""
-      },
-      {
-        "Jurisdiction_Type": "Project",
         "ProjectName": "MLED20140036/1",
         "State": "Meghalaya",
         "District": "WEST GARO HILLS",
         "Block": "ZIKZAK"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MLED20160009/1",
+        "State": "Meghalaya",
+        "District": "WEST GARO HILLS",
+        "Block": "BETASING"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MLED20160009/2",
+        "State": "Meghalaya",
+        "District": "WEST GARO HILLS",
+        "Block": "BETASING"
       },
       {
         "Jurisdiction_Type": "Project",
@@ -36141,6 +36127,34 @@
       },
       {
         "Jurisdiction_Type": "Project",
+        "ProjectName": "MLED20110042/1",
+        "State": "Meghalaya",
+        "District": "WEST GARO HILLS",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MLED20110042/2",
+        "State": "Meghalaya",
+        "District": "WEST GARO HILLS",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MLED20110042/3",
+        "State": "Meghalaya",
+        "District": "WEST GARO HILLS",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MLED20110042/4",
+        "State": "Meghalaya",
+        "District": "WEST GARO HILLS",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
         "ProjectName": "MLED20110047/1",
         "State": "Meghalaya",
         "District": "WEST GARO HILLS",
@@ -36232,6 +36246,34 @@
       },
       {
         "Jurisdiction_Type": "Project",
+        "ProjectName": "MLED20160001/1",
+        "State": "Meghalaya",
+        "District": "WEST GARO HILLS",
+        "Block": "TIKRIKILLA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MLED20160001/2",
+        "State": "Meghalaya",
+        "District": "WEST GARO HILLS",
+        "Block": "TIKRIKILLA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MLED20160001/3",
+        "State": "Meghalaya",
+        "District": "WEST GARO HILLS",
+        "Block": "TIKRIKILLA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MLED20160001/4",
+        "State": "Meghalaya",
+        "District": "WEST GARO HILLS",
+        "Block": "TIKRIKILLA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
         "ProjectName": "MLED20160046/1",
         "State": "Meghalaya",
         "District": "WEST GARO HILLS",
@@ -36296,6 +36338,34 @@
       {
         "Jurisdiction_Type": "Project",
         "ProjectName": "MLHL20140011/1",
+        "State": "Meghalaya",
+        "District": "WEST GARO HILLS",
+        "Block": "SALSELLA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MLHL20160006/1",
+        "State": "Meghalaya",
+        "District": "WEST GARO HILLS",
+        "Block": "ZIKZAK"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MLHL20160006/2",
+        "State": "Meghalaya",
+        "District": "WEST GARO HILLS",
+        "Block": "ZIKZAK"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MLHL20160007/1",
+        "State": "Meghalaya",
+        "District": "WEST GARO HILLS",
+        "Block": "SALSELLA"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MLHL20160007/2",
         "State": "Meghalaya",
         "District": "WEST GARO HILLS",
         "Block": "SALSELLA"
@@ -37261,6 +37331,27 @@
       },
       {
         "Jurisdiction_Type": "Project",
+        "ProjectName": "UKED202421439/1",
+        "State": "Uttarakhand",
+        "District": "UDHAM SINGH NAGAR",
+        "Block": "PHILLAUR"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "UKED202421439/2",
+        "State": "Uttarakhand",
+        "District": "UDHAM SINGH NAGAR",
+        "Block": "SHAHKOT"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "UKED202421439/3",
+        "State": "Uttarakhand",
+        "District": "UDHAM SINGH NAGAR",
+        "Block": "MEHATPUR"
+      },
+      {
+        "Jurisdiction_Type": "Project",
         "ProjectName": "UKIN20170093/1",
         "State": "Uttarakhand",
         "District": "UDHAM SINGH NAGAR",
@@ -37659,6 +37750,167 @@
     "JurisdictionMapping": [
       {
         "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20140168/1",
+        "State": "Tripura",
+        "District": "Unakoti",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20140169/1",
+        "State": "Tripura",
+        "District": "Unakoti",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20140188/1",
+        "State": "Tripura",
+        "District": "Unakoti",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20140188/2",
+        "State": "Tripura",
+        "District": "Unakoti",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20140240/1",
+        "State": "Tripura",
+        "District": "Unakoti",
+        "Block": "Gournagar"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20140240/2",
+        "State": "Tripura",
+        "District": "Unakoti",
+        "Block": "Gournagar"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20140240/3",
+        "State": "Tripura",
+        "District": "Unakoti",
+        "Block": "Gournagar"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20140240/4",
+        "State": "Tripura",
+        "District": "Unakoti",
+        "Block": "Gournagar"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20140240/5",
+        "State": "Tripura",
+        "District": "Unakoti",
+        "Block": "Gournagar"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20160207/1",
+        "State": "Tripura",
+        "District": "Unakoti",
+        "Block": "Gournagar"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20160207/2",
+        "State": "Tripura",
+        "District": "Unakoti",
+        "Block": "Gournagar"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20160254/1",
+        "State": "Tripura",
+        "District": "Unakoti",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20160254/2",
+        "State": "Tripura",
+        "District": "Unakoti",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20160254/3",
+        "State": "Tripura",
+        "District": "Unakoti",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20160254/4",
+        "State": "Tripura",
+        "District": "Unakoti",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20170238/1",
+        "State": "Tripura",
+        "District": "Unakoti",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20170238/2",
+        "State": "Tripura",
+        "District": "Unakoti",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20170238/3",
+        "State": "Tripura",
+        "District": "Unakoti",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20170238/4",
+        "State": "Tripura",
+        "District": "Unakoti",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20170238/5",
+        "State": "Tripura",
+        "District": "Unakoti",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20170238/6",
+        "State": "Tripura",
+        "District": "Unakoti",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20170238/7",
+        "State": "Tripura",
+        "District": "Unakoti",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRED20170238/8",
+        "State": "Tripura",
+        "District": "Unakoti",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
         "ProjectName": "TRED20220288/1",
         "State": "Tripura",
         "District": "Unakoti",
@@ -37670,6 +37922,20 @@
         "State": "Tripura",
         "District": "Unakoti",
         "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRHL20160074/1",
+        "State": "Tripura",
+        "District": "Unakoti",
+        "Block": ""
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "TRHL20170084/1",
+        "State": "Tripura",
+        "District": "Unakoti",
+        "Block": "Gournagar"
       },
       {
         "Jurisdiction_Type": "Project",
@@ -37741,8 +38007,8 @@
     ]
   },
   {
-    "Name": "Selukas Manumsinhbhai Bariya",
-    "Mobile": "9909548738",
+    "Name": "Amidhar Hitendrakumar Ashokbhai ",
+    "Mobile": "7984401179",
     "Email": "swo-ddcw-bhuj@gujarat.gov.in",
     "Designation": "Field Officer",
     "State": "Gujarat",
@@ -39703,27 +39969,6 @@
       },
       {
         "Jurisdiction_Type": "Project",
-        "ProjectName": "UKED202421439/1",
-        "State": "Uttarakhand",
-        "District": "UDHAM SINGH NAGAR",
-        "Block": "PHILLAUR"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "UKED202421439/2",
-        "State": "Uttarakhand",
-        "District": "UDHAM SINGH NAGAR",
-        "Block": "SHAHKOT"
-      },
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "UKED202421439/3",
-        "State": "Uttarakhand",
-        "District": "UDHAM SINGH NAGAR",
-        "Block": "MEHATPUR"
-      },
-      {
-        "Jurisdiction_Type": "Project",
         "ProjectName": "UKIN20170094/1",
         "State": "Uttarakhand",
         "District": "UDHAM SINGH NAGAR",
@@ -41291,6 +41536,20 @@
         "State": "Manipur",
         "District": "SENAPATI",
         "Block": "KANGPOKPI"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MNED20210648/1",
+        "State": "Manipur",
+        "District": "SENAPATI",
+        "Block": "PURUL"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MNHL20200611/1",
+        "State": "Manipur",
+        "District": "SENAPATI",
+        "Block": ""
       }
     ]
   },
@@ -108489,24 +108748,6 @@
     ]
   },
   {
-    "Name": "Sindhu Narayanan",
-    "Mobile": "9778396299",
-    "Email": "sindhunarayanan04@gmail.com",
-    "Designation": "Field Officer",
-    "State": "Kerala",
-    "District": "WAYANAD",
-    "Block": null,
-    "JurisdictionMapping": [
-      {
-        "Jurisdiction_Type": "Project",
-        "ProjectName": "KLED20100006/1",
-        "State": "Kerala",
-        "District": "WAYANAD",
-        "Block": ""
-      }
-    ]
-  },
-  {
     "Name": "INDIRA NM",
     "Mobile": "9544564057",
     "Email": "aeelsgdsby@gmail.com",
@@ -128455,6 +128696,56 @@
     ]
   },
   {
+    "Name": "Shubham Achmare",
+    "Mobile": "7798002142",
+    "Email": "achmare78@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Maharashtra",
+    "District": "YAVATMAL",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHNS20200110/1",
+        "State": "Maharashtra",
+        "District": "YAVATMAL",
+        "Block": "PUSAD"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHOT20200105/1",
+        "State": "Maharashtra",
+        "District": "YAVATMAL",
+        "Block": "PUSAD"
+      },
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "MHOT20200109/1",
+        "State": "Maharashtra",
+        "District": "YAVATMAL",
+        "Block": "PUSAD"
+      }
+    ]
+  },
+  {
+    "Name": "SUJITH AC",
+    "Mobile": "6238705916",
+    "Email": "sujithkyr@gmail.com",
+    "Designation": "Field Officer",
+    "State": "Kerala",
+    "District": "WAYANAD",
+    "Block": null,
+    "JurisdictionMapping": [
+      {
+        "Jurisdiction_Type": "Project",
+        "ProjectName": "KLED20100006/1",
+        "State": "Kerala",
+        "District": "WAYANAD",
+        "Block": ""
+      }
+    ]
+  },
+  {
     "Name": "Manjul Thakur",
     "Mobile": "9418186280",
     "Email": "dwochamba220195@gmail.com",
@@ -131029,9 +131320,9 @@
     ]
   },
   {
-    "Name": "Diganta Gogoi",
-    "Mobile": "9435085295",
-    "Email": "eepwdbnhudalguri@gmail.com",
+    "Name": "Indrajit Bhuyan",
+    "Mobile": "7002496133",
+    "Email": "ibhuyan2000@yahoo.com",
     "Designation": "District Officer",
     "State": "ASSAM",
     "District": "UDALGURI",
@@ -131047,9 +131338,9 @@
     ]
   },
   {
-    "Name": "Rahul Longmailai",
-    "Mobile": "9957284303",
-    "Email": "eepwdbldghfl@gmail.com",
+    "Name": "B. K. Hatibaruah",
+    "Mobile": "9864052596",
+    "Email": "bkhb71@gmail.com",
     "Designation": "District Officer",
     "State": "ASSAM",
     "District": "DIMA HASAO",
@@ -133153,9 +133444,9 @@
     ]
   },
   {
-    "Name": "Dibyajyoti Borah",
-    "Mobile": "7002408606",
-    "Email": "dibyajyotibora2002@gmail.com",
+    "Name": "Dibakar Das",
+    "Mobile": "8638004640",
+    "Email": "dibakardas204@gmail.com",
     "Designation": "District Officer",
     "State": "ASSAM",
     "District": "NAGAON",
@@ -134065,24 +134356,6 @@
         "Jurisdiction_Type": "State",
         "ProjectName": "",
         "State": "TRIPURA",
-        "District": "",
-        "Block": ""
-      }
-    ]
-  },
-  {
-    "Name": "Mrs.Zarnaben Jitendrasinh Chauhan",
-    "Mobile": "9023387135",
-    "Email": "ddcw-minority@gujarat.gov.in",
-    "Designation": "State Officer",
-    "State": "GUJARAT",
-    "District": "",
-    "Block": "",
-    "JurisdictionMapping": [
-      {
-        "Jurisdiction_Type": "State",
-        "ProjectName": "",
-        "State": "GUJARAT",
         "District": "",
         "Block": ""
       }

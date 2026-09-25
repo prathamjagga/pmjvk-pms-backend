@@ -1367,6 +1367,112 @@ const getCentralShareReleasedSum = async (filters = {}) => {
 };
 
 /**
+ * "NET Central Release Details" modal (year-wise breakdown behind
+ * netCentralSnaReleaseCr): Central Release grouped by the project's own
+ * approval year (Part A via projectUnitDetails/pmjvk_uc_legacy join, Part B
+ * via cgoCentralRelease grouped by its own financialYear), and Refund to CFI
+ * grouped by cfiReturns' own financialYear — same confirmed sources/filters
+ * as getCentralShareReleasedSum / getCfiReturnsSum, just per-year instead of
+ * totaled. No lower-bound year filter on Part A/CFI (the reference modal is
+ * a scrollable table whose Total row equals the full grand total, so earlier
+ * years must be included even though the screenshot only showed 2017-18
+ * onward in the visible scroll position); cgoCentralRelease (Part B) keeps
+ * its own fixed 2023-24 floor, since that's a real part of the confirmed
+ * Central Share Released formula, not a display cutoff.
+ */
+const getNetCentralReleaseYearwiseDetails = async (filters = {}) => {
+  const APPROVED_REF_STATUS_ID = "2e48cf2e570a4ba";
+  const EXCLUDED_CGO_ALLOCATION_IDS = [236, 294, 295, 296, 297, 298];
+  const replacements = {
+    cgoFyFrom: "2023-24",
+    approvedRefStatusId: APPROVED_REF_STATUS_ID,
+    excludedAllocationIds: EXCLUDED_CGO_ALLOCATION_IDS,
+  };
+  const unitStateFilter = hasFilterValue(filters.stateId) ? `AND p."stateId" = :stateId` : "";
+  const cgoStateFilter = hasFilterValue(filters.stateId) ? `AND c."stateId" = :stateId` : "";
+  const cfiStateFilter = hasFilterValue(filters.stateId) ? `AND c."stateId" = :stateId` : "";
+  if (hasFilterValue(filters.stateId)) {
+    replacements.stateId = String(filters.stateId).trim();
+  }
+
+  const [unitRows, cgoRows, cfiRows] = await Promise.all([
+    db.sequelize.query(
+      `SELECT fy.value AS year,
+         COALESCE(SUM(
+           COALESCE(pud."centralRel1", 0) + COALESCE(pud."centralRel2", 0) + COALESCE(pud."centralRel3", 0)
+         ), 0) AS lakh
+       FROM "projectUnitDetails" pud
+       JOIN "projects" p ON p."legacyId" = pud."pmjvkUcLegacyId"
+       JOIN "financialYears" fy ON fy."Id" = p."yearApproval"
+       WHERE COALESCE(pud."isDeleted", 0) = 0
+         AND COALESCE(p."isDeleted", 0) = 0
+         AND p."refStatusId" = :approvedRefStatusId
+         AND pud."pmjvkUcLegacyId" IS NOT NULL
+         ${unitStateFilter}
+       GROUP BY fy.value`,
+      { replacements, type: db.Sequelize.QueryTypes.SELECT }
+    ),
+    db.sequelize.query(
+      `SELECT fy.value AS year, COALESCE(SUM(c.amount), 0) AS lakh
+       FROM "cgoCentralRelease" c
+       JOIN "financialYears" fy ON fy."Id" = c."financialYear"
+       WHERE fy.value >= :cgoFyFrom
+         AND c.amount IS NOT NULL
+         AND c.msdp_fund_allocation_id IS NOT NULL
+         AND c.msdp_fund_allocation_id NOT IN (:excludedAllocationIds)
+         ${cgoStateFilter}
+       GROUP BY fy.value`,
+      { replacements, type: db.Sequelize.QueryTypes.SELECT }
+    ),
+    db.sequelize.query(
+      `SELECT fy.value AS year, COALESCE(SUM(c.amount), 0) AS lakh
+       FROM public."cfiReturns" c
+       JOIN "financialYears" fy ON fy."Id" = c."financialYear"
+       WHERE c."legacyId" IS NOT NULL
+         ${cfiStateFilter}
+       GROUP BY fy.value`,
+      { replacements, type: db.Sequelize.QueryTypes.SELECT }
+    ),
+  ]);
+
+  const byYear = new Map();
+  const ensureYear = (year) => {
+    if (!byYear.has(year)) {
+      byYear.set(year, { year, centralReleaseLakh: D(0), refundToCfiLakh: D(0) });
+    }
+    return byYear.get(year);
+  };
+
+  for (const r of unitRows) ensureYear(r.year).centralReleaseLakh = ensureYear(r.year).centralReleaseLakh.plus(r.lakh || 0);
+  for (const r of cgoRows) ensureYear(r.year).centralReleaseLakh = ensureYear(r.year).centralReleaseLakh.plus(r.lakh || 0);
+  for (const r of cfiRows) ensureYear(r.year).refundToCfiLakh = ensureYear(r.year).refundToCfiLakh.plus(r.lakh || 0);
+
+  const rows = Array.from(byYear.values())
+    .sort((a, b) => a.year.localeCompare(b.year))
+    .map((r) => {
+      const centralReleaseCr = rupeesToCrores(toNumber(r.centralReleaseLakh));
+      const refundToCfiCr = rupeesToCrores(toNumber(r.refundToCfiLakh));
+      return {
+        year: r.year,
+        centralReleaseCr,
+        refundToCfiCr,
+        netCentralReleaseCr: toNumber(D(centralReleaseCr).minus(refundToCfiCr)),
+      };
+    });
+
+  const totals = rows.reduce(
+    (acc, r) => ({
+      centralReleaseCr: toNumber(D(acc.centralReleaseCr).plus(r.centralReleaseCr)),
+      refundToCfiCr: toNumber(D(acc.refundToCfiCr).plus(r.refundToCfiCr)),
+      netCentralReleaseCr: toNumber(D(acc.netCentralReleaseCr).plus(r.netCentralReleaseCr)),
+    }),
+    { centralReleaseCr: 0, refundToCfiCr: 0, netCentralReleaseCr: 0 }
+  );
+
+  return { rows, total: totals };
+};
+
+/**
  * State Share Released — confirmed source is msdp_state_fund.allocated_amount
  * (lakh-denominated like the rest of this codebase's financial fields),
  * joined to states via states.legacyId = msdp_state_fund.msdp_state_id.
@@ -1442,6 +1548,44 @@ const getCurrentFinancialYearMotherSanctionSum = async (filters = {}) => {
   );
 
   return toNumber(D(row?.mother_sanction_cr || 0));
+};
+
+/**
+ * "Mother Sanction Details" modal (year-wise breakdown behind the SNA SPARSH
+ * panel's Mother Sanction figure): motherSanction.amountAllocated grouped by
+ * its own financialYear (LEFT JOIN, so a null/unlinked financialYear still
+ * shows as its own zero-amount row, matching the reference modal). Total
+ * equals the all-time motherSanction sum (2,261.61cr), NOT the current-FY-only
+ * figure shown on the card itself (getCurrentFinancialYearMotherSanctionSum).
+ */
+const getMotherSanctionYearwiseDetails = async (filters = {}) => {
+  const replacements = {};
+  const stateFilter = hasFilterValue(filters.stateId) ? `AND ms."stateId" = :stateId` : "";
+  if (hasFilterValue(filters.stateId)) {
+    replacements.stateId = String(filters.stateId).trim();
+  }
+
+  const rows = await db.sequelize.query(
+    `SELECT fy.value AS year, COALESCE(SUM(ms."amountAllocated"), 0) AS lakh
+     FROM public."motherSanction" ms
+     LEFT JOIN public."financialYears" fy ON fy."Id" = ms."financialYear"
+     WHERE 1 = 1
+       ${stateFilter}
+     GROUP BY fy.value
+     ORDER BY fy.value ASC NULLS LAST`,
+    { replacements, type: db.Sequelize.QueryTypes.SELECT }
+  );
+
+  const mapped = rows.map((r) => ({
+    year: r.year || "",
+    amountCr: rupeesToCrores(toNumber(D(r.lakh || 0))),
+  }));
+
+  const totalCr = toNumber(
+    mapped.reduce((acc, r) => acc.plus(r.amountCr), D(0))
+  );
+
+  return { rows: mapped, total: totalCr };
 };
 
 /**
@@ -1526,6 +1670,8 @@ const getSnaSparshPanels = async (filters = {}, overallDash) => {
     motherSanctionCr,
     ucApprovedCr,
     ucUnderEvaluationByMinistryCr,
+    netCentralReleaseYearwise,
+    motherSanctionYearwise,
   ] = await Promise.all([
     getFinancialDetailsReleaseAndBilledSums(filters),
     getMsdpStateFundReleaseSum(filters),
@@ -1534,6 +1680,8 @@ const getSnaSparshPanels = async (filters = {}, overallDash) => {
     getCurrentFinancialYearMotherSanctionSum(filters),
     getUcApprovedSum(filters),
     getUcUnderEvaluationSum(filters),
+    getNetCentralReleaseYearwiseDetails(filters),
+    getMotherSanctionYearwiseDetails(filters),
   ]);
 
   // CONFIRMED: cfiReturns.amount is lakh-denominated (÷100, not ÷1e7), and only
@@ -1573,9 +1721,11 @@ const getSnaSparshPanels = async (filters = {}, overallDash) => {
       centralShareReleasedCr,
       remittedToCfiCr,
       netCentralSnaReleaseCr,
+      netCentralReleaseDetails: netCentralReleaseYearwise,
     },
     snaSparsh: {
       motherSanctionCr,
+      motherSanctionDetails: motherSanctionYearwise,
       sparshBilledAmountCr,
       sparshUcApprovedCr,
       sparshUcPendingCr,

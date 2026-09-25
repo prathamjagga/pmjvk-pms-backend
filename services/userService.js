@@ -1146,7 +1146,7 @@ class UserService {
     const offset = (currentPage - 1) * limit;
     const officerOnly = parseOfficerFilter(officer) === true;
 
-    const cacheKey = `pms:users:list:v8:${actorId || "anon"}:p${currentPage}:sz${limit}:s${(search || "").trim()}:r${roleId || ""}:st${stateId || ""}:d${districtId || ""}:a${isActive || ""}:o${officer || ""}`;
+    const cacheKey = `pms:users:list:v10:${actorId || "anon"}:p${currentPage}:sz${limit}:s${(search || "").trim()}:r${roleId || ""}:st${stateId || ""}:d${districtId || ""}:a${isActive || ""}:o${officer || ""}`;
     const cached = await redisService.get(cacheKey);
     if (cached) return cached;
 
@@ -1176,12 +1176,9 @@ class UserService {
       const esc = db.sequelize.escape(like);
       andConditions.push({
         [Op.or]: [
-          db.sequelize.literal(
-            `TRIM(CONCAT(COALESCE("users"."firstName", ''), ' ', COALESCE("users"."lastName", ''))) ILIKE ${esc}`
-          ),
-          db.sequelize.literal(`COALESCE("users"."email", '')        ILIKE ${esc}`),
-          db.sequelize.literal(`COALESCE("users"."username", '')      ILIKE ${esc}`),
-          db.sequelize.literal(`COALESCE("users"."phoneNumber", '')   ILIKE ${esc}`),
+          db.sequelize.literal(`COALESCE("users"."name", '') ILIKE ${esc}`),
+          db.sequelize.literal(`COALESCE("users"."firstName", '') ILIKE ${esc}`),
+          db.sequelize.literal(`COALESCE("users"."lastName", '') ILIKE ${esc}`),
           db.sequelize.literal(`COALESCE("users"."nodelOfficerName", '') ILIKE ${esc}`),
         ],
       });

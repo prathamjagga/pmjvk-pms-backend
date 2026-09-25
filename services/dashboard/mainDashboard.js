@@ -1646,6 +1646,54 @@ const getUcUnderEvaluationSum = async (filters = {}) => {
 };
 
 /**
+ * UC In Draft (÷100, lakh-denominated) = sum of two parts, both on APPROVED,
+ * non-deleted projects:
+ *   A) new workflow: pmjvkfms.fmsPostSnaUcDetails.centralUcSubmitted for
+ *      Draft batches;
+ *   B) legacy post-SNA drafts (msdp_submited_uc_certificate_post_sna,
+ *      status -1/5) not yet migrated into the new workflow (rand_number
+ *      absent from fmsPostSnaUc.legacyRandNumber).
+ */
+const getUcDraftSum = async (filters = {}) => {
+  const replacements = {};
+  const stateFilter = hasFilterValue(filters.stateId) ? `AND p."stateId" = :stateId` : "";
+  if (hasFilterValue(filters.stateId)) {
+    replacements.stateId = String(filters.stateId).trim();
+  }
+
+  const [row] = await db.sequelize.query(
+    `SELECT
+       (SELECT COALESCE(SUM(li."centralUcSubmitted"), 0)
+        FROM pmjvkfms."fmsPostSnaUcDetails" li
+        JOIN pmjvkfms."fmsPostSnaUc" m ON m."Id" = li."ucMasterId"
+        JOIN projects p ON p."Id" = li."projectId"
+        JOIN "refStatuses" rs ON rs."Id" = p."refStatusId"
+        WHERE li."isActive" = true
+          AND m."isActive" = true
+          AND p."isDeleted" = 0
+          AND rs."name" = 'APPROVED'
+          AND m."status" = 'Draft'
+          ${stateFilter}) AS new_lakh,
+       (SELECT COALESCE(SUM(ps.new_uc_received::numeric), 0)
+        FROM msdp_submited_uc_certificate_post_sna ps
+        JOIN projects p ON p."legacyId" = ps."pmjvk_uc_legacy_id"
+        JOIN "refStatuses" rs ON rs."Id" = p."refStatusId"
+        WHERE rs."name" = 'APPROVED'
+          AND p."isDeleted" = 0
+          AND ps."is_deleted" = 0
+          AND ps.status IN (-1, 5)
+          AND ps.rand_number NOT IN (
+            SELECT DISTINCT "legacyRandNumber" FROM pmjvkfms."fmsPostSnaUc"
+            WHERE "isActive" = true AND "legacyRandNumber" IS NOT NULL
+          )
+          ${stateFilter}) AS legacy_lakh`,
+    { replacements, type: db.Sequelize.QueryTypes.SELECT }
+  );
+
+  return rupeesToCrores(toNumber(D(row?.new_lakh || 0).plus(row?.legacy_lakh || 0)));
+};
+
+/**
  * PRE SNA SPARSH / SNA SPARSH / totals-footer panels, matching the legacy
  * mockup's section structure, per the confirmed table mapping:
  *   - State Share Released → projectUnitDetails.stateRel1/2/3
@@ -1672,6 +1720,7 @@ const getSnaSparshPanels = async (filters = {}, overallDash) => {
     ucUnderEvaluationByMinistryCr,
     netCentralReleaseYearwise,
     motherSanctionYearwise,
+    ucDraftCr,
   ] = await Promise.all([
     getFinancialDetailsReleaseAndBilledSums(filters),
     getMsdpStateFundReleaseSum(filters),
@@ -1682,6 +1731,7 @@ const getSnaSparshPanels = async (filters = {}, overallDash) => {
     getUcUnderEvaluationSum(filters),
     getNetCentralReleaseYearwiseDetails(filters),
     getMotherSanctionYearwiseDetails(filters),
+    getUcDraftSum(filters),
   ]);
 
   // CONFIRMED: cfiReturns.amount is lakh-denominated (÷100, not ÷1e7), and only
@@ -1704,10 +1754,7 @@ const getSnaSparshPanels = async (filters = {}, overallDash) => {
   const pendingCommittedLiabilityCr = toNumber(D(totalCentralShareCr).minus(totalCentralReleaseCr));
 
   // CONFIRMED formula (per business spec): Yet to be Submitted = Net Central SNA
-  // Release − (Approved + Under Evaluation + Draft). Draft has no confirmed
-  // source in this database yet — left null rather than invented;
-  // yetToBeSubmittedCr is therefore also null until it is.
-  const ucDraftCr = null;
+  // Release − (Approved + Under Evaluation + Draft); nulls count as 0.
   const ucYetToBeSubmittedCr = toNumber(
     D(netCentralSnaReleaseCr)
       .minus(ucApprovedCr || 0)

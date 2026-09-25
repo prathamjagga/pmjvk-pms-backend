@@ -22,6 +22,7 @@ const {
   getNigraniLegacyDashboardHeaderData,
   getPmjvkDashboardMotherSanction,
   getPfmsDataAggregates,
+  getPmjvkDashboardSummaryCards,
 } = require("./dashboard/mainDashboard");
 
 // Import status counts, paginated units and breakdowns
@@ -188,6 +189,11 @@ const getPmjvkYearwiseUcStatus = async (filters = {}) => {
   return getPmjvkLegacyYearwiseUcStatus(addLegacyYearFilter(filters, isMsdp));
 };
 
+const getPmjvkDashboardSummary = async (filters = {}) => {
+  const isMsdp = parseIsMsdp(filters.isMsdp);
+  return getPmjvkDashboardSummaryCards(addLegacyYearFilter(filters, isMsdp));
+};
+
 module.exports = {
   getDashboard: withCaching(getDashboard, "getDashboard"),
   getFinancialSummary: withCaching(getFinancialSummary, "getFinancialSummary"),
@@ -216,5 +222,6 @@ module.exports = {
     "getPmjvkDashboardMotherSanction"
   ),
   getPfmsDataAggregates: withCaching(getPfmsDataAggregates, "getPfmsDataAggregates"),
+  getPmjvkDashboardSummary: withCaching(getPmjvkDashboardSummary, "getPmjvkDashboardSummary"),
   VALID_PMJVK_STATUSES,
 };

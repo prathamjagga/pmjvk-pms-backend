@@ -69,6 +69,12 @@ const resolveExpandedSectorIds = async (sectorId) => {
   return [...new Set([sector.Id, ...relatedIds])];
 };
 
+const parseProjectCostFilter = (value) => {
+  if (!hasFilterValue(value)) return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+};
+
 const buildPmjvkOrmFilters = async (filters = {}) => {
   const { stateId, districtId, blockId, sectorId, year, yearUpTo, yearFrom } = filters;
 
@@ -132,6 +138,36 @@ const buildPmjvkOrmFilters = async (filters = {}) => {
       } else {
         projectWhere[db.Sequelize.Op.and] = yearConds;
       }
+    }
+  }
+
+  // Applied as-is on projectFinancialDetails.totalProjectCost (no unit conversion).
+  // Nigrani callers strip minCost/maxCost before invoking this helper.
+  const resolvedMinCost = parseProjectCostFilter(filters.minCost);
+  const resolvedMaxCost = parseProjectCostFilter(filters.maxCost);
+  const costConds = [];
+  if (resolvedMinCost !== null) {
+    costConds.push(
+      db.sequelize.literal(
+        `CAST("financialDetails"."totalProjectCost" AS NUMERIC) >= ${db.sequelize.escape(resolvedMinCost)}`
+      )
+    );
+  }
+  if (resolvedMaxCost !== null) {
+    costConds.push(
+      db.sequelize.literal(
+        `CAST("financialDetails"."totalProjectCost" AS NUMERIC) <= ${db.sequelize.escape(resolvedMaxCost)}`
+      )
+    );
+  }
+  if (costConds.length) {
+    const existingAnd = projectWhere[db.Sequelize.Op.and];
+    if (Array.isArray(existingAnd)) {
+      existingAnd.push(...costConds);
+    } else if (existingAnd) {
+      projectWhere[db.Sequelize.Op.and] = [existingAnd, ...costConds];
+    } else {
+      projectWhere[db.Sequelize.Op.and] = costConds;
     }
   }
 
@@ -364,6 +400,7 @@ module.exports = {
   hasFilterValue,
   parseIsMsdp,
   parseIsNigrani,
+  parseProjectCostFilter,
   buildPmjvkOrmFilters,
   applyNigraniApprovalYearRangeFilter,
   applyNigraniMinApprovalYearFilter,

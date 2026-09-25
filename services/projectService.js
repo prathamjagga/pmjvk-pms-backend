@@ -797,6 +797,7 @@ const searchProjects = async (options = {}) => {
     isGreaterThan150CrProject = null,
     majorInitiativeTypeIds = null,
     majorInitiativeTypesIds = null,
+    tenderPage = false,
   } = options;
 
   const stateId = await resolveUcSearchStateId({
@@ -804,6 +805,7 @@ const searchProjects = async (options = {}) => {
     actorId,
   });
 
+  const isTenderPage = tenderPage === true;
   const parsedMinUc =
     minUcPercentage != null && minUcPercentage !== ""
       ? Number(minUcPercentage)
@@ -812,8 +814,15 @@ const searchProjects = async (options = {}) => {
     maxUcPercentage != null && maxUcPercentage !== ""
       ? Number(maxUcPercentage)
       : 100;
+  // tenderPage uses an inclusive [min, max] band (allows min === max).
+  // Default reconciliation mode still requires max > min to enable the filter.
   const applyUcFilter =
-    parsedMinUc != null && !Number.isNaN(parsedMinUc) && parsedMaxUc > parsedMinUc;
+    parsedMinUc != null &&
+    !Number.isNaN(parsedMinUc) &&
+    !Number.isNaN(parsedMaxUc) &&
+    (isTenderPage
+      ? parsedMaxUc >= parsedMinUc
+      : parsedMaxUc > parsedMinUc);
   const resolvedIsGreaterThan150CrProject = parseBooleanQueryFilter(
     isGreaterThan150CrProject
   );
@@ -1057,6 +1066,9 @@ const searchProjects = async (options = {}) => {
   if (applyUcFilter) {
     filteredRows = rows.filter((project) => {
       const pct = getUtilizationPercentage(project);
+      if (isTenderPage) {
+        return pct >= parsedMinUc && pct <= parsedMaxUc;
+      }
       // Eligibility is no longer percentage-band based (98-99.9% was dropped —
       // a project can sit at 98.06% with Rs 16,000 remaining on a large budget
       // and that's too big a jump for a single reconciliation, while a small-
@@ -1408,6 +1420,11 @@ const CGO_ORG_ROLE_NAME = "CGO( Central Government Organization)";
 const CGO_FIELD_OFFICER_ROLE_NAME = "CGO Field Officer";
 const CGO_DISTRICT_OFFICER_ROLE_NAME = "CGO District Officer";
 const CGO_STATE_OFFICER_ROLE_NAME = "CGO State Officer";
+/** Normal FO + CGO FO — both count as "field officer" for assignment stats/filters. */
+const FIELD_OFFICER_ROLE_NAMES = [
+  FIELD_OFFICER_ROLE_NAME,
+  CGO_FIELD_OFFICER_ROLE_NAME,
+];
 const ROLE_BASED_LISTING_CGO_ROLES = [
   CGO_ORG_ROLE_NAME,
   CGO_FIELD_OFFICER_ROLE_NAME,
@@ -1447,8 +1464,28 @@ const buildOfficerAssignmentNotExistsSql = (roleName) => `
   )
 `;
 
-const FIELD_OFFICER_ASSIGNED_EXISTS_SQL = buildOfficerAssignmentExistsSql(FIELD_OFFICER_ROLE_NAME);
-// FO "unassigned" = project has ≥1 nigrani unit with no active FO (partial OK).
+const buildAnyOfficerAssignmentExistsSql = (roleNames) => {
+  const rolesSql = roleNames.map((name) => `'${name}'`).join(", ");
+  return `
+  EXISTS (
+    SELECT 1
+    FROM "userProjects" up
+    INNER JOIN "users" u ON u."Id" = up."userId"
+    INNER JOIN "roles" r ON r."Id" = u."roleId"
+    INNER JOIN "projectUnitDetails" pud ON up."projectId" = pud."Id"
+    WHERE pud."projectId" = "projects"."Id"
+      AND r."name" IN (${rolesSql})
+      AND up."isActive" = true
+      AND COALESCE(pud."isNigrani", 0) = 1
+      AND (pud."droppedUnit" IS NULL OR pud."droppedUnit" = 0)
+  )
+`;
+};
+
+const FIELD_OFFICER_ASSIGNED_EXISTS_SQL = buildAnyOfficerAssignmentExistsSql(
+  FIELD_OFFICER_ROLE_NAMES
+);
+// FO "unassigned" = project has ≥1 non-dropped nigrani unit with no active FO or CGO FO (partial OK).
 // Differs from state/district officer "0", which still means fully unassigned.
 const FIELD_OFFICER_NOT_ASSIGNED_EXISTS_SQL = `
   EXISTS (
@@ -1456,6 +1493,7 @@ const FIELD_OFFICER_NOT_ASSIGNED_EXISTS_SQL = `
     FROM "projectUnitDetails" pud
     WHERE pud."projectId" = "projects"."Id"
       AND COALESCE(pud."isNigrani", 0) = 1
+      AND (pud."droppedUnit" IS NULL OR pud."droppedUnit" = 0)
       AND NOT EXISTS (
         SELECT 1
         FROM "userProjects" up
@@ -1463,7 +1501,7 @@ const FIELD_OFFICER_NOT_ASSIGNED_EXISTS_SQL = `
         INNER JOIN "roles" r ON r."Id" = u."roleId"
         WHERE up."projectId" = pud."Id"
           AND up."isActive" = true
-          AND r."name" = '${FIELD_OFFICER_ROLE_NAME}'
+          AND r."name" IN (${FIELD_OFFICER_ROLE_NAMES.map((n) => `'${n}'`).join(", ")})
       )
   )
 `;
@@ -1502,7 +1540,7 @@ const ELIGIBLE_GEO_TAGGED_UNIT_WHERE = {
   ],
 };
 
-/** Projects with at least one active Nigrani unit (isNigrani = 1). */
+/** Projects with at least one active Nigrani unit (isNigrani = 1, not deleted/dropped). */
 const GEO_TAG_ELIGIBLE_UNIT_EXISTS_SQL = `
  EXISTS (
   SELECT 1
@@ -1510,6 +1548,7 @@ const GEO_TAG_ELIGIBLE_UNIT_EXISTS_SQL = `
   WHERE pud."projectId" = "projects"."Id"
     AND COALESCE(pud."isNigrani", 0) = 1
     AND (pud."isDeleted" IS NULL OR pud."isDeleted" = 0)
+    AND (pud."droppedUnit" IS NULL OR pud."droppedUnit" = 0)
 )
 `;
 
@@ -1596,7 +1635,11 @@ const getOfficerAssignmentProjectCounts = async (
   const [assignmentCounts] = await db.sequelize.query(
     `
       SELECT
-        COUNT(DISTINCT CASE WHEN r."name" = :fieldOfficerRole THEN pud."projectId" END)::int AS "fieldOfficerAssignedCount",
+        COUNT(DISTINCT CASE
+          WHEN r."name" IN (:fieldOfficerRoles)
+           AND (pud."droppedUnit" IS NULL OR pud."droppedUnit" = 0)
+          THEN pud."projectId"
+        END)::int AS "fieldOfficerAssignedCount",
         COUNT(DISTINCT CASE WHEN r."name" = :stateOfficerRole THEN pud."projectId" END)::int AS "stateOfficerAssignedCount",
         COUNT(DISTINCT CASE WHEN r."name" = :districtOfficerRole THEN pud."projectId" END)::int AS "districtOfficerAssignedCount",
         COUNT(DISTINCT pud."projectId")::int AS "atLeastOneOfficerAssignedCount"
@@ -1611,22 +1654,27 @@ const getOfficerAssignmentProjectCounts = async (
     `,
     {
       replacements: {
-        fieldOfficerRole: FIELD_OFFICER_ROLE_NAME,
+        fieldOfficerRoles: FIELD_OFFICER_ROLE_NAMES,
         stateOfficerRole: STATE_OFFICER_ROLE_NAME,
         districtOfficerRole: DISTRICT_OFFICER_ROLE_NAME,
         projectIds,
-        nigraniOfficerRoles: NIGRANI_OFFICER_ROLE_ORDER,
+        // Include CGO FO so fieldOfficerAssignedCount can see those assignments.
+        nigraniOfficerRoles: [
+          ...NIGRANI_OFFICER_ROLE_ORDER,
+          CGO_FIELD_OFFICER_ROLE_NAME,
+        ],
       },
       type: db.Sequelize.QueryTypes.SELECT,
     }
   );
 
-  // Matches fieldOfficerAssigned=0 filter: ≥1 nigrani unit with no active FO.
+  // Matches fieldOfficerAssigned=0 filter: ≥1 non-dropped nigrani unit with no active FO/CGO FO.
   const [foPartialUnassigned] = await db.sequelize.query(
     `
       SELECT COUNT(DISTINCT pud."projectId")::int AS "fieldOfficerUnassignedCount"
       FROM "projectUnitDetails" pud
       WHERE COALESCE(pud."isNigrani", 0) = 1
+        AND (pud."droppedUnit" IS NULL OR pud."droppedUnit" = 0)
         AND pud."projectId" IN (:projectIds)
         AND NOT EXISTS (
           SELECT 1
@@ -1635,13 +1683,13 @@ const getOfficerAssignmentProjectCounts = async (
           INNER JOIN "roles" r ON r."Id" = u."roleId"
           WHERE up."projectId" = pud."Id"
             AND up."isActive" = true
-            AND r."name" = :fieldOfficerRole
+            AND r."name" IN (:fieldOfficerRoles)
         )
     `,
     {
       replacements: {
         projectIds,
-        fieldOfficerRole: FIELD_OFFICER_ROLE_NAME,
+        fieldOfficerRoles: FIELD_OFFICER_ROLE_NAMES,
       },
       type: db.Sequelize.QueryTypes.SELECT,
     }
@@ -2716,6 +2764,7 @@ const getProjectListByRole = async (
   hideActiveQprDropsProjects = null,
   hideActiveSparshBillsProjects = null,
   hideCgoProjects = null,
+  hideNonCgoProjects = null,
   postSnaPage = null,
   isGreaterThan150CrProject = null,
   majorInitiativeTypeIds = null
@@ -2748,6 +2797,7 @@ const getProjectListByRole = async (
     hideActiveSparshBillsProjects
   );
   const resolvedHideCgoProjects = parseBooleanQueryFilter(hideCgoProjects);
+  const resolvedHideNonCgoProjects = parseBooleanQueryFilter(hideNonCgoProjects);
   const resolvedPostSnaPage = parseBooleanQueryFilter(postSnaPage);
   const resolvedIsGreaterThan150CrProject = parseBooleanQueryFilter(
     isGreaterThan150CrProject
@@ -2764,7 +2814,7 @@ const getProjectListByRole = async (
     throw error;
   }
 
-  const cacheKey = `pms:project:listbyrole:v21:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${cgoId || ""}:${billDate || ""}:${amount || ""}:${fieldOfficerAssigned ?? ""}:${stateOfficerAssigned ?? ""}:${districtOfficerAssigned ?? ""}:${cgoFieldOfficerAssigned ?? ""}:${includeProjectAssignments}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${sectorId || ""}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${hideActivePostSnaUcProjects ?? ""}:${hideActiveUcReconciliationProjects ?? ""}:${hideActiveTenderReconciliationProjects ?? ""}:${hideActiveQprDropsProjects ?? ""}:${hideActiveSparshBillsProjects ?? ""}:${hideCgoProjects ?? ""}:${postSnaPage ?? ""}:${isGreaterThan150CrProject ?? ""}:${resolvedMajorInitiativeTypeIds.join(",")}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}`;
+  const cacheKey = `pms:project:listbyrole:v26:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${cgoId || ""}:${billDate || ""}:${amount || ""}:${fieldOfficerAssigned ?? ""}:${stateOfficerAssigned ?? ""}:${districtOfficerAssigned ?? ""}:${cgoFieldOfficerAssigned ?? ""}:${includeProjectAssignments}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${sectorId || ""}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${hideActivePostSnaUcProjects ?? ""}:${hideActiveUcReconciliationProjects ?? ""}:${hideActiveTenderReconciliationProjects ?? ""}:${hideActiveQprDropsProjects ?? ""}:${hideActiveSparshBillsProjects ?? ""}:${hideCgoProjects ?? ""}:${hideNonCgoProjects ?? ""}:${postSnaPage ?? ""}:${isGreaterThan150CrProject ?? ""}:${resolvedMajorInitiativeTypeIds.join(",")}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}`;
   let cached = null;
   if (!isExport && bypassCache !== "true") {
     cached = await redisService.get(cacheKey);
@@ -2851,6 +2901,8 @@ const getProjectListByRole = async (
   }
   if (resolvedHideCgoProjects === true) {
     where.cgoId = null;
+  } else if (resolvedHideNonCgoProjects === true) {
+    where.cgoId = { [db.Sequelize.Op.ne]: null };
   } else if (cgoId) {
     where.cgoId = { [db.Sequelize.Op.in]: [cgoId] };
   }
@@ -3156,6 +3208,12 @@ const getProjectListByRole = async (
       "maxEligibleAmt",
     ],
     [db.sequelize.literal(MAX_UNIT_COST_SQL), "maxUnitCost"],
+    [
+      db.sequelize.literal(
+        `(SELECT pud."blockId" FROM "projectUnitDetails" pud JOIN "blocks" b ON pud."blockId" = b."Id" WHERE pud."projectId" = "projects"."Id" LIMIT 1)`
+      ),
+      "blockId",
+    ],
     [
       db.sequelize.literal(
         `(SELECT b."name" FROM "projectUnitDetails" pud JOIN "blocks" b ON pud."blockId" = b."Id" WHERE pud."projectId" = "projects"."Id" LIMIT 1)`
@@ -3564,6 +3622,7 @@ const getProjectListByRole = async (
       stateName: project.district?.state?.name || null,
       districtName: project.district?.name || null,
       yearOfApproval: project.approvalFinancialYear?.value || null,
+      blockId: project.getDataValue("blockId") || null,
       blockName: project.getDataValue("blockName"),
       projectUniqueId: project.projectUniqueId,
       unit_cost: toNumberOrNull(project.unit_cost),
@@ -3870,7 +3929,7 @@ const getUnitsListByRole = async (
     throw error;
   }
 
-  const cacheKey = `pms:project:unitslistbyrole:v3:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${billDate || ""}:${amount || ""}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${resolvedSectorIds.join(",")}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${minUnitCost ?? ""}:${maxUnitCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${isEligibleForGeotagging ?? ""}:${isNigrani ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}:${shouldHideNonInfraProjects}`;
+  const cacheKey = `pms:project:unitslistbyrole:v4:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${billDate || ""}:${amount || ""}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${resolvedSectorIds.join(",")}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${minUnitCost ?? ""}:${maxUnitCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${isEligibleForGeotagging ?? ""}:${isNigrani ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}:${shouldHideNonInfraProjects}`;
   let cached = null;
   if (!isExport && bypassCache !== "true") {
     cached = await redisService.get(cacheKey);
@@ -9829,34 +9888,41 @@ const buildProjectUnitAttachmentUsersPayload = async (projectId, options = {}) =
   // Infra: replace the stale project-level financialDetails totals with the
   // sum of actual per-unit cost/share fields across the currently non-dropped
   // units, so the "Overall Cost Details" card matches the live unit data
-  // instead of the original (pre-drop) stored total.
+  // instead of the original (pre-drop) stored total. Only do this when a
+  // unit was actually dropped — otherwise financialDetails is already
+  // correct, and per-unit centralShare/stateShare (legacy-imported data)
+  // can be stale/wrong even though nothing was dropped.
   const isInfraLike = plainProject.infrastructureType === "infra" || plainProject.infrastructureType === "central";
   if (isInfraLike && plainProject.financialDetails) {
-    const costUnitRows = await db.projectUnitDetails.findAll({
+    const allUnitRows = await db.projectUnitDetails.findAll({
       where: {
         projectId,
         [Op.or]: [{ isDeleted: 0 }, { isDeleted: null }],
-        [Op.and]: [{ [Op.or]: [{ droppedUnit: 0 }, { droppedUnit: null }] }],
       },
-      attributes: ["centralShare", "stateShare", "unitCost"],
+      attributes: ["centralShare", "stateShare", "unitCost", "droppedUnit"],
       raw: true,
     });
 
-    let totalCost = 0;
-    let totalCentral = 0;
-    let totalState = 0;
-    for (const u of costUnitRows) {
-      const centralShare = parseFloat(u.centralShare) || 0;
-      const stateShare = parseFloat(u.stateShare) || 0;
-      const unitCost = parseFloat(u.unitCost) || (centralShare + stateShare);
-      totalCost += unitCost;
-      totalCentral += centralShare;
-      totalState += stateShare;
-    }
+    const hasDroppedUnit = allUnitRows.some((u) => u.droppedUnit === 1);
 
-    plainProject.financialDetails.totalProjectCost = Number(totalCost.toFixed(2));
-    plainProject.financialDetails.centralSupport = Number(totalCentral.toFixed(2));
-    plainProject.financialDetails.stateSupport = Number(totalState.toFixed(2));
+    if (hasDroppedUnit) {
+      let totalCost = 0;
+      let totalCentral = 0;
+      let totalState = 0;
+      for (const u of allUnitRows) {
+        if (u.droppedUnit === 1) continue;
+        const centralShare = parseFloat(u.centralShare) || 0;
+        const stateShare = parseFloat(u.stateShare) || 0;
+        const unitCost = parseFloat(u.unitCost) || (centralShare + stateShare);
+        totalCost += unitCost;
+        totalCentral += centralShare;
+        totalState += stateShare;
+      }
+
+      plainProject.financialDetails.totalProjectCost = Number(totalCost.toFixed(2));
+      plainProject.financialDetails.centralSupport = Number(totalCentral.toFixed(2));
+      plainProject.financialDetails.stateSupport = Number(totalState.toFixed(2));
+    }
   }
 
   const includeAllUnits = parseIncludeAllUnits(options.includeAllUnits);

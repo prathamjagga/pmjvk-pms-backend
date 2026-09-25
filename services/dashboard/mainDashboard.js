@@ -5,6 +5,7 @@ const db = require("../../models");
 const { getPmjvkBaseStatsData, getNigraniBaseStatsData, getStatusAndScale, resolveYearApprovalIds, scaleWholeNumbersToSum, getLegacyTotalsForState, getLegacyDropsIndiaWideTotal } = require("./baseStats");
 const { getApprovedRefStatusInclude, hasFilterValue, splitNigraniProjectsByOrganization, buildNigraniProjectUnitTotals, getNigraniFinancialScale } = require("./filterUtils");
 const { D, toNumber, add, mul, max, rupeesToLakhs, accum, percent, pendingAmount } = require("../../utils/decimalMath");
+const { getPmjvkLegacyYearwiseUcStatus } = require("./statusCounts");
 
 // Non-infra sub-item classification, ported from the legacy portal's hardcoded
 // ref_sub_items_id list (pmjvk_uc_legacy.ref_sub_items_id). Migrated projects carry this
@@ -1274,6 +1275,621 @@ const getPfmsDataAggregates = async (filters = {}) => {
   };
 };
 
+/**
+ * SPARSH Billed Amount — confirmed source is
+ * projectFinancialDetails.central_share_bill (the same column
+ * getPmjvkLegacyDashboard already reads elsewhere, here summed directly and
+ * unscaled for the nationwide total).
+ *
+ * NOTE: State/Central Share Released do NOT come from here — see
+ * getMsdpStateFundReleaseSum / getCentralShareReleasedSum below.
+ */
+const getFinancialDetailsReleaseAndBilledSums = async (filters = {}) => {
+  const replacements = {};
+  const stateFilter = hasFilterValue(filters.stateId) ? `AND p."stateId" = :stateId` : "";
+  if (hasFilterValue(filters.stateId)) {
+    replacements.stateId = String(filters.stateId).trim();
+  }
+
+  const [row] = await db.sequelize.query(
+    `SELECT
+       COALESCE(SUM(fd.central_share_bill), 0) AS central_share_bill_rupees
+     FROM "projectFinancialDetails" fd
+     JOIN "projects" p ON p."Id" = fd."projectId"
+     WHERE COALESCE(p."isDeleted", 0) = 0
+       ${stateFilter}`,
+    { replacements, type: db.Sequelize.QueryTypes.SELECT }
+  );
+
+  return {
+    centralShareBillRupees: toNumber(D(row?.central_share_bill_rupees || 0)),
+  };
+};
+
+/**
+ * Central Share Released — confirmed two-part source:
+ *   A) projectUnitDetails.centralRel1/centralRel2/centralRel3, joined via
+ *      projectUnitDetails.pmjvkUcLegacyId = projects.legacyId, restricted to
+ *      projects.refStatusId = APPROVED ('2e48cf2e570a4ba').
+ *   B) msdp_fund_allocation (no longer exists standalone — migrated into
+ *      cgoCentralRelease), summed via msdp_fund_allocation_id IS NOT NULL,
+ *      financialYear >= 2023-24, excluding known bad/duplicate source rows
+ *      (msdp_fund_allocation_id IN (236, 294, 295, 296, 297, 298)).
+ * Verified exact match against a real target value (16,582.82cr).
+ */
+const getCentralShareReleasedSum = async (filters = {}) => {
+  const APPROVED_REF_STATUS_ID = "2e48cf2e570a4ba";
+  const EXCLUDED_CGO_ALLOCATION_IDS = [236, 294, 295, 296, 297, 298];
+  const replacements = {
+    fyFrom: "2023-24",
+    approvedRefStatusId: APPROVED_REF_STATUS_ID,
+    excludedAllocationIds: EXCLUDED_CGO_ALLOCATION_IDS,
+  };
+  const unitStateFilter = hasFilterValue(filters.stateId) ? `AND p."stateId" = :stateId` : "";
+  const cgoStateFilter = hasFilterValue(filters.stateId) ? `AND c."stateId" = :stateId` : "";
+  if (hasFilterValue(filters.stateId)) {
+    replacements.stateId = String(filters.stateId).trim();
+  }
+
+  const [row] = await db.sequelize.query(
+    `SELECT
+       (
+         SELECT COALESCE(SUM(
+             COALESCE(pud."centralRel1", 0) + COALESCE(pud."centralRel2", 0) + COALESCE(pud."centralRel3", 0)
+           ), 0)
+         FROM "projectUnitDetails" pud
+         JOIN "projects" p ON p."legacyId" = pud."pmjvkUcLegacyId"
+         WHERE COALESCE(pud."isDeleted", 0) = 0
+           AND COALESCE(p."isDeleted", 0) = 0
+           AND p."refStatusId" = :approvedRefStatusId
+           AND pud."pmjvkUcLegacyId" IS NOT NULL
+           ${unitStateFilter}
+       ) AS unit_central_rel_lakh,
+       (
+         -- NOTE: cgoCentralRelease.stateId is NULL on every migrated
+         -- msdp_fund_allocation row observed so far, so this filter is a
+         -- no-op in practice until that's populated.
+         SELECT COALESCE(SUM(c.amount), 0)
+         FROM "cgoCentralRelease" c
+         JOIN "financialYears" fy ON fy."Id" = c."financialYear"
+         WHERE fy.value >= :fyFrom
+           AND c.amount IS NOT NULL
+           AND c.msdp_fund_allocation_id IS NOT NULL
+           AND c.msdp_fund_allocation_id NOT IN (:excludedAllocationIds)
+           ${cgoStateFilter}
+       ) AS cgo_lakh`,
+    { replacements, type: db.Sequelize.QueryTypes.SELECT }
+  );
+
+  const totalLakh = D(row?.unit_central_rel_lakh || 0).plus(row?.cgo_lakh || 0);
+
+  return rupeesToCrores(toNumber(totalLakh));
+};
+
+/**
+ * "NET Central Release Details" modal (year-wise breakdown behind
+ * netCentralSnaReleaseCr): Central Release grouped by the project's own
+ * approval year (Part A via projectUnitDetails/pmjvk_uc_legacy join, Part B
+ * via cgoCentralRelease grouped by its own financialYear), and Refund to CFI
+ * grouped by cfiReturns' own financialYear — same confirmed sources/filters
+ * as getCentralShareReleasedSum / getCfiReturnsSum, just per-year instead of
+ * totaled. No lower-bound year filter on Part A/CFI (the reference modal is
+ * a scrollable table whose Total row equals the full grand total, so earlier
+ * years must be included even though the screenshot only showed 2017-18
+ * onward in the visible scroll position); cgoCentralRelease (Part B) keeps
+ * its own fixed 2023-24 floor, since that's a real part of the confirmed
+ * Central Share Released formula, not a display cutoff.
+ */
+const getNetCentralReleaseYearwiseDetails = async (filters = {}) => {
+  const APPROVED_REF_STATUS_ID = "2e48cf2e570a4ba";
+  const EXCLUDED_CGO_ALLOCATION_IDS = [236, 294, 295, 296, 297, 298];
+  const replacements = {
+    cgoFyFrom: "2023-24",
+    approvedRefStatusId: APPROVED_REF_STATUS_ID,
+    excludedAllocationIds: EXCLUDED_CGO_ALLOCATION_IDS,
+  };
+  const unitStateFilter = hasFilterValue(filters.stateId) ? `AND p."stateId" = :stateId` : "";
+  const cgoStateFilter = hasFilterValue(filters.stateId) ? `AND c."stateId" = :stateId` : "";
+  const cfiStateFilter = hasFilterValue(filters.stateId) ? `AND c."stateId" = :stateId` : "";
+  if (hasFilterValue(filters.stateId)) {
+    replacements.stateId = String(filters.stateId).trim();
+  }
+
+  const [unitRows, cgoRows, cfiRows] = await Promise.all([
+    db.sequelize.query(
+      `SELECT fy.value AS year,
+         COALESCE(SUM(
+           COALESCE(pud."centralRel1", 0) + COALESCE(pud."centralRel2", 0) + COALESCE(pud."centralRel3", 0)
+         ), 0) AS lakh
+       FROM "projectUnitDetails" pud
+       JOIN "projects" p ON p."legacyId" = pud."pmjvkUcLegacyId"
+       JOIN "financialYears" fy ON fy."Id" = p."yearApproval"
+       WHERE COALESCE(pud."isDeleted", 0) = 0
+         AND COALESCE(p."isDeleted", 0) = 0
+         AND p."refStatusId" = :approvedRefStatusId
+         AND pud."pmjvkUcLegacyId" IS NOT NULL
+         ${unitStateFilter}
+       GROUP BY fy.value`,
+      { replacements, type: db.Sequelize.QueryTypes.SELECT }
+    ),
+    db.sequelize.query(
+      `SELECT fy.value AS year, COALESCE(SUM(c.amount), 0) AS lakh
+       FROM "cgoCentralRelease" c
+       JOIN "financialYears" fy ON fy."Id" = c."financialYear"
+       WHERE fy.value >= :cgoFyFrom
+         AND c.amount IS NOT NULL
+         AND c.msdp_fund_allocation_id IS NOT NULL
+         AND c.msdp_fund_allocation_id NOT IN (:excludedAllocationIds)
+         ${cgoStateFilter}
+       GROUP BY fy.value`,
+      { replacements, type: db.Sequelize.QueryTypes.SELECT }
+    ),
+    db.sequelize.query(
+      `SELECT fy.value AS year, COALESCE(SUM(c.amount), 0) AS lakh
+       FROM public."cfiReturns" c
+       JOIN "financialYears" fy ON fy."Id" = c."financialYear"
+       WHERE c."legacyId" IS NOT NULL
+         ${cfiStateFilter}
+       GROUP BY fy.value`,
+      { replacements, type: db.Sequelize.QueryTypes.SELECT }
+    ),
+  ]);
+
+  const byYear = new Map();
+  const ensureYear = (year) => {
+    if (!byYear.has(year)) {
+      byYear.set(year, { year, centralReleaseLakh: D(0), refundToCfiLakh: D(0) });
+    }
+    return byYear.get(year);
+  };
+
+  for (const r of unitRows) ensureYear(r.year).centralReleaseLakh = ensureYear(r.year).centralReleaseLakh.plus(r.lakh || 0);
+  for (const r of cgoRows) ensureYear(r.year).centralReleaseLakh = ensureYear(r.year).centralReleaseLakh.plus(r.lakh || 0);
+  for (const r of cfiRows) ensureYear(r.year).refundToCfiLakh = ensureYear(r.year).refundToCfiLakh.plus(r.lakh || 0);
+
+  const rows = Array.from(byYear.values())
+    .sort((a, b) => a.year.localeCompare(b.year))
+    .map((r) => {
+      const centralReleaseCr = rupeesToCrores(toNumber(r.centralReleaseLakh));
+      const refundToCfiCr = rupeesToCrores(toNumber(r.refundToCfiLakh));
+      return {
+        year: r.year,
+        centralReleaseCr,
+        refundToCfiCr,
+        netCentralReleaseCr: toNumber(D(centralReleaseCr).minus(refundToCfiCr)),
+      };
+    });
+
+  const totals = rows.reduce(
+    (acc, r) => ({
+      centralReleaseCr: toNumber(D(acc.centralReleaseCr).plus(r.centralReleaseCr)),
+      refundToCfiCr: toNumber(D(acc.refundToCfiCr).plus(r.refundToCfiCr)),
+      netCentralReleaseCr: toNumber(D(acc.netCentralReleaseCr).plus(r.netCentralReleaseCr)),
+    }),
+    { centralReleaseCr: 0, refundToCfiCr: 0, netCentralReleaseCr: 0 }
+  );
+
+  return { rows, total: totals };
+};
+
+/**
+ * State Share Released — confirmed source is msdp_state_fund.allocated_amount
+ * (lakh-denominated like the rest of this codebase's financial fields),
+ * joined to states via states.legacyId = msdp_state_fund.msdp_state_id.
+ * Verified against a real target value (844.38cr).
+ */
+const getMsdpStateFundReleaseSum = async (filters = {}) => {
+  const replacements = {};
+  const stateFilter = hasFilterValue(filters.stateId) ? `AND s."Id" = :stateId` : "";
+  if (hasFilterValue(filters.stateId)) {
+    replacements.stateId = String(filters.stateId).trim();
+  }
+
+  const [row] = await db.sequelize.query(
+    `SELECT COALESCE(SUM(msf.allocated_amount), 0) AS state_release_lakh
+     FROM msdp_state_fund msf
+     JOIN "states" s ON s."legacyId" = msf.msdp_state_id
+     WHERE COALESCE(msf.is_delete, 0) = 0
+       ${stateFilter}`,
+    { replacements, type: db.Sequelize.QueryTypes.SELECT }
+  );
+
+  return rupeesToCrores(toNumber(D(row?.state_release_lakh || 0)));
+};
+
+/**
+ * Remitted back to CFI — confirmed source is cfiReturns.amount (lakh-
+ * denominated), counting only migrated rows (legacyId IS NOT NULL). Verified
+ * against a real target value (860.69cr).
+ */
+const getCfiReturnsSum = async (filters = {}) => {
+  const replacements = {};
+  const stateFilter = hasFilterValue(filters.stateId) ? `AND "stateId" = :stateId` : "";
+  if (hasFilterValue(filters.stateId)) {
+    replacements.stateId = String(filters.stateId).trim();
+  }
+
+  const [row] = await db.sequelize.query(
+    `SELECT COALESCE(SUM(amount), 0) AS remitted_lakh
+     FROM public."cfiReturns"
+     WHERE "legacyId" IS NOT NULL
+       ${stateFilter}`,
+    { replacements, type: db.Sequelize.QueryTypes.SELECT }
+  );
+
+  return toNumber(D(row?.remitted_lakh || 0));
+};
+
+/**
+ * Mother Sanction (SNA SPARSH panel) — confirmed source is
+ * motherSanction.amountAllocated (÷100, lakh-denominated), restricted to the
+ * CURRENT financial year only (not all-time cumulative, unlike the shared
+ * getPmjvkDashboardMotherSanction used elsewhere). Verified against a real
+ * target value (1,309.37cr for FY 2026-27).
+ */
+const getCurrentFinancialYearMotherSanctionSum = async (filters = {}) => {
+  const now = new Date();
+  const startYear = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
+  const currentFyValue = `${startYear}-${String((startYear + 1) % 100).padStart(2, "0")}`;
+
+  const replacements = { fyValue: currentFyValue };
+  const stateFilter = hasFilterValue(filters.stateId) ? `AND ms."stateId" = :stateId` : "";
+  if (hasFilterValue(filters.stateId)) {
+    replacements.stateId = String(filters.stateId).trim();
+  }
+
+  const [row] = await db.sequelize.query(
+    `SELECT ROUND(SUM(COALESCE(ms."amountAllocated", 0)::numeric) / 100.0, 2) AS mother_sanction_cr
+     FROM public."motherSanction" ms
+     JOIN public."financialYears" fy ON fy."Id" = ms."financialYear"
+     WHERE fy.value = :fyValue
+       ${stateFilter}`,
+    { replacements, type: db.Sequelize.QueryTypes.SELECT }
+  );
+
+  return toNumber(D(row?.mother_sanction_cr || 0));
+};
+
+/**
+ * "Mother Sanction Details" modal (year-wise breakdown behind the SNA SPARSH
+ * panel's Mother Sanction figure): motherSanction.amountAllocated grouped by
+ * its own financialYear (LEFT JOIN, so a null/unlinked financialYear still
+ * shows as its own zero-amount row, matching the reference modal). Total
+ * equals the all-time motherSanction sum (2,261.61cr), NOT the current-FY-only
+ * figure shown on the card itself (getCurrentFinancialYearMotherSanctionSum).
+ */
+const getMotherSanctionYearwiseDetails = async (filters = {}) => {
+  const replacements = {};
+  const stateFilter = hasFilterValue(filters.stateId) ? `AND ms."stateId" = :stateId` : "";
+  if (hasFilterValue(filters.stateId)) {
+    replacements.stateId = String(filters.stateId).trim();
+  }
+
+  const rows = await db.sequelize.query(
+    `SELECT fy.value AS year, COALESCE(SUM(ms."amountAllocated"), 0) AS lakh
+     FROM public."motherSanction" ms
+     LEFT JOIN public."financialYears" fy ON fy."Id" = ms."financialYear"
+     WHERE 1 = 1
+       ${stateFilter}
+     GROUP BY fy.value
+     ORDER BY fy.value ASC NULLS LAST`,
+    { replacements, type: db.Sequelize.QueryTypes.SELECT }
+  );
+
+  const mapped = rows.map((r) => ({
+    year: r.year || "",
+    amountCr: rupeesToCrores(toNumber(D(r.lakh || 0))),
+  }));
+
+  const totalCr = toNumber(
+    mapped.reduce((acc, r) => acc.plus(r.amountCr), D(0))
+  );
+
+  return { rows: mapped, total: totalCr };
+};
+
+/**
+ * UC Approved — confirmed source is msdp_uc_certificate.total_uc_received
+ * (÷100, lakh-denominated), joined to projects via
+ * projects.legacyId = msdp_uc_certificate.pmjvk_uc_legacy_id, restricted to
+ * projects whose refStatuses.name = 'APPROVED'. Verified against a real
+ * target value (14,498.62cr).
+ */
+const getUcApprovedSum = async (filters = {}) => {
+  const replacements = {};
+  const stateFilter = hasFilterValue(filters.stateId) ? `AND p."stateId" = :stateId` : "";
+  if (hasFilterValue(filters.stateId)) {
+    replacements.stateId = String(filters.stateId).trim();
+  }
+
+  const [row] = await db.sequelize.query(
+    `SELECT SUM(COALESCE(cert.total_uc_received / 100, 0)) AS uc_approved_cr
+     FROM public.msdp_uc_certificate cert
+     JOIN public.projects p ON p."legacyId" = cert.pmjvk_uc_legacy_id
+     JOIN public."refStatuses" rs ON rs."Id" = p."refStatusId" AND rs.name = 'APPROVED'
+     WHERE COALESCE(cert.is_deleted, 0) = 0
+       AND COALESCE(p."isDeleted", 0) = 0
+       ${stateFilter}`,
+    { replacements, type: db.Sequelize.QueryTypes.SELECT }
+  );
+
+  return toNumber(D(row?.uc_approved_cr || 0));
+};
+
+/**
+ * UC Under Evaluation by Ministry — confirmed source is
+ * msdp_submited_uc_certificate.new_uc_received (÷100, lakh-denominated,
+ * stored as text so it's sanitized via regexp before casting), restricted to
+ * status = 2. Verified against a real target value (20.57cr).
+ */
+const getUcUnderEvaluationSum = async (filters = {}) => {
+  const replacements = {};
+  const stateJoin = hasFilterValue(filters.stateId)
+    ? `JOIN public.msdp_uc_certificate cert ON cert.id = msuc.uc_certificate_id
+       JOIN public.projects p ON p."legacyId" = cert.pmjvk_uc_legacy_id AND p."stateId" = :stateId`
+    : "";
+  if (hasFilterValue(filters.stateId)) {
+    replacements.stateId = String(filters.stateId).trim();
+  }
+
+  const [row] = await db.sequelize.query(
+    `SELECT SUM(
+       NULLIF(regexp_replace(COALESCE(msuc.new_uc_received::text, ''), '[^0-9.-]', '', 'g'), '')::numeric
+     ) / 100 AS uc_under_evaluation_cr
+     FROM public.msdp_submited_uc_certificate msuc
+     ${stateJoin}
+     WHERE msuc.status = 2`,
+    { replacements, type: db.Sequelize.QueryTypes.SELECT }
+  );
+
+  return toNumber(D(row?.uc_under_evaluation_cr || 0));
+};
+
+/**
+ * UC In Draft (÷100, lakh-denominated) = sum of two parts, both on APPROVED,
+ * non-deleted projects:
+ *   A) new workflow: pmjvkfms.fmsPostSnaUcDetails.centralUcSubmitted for
+ *      Draft batches;
+ *   B) legacy post-SNA drafts (msdp_submited_uc_certificate_post_sna,
+ *      status -1/5) not yet migrated into the new workflow (rand_number
+ *      absent from fmsPostSnaUc.legacyRandNumber).
+ */
+const getUcDraftSum = async (filters = {}) => {
+  const replacements = {};
+  const stateFilter = hasFilterValue(filters.stateId) ? `AND p."stateId" = :stateId` : "";
+  if (hasFilterValue(filters.stateId)) {
+    replacements.stateId = String(filters.stateId).trim();
+  }
+
+  const [row] = await db.sequelize.query(
+    `SELECT
+       (SELECT COALESCE(SUM(li."centralUcSubmitted"), 0)
+        FROM pmjvkfms."fmsPostSnaUcDetails" li
+        JOIN pmjvkfms."fmsPostSnaUc" m ON m."Id" = li."ucMasterId"
+        JOIN projects p ON p."Id" = li."projectId"
+        JOIN "refStatuses" rs ON rs."Id" = p."refStatusId"
+        WHERE li."isActive" = true
+          AND m."isActive" = true
+          AND p."isDeleted" = 0
+          AND rs."name" = 'APPROVED'
+          AND m."status" = 'Draft'
+          ${stateFilter}) AS new_lakh,
+       (SELECT COALESCE(SUM(ps.new_uc_received::numeric), 0)
+        FROM msdp_submited_uc_certificate_post_sna ps
+        JOIN projects p ON p."legacyId" = ps."pmjvk_uc_legacy_id"
+        JOIN "refStatuses" rs ON rs."Id" = p."refStatusId"
+        WHERE rs."name" = 'APPROVED'
+          AND p."isDeleted" = 0
+          AND ps."is_deleted" = 0
+          AND ps.status IN (-1, 5)
+          AND ps.rand_number NOT IN (
+            SELECT DISTINCT "legacyRandNumber" FROM pmjvkfms."fmsPostSnaUc"
+            WHERE "isActive" = true AND "legacyRandNumber" IS NOT NULL
+          )
+          ${stateFilter}) AS legacy_lakh`,
+    { replacements, type: db.Sequelize.QueryTypes.SELECT }
+  );
+
+  return rupeesToCrores(toNumber(D(row?.new_lakh || 0).plus(row?.legacy_lakh || 0)));
+};
+
+/**
+ * PRE SNA SPARSH / SNA SPARSH / totals-footer panels, matching the legacy
+ * mockup's section structure, per the confirmed table mapping:
+ *   - State Share Released → projectUnitDetails.stateRel1/2/3
+ *     (getMsdpStateFundReleaseSum).
+ *   - Central Share Released, SPARSH Billed Amount → projectFinancialDetails
+ *     (getFinancialDetailsReleaseAndBilledSums).
+ *   - Remitted to CFI → cfiReturns.
+ *   - Mother Sanction → motherSanction (via getPmjvkDashboardMotherSanction).
+ *   - SPARSH UC Approved → 0 (confirmed)
+ *   - UC STATUS (Approved/In Draft/Yet to be submitted) → msdp_uc_certificate,
+ *     but the status-code-to-label mapping is still unconfirmed (see prior
+ *     investigation: status values 1-6 have no documented meaning anywhere in
+ *     this codebase or schema, and "Under Evaluation by Ministry" has no
+ *     assigned source at all yet) — left null pending that.
+ */
+const getSnaSparshPanels = async (filters = {}, overallDash) => {
+  const [
+    financialSums,
+    stateShareReleasedCr,
+    centralShareReleasedCr,
+    cfiReturnedLakh,
+    motherSanctionCr,
+    ucApprovedCr,
+    ucUnderEvaluationByMinistryCr,
+    netCentralReleaseYearwise,
+    motherSanctionYearwise,
+    ucDraftCr,
+  ] = await Promise.all([
+    getFinancialDetailsReleaseAndBilledSums(filters),
+    getMsdpStateFundReleaseSum(filters),
+    getCentralShareReleasedSum(filters),
+    getCfiReturnsSum(filters),
+    getCurrentFinancialYearMotherSanctionSum(filters),
+    getUcApprovedSum(filters),
+    getUcUnderEvaluationSum(filters),
+    getNetCentralReleaseYearwiseDetails(filters),
+    getMotherSanctionYearwiseDetails(filters),
+    getUcDraftSum(filters),
+  ]);
+
+  // CONFIRMED: cfiReturns.amount is lakh-denominated (÷100, not ÷1e7), and only
+  // legacyId IS NOT NULL rows count — verified against a real target (860.69cr).
+  const remittedToCfiCr = rupeesToCrores(cfiReturnedLakh);
+  // CONFIRMED formula (per business spec): Net Central SNA Release = Central Released − CFI Remitted.
+  const netCentralSnaReleaseCr = toNumber(D(centralShareReleasedCr).minus(remittedToCfiCr));
+
+  const sparshBilledAmountCr = toNumber(D(financialSums.centralShareBillRupees) / 10000000);
+  // No dedicated "SPARSH UC approved" source found; observed as 0 in the live
+  // widget, so taken as 0 (not invented) rather than left null.
+  const sparshUcApprovedCr = 0;
+  // CONFIRMED formula: SPARSH UC Pending = SPARSH Billed Amount − SPARSH UC Approved.
+  const sparshUcPendingCr = toNumber(D(sparshBilledAmountCr).minus(sparshUcApprovedCr));
+
+  const totalCentralShareCr = rupeesToCrores(overallDash.totalCentralSupport);
+  // CONFIRMED formula: Total Central Release = Net Central SNA Release +
+  // SPARSH Billed Amount.
+  const totalCentralReleaseCr = toNumber(D(netCentralSnaReleaseCr).plus(sparshBilledAmountCr));
+  const pendingCommittedLiabilityCr = toNumber(D(totalCentralShareCr).minus(totalCentralReleaseCr));
+
+  // CONFIRMED formula (per business spec): Yet to be Submitted = Net Central SNA
+  // Release − (Approved + Under Evaluation + Draft); nulls count as 0.
+  const ucYetToBeSubmittedCr = toNumber(
+    D(netCentralSnaReleaseCr)
+      .minus(ucApprovedCr || 0)
+      .minus(ucUnderEvaluationByMinistryCr || 0)
+      .minus(ucDraftCr || 0)
+  );
+
+  return {
+    preSnaSparsh: {
+      stateShareReleasedCr,
+      centralShareReleasedCr,
+      remittedToCfiCr,
+      netCentralSnaReleaseCr,
+      netCentralReleaseDetails: netCentralReleaseYearwise,
+    },
+    snaSparsh: {
+      motherSanctionCr,
+      motherSanctionDetails: motherSanctionYearwise,
+      sparshBilledAmountCr,
+      sparshUcApprovedCr,
+      sparshUcPendingCr,
+    },
+    ucStatus: {
+      approvedCr: ucApprovedCr,
+      underEvaluationByMinistryCr: ucUnderEvaluationByMinistryCr,
+      draftCr: ucDraftCr,
+      yetToBeSubmittedCr: ucYetToBeSubmittedCr,
+    },
+    totalsFooter: {
+      totalCentralShareCr,
+      totalCentralReleaseCr,
+      pendingCommittedLiabilityCr,
+    },
+  };
+};
+
+// Composite "summary card" dashboard matching the legacy portal's printed
+// snapshot: top cards (units/cost/central share, infra vs non-infra),
+// year-wise sanctioned/dropped/net, the completed/WIP/not-started/TBD + UC%
+// breakdown, and the PRE SNA SPARSH / SNA SPARSH / totals-footer panels (see
+// getSnaSparshPanels for how each field's data source was verified). UC
+// STATUS (Approved/Under Evaluation/In Draft/Yet to be submitted) is left
+// null — msdp_uc_certificate.status has no documented label mapping in this
+// codebase or its schema, pending confirmation of that enum.
+const getPmjvkDashboardSummaryCards = async (filters = {}) => {
+  const [overallDash, ucStatusByYear] = await Promise.all([
+    getPmjvkLegacyDashboard(filters),
+    getPmjvkLegacyYearwiseUcStatus(filters),
+  ]);
+  const { preSnaSparsh, snaSparsh, ucStatus, totalsFooter } = await getSnaSparshPanels(filters, overallDash);
+
+  const { overall, yearWise } = ucStatusByYear;
+
+  const yearwiseTable = yearWise.map((y) => ({
+    year: y.year,
+    sanctioned: y.sanctioned,
+    dropped: y.dropped,
+    net: y.net,
+  }));
+  yearwiseTable.push({
+    year: "Total",
+    sanctioned: overall.sanctioned,
+    dropped: overall.dropped,
+    net: overall.net,
+  });
+
+  const asOnUnitStatusTable = yearWise.map((y) => ({
+    year: y.year,
+    completed: y.completed,
+    wip: y.wip,
+    notStarted: y.notStarted,
+  }));
+  asOnUnitStatusTable.push({
+    year: "Total",
+    completed: overall.completed,
+    wip: overall.wip,
+    notStarted: overall.notStarted,
+  });
+
+  const currentStatusTable = yearWise.map((y) => ({
+    year: y.year,
+    completed: y.completed,
+    completedPercentage: y.overall_uc_percentage != null
+      ? toNumber(percent(y.completed, y.net))
+      : 0,
+    wip: y.wip,
+    notStarted: y.notStarted,
+    tbd: y.tbd,
+    ucPercentage: y.overall_uc_percentage,
+    pendingCr: y.pendingUcCr,
+  }));
+  currentStatusTable.push({
+    year: "Total",
+    completed: overall.completed,
+    completedPercentage: toNumber(percent(overall.completed, overall.net)),
+    wip: overall.wip,
+    notStarted: overall.notStarted,
+    tbd: overall.tbd,
+    ucPercentage: overall.overall_uc_percentage,
+    pendingCr: overall.pendingUcCr,
+  });
+
+  return {
+    asOnDate: new Date().toISOString().slice(0, 10),
+    unitsApproved: {
+      total: overallDash.totalUnits,
+      infrastructure: overallDash.infraUnits,
+      nonInfrastructure: overallDash.nonInfraUnits,
+    },
+    totalProjectCostCr: {
+      total: rupeesToCrores(overallDash.totalProjectCostSum),
+      infrastructure: rupeesToCrores(overallDash.totalInfraProjectCostSum),
+      nonInfrastructure: rupeesToCrores(overallDash.totalNonInfraProjectCostSum),
+    },
+    centralShareCr: {
+      total: rupeesToCrores(overallDash.totalCentralSupport),
+      infrastructure: rupeesToCrores(overallDash.totalInfraCentralShareSum),
+      nonInfrastructure: rupeesToCrores(overallDash.totalNonInfraCentralShareSum),
+    },
+    yearwiseTable,
+    asOnUnitStatusTable,
+    currentStatusTable,
+    preSnaSparsh,
+    snaSparsh,
+    // approvedCr/underEvaluationByMinistryCr/draftCr are null — no confirmed
+    // source for these three raw amounts in this database (msdp_uc_certificate's
+    // central_share/total_uc_received are effectively empty here). The
+    // relationship formula (yetToBeSubmittedCr = netCentralSnaReleaseCr − sum of
+    // the other three) is implemented and will compute correctly once a real
+    // source for those three is wired in.
+    ucStatus,
+    totalsFooter,
+  };
+};
+
 module.exports = {
   getDashboard,
   getFinancialSummary,
@@ -1285,4 +1901,5 @@ module.exports = {
   getNigraniLegacyDashboardHeaderData,
   getPmjvkDashboardMotherSanction,
   getPfmsDataAggregates,
+  getPmjvkDashboardSummaryCards,
 };

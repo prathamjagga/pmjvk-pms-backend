@@ -222,16 +222,17 @@ const createQuestionnaire = async (payload, actorId) => {
             headings = [],
         } = payload || {};
 
+        const normalizedArchetypeId =
+            archetypeId === null || archetypeId === undefined
+                ? null
+                : String(archetypeId).trim() || null;
+
         if (!questionnaireName?.trim()) {
             throw createError("questionnaireName is required");
         }
 
         if (!sectorId) {
             throw createError("sectorId is required");
-        }
-
-        if (!archetypeId) {
-            throw createError("archetypeId is required");
         }
 
         if (!projectTypeId) {
@@ -283,14 +284,19 @@ const createQuestionnaire = async (payload, actorId) => {
             throw createError("Sector not found", 404);
         }
 
-        // Archetype and project type must match the project mapping.
-        const archetype = await db.projectSubTypes.findByPk(
-            archetypeId,
-            { transaction }
-        );
+        // Archetype is optional because some project types do not have one.
+        if (normalizedArchetypeId) {
+            const archetype = await db.projectSubTypes.findByPk(
+                normalizedArchetypeId,
+                { transaction }
+            );
 
-        if (!archetype) {
-            throw createError("Archetype / Project Sub Type not found", 404);
+            if (!archetype) {
+                throw createError(
+                    "Archetype / Project Sub Type not found",
+                    404
+                );
+            }
         }
 
         const projectType = await db.projectTypes.findByPk(
@@ -313,7 +319,7 @@ const createQuestionnaire = async (payload, actorId) => {
                     Id: questionnaireId,
                     questionnaireName: questionnaireName.trim(),
                     sectorId,
-                    archetypeId,
+                    archetypeId: normalizedArchetypeId,
                     projectTypeId,
                     unitCost: unitCost ?? null,
                     version: 1,

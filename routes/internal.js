@@ -80,8 +80,14 @@ router.post("/projects/batch", verifyServiceKey, async (req, res) => {
         {
           model: db.districts,
           as: "district",
-          attributes: ["Id", "name"],
+          attributes: ["Id", "name", "districtCode"],
           include: [{ model: db.states, as: "state", attributes: ["Id", "name"] }]
+        },
+        {
+          model: db.projectSchemes,
+          as: "projectScheme",
+          attributes: ["Id", "name", "label"],
+          required: false,
         },
         {
           model: db.financialYears,
@@ -1547,7 +1553,7 @@ router.post("/users/by-roles", verifyServiceKey, async (req, res) => {
 // Fetches all states
 router.get("/states", verifyServiceKey, async (req, res) => {
   try {
-    const states = await db.states.findAll({ attributes: ["Id", "name", "shortName", "stateCode", "pmjvkBankAccount"] });
+    const states = await db.states.findAll({ attributes: ["Id", "name", "shortName", "stateCode", "pmjvkSlsCode", "pmjvkBankName", "pmjvkBankAccount", "pmjvkIfscCode"] });
     return res.status(200).json({ status: "success", data: states });
   } catch (error) {
     console.error("Internal API /states Error:", error.message);
@@ -1916,25 +1922,22 @@ router.get("/stateReleaseForStateAndFy", verifyServiceKey, async (req, res) => {
 });
 
 // Route: GET /api/internal/centralReleaseForStateAndFy
-// Sum + matching rows of cgoCentralRelease for stateId + financialYearId where cgoType is null/empty
+// Sum + matching rows of cgoCentralRelease for (stateId|cgoId) + financialYearId.
+// Rows have exactly one of stateId/cgoId set.
 router.get("/centralReleaseForStateAndFy", verifyServiceKey, async (req, res) => {
   try {
-    const { stateId, financialYearId } = req.query;
-    if (!stateId || !financialYearId) {
+    const { stateId, cgoId, financialYearId } = req.query;
+    if (!financialYearId || !!stateId === !!cgoId) {
       return res.status(400).json({
         status: "error",
-        message: "stateId and financialYearId are required",
+        message: "Exactly one of stateId or cgoId is required, along with financialYearId",
       });
     }
 
     const rows = await db.cgoCentralRelease.findAll({
       where: {
-        stateId,
         financialYear: financialYearId,
-        [db.Sequelize.Op.or]: [
-          { cgoType: null },
-          { cgoType: "" },
-        ],
+        ...(stateId ? { stateId } : { cgoId }),
       },
       order: [["releaseDate", "ASC"]],
       raw: true,
@@ -1956,14 +1959,14 @@ router.get("/centralReleaseForStateAndFy", verifyServiceKey, async (req, res) =>
 });
 
 // Route: GET /api/internal/interestRemitForStateAndFy
-// Sum + matching rows of interestRemit for stateId + financialYearId where status is APPROVED
+// Sum + matching rows of interestRemit for (stateId|cgoId) + financialYearId where status is APPROVED
 router.get("/interestRemitForStateAndFy", verifyServiceKey, async (req, res) => {
   try {
-    const { stateId, financialYearId } = req.query;
-    if (!stateId || !financialYearId) {
+    const { stateId, cgoId, financialYearId } = req.query;
+    if (!financialYearId || !!stateId === !!cgoId) {
       return res.status(400).json({
         status: "error",
-        message: "stateId and financialYearId are required",
+        message: "Exactly one of stateId or cgoId is required, along with financialYearId",
       });
     }
 
@@ -1977,9 +1980,9 @@ router.get("/interestRemitForStateAndFy", verifyServiceKey, async (req, res) => 
 
     const rows = await db.interestRemit.findAll({
       where: {
-        stateId,
         financialYear: financialYearId,
         status: approvedStatus.Id,
+        ...(stateId ? { stateId } : { cgoId }),
       },
       order: [["remittanceDate", "ASC"]],
       raw: true,
@@ -1996,6 +1999,42 @@ router.get("/interestRemitForStateAndFy", verifyServiceKey, async (req, res) => 
     return res.status(500).json({
       status: "error",
       message: "Internal server error during interest remit sum fetch",
+    });
+  }
+});
+
+// Route: GET /api/internal/getCfiReturnsSumForStateAndFy
+// Sum + matching rows of cfiReturns for (stateId|cgoId) + financialYearId
+router.get("/getCfiReturnsSumForStateAndFy", verifyServiceKey, async (req, res) => {
+  try {
+    const { stateId, cgoId, financialYearId } = req.query;
+    if (!financialYearId || !!stateId === !!cgoId) {
+      return res.status(400).json({
+        status: "error",
+        message: "Exactly one of stateId or cgoId is required, along with financialYearId",
+      });
+    }
+
+    const rows = await db.cfiReturns.findAll({
+      where: {
+        financialYear: financialYearId,
+        ...(stateId ? { stateId } : { cgoId }),
+      },
+      order: [["returnDate", "ASC"]],
+      raw: true,
+    });
+    const sum = toNumber(rows.reduce((acc, row) => add(acc, row.amount), D(0)));
+
+    return res.status(200).json({
+      status: "success",
+      sum,
+      rows,
+    });
+  } catch (error) {
+    console.error("Internal API /getCfiReturnsSumForStateAndFy Error:", error.message);
+    return res.status(500).json({
+      status: "error",
+      message: "Internal server error during cfi returns sum fetch",
     });
   }
 });

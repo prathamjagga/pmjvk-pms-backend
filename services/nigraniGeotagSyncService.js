@@ -174,22 +174,49 @@ const buildSoapEnvelope = (pageno) =>
   </soap:Body>
 </soap:Envelope>`;
 
+const NIGRANI_SYNC_PAGE_FETCH_RETRIES = Number(
+  process.env.NIGRANI_SYNC_PAGE_FETCH_RETRIES || 3
+);
+const NIGRANI_SYNC_PAGE_FETCH_RETRY_DELAY_MS = Number(
+  process.env.NIGRANI_SYNC_PAGE_FETCH_RETRY_DELAY_MS || 2000
+);
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Retries with exponential backoff — the upstream Nigrani SOAP source
+// occasionally 504s on a single page under load, which used to fail the
+// entire sync even when the other pages were fine.
 const fetchSoapPage = async (pageno) => {
-  const response = await fetch(SOAP_URL, {
-    method: "POST",
-    headers: {
-      "Content-Type": "text/xml; charset=utf-8",
-      Accept: "text/xml",
-      SOAPAction: `"${SOAP_ACTION}"`,
-    },
-    body: buildSoapEnvelope(pageno),
-  });
+  let lastErr;
+  for (let attempt = 1; attempt <= NIGRANI_SYNC_PAGE_FETCH_RETRIES; attempt++) {
+    try {
+      const response = await fetch(SOAP_URL, {
+        method: "POST",
+        headers: {
+          "Content-Type": "text/xml; charset=utf-8",
+          Accept: "text/xml",
+          SOAPAction: `"${SOAP_ACTION}"`,
+        },
+        body: buildSoapEnvelope(pageno),
+      });
 
-  if (!response.ok) {
-    throw new Error(`HTTP ${response.status} on page ${pageno}: ${response.statusText}`);
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status} on page ${pageno}: ${response.statusText}`);
+      }
+
+      return await response.text();
+    } catch (err) {
+      lastErr = err;
+      if (attempt < NIGRANI_SYNC_PAGE_FETCH_RETRIES) {
+        const delay = NIGRANI_SYNC_PAGE_FETCH_RETRY_DELAY_MS * 2 ** (attempt - 1);
+        console.error(
+          `[NigraniSync] page ${pageno} fetch failed (attempt ${attempt}/${NIGRANI_SYNC_PAGE_FETCH_RETRIES}): ${err.message} — retrying in ${delay}ms`
+        );
+        await sleep(delay);
+      }
+    }
   }
-
-  return response.text();
+  throw lastErr;
 };
 
 const parsePageRecords = async (rawText) => {
@@ -968,67 +995,70 @@ const syncRecords = async (records, { dryRun = false } = {}) => {
   stats.total = records.length;
 
   const maps = await buildLookupMaps();
-  const { byEntityPath, byPath } = await buildExistingAttachmentsMap();
-  const existingUserProjects = await buildExistingUserProjectMap();
-  const officerResolver = await createNigraniOfficerResolver({
-    allowCreate: !dryRun,
-  });
+  // Temporarily disabled on Raj's request (2026-09-24) — this sync should only
+  // touch projectUnitDetails.lat/lng for now, something is wrong in the
+  // attachments/officer/userProjects side of the sync. Re-enable once fixed.
+  // const { byEntityPath, byPath } = await buildExistingAttachmentsMap();
+  // const existingUserProjects = await buildExistingUserProjectMap();
+  // const officerResolver = await createNigraniOfficerResolver({
+  //   allowCreate: !dryRun,
+  // });
 
   // Group identical update payloads so many units collapse into a single
   // UPDATE ... WHERE Id IN (...) statement (e.g. units sharing the same
-  // lat/lng), and collect attachment rows for bulk insert.
+  // lat/lng).
   const updateGroups = new Map(); // payloadKey -> { updates, ids: [] }
-  const attachmentRows = [];
-  const attachmentMetaById = new Map(); // id -> updates
-  const userProjectsToCreate = [];
-  const userProjectIdsToReactivate = [];
-  const queuedUserProjectKeys = new Set();
-  const seenActiveUserProjectKeys = new Set();
+  // const attachmentRows = [];
+  // const attachmentMetaById = new Map(); // id -> updates
+  // const userProjectsToCreate = [];
+  // const userProjectIdsToReactivate = [];
+  // const queuedUserProjectKeys = new Set();
+  // const seenActiveUserProjectKeys = new Set();
 
-  const queueAttachmentMetaUpdate = (id, updates) => {
-    if (!id || !updates || Object.keys(updates).length === 0) return false;
-    const prev = attachmentMetaById.get(id) || {};
-    const next = { ...prev };
-    let changed = false;
-    for (const [key, value] of Object.entries(updates)) {
-      if (prev[key] !== value) {
-        next[key] = value;
-        changed = true;
-      }
-    }
-    if (!changed) return false;
-    attachmentMetaById.set(id, next);
-    return true;
-  };
+  // const queueAttachmentMetaUpdate = (id, updates) => {
+  //   if (!id || !updates || Object.keys(updates).length === 0) return false;
+  //   const prev = attachmentMetaById.get(id) || {};
+  //   const next = { ...prev };
+  //   let changed = false;
+  //   for (const [key, value] of Object.entries(updates)) {
+  //     if (prev[key] !== value) {
+  //       next[key] = value;
+  //       changed = true;
+  //     }
+  //   }
+  //   if (!changed) return false;
+  //   attachmentMetaById.set(id, next);
+  //   return true;
+  // };
 
-  const buildAttachmentMetaPatch = (existing, attachment) => {
-    const patch = {};
-    if (
-      attachment.createdAt &&
-      !sameTimestamp(existing.createdAt, attachment.createdAt)
-    ) {
-      patch.createdAt = attachment.createdAt;
-    }
-    if (
-      attachment.progress != null &&
-      !sameProgress(existing.progress, attachment.progress)
-    ) {
-      patch.progress = attachment.progress;
-    }
-    if (attachment.createdBy && existing.createdBy !== attachment.createdBy) {
-      patch.createdBy = attachment.createdBy;
-    }
-    if (attachment.updatedBy && existing.updatedBy !== attachment.updatedBy) {
-      patch.updatedBy = attachment.updatedBy;
-    }
-    if (attachment.lat != null && !sameCoordinate(existing.lat, attachment.lat)) {
-      patch.lat = attachment.lat;
-    }
-    if (attachment.lng != null && !sameCoordinate(existing.lng, attachment.lng)) {
-      patch.lng = attachment.lng;
-    }
-    return patch;
-  };
+  // const buildAttachmentMetaPatch = (existing, attachment) => {
+  //   const patch = {};
+  //   if (
+  //     attachment.createdAt &&
+  //     !sameTimestamp(existing.createdAt, attachment.createdAt)
+  //   ) {
+  //     patch.createdAt = attachment.createdAt;
+  //   }
+  //   if (
+  //     attachment.progress != null &&
+  //     !sameProgress(existing.progress, attachment.progress)
+  //   ) {
+  //     patch.progress = attachment.progress;
+  //   }
+  //   if (attachment.createdBy && existing.createdBy !== attachment.createdBy) {
+  //     patch.createdBy = attachment.createdBy;
+  //   }
+  //   if (attachment.updatedBy && existing.updatedBy !== attachment.updatedBy) {
+  //     patch.updatedBy = attachment.updatedBy;
+  //   }
+  //   if (attachment.lat != null && !sameCoordinate(existing.lat, attachment.lat)) {
+  //     patch.lat = attachment.lat;
+  //   }
+  //   if (attachment.lng != null && !sameCoordinate(existing.lng, attachment.lng)) {
+  //     patch.lng = attachment.lng;
+  //   }
+  //   return patch;
+  // };
 
   for (let i = 0; i < records.length; i++) {
     const apiRecord = records[i];
@@ -1036,13 +1066,13 @@ const syncRecords = async (records, { dryRun = false } = {}) => {
     const apiUnitId = String(apiRecord[UNIT_ID_FIELD] ?? "").trim();
     const apiLat = parseCoordinate(apiRecord[LAT_FIELD]);
     const apiLng = parseCoordinate(apiRecord[LNG_FIELD]);
-    const apiAttachments = extractApiAttachments(apiRecord);
+    // const apiAttachments = extractApiAttachments(apiRecord);
 
-    for (const attachment of apiAttachments) {
-      const userId = await officerResolver.resolve(attachment.officer);
-      attachment.createdBy = userId;
-      attachment.updatedBy = userId;
-    }
+    // for (const attachment of apiAttachments) {
+    //   const userId = await officerResolver.resolve(attachment.officer);
+    //   attachment.createdBy = userId;
+    //   attachment.updatedBy = userId;
+    // }
 
     if (!apiProjectId) {
       stats.skippedNoId += 1;
@@ -1059,202 +1089,194 @@ const syncRecords = async (records, { dryRun = false } = {}) => {
       continue;
     }
 
-    // Link Nigrani officers to this unit in userProjects (projectId = unit Id).
-    const officerIds = new Set(
-      apiAttachments.map((attachment) => attachment.createdBy).filter(Boolean)
-    );
-    for (const userId of officerIds) {
-      const key = `${userId}|${targetUnit.Id}`;
-      if (queuedUserProjectKeys.has(key) || seenActiveUserProjectKeys.has(key)) {
-        continue;
-      }
+    // Link Nigrani officers to this unit in userProjects — disabled for now.
+    // const officerIds = new Set(
+    //   apiAttachments.map((attachment) => attachment.createdBy).filter(Boolean)
+    // );
+    // for (const userId of officerIds) {
+    //   const key = `${userId}|${targetUnit.Id}`;
+    //   if (queuedUserProjectKeys.has(key) || seenActiveUserProjectKeys.has(key)) {
+    //     continue;
+    //   }
+    //
+    //   const existing = existingUserProjects.get(key);
+    //   if (existing?.Id) {
+    //     const isActive = existing.isActive === true || existing.isActive === 1;
+    //     if (isActive) {
+    //       seenActiveUserProjectKeys.add(key);
+    //       stats.userProjectsSkipped += 1;
+    //     } else {
+    //       queuedUserProjectKeys.add(key);
+    //       userProjectIdsToReactivate.push(existing.Id);
+    //       existing.isActive = true;
+    //       stats.userProjectsWouldCreate += 1;
+    //     }
+    //     continue;
+    //   }
+    //
+    //   queuedUserProjectKeys.add(key);
+    //   existingUserProjects.set(key, {
+    //     Id: null,
+    //     userId,
+    //     projectId: targetUnit.Id,
+    //     isActive: true,
+    //   });
+    //   userProjectsToCreate.push({
+    //     userId,
+    //     projectId: targetUnit.Id,
+    //     status: "Assigned",
+    //     isActive: true,
+    //     isManu: 1,
+    //     remarks: "Nigrani sync",
+    //   });
+    //   stats.userProjectsWouldCreate += 1;
+    // }
 
-      const existing = existingUserProjects.get(key);
-      if (existing?.Id) {
-        const isActive = existing.isActive === true || existing.isActive === 1;
-        if (isActive) {
-          seenActiveUserProjectKeys.add(key);
-          stats.userProjectsSkipped += 1;
-        } else {
-          queuedUserProjectKeys.add(key);
-          userProjectIdsToReactivate.push(existing.Id);
-          existing.isActive = true;
-          stats.userProjectsWouldCreate += 1;
-        }
-        continue;
-      }
-
-      queuedUserProjectKeys.add(key);
-      existingUserProjects.set(key, {
-        Id: null,
-        userId,
-        projectId: targetUnit.Id,
-        isActive: true,
-      });
-      userProjectsToCreate.push({
-        userId,
-        projectId: targetUnit.Id,
-        status: "Assigned",
-        isActive: true,
-        isManu: 1,
-        remarks: "Nigrani sync",
-      });
-      stats.userProjectsWouldCreate += 1;
-    }
-
-    // Nigrani API is authoritative for lat/lng — always sync to its latest
-    // value rather than only filling gaps, since legacy imports can leave
-    // stale/imprecise coordinates behind that are otherwise never corrected.
+    // Nigrani API is authoritative for lat/lng — force-override every record's
+    // lat/lng on every run (not just when it differs) so this full re-sync
+    // overwrites whatever bad values are currently in projectUnitDetails.
     // This sync must only ever touch lat/lng on projectUnitDetails — never
     // unitId/isNigrani/any other column.
     const updates = {};
-    if (apiLat !== null && Number(targetUnit.lat) !== apiLat) updates.lat = apiLat;
-    if (apiLng !== null && Number(targetUnit.lng) !== apiLng) updates.lng = apiLng;
+    if (apiLat !== null) updates.lat = apiLat;
+    if (apiLng !== null) updates.lng = apiLng;
 
     // Track apiUnitId -> targetUnit in-memory only (never persisted) so
     // duplicate records for the same unit within this run keep resolving
     // consistently.
     if (apiUnitId) maps.unitByUnitId.set(apiUnitId, targetUnit);
 
-    const newAttachments = [];
-    let attachmentMetaUpdatesForUnit = 0;
+    // const newAttachments = [];
+    // let attachmentMetaUpdatesForUnit = 0;
+    //
+    // for (const attachment of apiAttachments) {
+    //   const pathKey = normalizePath(attachment.path);
+    //   const entityPathKey = `${targetUnit.Id}|${pathKey}`;
+    //   const samePathRows = byPath.get(pathKey) || [];
+    //   let patchedAnyForPath = false;
+    //
+    //   // Repair createdAt/progress/createdBy on ALL rows with this path (including
+    //   // older duplicates under a different entityId). Never deletes rows.
+    //   for (const existing of samePathRows) {
+    //     const patch = buildAttachmentMetaPatch(existing, attachment);
+    //     if (Object.keys(patch).length === 0) continue;
+    //     if (queueAttachmentMetaUpdate(existing.Id, patch)) {
+    //       Object.assign(existing, patch);
+    //       patchedAnyForPath = true;
+    //       attachmentMetaUpdatesForUnit += 1;
+    //       stats.attachmentsWouldUpdate += 1;
+    //     }
+    //   }
+    //
+    //   if (byEntityPath.has(entityPathKey)) {
+    //     if (!patchedAnyForPath) stats.attachmentsSkipped += 1;
+    //     continue;
+    //   }
+    //
+    //   const placeholder = {
+    //     Id: null,
+    //     entityId: targetUnit.Id,
+    //     path: attachment.path,
+    //     createdAt: attachment.createdAt || null,
+    //     progress: attachment.progress ?? null,
+    //     createdBy: attachment.createdBy || null,
+    //     updatedBy: attachment.updatedBy || null,
+    //     lat: attachment.lat ?? null,
+    //     lng: attachment.lng ?? null,
+    //   };
+    //   byEntityPath.set(entityPathKey, placeholder);
+    //   if (!byPath.has(pathKey)) byPath.set(pathKey, []);
+    //   byPath.get(pathKey).push(placeholder);
+    //   newAttachments.push(attachment);
+    // }
 
-    for (const attachment of apiAttachments) {
-      const pathKey = normalizePath(attachment.path);
-      const entityPathKey = `${targetUnit.Id}|${pathKey}`;
-      const samePathRows = byPath.get(pathKey) || [];
-      let patchedAnyForPath = false;
-
-      // Repair createdAt/progress/createdBy on ALL rows with this path (including
-      // older duplicates under a different entityId). Never deletes rows.
-      for (const existing of samePathRows) {
-        const patch = buildAttachmentMetaPatch(existing, attachment);
-        if (Object.keys(patch).length === 0) continue;
-        if (queueAttachmentMetaUpdate(existing.Id, patch)) {
-          Object.assign(existing, patch);
-          patchedAnyForPath = true;
-          attachmentMetaUpdatesForUnit += 1;
-          stats.attachmentsWouldUpdate += 1;
-        }
-      }
-
-      if (byEntityPath.has(entityPathKey)) {
-        if (!patchedAnyForPath) stats.attachmentsSkipped += 1;
-        continue;
-      }
-
-      const placeholder = {
-        Id: null,
-        entityId: targetUnit.Id,
-        path: attachment.path,
-        createdAt: attachment.createdAt || null,
-        progress: attachment.progress ?? null,
-        createdBy: attachment.createdBy || null,
-        updatedBy: attachment.updatedBy || null,
-        lat: attachment.lat ?? null,
-        lng: attachment.lng ?? null,
-      };
-      byEntityPath.set(entityPathKey, placeholder);
-      if (!byPath.has(pathKey)) byPath.set(pathKey, []);
-      byPath.get(pathKey).push(placeholder);
-      newAttachments.push(attachment);
-    }
-
-    // updates only ever contains lat/lng now, so hasUnitUpdates and
-    // hasCoordFieldUpdates are equivalent — kept separate for readability.
-    const hasCoordFieldUpdates = updates.lat != null || updates.lng != null;
-    const hasUnitUpdates = hasCoordFieldUpdates;
+    const hasUnitUpdates = updates.lat != null || updates.lng != null;
 
     if (apiLat === null && apiLng === null) {
       stats.skippedNoCoords += 1;
-    } else if (!hasCoordFieldUpdates) {
-      stats.alreadyHasCoords += 1;
     }
 
-    if (
-      !hasUnitUpdates &&
-      newAttachments.length === 0 &&
-      attachmentMetaUpdatesForUnit === 0
-    ) {
+    if (!hasUnitUpdates) {
       continue;
     }
 
-    if (hasUnitUpdates) {
-      stats.wouldUpdate += 1;
-      if (!dryRun) stats.updated += 1;
+    stats.wouldUpdate += 1;
+    if (!dryRun) stats.updated += 1;
 
-      Object.assign(targetUnit, updates);
+    Object.assign(targetUnit, updates);
 
-      const payloadKey = JSON.stringify(updates);
-      if (!updateGroups.has(payloadKey)) {
-        updateGroups.set(payloadKey, { updates, ids: [] });
-      }
-      updateGroups.get(payloadKey).ids.push(targetUnit.Id);
+    const payloadKey = JSON.stringify(updates);
+    if (!updateGroups.has(payloadKey)) {
+      updateGroups.set(payloadKey, { updates, ids: [] });
     }
+    updateGroups.get(payloadKey).ids.push(targetUnit.Id);
 
-    const targetProjectUniqueId = maps.projectUniqueIdById.get(
-      String(targetUnit.projectId)
-    );
-
-    for (const attachment of newAttachments) {
-      const timestamp = attachment.createdAt || new Date();
-      attachmentRows.push({
-        entityId: targetUnit.Id,
-        entityType: attachment.entityType,
-        attachmentType: attachment.attachmentType,
-        path: attachment.path,
-        sourceUrl: attachment.path,
-        name: attachment.name,
-        remarks: attachment.remarks,
-        status: attachment.status,
-        progress: attachment.progress,
-        lat: attachment.lat,
-        lng: attachment.lng,
-        createdBy: attachment.createdBy || null,
-        updatedBy: attachment.updatedBy || null,
-        createdAt: timestamp,
-        updatedAt: timestamp,
-        _projectUniqueId: targetProjectUniqueId,
-      });
-    }
-    stats.attachmentsWouldCreate += newAttachments.length;
+    // const targetProjectUniqueId = maps.projectUniqueIdById.get(
+    //   String(targetUnit.projectId)
+    // );
+    //
+    // for (const attachment of newAttachments) {
+    //   const timestamp = attachment.createdAt || new Date();
+    //   attachmentRows.push({
+    //     entityId: targetUnit.Id,
+    //     entityType: attachment.entityType,
+    //     attachmentType: attachment.attachmentType,
+    //     path: attachment.path,
+    //     sourceUrl: attachment.path,
+    //     name: attachment.name,
+    //     remarks: attachment.remarks,
+    //     status: attachment.status,
+    //     progress: attachment.progress,
+    //     lat: attachment.lat,
+    //     lng: attachment.lng,
+    //     createdBy: attachment.createdBy || null,
+    //     updatedBy: attachment.updatedBy || null,
+    //     createdAt: timestamp,
+    //     updatedAt: timestamp,
+    //     _projectUniqueId: targetProjectUniqueId,
+    //   });
+    // }
+    // stats.attachmentsWouldCreate += newAttachments.length;
   }
 
-  stats.usersCreated = officerResolver.stats.usersCreated;
-  stats.usersReused = officerResolver.stats.usersReused;
+  // stats.usersCreated = officerResolver.stats.usersCreated;
+  // stats.usersReused = officerResolver.stats.usersReused;
 
   if (dryRun) {
     return stats;
   }
 
-  // Download each newly-discovered Nigrani photo/audio/video via the file-server
-  // microservice and store under uploads/{projectUniqueId}/{Image|Audio|Video}/,
-  // same as mobile app uploads. On failure the row keeps its remote sourceUrl
-  // as `path` so the reference is never lost — sourceUrl remains authoritative
-  // for dedup on the next sync run.
-  const downloadableRows = attachmentRows.filter((row) => row._projectUniqueId);
-  await runWithConcurrency(
-    downloadableRows,
-    NIGRANI_SYNC_DOWNLOAD_CONCURRENCY,
-    async (row) => {
-      const { path: localPath, error: dlErr } = await downloadAndStoreAttachment({
-        url: row.sourceUrl,
-        projectUniqueId: row._projectUniqueId,
-        attachmentType: row.attachmentType,
-      });
-      if (localPath) {
-        row.path = localPath;
-        stats.attachmentsDownloaded += 1;
-      } else {
-        if (dlErr) console.error("[NigraniSync] download failed:", dlErr);
-        stats.attachmentsDownloadFailed += 1;
-      }
-    }
-  );
-
-  for (const row of attachmentRows) {
-    delete row._projectUniqueId;
-  }
+  // Attachment download/create, officer creation, and userProjects sync are all
+  // temporarily disabled (see note above) — this run only updates
+  // projectUnitDetails.lat/lng.
+  // // Download each newly-discovered Nigrani photo/audio/video via the file-server
+  // // microservice and store under uploads/{projectUniqueId}/{Image|Audio|Video}/,
+  // // same as mobile app uploads. On failure the row keeps its remote sourceUrl
+  // // as `path` so the reference is never lost — sourceUrl remains authoritative
+  // // for dedup on the next sync run.
+  // const downloadableRows = attachmentRows.filter((row) => row._projectUniqueId);
+  // await runWithConcurrency(
+  //   downloadableRows,
+  //   NIGRANI_SYNC_DOWNLOAD_CONCURRENCY,
+  //   async (row) => {
+  //     const { path: localPath, error: dlErr } = await downloadAndStoreAttachment({
+  //       url: row.sourceUrl,
+  //       projectUniqueId: row._projectUniqueId,
+  //       attachmentType: row.attachmentType,
+  //     });
+  //     if (localPath) {
+  //       row.path = localPath;
+  //       stats.attachmentsDownloaded += 1;
+  //     } else {
+  //       if (dlErr) console.error("[NigraniSync] download failed:", dlErr);
+  //       stats.attachmentsDownloadFailed += 1;
+  //     }
+  //   }
+  // );
+  //
+  // for (const row of attachmentRows) {
+  //   delete row._projectUniqueId;
+  // }
 
   // Apply grouped unit updates with bounded concurrency.
   const groups = Array.from(updateGroups.values());
@@ -1270,85 +1292,85 @@ const syncRecords = async (records, { dryRun = false } = {}) => {
     }
   });
 
-  // Correct createdAt / progress / createdBy on existing attachments.
-  // Includes duplicate/orphan rows that share the same path under another entityId.
-  // No attachment rows are deleted.
-  const attachmentMetaUpdateGroups = new Map();
-  for (const [id, updates] of attachmentMetaById.entries()) {
-    const payloadKey = JSON.stringify(updates);
-    if (!attachmentMetaUpdateGroups.has(payloadKey)) {
-      attachmentMetaUpdateGroups.set(payloadKey, { updates, ids: [] });
-    }
-    attachmentMetaUpdateGroups.get(payloadKey).ids.push(id);
-  }
-
-  const metaGroups = Array.from(attachmentMetaUpdateGroups.values());
-  await runWithConcurrency(metaGroups, UPDATE_CONCURRENCY, async (group) => {
-    try {
-      await db.attachments.update(
-        { ...group.updates, updatedAt: group.updates.updatedAt || new Date() },
-        {
-          where: { Id: { [db.Sequelize.Op.in]: group.ids } },
-          silent: true,
-        }
-      );
-      stats.attachmentsUpdated += group.ids.length;
-    } catch (err) {
-      stats.attachmentsFailed += group.ids.length;
-      stats.errors.push({
-        message: `attachment meta update: ${err.message}`,
-        attachmentIds: group.ids.slice(0, 20),
-      });
-    }
-  });
-
-  // Bulk-insert attachments in chunks.
-  for (let start = 0; start < attachmentRows.length; start += ATTACHMENT_INSERT_CHUNK) {
-    const chunk = attachmentRows.slice(start, start + ATTACHMENT_INSERT_CHUNK);
-    try {
-      await db.attachments.bulkCreate(chunk);
-      stats.attachmentsCreated += chunk.length;
-    } catch (err) {
-      stats.attachmentsFailed += chunk.length;
-      stats.errors.push({ message: `attachment bulk insert: ${err.message}` });
-    }
-  }
-
-  // Upsert officer -> unit links in userProjects (projectId stores unit Id).
-  if (userProjectIdsToReactivate.length > 0) {
-    try {
-      await db.userProjects.update(
-        { isActive: true, status: "Assigned", updatedAt: new Date() },
-        {
-          where: { Id: { [db.Sequelize.Op.in]: userProjectIdsToReactivate } },
-        }
-      );
-      stats.userProjectsReactivated += userProjectIdsToReactivate.length;
-    } catch (err) {
-      stats.errors.push({
-        message: `userProjects reactivate: ${err.message}`,
-      });
-    }
-  }
-
-  for (
-    let start = 0;
-    start < userProjectsToCreate.length;
-    start += USER_PROJECT_INSERT_CHUNK
-  ) {
-    const chunk = userProjectsToCreate.slice(
-      start,
-      start + USER_PROJECT_INSERT_CHUNK
-    );
-    try {
-      await db.userProjects.bulkCreate(chunk);
-      stats.userProjectsCreated += chunk.length;
-    } catch (err) {
-      stats.errors.push({
-        message: `userProjects bulk insert: ${err.message}`,
-      });
-    }
-  }
+  // // Correct createdAt / progress / createdBy on existing attachments.
+  // // Includes duplicate/orphan rows that share the same path under another entityId.
+  // // No attachment rows are deleted.
+  // const attachmentMetaUpdateGroups = new Map();
+  // for (const [id, updates] of attachmentMetaById.entries()) {
+  //   const payloadKey = JSON.stringify(updates);
+  //   if (!attachmentMetaUpdateGroups.has(payloadKey)) {
+  //     attachmentMetaUpdateGroups.set(payloadKey, { updates, ids: [] });
+  //   }
+  //   attachmentMetaUpdateGroups.get(payloadKey).ids.push(id);
+  // }
+  //
+  // const metaGroups = Array.from(attachmentMetaUpdateGroups.values());
+  // await runWithConcurrency(metaGroups, UPDATE_CONCURRENCY, async (group) => {
+  //   try {
+  //     await db.attachments.update(
+  //       { ...group.updates, updatedAt: group.updates.updatedAt || new Date() },
+  //       {
+  //         where: { Id: { [db.Sequelize.Op.in]: group.ids } },
+  //         silent: true,
+  //       }
+  //     );
+  //     stats.attachmentsUpdated += group.ids.length;
+  //   } catch (err) {
+  //     stats.attachmentsFailed += group.ids.length;
+  //     stats.errors.push({
+  //       message: `attachment meta update: ${err.message}`,
+  //       attachmentIds: group.ids.slice(0, 20),
+  //     });
+  //   }
+  // });
+  //
+  // // Bulk-insert attachments in chunks.
+  // for (let start = 0; start < attachmentRows.length; start += ATTACHMENT_INSERT_CHUNK) {
+  //   const chunk = attachmentRows.slice(start, start + ATTACHMENT_INSERT_CHUNK);
+  //   try {
+  //     await db.attachments.bulkCreate(chunk);
+  //     stats.attachmentsCreated += chunk.length;
+  //   } catch (err) {
+  //     stats.attachmentsFailed += chunk.length;
+  //     stats.errors.push({ message: `attachment bulk insert: ${err.message}` });
+  //   }
+  // }
+  //
+  // // Upsert officer -> unit links in userProjects (projectId stores unit Id).
+  // if (userProjectIdsToReactivate.length > 0) {
+  //   try {
+  //     await db.userProjects.update(
+  //       { isActive: true, status: "Assigned", updatedAt: new Date() },
+  //       {
+  //         where: { Id: { [db.Sequelize.Op.in]: userProjectIdsToReactivate } },
+  //       }
+  //     );
+  //     stats.userProjectsReactivated += userProjectIdsToReactivate.length;
+  //   } catch (err) {
+  //     stats.errors.push({
+  //       message: `userProjects reactivate: ${err.message}`,
+  //     });
+  //   }
+  // }
+  //
+  // for (
+  //   let start = 0;
+  //   start < userProjectsToCreate.length;
+  //   start += USER_PROJECT_INSERT_CHUNK
+  // ) {
+  //   const chunk = userProjectsToCreate.slice(
+  //     start,
+  //     start + USER_PROJECT_INSERT_CHUNK
+  //   );
+  //   try {
+  //     await db.userProjects.bulkCreate(chunk);
+  //     stats.userProjectsCreated += chunk.length;
+  //   } catch (err) {
+  //     stats.errors.push({
+  //       message: `userProjects bulk insert: ${err.message}`,
+  //     });
+  //   }
+  // }
 
   return stats;
 };

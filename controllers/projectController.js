@@ -125,6 +125,7 @@ const getProjectListByRole = async (req, res) => {
       hideActiveQprDropsProjects,
       hideActiveSparshBillsProjects,
       hideCgoProjects,
+      hideNonCgoProjects,
       postSnaPage,
       isGreaterThan150CrProject,
       majorInitiativeTypeIds,
@@ -181,6 +182,7 @@ const getProjectListByRole = async (req, res) => {
       hideActiveQprDropsProjects,
       hideActiveSparshBillsProjects,
       hideCgoProjects,
+      hideNonCgoProjects,
       postSnaPage,
       isGreaterThan150CrProject,
       majorInitiativeTypeIds || majorInitiativeTypesIds
@@ -1248,6 +1250,7 @@ const searchProjects = async (req, res) => {
       isGreaterThan150CrProject,
       majorInitiativeTypeIds,
       majorInitiativeTypesIds,
+      tenderPage,
       page = 1,
       size = 100,
     } = req.query;
@@ -1283,6 +1286,8 @@ const searchProjects = async (req, res) => {
       hideCgoProjects === true ||
       hideCgoProjects === "true" ||
       hideCgoProjects === "1";
+    const shouldTenderPage =
+      tenderPage === true || tenderPage === "true" || tenderPage === "1";
 
     if (!trimmedSearch && !hasUcFilter) {
       return resReqError(
@@ -1312,6 +1317,7 @@ const searchProjects = async (req, res) => {
       excludeCgoProjects: shouldExcludeCgoProjects,
       isGreaterThan150CrProject,
       majorInitiativeTypeIds: majorInitiativeTypeIds || majorInitiativeTypesIds,
+      tenderPage: shouldTenderPage,
       page,
       size,
       actorId: req.user?.userId || null,

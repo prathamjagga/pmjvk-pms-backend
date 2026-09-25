@@ -75,6 +75,44 @@ module.exports = (sequelize, DataTypes) => {
         type: DataTypes.TEXT,
         allowNull: true,
       },
+      // AI photo validation (sync validate)
+      aiVerdict: {
+        type: DataTypes.STRING(16),
+        allowNull: true,
+      },
+      aiReasons: {
+        type: DataTypes.JSONB,
+        allowNull: true,
+      },
+      aiReasonMessage: {
+        type: DataTypes.TEXT,
+        allowNull: true,
+      },
+      aiCheckedAt: {
+        type: DataTypes.DATE,
+        allowNull: true,
+      },
+      aiStatus: {
+        type: DataTypes.STRING(16),
+        allowNull: true,
+      },
+      aiError: {
+        type: DataTypes.TEXT,
+        allowNull: true,
+      },
+      // AI history job (per photo)
+      aiHistoryFlags: {
+        type: DataTypes.JSONB,
+        allowNull: true,
+      },
+      aiHistoryDetail: {
+        type: DataTypes.JSONB,
+        allowNull: true,
+      },
+      aiHistoryCheckedAt: {
+        type: DataTypes.DATE,
+        allowNull: true,
+      },
     },
     {
       sequelize,

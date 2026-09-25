@@ -4,7 +4,7 @@ const { filter } = require("pdfkit");
 const db = require("../../models");
 const { getPmjvkBaseStatsData, getNigraniBaseStatsData, getStatusAndScale, resolveYearApprovalIds, scaleWholeNumbersToSum, getLegacyTotalsByState } = require("./baseStats");
 const { hasFilterValue, nigraniGeotaggedUnitWhere, nigraniSourcedUnitWhere, isNigraniStateOrganization, splitNigraniProjectsByOrganization, buildNigraniProjectUnitTotals, getNigraniFinancialScale } = require("./filterUtils");
-const { D, toNumber, add, div, lt, rupeesToLakhs, accum, percent, pendingAmount, toFixedNumber } = require("../../utils/decimalMath");
+const { D, toNumber, add, div, rupeesToLakhs, accum, percent, pendingAmount, toFixedNumber } = require("../../utils/decimalMath");
 
 // Non-infra sub-item classification, ported from the legacy portal's hardcoded
 // ref_sub_items_id list (pmjvk_uc_legacy.ref_sub_items_id). Migrated projects carry this
@@ -16,27 +16,6 @@ const NON_INFRA_LEGACY_SUB_ITEM_IDS = new Set([121, 118, 56, 61, 113, 117, 116, 
 const isNonInfraProject = (p) =>
   NON_INFRA_LEGACY_SUB_ITEM_IDS.has(parseInt(p.refSubItemsLegacyId, 10)) &&
   String(p.infrastructureType || "").toLowerCase() !== "infra";
-
-/* ─────────────────────────────────────────────
-   Local Helpers for project cost filtering
-───────────────────────────────────────────── */
-const parseAmountFilter = (amount) => {
-  if (!hasFilterValue(amount)) return null;
-  const parsedAmount = Number(amount);
-  if (!Number.isFinite(parsedAmount) || parsedAmount < 0) {
-    const error = new Error("Invalid amount filter. Please provide a non-negative number.");
-    error.statusCode = 400;
-    throw error;
-  }
-  return parsedAmount;
-};
-
-const resolveMinProjectCostLakhsFilter = (filters = {}) => {
-  if (hasFilterValue(filters.amountInLakhs)) {
-    return parseAmountFilter(filters.amountInLakhs);
-  }
-  return parseAmountFilter(filters.amount);
-};
 
 const mapAttachmentInstance = (att) => {
   if (!att) return null;
@@ -2755,13 +2734,11 @@ const getPmjvkLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
   const page = Math.max(1, parseInt(filters.page, 10) || 1);
   const size = Math.min(100000, Math.max(1, parseInt(filters.size, 10) || 1000));
   const offset = (page - 1) * size;
-  const amountFilter = resolveMinProjectCostLakhsFilter(filters);
-  const minProjectCostLakhs = amountFilter ?? 20;
 
-  // Fetch all base stats matching standard filters
+  // Fetch all base stats matching standard filters (incl. minCost/maxCost when set)
   const projects = await getPmjvkBaseStatsData(filters);
 
-  // Apply project-level exclusions and cost filter.
+  // Apply project-level exclusions.
   // When status is set we still restrict to projects that can contribute that bucket,
   // then further filter individual units by unit-level progress (pin color source of truth).
 
@@ -2804,8 +2781,6 @@ const getPmjvkLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
   for (const p of projects) {
     const { matchesFilter } = getStatusAndScale(p, filters.status, { wipActivityProjectIds });
     if (!matchesFilter) continue;
-
-    if (lt(p.totalProjectCost, minProjectCostLakhs)) continue;
 
     // Filter 1 & 3: excludeIay / excludeCybergram
     const msdpItemsName = p.msdpItemsName || "";

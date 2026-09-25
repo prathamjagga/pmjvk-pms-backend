@@ -797,6 +797,7 @@ const searchProjects = async (options = {}) => {
     isGreaterThan150CrProject = null,
     majorInitiativeTypeIds = null,
     majorInitiativeTypesIds = null,
+    tenderPage = false,
   } = options;
 
   const stateId = await resolveUcSearchStateId({
@@ -804,6 +805,7 @@ const searchProjects = async (options = {}) => {
     actorId,
   });
 
+  const isTenderPage = tenderPage === true;
   const parsedMinUc =
     minUcPercentage != null && minUcPercentage !== ""
       ? Number(minUcPercentage)
@@ -812,8 +814,15 @@ const searchProjects = async (options = {}) => {
     maxUcPercentage != null && maxUcPercentage !== ""
       ? Number(maxUcPercentage)
       : 100;
+  // tenderPage uses an inclusive [min, max] band (allows min === max).
+  // Default reconciliation mode still requires max > min to enable the filter.
   const applyUcFilter =
-    parsedMinUc != null && !Number.isNaN(parsedMinUc) && parsedMaxUc > parsedMinUc;
+    parsedMinUc != null &&
+    !Number.isNaN(parsedMinUc) &&
+    !Number.isNaN(parsedMaxUc) &&
+    (isTenderPage
+      ? parsedMaxUc >= parsedMinUc
+      : parsedMaxUc > parsedMinUc);
   const resolvedIsGreaterThan150CrProject = parseBooleanQueryFilter(
     isGreaterThan150CrProject
   );
@@ -1057,6 +1066,9 @@ const searchProjects = async (options = {}) => {
   if (applyUcFilter) {
     filteredRows = rows.filter((project) => {
       const pct = getUtilizationPercentage(project);
+      if (isTenderPage) {
+        return pct >= parsedMinUc && pct <= parsedMaxUc;
+      }
       // Eligibility is no longer percentage-band based (98-99.9% was dropped —
       // a project can sit at 98.06% with Rs 16,000 remaining on a large budget
       // and that's too big a jump for a single reconciliation, while a small-

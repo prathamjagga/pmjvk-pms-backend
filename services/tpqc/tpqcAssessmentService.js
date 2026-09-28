@@ -1647,6 +1647,8 @@ const validateResponse = (question, response) => {
         }
     }
 
+// only test
+
     if (type === "YES_NO") {
         const normalized = String(response).toUpperCase();
 

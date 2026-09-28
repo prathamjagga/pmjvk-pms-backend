@@ -3198,6 +3198,7 @@ const getProjectListByRole = async (
     "stateName",
     "districtName",
     "infrastructureType",
+    "isPmjvk",
     "hasActivePostSnaUc",
     "hasActiveUcReconciliation",
     "hasActiveTenderReconciliation",
@@ -3708,12 +3709,22 @@ const getProjectListByRole = async (
     };
 
     const isInfra = String(project.infrastructureType || "").toLowerCase() === "infra";
+    // MSDP (pre-PMJVK) projects approved before 2018 predate the Nigrani App
+    // geotagging requirement entirely — approvalFinancialYear.value is a
+    // "2017-18"-style string, so its leading year is what's compared, same
+    // definition addLegacyYearFilter (dashboard/filterUtils.js) uses for
+    // "MSDP" (yearUpTo "2017-18").
+    const approvalStartYear = parseInt(project.approvalFinancialYear?.value, 10);
+    const isPreMsdp2018 =
+      project.isPmjvk === 0 && Number.isFinite(approvalStartYear) && approvalStartYear < 2018;
 
-    item.validationDetails = !isInfra
+    item.validationDetails = (!isInfra || isPreMsdp2018)
       ? {
           isNigraniCheckRequired: {
             status: true,
-            message: "Nigrani App verification is not applicable, as this project is categorized as Non-Infrastructure.",
+            message: isPreMsdp2018
+              ? "This is an MSDP project; Nigrani App verification is not applicable."
+              : "Nigrani App verification is not applicable, as this project is categorized as Non-Infrastructure.",
           },
         }
       : {

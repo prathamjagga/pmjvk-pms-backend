@@ -1,6 +1,7 @@
 "use strict";
 
 const path = require("path");
+const db = require("../../models");
 const assessmentService = require("../../services/tpqc/tpqcAssessmentService");
 
 const {
@@ -271,14 +272,48 @@ const submitProjectAnswers = async (req, res) => {
             }
         }
 
+        const questionIds = Array.isArray(answers)
+            ? answers.map((item) => item?.questionId).filter(Boolean)
+            : [];
+        const questionDefinitions = await db.tpqcQuestions.findAll({
+            where: { Id: questionIds },
+            attributes: ["Id", "questionType", "visibleWhen"],
+        });
+        const questionDefinitionMap = new Map(
+            questionDefinitions.map((question) => [
+                String(question.Id),
+                question,
+            ])
+        );
+        const imageFollowUpParentIds = new Set(
+            questionDefinitions
+                .filter((question) => question.questionType === "IMAGE")
+                .flatMap((question) =>
+                    Array.isArray(question.visibleWhen)
+                        ? question.visibleWhen
+                            .map((condition) => condition?.key)
+                            .filter(Boolean)
+                        : []
+                )
+                .map(String)
+        );
+
         const files = Array.isArray(req.files) ? req.files : [];
         let fileIndex = 0;
 
         if (Array.isArray(answers)) {
             answers = answers.map((item) => {
                 const answer = String(item?.answer || "").toUpperCase();
+                const questionDefinition = questionDefinitionMap.get(
+                    String(item?.questionId)
+                );
+                const questionType = String(
+                    item?.questionType || questionDefinition?.questionType || ""
+                ).toUpperCase();
                 const requiresMedia =
-                    answer === "YES" ||
+                    questionType === "IMAGE" ||
+                    (answer === "YES" &&
+                        !imageFollowUpParentIds.has(String(item?.questionId))) ||
                     answer === "FILE" ||
                     answer === "__FILE__";
 
@@ -301,9 +336,13 @@ const submitProjectAnswers = async (req, res) => {
                     file.path
                 ).replace(/\\/g, "/")}`;
 
-                if (answer === "YES") {
+                if (answer === "YES" || questionType === "IMAGE") {
                     return {
                         ...item,
+                        answer:
+                            questionType === "IMAGE"
+                                ? filePath
+                                : item.answer,
                         proof: {
                             path: filePath,
                             originalName: file.originalname,

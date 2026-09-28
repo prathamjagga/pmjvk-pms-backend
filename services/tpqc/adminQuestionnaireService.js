@@ -677,6 +677,9 @@ const cloneQuestionnaire = async ({
                             displayOrder:
                                 sourceQuestion.displayOrder,
 
+                            visibleWhen:
+                                sourceQuestion.visibleWhen,
+
                             status:
                                 sourceQuestion.status,
 
@@ -1306,13 +1309,14 @@ const addQuestion = async ({
             "YES_NO",
             "DROPDOWN",
             "DATE",
+            "IMAGE",
         ];
 
         if (
             !allowedTypes.includes(questionType)
         ) {
             throw new Error(
-                "Invalid questionType. Allowed: TEXT, INTEGER, YES_NO, DROPDOWN, DATE"
+                "Invalid questionType. Allowed: TEXT, INTEGER, YES_NO, DROPDOWN, DATE, IMAGE"
             );
         }
 
@@ -1397,6 +1401,62 @@ const addQuestion = async ({
                     transaction,
                 }
             );
+
+        if (
+            questionType === "YES_NO" &&
+            payload.autoFollowUps !== false
+        ) {
+            const noReasonQuestionText =
+                String(
+                    payload.noReasonQuestionText ||
+                    `${questionText} - No reason`
+                ).trim();
+            const yesImageQuestionText =
+                String(
+                    payload.yesImageQuestionText ||
+                    `${questionText} - Image`
+                ).trim();
+
+            await tpqcQuestions.bulkCreate(
+                [
+                    {
+                        Id: generateId(),
+                        headingId,
+                        questionText: noReasonQuestionText,
+                        questionType: "TEXT",
+                        isMandatory: false,
+                        applicableRole,
+                        displayOrder: Number(displayOrder) + 1,
+                        status: "ACTIVE",
+                        isActive: true,
+                        visibleWhen: [
+                            {
+                                key: question.Id,
+                                value: "NO",
+                            },
+                        ],
+                    },
+                    {
+                        Id: generateId(),
+                        headingId,
+                        questionText: yesImageQuestionText,
+                        questionType: "IMAGE",
+                        isMandatory: false,
+                        applicableRole,
+                        displayOrder: Number(displayOrder) + 2,
+                        status: "ACTIVE",
+                        isActive: true,
+                        visibleWhen: [
+                            {
+                                key: question.Id,
+                                value: "YES",
+                            },
+                        ],
+                    },
+                ],
+                { transaction }
+            );
+        }
 
 
         /*

@@ -645,35 +645,6 @@ const formatQuestionsForDeveloperApi = (
 
     let displayOrder = 1;
 
-    const questionIdTypes = new Map(
-        (questionnaire.headings || [])
-            .flatMap((heading) => heading.questions || [])
-            .map((question) => [
-                question.Id,
-                question.questionType,
-            ])
-    );
-
-    const normalizeVisibleWhen = (visibleWhen) =>
-        (Array.isArray(visibleWhen) ? visibleWhen : null)?.map(
-            (condition) => {
-                const sourceType =
-                    questionIdTypes.get(condition?.key);
-
-                if (
-                    sourceType === "YES_NO" &&
-                    typeof condition?.value === "boolean"
-                ) {
-                    return {
-                        ...condition,
-                        value: condition.value ? "YES" : "NO",
-                    };
-                }
-
-                return condition;
-            }
-        ) ?? null;
-
     for (
         const heading of questionnaire.headings || []
     ) {
@@ -709,10 +680,10 @@ const formatQuestionsForDeveloperApi = (
             maxLength:
                 null,
 
-            visibleWhen:
+            dateFormat:
                 null,
 
-            dateFormat:
+            visibleWhen:
                 null,
         });
 
@@ -763,6 +734,16 @@ const formatQuestionsForDeveloperApi = (
 
                         answer =
                             savedResponse.responseText;
+
+                        break;
+
+
+                    case "IMAGE":
+
+                        answer =
+                            savedResponse.proof?.path ??
+                            savedResponse.proof ??
+                            null;
 
                         break;
 
@@ -827,9 +808,8 @@ const formatQuestionsForDeveloperApi = (
                     null,
 
                 visibleWhen:
-                    normalizeVisibleWhen(
-                        question.visibleWhen
-                    ),
+                    question.visibleWhen ??
+                    null,
 
                 ...(question.questionType ===
                     "DROPDOWN"
@@ -2104,6 +2084,18 @@ const saveResponses = async (
 
                     break;
 
+
+                case "IMAGE":
+
+                    values.responseText = null;
+                    values.proof =
+                        values.proof ??
+                        (response && response !== "__FILE__"
+                            ? String(response)
+                            : null);
+
+                    break;
+
             }
 
 
@@ -2160,6 +2152,53 @@ const saveResponses = async (
 
                 );
 
+
+                const followUpCondition = Array.isArray(question.visibleWhen)
+                    ? question.visibleWhen[0]
+                    : null;
+
+                if (
+                    followUpCondition?.key &&
+                    ["NO", "YES"].includes(
+                        String(followUpCondition.value).toUpperCase()
+                    )
+                ) {
+                    const parentResponse =
+                        await db.tpqcAssessmentResponses.findOne({
+                            where: {
+                                assessmentId,
+                                questionId: followUpCondition.key,
+                            },
+                            transaction,
+                        });
+
+                    if (parentResponse) {
+                        if (
+                            String(followUpCondition.value).toUpperCase() === "NO" &&
+                            question.questionType === "TEXT"
+                        ) {
+                            await parentResponse.update(
+                                {
+                                    noReason:
+                                        values.responseText
+                                            ? String(values.responseText).trim()
+                                            : null,
+                                },
+                                { transaction }
+                            );
+                        }
+
+                        if (
+                            String(followUpCondition.value).toUpperCase() === "YES" &&
+                            question.questionType === "IMAGE"
+                        ) {
+                            await parentResponse.update(
+                                { proof: values.proof },
+                                { transaction }
+                            );
+                        }
+                    }
+                }
             }
 
         }

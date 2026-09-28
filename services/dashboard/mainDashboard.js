@@ -1791,6 +1791,72 @@ const getSnaSparshPanels = async (filters = {}, overallDash) => {
   };
 };
 
+const AS_ON_UNIT_STATUS_DATE = "2025-05-01";
+
+/**
+ * "As on 01/05/2025" unit-status table (Completed / WIP / Not Started per
+ * approval year) — sourced from the frozen legacy progress snapshot, NOT the
+ * live project data. Nationwide (no stateId) reads the pre-aggregated
+ * all_physical_progress_till_01052025 table; a state-scoped request reads
+ * physical_progress_till_01052025 joined to states by stateCode (the same
+ * identifier-space bridge baseStats.js's getLegacyTotalsByState uses), since
+ * the "all_" table has no state dimension.
+ */
+const getAsOnUnitStatusTable = async (filters = {}) => {
+  const replacements = {};
+  const conditions = [];
+  const hasState = hasFilterValue(filters.stateId);
+
+  if (hasFilterValue(filters.year) && String(filters.year).trim() !== "All") {
+    conditions.push(`lp.year_approval = :year`);
+    replacements.year = String(filters.year).trim();
+  } else {
+    if (hasFilterValue(filters.yearFrom)) {
+      conditions.push(`lp.year_approval >= :yearFrom`);
+      replacements.yearFrom = String(filters.yearFrom).trim();
+    }
+    if (hasFilterValue(filters.yearUpTo)) {
+      conditions.push(`lp.year_approval <= :yearUpTo`);
+      replacements.yearUpTo = String(filters.yearUpTo).trim();
+    }
+  }
+  if (hasState) {
+    conditions.push(`s."Id" = :stateId`);
+    replacements.stateId = String(filters.stateId).trim();
+  }
+
+  const source = hasState
+    ? `"physical_progress_till_01052025" lp
+       JOIN states s ON TRIM(s."stateCode") = TRIM(lp."state_code")`
+    : `"all_physical_progress_till_01052025" lp`;
+
+  const rows = await db.sequelize.query(
+    `SELECT lp.year_approval AS year,
+       COALESCE(SUM(lp.completed_units), 0) AS completed,
+       COALESCE(SUM(lp.wip_units), 0) AS wip,
+       COALESCE(SUM(lp.not_started_units), 0) AS "notStarted"
+     FROM ${source}
+     ${conditions.length ? `WHERE ${conditions.join(" AND ")}` : ""}
+     GROUP BY lp.year_approval
+     ORDER BY lp.year_approval ASC`,
+    { replacements, type: db.Sequelize.QueryTypes.SELECT }
+  );
+
+  const table = rows.map((r) => ({
+    year: r.year,
+    completed: Number(r.completed),
+    wip: Number(r.wip),
+    notStarted: Number(r.notStarted),
+  }));
+  table.push({
+    year: "Total",
+    completed: table.reduce((a, r) => a + r.completed, 0),
+    wip: table.reduce((a, r) => a + r.wip, 0),
+    notStarted: table.reduce((a, r) => a + r.notStarted, 0),
+  });
+  return table;
+};
+
 // Composite "summary card" dashboard matching the legacy portal's printed
 // snapshot: top cards (units/cost/central share, infra vs non-infra),
 // year-wise sanctioned/dropped/net, the completed/WIP/not-started/TBD + UC%
@@ -1821,18 +1887,7 @@ const getPmjvkDashboardSummaryCards = async (filters = {}) => {
     net: overall.net,
   });
 
-  const asOnUnitStatusTable = yearWise.map((y) => ({
-    year: y.year,
-    completed: y.completed,
-    wip: y.wip,
-    notStarted: y.notStarted,
-  }));
-  asOnUnitStatusTable.push({
-    year: "Total",
-    completed: overall.completed,
-    wip: overall.wip,
-    notStarted: overall.notStarted,
-  });
+  const asOnUnitStatusTable = await getAsOnUnitStatusTable(filters);
 
   const currentStatusTable = yearWise.map((y) => ({
     year: y.year,
@@ -1875,6 +1930,7 @@ const getPmjvkDashboardSummaryCards = async (filters = {}) => {
       nonInfrastructure: rupeesToCrores(overallDash.totalNonInfraCentralShareSum),
     },
     yearwiseTable,
+    asOnUnitStatusDate: AS_ON_UNIT_STATUS_DATE,
     asOnUnitStatusTable,
     currentStatusTable,
     preSnaSparsh,

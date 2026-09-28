@@ -52,7 +52,7 @@ module.exports = (sequelize, DataTypes) => {
                 allowNull: false,
                 validate: {
                     isIn: [
-                        ["TEXT", "INTEGER", "YES_NO", "DROPDOWN"],
+                        ["TEXT", "INTEGER", "YES_NO", "DROPDOWN", "DATE", "IMAGE"],
                     ],
                 },
             },

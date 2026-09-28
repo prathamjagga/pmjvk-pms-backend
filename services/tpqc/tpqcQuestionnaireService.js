@@ -119,7 +119,8 @@ const VALID_QUESTION_TYPES = [
     "INTEGER",
     "YES_NO",
     "DROPDOWN",
-    "DATE"
+    "DATE",
+    "IMAGE",
 ];
 
 const VALID_QUESTION_ROLES = [
@@ -370,6 +371,8 @@ const createQuestionnaire = async (payload, actorId) => {
                 );
             }
 
+            let followUpDisplayOffset = 0;
+
             for (
                 let questionIndex = 0;
                 questionIndex < questions.length;
@@ -381,6 +384,9 @@ const createQuestionnaire = async (payload, actorId) => {
 
                 const questionId =
                     questionPayload.questionId || generateId();
+                const questionDisplayOrder =
+                    questionPayload.displayOrder ??
+                    questionIndex + 1 + followUpDisplayOffset;
 
                 await db.tpqcQuestions.create(
                     {
@@ -395,8 +401,7 @@ const createQuestionnaire = async (payload, actorId) => {
                         applicableRole:
                             questionPayload.applicableRole,
                         displayOrder:
-                            questionPayload.displayOrder ??
-                            questionIndex + 1,
+                            questionDisplayOrder,
                         status: "ACTIVE",
                         isActive: true,
                         visibleWhen:
@@ -404,6 +409,66 @@ const createQuestionnaire = async (payload, actorId) => {
                     },
                     { transaction }
                 );
+
+                if (
+                    questionPayload.questionType === "YES_NO" &&
+                    questionPayload.autoFollowUps !== false
+                ) {
+                    const followUpRole =
+                        questionPayload.applicableRole;
+                    const noReasonQuestionText =
+                        String(
+                            questionPayload.noReasonQuestionText ||
+                            `${questionPayload.questionText.trim()} - No reason`
+                        ).trim();
+                    const yesImageQuestionText =
+                        String(
+                            questionPayload.yesImageQuestionText ||
+                            `${questionPayload.questionText.trim()} - Image`
+                        ).trim();
+
+                    await db.tpqcQuestions.bulkCreate(
+                        [
+                            {
+                                Id: generateId(),
+                                headingId,
+                                questionText: noReasonQuestionText,
+                                questionType: "TEXT",
+                                isMandatory: false,
+                                applicableRole: followUpRole,
+                                displayOrder: questionDisplayOrder + 1,
+                                status: "ACTIVE",
+                                isActive: true,
+                                visibleWhen: [
+                                    {
+                                        key: questionId,
+                                        value: "NO",
+                                    },
+                                ],
+                            },
+                            {
+                                Id: generateId(),
+                                headingId,
+                                questionText: yesImageQuestionText,
+                                questionType: "IMAGE",
+                                isMandatory: false,
+                                applicableRole: followUpRole,
+                                displayOrder: questionDisplayOrder + 2,
+                                status: "ACTIVE",
+                                isActive: true,
+                                visibleWhen: [
+                                    {
+                                        key: questionId,
+                                        value: "YES",
+                                    },
+                                ],
+                            },
+                        ],
+                        { transaction }
+                    );
+
+                    followUpDisplayOffset += 2;
+                }
 
                 /*
                  * Dropdown options

@@ -1581,6 +1581,69 @@ const submitProjectAnswers = async (
         );
     }
 
+    const normalizedAnswers = submittedAnswers.map((item) => ({
+        ...item,
+    }));
+    const questionDefinitions = await db.tpqcQuestions.findAll({
+        where: {
+            Id: questionIds.filter(Boolean),
+        },
+        attributes: ["Id", "questionType", "visibleWhen"],
+    });
+    const answersByQuestionId = new Map(
+        normalizedAnswers.map((item) => [
+            String(item.questionId),
+            item,
+        ])
+    );
+
+    for (const question of questionDefinitions) {
+        const conditions = Array.isArray(question.visibleWhen)
+            ? question.visibleWhen
+            : [];
+
+        for (const condition of conditions) {
+            const parentAnswer = answersByQuestionId.get(
+                String(condition?.key)
+            );
+            if (!parentAnswer) {
+                continue;
+            }
+
+            const conditionValue = String(condition.value).toUpperCase();
+            const followUpAnswer = normalizedAnswers.find(
+                (item) => String(item.questionId) === String(question.Id)
+            );
+            if (!followUpAnswer) {
+                continue;
+            }
+
+            if (
+                conditionValue === "NO" &&
+                question.questionType === "TEXT"
+            ) {
+                const reason =
+                    followUpAnswer.response ?? followUpAnswer.answer;
+                if (reason !== null && reason !== undefined) {
+                    parentAnswer.noReason = String(reason).trim();
+                }
+            }
+
+            if (
+                conditionValue === "YES" &&
+                question.questionType === "IMAGE"
+            ) {
+                const imageProof =
+                    followUpAnswer.proof ??
+                    followUpAnswer.proofs ??
+                    (followUpAnswer.response ?? followUpAnswer.answer);
+                if (imageProof && imageProof !== "__FILE__") {
+                    parentAnswer.proof = imageProof;
+                }
+            }
+        }
+    }
+
     const draft = await createAssessment(
         {
             projectId,
@@ -1603,7 +1666,7 @@ const submitProjectAnswers = async (
     await saveResponses(
         assessmentId,
         {
-            responses: submittedAnswers.map((item) => ({
+            responses: normalizedAnswers.map((item) => ({
                 questionId: item.questionId,
                 response:
                     item.response ?? item.answer,
@@ -1647,7 +1710,7 @@ const validateResponse = (question, response) => {
         }
     }
 
-// only test
+    // only test
 
     if (type === "YES_NO") {
         const normalized = String(response).toUpperCase();

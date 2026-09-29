@@ -96,6 +96,11 @@ router.post(
   questionnaireController.deactivateQuestionnaire
 );
 
+router.post(
+  "/questionnaires/:id/activate",
+  questionnaireController.activateQuestionnaire
+);
+
 
 // ==========================================================================
 // ADMIN - QUESTIONNAIRE BUILDER

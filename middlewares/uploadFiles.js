@@ -670,8 +670,16 @@ function getTpqcAnswerUpload() {
     storage,
     limits: { fileSize: 20 * 1024 * 1024 },
     fileFilter: (req, file, cb) => {
-      if (file.fieldname !== "answer") {
-        return cb(new Error("TPQC file field must be named answer"));
+      if (
+        file.fieldname !== "answer" &&
+        !/^answer_[A-Za-z0-9_-]+$/.test(file.fieldname) &&
+        !/^media_[A-Za-z0-9_-]+$/.test(file.fieldname)
+      ) {
+        return cb(
+          new Error(
+            "TPQC file field must be answer, answer_<questionId>, or media_<mediaKey>"
+          )
+        );
       }
 
       const ext = path.extname(file.originalname).toLowerCase();
@@ -687,7 +695,7 @@ function getTpqcAnswerUpload() {
 
       return cb(new Error("Only image, video, and audio files are allowed"));
     },
-  }).array("answer", 20);
+  }).any();
 
   return withMagicValidation(inner);
 }

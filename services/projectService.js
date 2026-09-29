@@ -605,6 +605,11 @@ const buildProjectListByRoleExportRows = (
         )
       )
     );
+    const centralShare = toExportRupeesFromLakhs(fin?.centralSupport);
+    const totalCentralUcReceived = toExportRupeesFromLakhs(fin?.totalCentralUcReceived);
+    const totalCentralBilledAmount = toNumber(fin?.central_share_bill);
+    const totalUtilization = toNumber(add(totalCentralUcReceived, totalCentralBilledAmount));
+    const utilizationPending = toNumber(sub(centralShare, totalUtilization));
     // Same Completed/WIP/Not Started rules as list-by-role physical-status filters
     // (completed/WIP unit sums only — no expensive attachment EXISTS scan).
     const projectPhysicalStatus =
@@ -632,7 +637,7 @@ const buildProjectListByRoleExportRows = (
       projectSubType: project.projectSubType?.name || "",
       totalCost: toExportRupeesFromLakhs(fin?.totalProjectCost),
       unitCost: toExportUnitCostRupees(project.unit_cost),
-      centralShare: toExportRupeesFromLakhs(fin?.centralSupport),
+      centralShare,
       stateShare: toExportRupeesFromLakhs(fin?.stateSupport),
       totalCentralRelease: toExportRupeesFromLakhs(fin?.total_central_release),
       totalStateRelease: toExportRupeesFromLakhs(fin?.total_state_release),
@@ -642,9 +647,11 @@ const buildProjectListByRoleExportRows = (
       workInProgressUnits: totalWipUnits,
       unitsToBeDropped: totalToBeDroppedUnits,
       unitsNotStarted,
-      totalCentralUcReceived: toExportRupeesFromLakhs(fin?.totalCentralUcReceived),
+      totalCentralUcReceived,
       totalCentralExpenditure: toExportRupeesFromLakhs(fin?.total_central_expenditure),
-      totalCentralBilledAmount: toNumber(fin?.central_share_bill),
+      totalCentralBilledAmount,
+      totalUtilization,
+      utilizationPending,
       projectPhysicalStatus,
     };
   });
@@ -2718,7 +2725,8 @@ const getProjectListByRole = async (
   hideCgoProjects = null,
   postSnaPage = null,
   isGreaterThan150CrProject = null,
-  majorInitiativeTypeIds = null
+  majorInitiativeTypeIds = null,
+  ucPage = null
 ) => {
   const isExport = String(exportFlag).toLowerCase() === "true";
   const shouldOnlySelectIds = isTruthyFlag(onlySelectIds);
@@ -2752,6 +2760,7 @@ const getProjectListByRole = async (
   const resolvedIsGreaterThan150CrProject = parseBooleanQueryFilter(
     isGreaterThan150CrProject
   );
+  const resolvedUcPage = parseBooleanQueryFilter(ucPage) === true;
   const resolvedProjectPhysicalStatus = parseProjectPhysicalStatusFilter(projectPhysicalStatus);
   const resolvedPqProjectTypeIds = [...new Set(parseIdList(pqProjectTypeId))].sort();
   const resolvedMajorInitiativeTypeIds = [
@@ -3268,12 +3277,15 @@ const getProjectListByRole = async (
       order: listOrder,
       subQuery: false,
     });
-    const exportUnitStatsByProjectId = await getProjectUnitStatsForExportByProjectId(
-      exportRows.map((project) => project.Id)
-    );
+    const exportUnitStatsByProjectId = resolvedUcPage
+      ? new Map()
+      : await getProjectUnitStatsForExportByProjectId(
+          exportRows.map((project) => project.Id)
+        );
     const exportPayload = await generateProjectListByRoleExport(
       buildProjectListByRoleExportRows(exportRows, exportUnitStatsByProjectId),
-      exportFormat
+      exportFormat,
+      { ucPage: resolvedUcPage }
     );
     return {
       isExport: true,

@@ -300,27 +300,6 @@ const submitProjectAnswers = async (req, res) => {
         );
 
         const files = Array.isArray(req.files) ? req.files : [];
-        const orderedFiles = files.filter(
-            (file) => file.fieldname === "answer"
-        );
-        const filesByQuestionId = new Map(
-            files
-                .filter((file) => file.fieldname.startsWith("answer_"))
-                .map((file) => [
-                    file.fieldname.slice("answer_".length),
-                    file,
-                ])
-        );
-        const filesByMediaKey = new Map(
-            files
-                .filter((file) => file.fieldname.startsWith("media_"))
-                .map((file) => [
-                    file.fieldname.slice("media_".length),
-                    file,
-                ])
-        );
-        const consumedQuestionFileIds = new Set();
-        const consumedMediaKeys = new Set();
         let fileIndex = 0;
 
         if (Array.isArray(answers)) {
@@ -381,34 +360,7 @@ const submitProjectAnswers = async (req, res) => {
                     return item;
                 }
 
-                const questionId = String(item?.questionId);
-                const questionFile = filesByQuestionId.get(questionId);
-                const mediaKey = String(item?.mediaKey || "");
-                const mediaFile = mediaKey
-                    ? filesByMediaKey.get(mediaKey)
-                    : null;
-                if (mediaKey && !mediaFile) {
-                    throw Object.assign(
-                        new Error(`Uploaded file not found for mediaKey: ${mediaKey}`),
-                        { statusCode: 400 }
-                    );
-                }
-                if (questionFile && consumedQuestionFileIds.has(questionId)) {
-                    throw Object.assign(
-                        new Error(`Multiple files supplied for question: ${questionId}`),
-                        { statusCode: 400 }
-                    );
-                }
-                if (mediaFile && consumedMediaKeys.has(mediaKey)) {
-                    throw Object.assign(
-                        new Error(`Multiple answers reference mediaKey: ${mediaKey}`),
-                        { statusCode: 400 }
-                    );
-                }
-                const file =
-                    questionFile ||
-                    mediaFile ||
-                    (mediaKey ? null : orderedFiles[fileIndex++]);
+                const file = files[fileIndex++];
                 if (!file) {
                     throw Object.assign(
                         new Error(
@@ -416,13 +368,6 @@ const submitProjectAnswers = async (req, res) => {
                         ),
                         { statusCode: 400 }
                     );
-                }
-
-                if (questionFile) {
-                    consumedQuestionFileIds.add(questionId);
-                }
-                if (mediaFile) {
-                    consumedMediaKeys.add(mediaKey);
                 }
 
                 const filePath = `/uploads/${path.relative(
@@ -450,27 +395,6 @@ const submitProjectAnswers = async (req, res) => {
                     answer: filePath,
                 };
             });
-        }
-
-        const unmatchedFileQuestionId = [
-            ...filesByQuestionId.keys(),
-        ].find((questionId) => !consumedQuestionFileIds.has(questionId));
-        if (unmatchedFileQuestionId) {
-            throw Object.assign(
-                new Error(
-                    `No matching media answer found for question: ${unmatchedFileQuestionId}`
-                ),
-                { statusCode: 400 }
-            );
-        }
-        const unmatchedMediaKey = [
-            ...filesByMediaKey.keys(),
-        ].find((mediaKey) => !consumedMediaKeys.has(mediaKey));
-        if (unmatchedMediaKey) {
-            throw Object.assign(
-                new Error(`No answer references mediaKey: ${unmatchedMediaKey}`),
-                { statusCode: 400 }
-            );
         }
 
         const result =

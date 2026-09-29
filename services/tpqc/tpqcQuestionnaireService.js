@@ -842,10 +842,86 @@ const deactivateQuestionnaire = async (id, actorId) => {
     }
 };
 
+const activateQuestionnaire = async (id, actorId) => {
+    const transaction = await db.sequelize.transaction();
+
+    try {
+        const hasPermission = await hasTpqcPermission(
+            actorId,
+            "TPQC_QUESTIONNAIRE_PUBLISH",
+            transaction
+        );
+
+        if (!hasPermission) {
+            throw createError(
+                "You do not have permission to activate TPQC questionnaires",
+                403
+            );
+        }
+
+        const questionnaire = await db.tpqcQuestionnaires.findByPk(id, {
+            include: [
+                {
+                    model: db.tpqcMainHeadings,
+                    as: "headings",
+                    where: { isActive: true },
+                    required: false,
+                    transaction,
+                },
+            ],
+            transaction,
+            lock: transaction.LOCK.UPDATE,
+        });
+
+        if (!questionnaire) {
+            throw createError("Questionnaire not found", 404);
+        }
+
+        if (questionnaire.status === "PUBLISHED") {
+            throw createError("Questionnaire is already active");
+        }
+
+        if (!["INACTIVE", "DEACTIVATED"].includes(questionnaire.status)) {
+            throw createError(
+                "Only a deactivated questionnaire can be activated"
+            );
+        }
+
+        if (!questionnaire.headings?.length) {
+            throw createError(
+                "Questionnaire must contain at least one active heading"
+            );
+        }
+
+        questionnaire.status = "PUBLISHED";
+        questionnaire.publishedAt = questionnaire.publishedAt || new Date();
+        await questionnaire.save({ transaction });
+
+        await db.tpqcAuditLogs.create(
+            {
+                Id: generateId(),
+                userId: actorId,
+                action: "ACTIVATE_QUESTIONNAIRE",
+                entityType: "tpqc_questionnaires",
+                entityId: id,
+                newData: { status: "PUBLISHED" },
+            },
+            { transaction }
+        );
+
+        await transaction.commit();
+        return getQuestionnaireById(id);
+    } catch (error) {
+        await transaction.rollback();
+        throw error;
+    }
+};
+
 module.exports = {
     createQuestionnaire,
     getQuestionnaireById,
     listQuestionnaires,
     publishQuestionnaire,
     deactivateQuestionnaire,
+    activateQuestionnaire,
 };

@@ -1,6 +1,7 @@
 "use strict";
 
 const path = require("path");
+const fs = require("fs");
 const db = require("../../models");
 const assessmentService = require("../../services/tpqc/tpqcAssessmentService");
 
@@ -299,17 +300,76 @@ const submitProjectAnswers = async (req, res) => {
         );
 
         const files = Array.isArray(req.files) ? req.files : [];
+        const orderedFiles = files.filter(
+            (file) => file.fieldname === "answer"
+        );
+        const filesByQuestionId = new Map(
+            files
+                .filter((file) => file.fieldname.startsWith("answer_"))
+                .map((file) => [
+                    file.fieldname.slice("answer_".length),
+                    file,
+                ])
+        );
+        const filesByMediaKey = new Map(
+            files
+                .filter((file) => file.fieldname.startsWith("media_"))
+                .map((file) => [
+                    file.fieldname.slice("media_".length),
+                    file,
+                ])
+        );
+        const consumedQuestionFileIds = new Set();
+        const consumedMediaKeys = new Set();
         let fileIndex = 0;
 
         if (Array.isArray(answers)) {
             answers = answers.map((item) => {
-                const answer = String(item?.answer || "").toUpperCase();
+                const rawAnswer = String(item?.answer || "").trim();
+                const answer = rawAnswer.toUpperCase();
                 const questionDefinition = questionDefinitionMap.get(
                     String(item?.questionId)
                 );
                 const questionType = String(
                     item?.questionType || questionDefinition?.questionType || ""
                 ).toUpperCase();
+
+                if (
+                    questionType === "IMAGE" &&
+                    rawAnswer.startsWith("/uploads/tpqc/")
+                ) {
+                    const uploadsRoot = path.resolve(
+                        __dirname,
+                        "../../uploads"
+                    );
+                    const resolvedFilePath = path.resolve(
+                        uploadsRoot,
+                        rawAnswer.slice("/uploads/".length)
+                    );
+
+                    if (
+                        !resolvedFilePath.startsWith(`${uploadsRoot}${path.sep}`)
+                    ) {
+                        throw Object.assign(
+                            new Error("Invalid TPQC upload path"),
+                            { statusCode: 400 }
+                        );
+                    }
+
+                    if (!fs.existsSync(resolvedFilePath)) {
+                        throw Object.assign(
+                            new Error(`Uploaded file not found: ${rawAnswer}`),
+                            { statusCode: 400 }
+                        );
+                    }
+
+                    return {
+                        ...item,
+                        answer: rawAnswer,
+                        proof: { path: rawAnswer },
+                    };
+                }
+
                 const requiresMedia =
                     questionType === "IMAGE" ||
                     (answer === "YES" &&
@@ -321,7 +381,34 @@ const submitProjectAnswers = async (req, res) => {
                     return item;
                 }
 
-                const file = files[fileIndex++];
+                const questionId = String(item?.questionId);
+                const questionFile = filesByQuestionId.get(questionId);
+                const mediaKey = String(item?.mediaKey || "");
+                const mediaFile = mediaKey
+                    ? filesByMediaKey.get(mediaKey)
+                    : null;
+                if (mediaKey && !mediaFile) {
+                    throw Object.assign(
+                        new Error(`Uploaded file not found for mediaKey: ${mediaKey}`),
+                        { statusCode: 400 }
+                    );
+                }
+                if (questionFile && consumedQuestionFileIds.has(questionId)) {
+                    throw Object.assign(
+                        new Error(`Multiple files supplied for question: ${questionId}`),
+                        { statusCode: 400 }
+                    );
+                }
+                if (mediaFile && consumedMediaKeys.has(mediaKey)) {
+                    throw Object.assign(
+                        new Error(`Multiple answers reference mediaKey: ${mediaKey}`),
+                        { statusCode: 400 }
+                    );
+                }
+                const file =
+                    questionFile ||
+                    mediaFile ||
+                    (mediaKey ? null : orderedFiles[fileIndex++]);
                 if (!file) {
                     throw Object.assign(
                         new Error(
@@ -329,6 +416,13 @@ const submitProjectAnswers = async (req, res) => {
                         ),
                         { statusCode: 400 }
                     );
+                }
+
+                if (questionFile) {
+                    consumedQuestionFileIds.add(questionId);
+                }
+                if (mediaFile) {
+                    consumedMediaKeys.add(mediaKey);
                 }
 
                 const filePath = `/uploads/${path.relative(
@@ -356,6 +450,27 @@ const submitProjectAnswers = async (req, res) => {
                     answer: filePath,
                 };
             });
+        }
+
+        const unmatchedFileQuestionId = [
+            ...filesByQuestionId.keys(),
+        ].find((questionId) => !consumedQuestionFileIds.has(questionId));
+        if (unmatchedFileQuestionId) {
+            throw Object.assign(
+                new Error(
+                    `No matching media answer found for question: ${unmatchedFileQuestionId}`
+                ),
+                { statusCode: 400 }
+            );
+        }
+        const unmatchedMediaKey = [
+            ...filesByMediaKey.keys(),
+        ].find((mediaKey) => !consumedMediaKeys.has(mediaKey));
+        if (unmatchedMediaKey) {
+            throw Object.assign(
+                new Error(`No answer references mediaKey: ${unmatchedMediaKey}`),
+                { statusCode: 400 }
+            );
         }
 
         const result =

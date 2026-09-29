@@ -115,10 +115,28 @@ const deactivateQuestionnaire = async (
     }
 };
 
+const activateQuestionnaire = async (req, res) => {
+    try {
+        const result = await questionnaireService.activateQuestionnaire(
+            req.params.id,
+            getUserId(req)
+        );
+
+        return successResponse(
+            res,
+            result,
+            "Questionnaire activated successfully"
+        );
+    } catch (error) {
+        return errorResponse(res, error);
+    }
+};
+
 module.exports = {
     createQuestionnaire,
     getQuestionnaires,
     getQuestionnaire,
     publishQuestionnaire,
     deactivateQuestionnaire,
+    activateQuestionnaire,
 };

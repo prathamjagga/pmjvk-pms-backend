@@ -136,6 +136,7 @@ const getProjectListByRole = async (req, res) => {
       exportFormat,
       onlySelectIds,
       fetchAllMatchingIds,
+      ucPage,
     } = req.query;
     const roleBasedListing = "true";
     const actorId = resolveActorId(req);
@@ -185,7 +186,8 @@ const getProjectListByRole = async (req, res) => {
       hideNonCgoProjects,
       postSnaPage,
       isGreaterThan150CrProject,
-      majorInitiativeTypeIds || majorInitiativeTypesIds
+      majorInitiativeTypeIds || majorInitiativeTypesIds,
+      ucPage
     );
     if (result?.isExport) {
       return sendExportResponse(res, result);

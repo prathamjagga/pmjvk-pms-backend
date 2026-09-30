@@ -18,6 +18,165 @@ const getUserId = (req) => {
     );
 };
 
+
+const prepareAssessmentResponses = async (req) => {
+    let responses = req.body.responses ?? req.body.answers;
+
+    if (typeof responses === "string") {
+        try {
+            responses = JSON.parse(responses);
+        } catch {
+            throw Object.assign(
+                new Error("answers or responses must be valid JSON"),
+                { statusCode: 400 }
+            );
+        }
+    }
+
+    if (!Array.isArray(responses)) {
+        throw Object.assign(
+            new Error("responses must be an array"),
+            { statusCode: 400 }
+        );
+    }
+
+    const prepared = responses.map((item) => ({ ...item }));
+    const questionIds = prepared
+        .map((item) => item.questionId)
+        .filter(Boolean);
+    const questionDefinitions = await db.tpqcQuestions.findAll({
+        where: { Id: questionIds },
+        attributes: ["Id", "questionType", "visibleWhen"],
+    });
+    const definitionById = new Map(
+        questionDefinitions.map((question) => [
+            String(question.Id),
+            question,
+        ])
+    );
+    const yesNoParentIdsWithImage = new Set(
+        questionDefinitions
+            .filter((question) => question.questionType === "IMAGE")
+            .flatMap((question) =>
+                Array.isArray(question.visibleWhen)
+                    ? question.visibleWhen
+                        .filter(
+                            (condition) =>
+                                String(condition?.value).toUpperCase() === "YES"
+                        )
+                        .map((condition) => condition.key)
+                    : []
+            )
+            .filter(Boolean)
+            .map(String)
+    );
+    const files = Array.isArray(req.files) ? req.files : [];
+    let fileIndex = 0;
+
+    for (const item of prepared) {
+        const definition = definitionById.get(String(item.questionId));
+        const response = item.response ?? item.answer;
+        const normalizedResponse = String(response ?? "").toUpperCase();
+        const isImageQuestion = definition?.questionType === "IMAGE";
+        const isParentYesRequiringProof =
+            ["YES_NO", "DROPDOWN"].includes(definition?.questionType) &&
+            normalizedResponse === "YES" &&
+            !yesNoParentIdsWithImage.has(String(item.questionId));
+
+        if (
+            isImageQuestion &&
+            typeof response === "string" &&
+            response.startsWith("/uploads/tpqc/")
+        ) {
+            const uploadsRoot = path.resolve(__dirname, "../../uploads");
+            const resolvedFilePath = path.resolve(
+                uploadsRoot,
+                response.slice("/uploads/".length)
+            );
+
+            if (
+                !resolvedFilePath.startsWith(`${uploadsRoot}${path.sep}`) ||
+                !fs.existsSync(resolvedFilePath)
+            ) {
+                throw Object.assign(
+                    new Error(`Uploaded file not found: ${response}`),
+                    { statusCode: 400 }
+                );
+            }
+
+            item.response = response;
+            item.proof = item.proof ?? { path: response };
+            continue;
+        }
+
+        if (isImageQuestion || isParentYesRequiringProof) {
+            if (!item.proof) {
+                const file = files[fileIndex++];
+                if (!file) {
+                    throw Object.assign(
+                        new Error(
+                            `Uploaded file is required for question: ${item.questionId}`
+                        ),
+                        { statusCode: 400 }
+                    );
+                }
+
+                const filePath = `/uploads/${path.relative(
+                    path.join(__dirname, "../../uploads"),
+                    file.path
+                ).replace(/\\/g, "/")}`;
+                item.proof = {
+                    path: filePath,
+                    originalName: file.originalname,
+                    mimeType: file.mimetype,
+                };
+                if (isImageQuestion) {
+                    item.response = filePath;
+                    continue;
+                }
+            }
+        }
+
+        item.response = response;
+    }
+
+    const preparedByQuestionId = new Map(
+        prepared.map((item) => [String(item.questionId), item])
+    );
+    for (const question of questionDefinitions) {
+        const condition = Array.isArray(question.visibleWhen)
+            ? question.visibleWhen[0]
+            : null;
+        const parent = condition
+            ? preparedByQuestionId.get(String(condition.key))
+            : null;
+        const followUp = preparedByQuestionId.get(String(question.Id));
+
+        if (!parent || !followUp) {
+            continue;
+        }
+
+        if (
+            String(condition.value).toUpperCase() === "NO" &&
+            question.questionType === "TEXT"
+        ) {
+            parent.noReason = String(
+                followUp.response ?? followUp.answer ?? ""
+            ).trim();
+        }
+
+        if (
+            String(condition.value).toUpperCase() === "YES" &&
+            question.questionType === "IMAGE"
+        ) {
+            parent.proof = followUp.proof ?? {
+                path: followUp.response ?? followUp.answer,
+            };
+        }
+    }
+
+    return prepared;
+};
 const getMyProjects = async (req, res) => {
     try {
         const userId = getUserId(req);
@@ -101,14 +260,35 @@ const getAssessment = async (req, res) => {
     }
 };
 
+const getAssessmentQuestions = async (req, res) => {
+    try {
+        const result = await assessmentService.getAssessmentQuestions(
+            req.params.id,
+            getUserId(req)
+        );
+
+        return successResponse(
+            res,
+            result,
+            "Assessment questions fetched successfully"
+        );
+    } catch (error) {
+        return errorResponse(res, error);
+    }
+};
+
 const saveResponses = async (req, res) => {
     try {
         const userId = getUserId(req);
+        const responses = await prepareAssessmentResponses(req);
 
         const result =
             await assessmentService.saveResponses(
                 req.params.id,
-                req.body,
+                {
+                    assessmentDate: req.body.assessmentDate,
+                    responses,
+                },
                 userId
             );
 
@@ -425,6 +605,7 @@ module.exports = {
     saveDeveloperQuestionnaire,
     submitProjectAnswers,
     getAssessment,
+    getAssessmentQuestions,
     saveResponses,
     submitAssessment,
     getMyAssessments,

@@ -24,11 +24,6 @@ routes.get(
   authMiddleware,
   dashboardController.getPmjvkDashboardProjectUnitsPaginated
 );
-routes.get(
-  "/pmjvk-dashboard-header-data",
-  authMiddleware,
-  dashboardController.getPmjvkDashboardHeaderData
-);
 
 routes.get(
   "/pmjvk-dashboard-statewise-status-counts",

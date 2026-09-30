@@ -2,10 +2,11 @@
 
 const { Sequelize } = require("sequelize");
 const db = require("../../models");
-const { getPmjvkBaseStatsData, getNigraniBaseStatsData, getStatusAndScale, resolveYearApprovalIds, scaleWholeNumbersToSum, getLegacyTotalsForState, getLegacyDropsIndiaWideTotal } = require("./baseStats");
+const { getPmjvkBaseStatsData, getNigraniBaseStatsData, getStatusAndScale } = require("./baseStats");
 const { getApprovedRefStatusInclude, hasFilterValue, splitNigraniProjectsByOrganization, buildNigraniProjectUnitTotals, getNigraniFinancialScale } = require("./filterUtils");
 const { D, toNumber, add, mul, max, rupeesToLakhs, accum, percent, pendingAmount } = require("../../utils/decimalMath");
 const { getPmjvkLegacyYearwiseUcStatus } = require("./statusCounts");
+const { getPmjvkUcBucketSums } = require("./ucBucketSums");
 
 // Non-infra sub-item classification, ported from the legacy portal's hardcoded
 // ref_sub_items_id list (pmjvk_uc_legacy.ref_sub_items_id). Migrated projects carry this
@@ -15,19 +16,25 @@ const { getPmjvkLegacyYearwiseUcStatus } = require("./statusCounts");
 // number of list-matching rows were still hand-marked 'infra' in the source data, and the
 // legacy dashboard honored that override rather than the list alone.
 const NON_INFRA_LEGACY_SUB_ITEM_IDS = new Set([121, 118, 56, 61, 113, 117, 116, 40, 60, 55, 7, 129]);
+const NON_INFRA_PQ_PROJECT_TYPE_NAME =
+  "Non Civil works- Bicycle/ furniture/ Equipment/ Training";
 const isNonInfraProject = (p) =>
   NON_INFRA_LEGACY_SUB_ITEM_IDS.has(parseInt(p.refSubItemsLegacyId, 10)) &&
   String(p.infrastructureType || "").toLowerCase() !== "infra";
 
-const isUnfilteredGrandTotalView = (filters = {}) =>
-  !hasFilterValue(filters.stateId) &&
-  !hasFilterValue(filters.districtId) &&
-  !hasFilterValue(filters.year) &&
-  !hasFilterValue(filters.yearFrom) &&
-  !hasFilterValue(filters.yearUpTo) &&
-  !hasFilterValue(filters.status) &&
-  !hasFilterValue(filters.organization)&&
-  !hasFilterValue(filters.sectorId);
+/** Approved units for one project, matching the dashboard units query. */
+const unitsApprovedForProject = (p) => {
+  const effUnits = Math.max(
+    (Number(p.nUnits) || 0) - (Number(p.projectDroppedUnitsNumber) || 0),
+    0
+  );
+  const trackedUnits =
+    (Number(p.unitsCompleted) || 0) +
+    (Number(p.wipUnits) || 0) +
+    (Number(p.notStartedUnits) || 0) +
+    (Number(p.tbdUnits) || 0);
+  return effUnits > 0 ? Math.min(trackedUnits, effUnits) : trackedUnits;
+};
 
 /** UC under evaluation by project: status=4, reconcile_status null, sum(total_uc_received) */
 const getUcUnderEvalByProjectId = async (projectIds = []) => {
@@ -506,53 +513,31 @@ const getHomepageData = async () => {
 const getPmjvkLegacyDashboard = async (filters = {}) => {
   const projects = await getPmjvkBaseStatsData(filters);
 
-  const [submittedRows, underEvalMap] = await Promise.all([
-    db.msdpSubmitedUcCertificatePostSna.findAll({
-      attributes: [
-        "pmjvk_uc_legacy_id",
-        [db.Sequelize.literal('SUM(CAST(COALESCE("total_uc_submitted", 0) AS NUMERIC))'), "total_uc_submitted"]
-      ],
-      where: { is_deleted: 0 },
-      group: ["pmjvk_uc_legacy_id"],
-      raw: true
-    }),
-    getUcUnderEvalByProjectId(projects.map((p) => p.Id)),
+  const excludeCgoProjects = hasFilterValue(filters.stateId) && !hasFilterValue(filters.organization);
+
+  const [centralShareReleased, stateShareReleased, remittedBackToCfi, centralBilledAmount, ucBuckets] = await Promise.all([
+    getCentralShareReleasedLakh(filters),
+    getStateShareReleasedSum(filters),
+    getCfiReturnsSum(filters),
+    getCentralBilledAmount(filters),
+    getPmjvkUcBucketSums(filters, { excludeCgoProjects }),
   ]);
-  const submittedMap = {};
-  for (const row of submittedRows) {
-    if (row.pmjvk_uc_legacy_id) {
-      submittedMap[row.pmjvk_uc_legacy_id] = rupeesToLakhs(row.total_uc_submitted);
-    }
-  }
 
   let totalProjects = 0;
   let totalUnits = 0;
-  let totalGeoTaggedUnits = 0;
-  let totalNonGeoTaggedUnits = 0;
-  let totalDroppedUnits = 0;
   let infraUnits = 0;
   let nonInfraUnits = 0;
-  let totalProjectCostSum = 0;
-  let totalInfraProjectCostSum = 0;
-  let totalNonInfraProjectCostSum = 0;
+  let infraProjectCostLakh = 0;
+  let nonInfraProjectCostLakh = 0;
   let totalInfraCentralShareSum = 0;
   let totalNonInfraCentralShareSum = 0;
-  let centralShareBillSum = 0;
-  let stateShareBillSum = 0;
-  let totalBilledAmountSum = 0;
   let totalCentralSupport = 0;
-  let totalStateSupport = 0;
-  let totalCentralUcReceived = 0;
-  let totalStateUcReceived = 0;
-  let totalUcPending = 0;
-  let totalUcUnderEval = 0;
-  let totalCentralRelease = 0;
-  let totalStateRelease = 0;
-  let totalCentralUcSubmitted = 0;
 
+  let completed = 0;
   let wip = 0;
   let notStarted = 0;
   let tbd = 0;
+  let statusNetUnits = 0;
 
   // A STATE's dashboard totals should reflect state-executed projects only — Central
   // Government Organization (CGO — e.g. Kendriya Vidyalaya Sangathan, CCRUM) projects
@@ -561,226 +546,79 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
   // part of the national PMJVK program and must be counted — only exclude when a specific
   // state was requested, and not when the caller explicitly asked for a specific organization
   // (already scoped correctly upstream in that case).
-  const excludeCgoProjects = hasFilterValue(filters.stateId) && !hasFilterValue(filters.organization);
 
   for (const p of projects) {
     if (excludeCgoProjects && p.organization && !["state", "State", "STATE"].includes(String(p.organization).trim())) {
       continue;
     }
 
-    const { matchesFilter, statusUnits, scale } = getStatusAndScale(p, filters.status);
-    if (!matchesFilter) continue;
-
-   const nUnits = parseFloat(p.nUnits || 0);
-    const droppedUnits = parseFloat(p.droppedUnitsNumber || 0); // ← from projects table
+    const nUnits = parseFloat(p.nUnits || 0);
+    const droppedUnits = parseFloat(p.droppedUnitsNumber || 0);
     const effectiveUnits = nUnits - droppedUnits;
     const wipUnits = parseFloat(p.wipUnits || 0);
     const notStartedUnits = parseFloat(p.notStartedUnits || 0);
     const tbdUnits = parseFloat(p.tbdUnits || 0);
+    const unitsApproved = unitsApprovedForProject(p);
 
-    totalProjects += effectiveUnits;
-    totalUnits += statusUnits;
+    statusNetUnits += effectiveUnits;
+    totalProjects += unitsApproved;
+    totalUnits += unitsApproved;
 
-    totalGeoTaggedUnits += statusUnits > 0 ? parseFloat(p.geotaggedUnits || 0) : 0;
-    totalNonGeoTaggedUnits += statusUnits > 0 ? parseFloat(p.nonGeotaggedUnits || 0) : 0;
-    totalDroppedUnits += droppedUnits;
-
-    const isNonInfra = isNonInfraProject(p);
-    if (isNonInfra) {
-      nonInfraUnits += statusUnits;
+    if (p.pqProjectTypeName === NON_INFRA_PQ_PROJECT_TYPE_NAME) {
+      nonInfraUnits += unitsApproved;
     } else {
-      infraUnits += statusUnits;
+      infraUnits += unitsApproved;
     }
 
-    const totalCost = D(p.totalProjectCost);
     const centralShare = D(p.centralSupport);
-    const stateShare = D(p.stateSupport);
-    // Legacy portal UC "received" = certificate total + approved PMJVK bills + approved PFMS
-    // SPARSH bills (see BILLS_CENTRAL_SHARE_RUPEES / PFMS_CENTRAL_SHARE_RUPEES in baseStats.js).
-    // Certificate-only receipts alone badly undercount post-2018 projects, which reconcile UC
-    // primarily through the bill workflow rather than msdp_uc_certificate.
-    const ucReceivedCentral = add(
-      p.certUcReceivedLakh,
-      rupeesToLakhs(p.billsCentralShareRupees),
-      rupeesToLakhs(p.pfmsCentralShareRupees)
-    );
-    const ucReceivedState = D(p.totalStateUcReceived);
-    const centralRel = D(p.totalCentralRelease);
-    const stateRel = D(p.totalStateRelease);
 
-    const subUc = submittedMap[p.legacyId] || 0;
-
-    totalProjectCostSum = add(totalProjectCostSum, mul(totalCost, scale));
-    centralShareBillSum = add(centralShareBillSum, mul(p.centralShareBill || 0, scale));
-    stateShareBillSum = add(stateShareBillSum, mul(p.stateShareBill || 0, scale));
-    totalBilledAmountSum = add(totalBilledAmountSum, mul(p.totalBilledAmount || 0, scale));
-    if (isNonInfra) {
-      totalNonInfraProjectCostSum = add(totalNonInfraProjectCostSum, mul(totalCost, scale));
-      totalNonInfraCentralShareSum = add(totalNonInfraCentralShareSum, mul(centralShare, scale));
+    const projectCostLakh = D(p.totalProjectCost);
+    if (p.pqProjectTypeName === NON_INFRA_PQ_PROJECT_TYPE_NAME) {
+      nonInfraProjectCostLakh = add(nonInfraProjectCostLakh, projectCostLakh);
+      totalNonInfraCentralShareSum = add(totalNonInfraCentralShareSum, centralShare);
     } else {
-      totalInfraProjectCostSum = add(totalInfraProjectCostSum, mul(totalCost, scale));
-      totalInfraCentralShareSum = add(totalInfraCentralShareSum, mul(centralShare, scale));
+      infraProjectCostLakh = add(infraProjectCostLakh, projectCostLakh);
+      totalInfraCentralShareSum = add(totalInfraCentralShareSum, centralShare);
     }
 
-    totalCentralSupport = add(totalCentralSupport, mul(centralShare, scale));
-    totalStateSupport = add(totalStateSupport, mul(stateShare, scale));
-    totalCentralUcReceived = add(totalCentralUcReceived, mul(ucReceivedCentral, scale));
-    totalStateUcReceived = add(totalStateUcReceived, mul(ucReceivedState, scale));
-    totalUcPending = add(totalUcPending, mul(p.totalUcPending || 0, scale));
-    totalUcUnderEval = add(totalUcUnderEval, mul((underEvalMap[p.Id] || 0), scale));
-    totalCentralRelease = add(totalCentralRelease, mul(centralRel, scale));
-    totalStateRelease = add(totalStateRelease, mul(stateRel, scale));
-    totalCentralUcSubmitted = add(totalCentralUcSubmitted, mul(subUc, scale));
-
-    wip += wipUnits;
-    // Only count notStartedUnits from projects that are truly Not Started at the project level.
-    // WIP projects (with GPS/geotagged signals) may have noOfUnitsNotStarted > 0 in MIS data
-    // but their project status resolves to WIP — including their notStartedUnits here would
-    // cause the sidebar "Not Started" total to exceed the filtered count (mismatch).
-    const { matchesFilter: projectIsNotStarted } = getStatusAndScale(p, 'Not Started');
-    notStarted += projectIsNotStarted ? notStartedUnits : 0;
-    tbd += tbdUnits;
-  }
-
-  // const completed = filters.status === 'Completed'
-  //   ? totalUnits
-  //   : Math.max(0, totalUnits - wip - notStarted - tbd);
-  let completed = Math.max(
-    0,
-    totalProjects - wip - notStarted - tbd
-);
-  // Reconcile the state-level "Units Approved" / Unit Status tiles against the
-  // authoritative pre-migration snapshot (physical_progress_till_01052025) when the
-  // view is scoped cleanly enough for that table to answer it (single state, no
-  // district/organization/status drill-down, which the snapshot can't slice by).
-  let finalTotalUnits = totalUnits;
-  let finalCompleted = completed;
-  let finalWip = wip;
-  let finalNotStarted = notStarted;
-  let finalTbd = tbd;
-  let legacyTotals = { totalLegacyUnits: 0, totalLegacyDrops: 0, netLegacyActiveUnits: 0 };
-
-  if (hasFilterValue(filters.stateId)) {
-    const yearApprovalIds = await resolveYearApprovalIds(filters);
-    legacyTotals = await getLegacyTotalsForState(filters.stateId, yearApprovalIds);
-
-    // Only reconcile when the state actually has a legacy baseline to reconcile against —
-    // a state absent from the pre-migration snapshot (netLegacyActiveUnits === 0) has nothing
-    // to align to, and scaling the live totals down to 0 would erase genuine live data.
-    if (
-      !hasFilterValue(filters.districtId) &&
-      !hasFilterValue(filters.organization) &&
-      !hasFilterValue(filters.status) &&
-      !hasFilterValue(filters.sectorId) &&
-      legacyTotals.netLegacyActiveUnits > 0
-    ) {
-      // QPR drops approved after the May-2025 snapshot are not in legacyTotals.totalLegacyDrops.
-      // Use liveTotalDroppedUnits (which includes APPROVED BY SLC) rather than totalDroppedUnits
-      // (which only covers APPROVED status projects) to catch all post-snapshot drops.
-      const newQprDrops = Math.max(0, legacyTotals.liveTotalDroppedUnits - legacyTotals.totalLegacyDrops);
-      const adjustedLegacyActive = Math.max(0, legacyTotals.netLegacyActiveUnits - newQprDrops);
-
-      const [scaledCompleted, scaledWip, scaledNotStarted] = scaleWholeNumbersToSum(
-        [completed, wip, notStarted],
-        adjustedLegacyActive
-      );
-
-      finalTotalUnits = adjustedLegacyActive;
-      finalCompleted = scaledCompleted;
-      finalWip = scaledWip;
-      finalNotStarted = scaledNotStarted;
-      // TBD is a live "marked to be dropped" status count, not the cumulative legacy drop
-      // total — it sits alongside Completed+WIP+NotStarted (which already sum to the total),
-      // not folded into that total, so it stays the raw live-system value, unscaled.
-      finalTbd = tbd;
-    }
-  } else if (isUnfilteredGrandTotalView(filters)) {
-    // The India-wide grand total is still expected to match the legacy snapshot's implied
-    // nationwide drop count (state + central legacy tables combined), even though state and
-    // district views deliberately use each project's own raw unit-level dropped count instead
-    // (the legacy-implied total can misattribute drops to specific active projects — see
-    // loadPmjvkBaseStatsData). Net just the aggregate gap out of the India-wide total here,
-    // without touching how any individual state/district computes its own numbers.
-    const legacyDropsIndiaWide = await getLegacyDropsIndiaWideTotal();
-    const adjustment = Math.max(0, legacyDropsIndiaWide - totalDroppedUnits);
-
-    if (adjustment > 0) {
-      finalTotalUnits = Math.max(0, totalUnits - adjustment);
-      // Include tbd in the scaling too — totalUnits was originally defined as
-      // completed + wip + notStarted + tbd (see the remainder formula above), so all four
-      // must be scaled together to keep summing to the reduced total.
-      const [scaledCompleted, scaledWip, scaledNotStarted, scaledTbd] = scaleWholeNumbersToSum(
-        [completed, wip, notStarted, tbd],
-        finalTotalUnits
-      );
-
-      finalCompleted = scaledCompleted;
-      finalWip = scaledWip;
-      finalNotStarted = scaledNotStarted;
-      finalTbd = scaledTbd;
+    if (p.yearApproval) {
+      completed += parseFloat(p.unitsCompleted || 0);
+      wip += wipUnits;
+      notStarted += notStartedUnits;
+      tbd += tbdUnits;
     }
   }
 
-  const totalCentralUcPending = toNumber(pendingAmount(totalCentralSupport, totalCentralUcReceived));
-  const totalStateUcPending = toNumber(pendingAmount(totalStateSupport, totalStateUcReceived));
-  const totalCentralUcYetToSubmit = toNumber(pendingAmount(totalCentralSupport, totalCentralUcSubmitted));
-
-  const central_share_utilization_percentage = toNumber(percent(totalCentralUcReceived, totalCentralSupport));
-  const state_share_utilization_percentage = toNumber(percent(totalStateUcReceived, totalStateSupport));
+  const totalInfraProjectCostSum = toNumber(infraProjectCostLakh);
+  const totalNonInfraProjectCostSum = toNumber(nonInfraProjectCostLakh);
+  const totalProjectCostSum = toNumber(add(totalInfraProjectCostSum, totalNonInfraProjectCostSum));
+  totalCentralSupport = add(totalInfraCentralShareSum, totalNonInfraCentralShareSum);
 
   return {
     totalProjects,
-    totalUnits: finalTotalUnits,
-    totalGeoTaggedUnits,
-    totalNonGeoTaggedUnits,
-    totalDroppedUnits,
+    totalUnits,
     infraUnits,
     nonInfraUnits,
     totalProjectCostSum: toNumber(totalProjectCostSum),
     totalInfraProjectCostSum: toNumber(totalInfraProjectCostSum),
     totalNonInfraProjectCostSum: toNumber(totalNonInfraProjectCostSum),
     totalProjectCost: toNumber(totalProjectCostSum),
-    centralShareBill: toNumber(centralShareBillSum),
-    stateShareBill: toNumber(stateShareBillSum),
-    totalBilledAmount: toNumber(totalBilledAmountSum),
-    totalProjectCostForUnits: toNumber(totalProjectCostSum),
-    totalInfraProjectCostSumForUnits: toNumber(totalInfraProjectCostSum),
-    totalNonInfraProjectCostSumForUnits: toNumber(totalNonInfraProjectCostSum),
     totalInfraCentralShareSum: toNumber(totalInfraCentralShareSum),
     totalNonInfraCentralShareSum: toNumber(totalNonInfraCentralShareSum),
     totalCentralSupport: toNumber(totalCentralSupport),
-    totalCentralSupportForUnits: toNumber(totalCentralSupport),
-    totalStateSupport: toNumber(totalStateSupport),
-    totalStateSupportForUnits: toNumber(totalStateSupport),
-    total_central_uc_received: toNumber(totalCentralUcReceived),
-    total_state_uc_received: toNumber(totalStateUcReceived),
-    total_central_uc_pending: totalCentralUcPending,
-    total_state_uc_pending: totalStateUcPending,
-    total_central_uc_submitted: toNumber(totalCentralUcSubmitted),
-    total_state_uc_submitted: 0,
-    total_central_uc_yet_to_submit: totalCentralUcYetToSubmit,
-    total_state_uc_yet_to_submit: toNumber(totalStateSupport),
-    total_uc_submitted: toNumber(totalCentralUcSubmitted),
-    total_uc_yet_to_submit: totalCentralUcYetToSubmit,
-    yet_to_submit: totalCentralUcYetToSubmit,
-    uc_submitted: toNumber(totalCentralUcSubmitted),
-    uc_pending: toNumber(totalUcPending),
-    uc_under_eval: toNumber(totalUcUnderEval),
-    totalCentralShareReleased: toNumber(totalCentralRelease),
-    totalStateShareReleased: toNumber(totalStateRelease),
-    central_share_utilization_percentage,
-    state_share_utilization_percentage,
-    total_legacy_units: legacyTotals.totalLegacyUnits,
-    total_legacy_drops: legacyTotals.totalLegacyDrops,
-    net_legacy_active_units: legacyTotals.netLegacyActiveUnits,
+    totalCentralShareReleased: centralShareReleased,
+    totalStateShareReleased: stateShareReleased,
+    remittedBackToCfi,
+    centralBilledAmount,
+    totalUcApproved: ucBuckets.totalUcApproved,
+    totalUcUnderEvaluation: ucBuckets.totalUcUnderEvaluation,
+    totalUcInDraft: ucBuckets.totalUcInDraft,
     statusCounts: {
-      totalProjects: finalTotalUnits,
-      totalGeoTaggedUnits,
-      totalNonGeoTaggedUnits,
-      Completed: !filters.status || filters.status === 'Completed' ? finalCompleted : 0,
-      WIP: !filters.status || filters.status === 'WIP' ? finalWip : 0,
-      "Not Started": !filters.status || filters.status === 'Not Started' ? finalNotStarted : 0,
-      TBD: !filters.status || filters.status === 'TBD' ? finalTbd : 0,
+      totalProjects: statusNetUnits,
+      Completed: completed,
+      WIP: wip,
+      "Not Started": notStarted,
+      TBD: tbd,
       Overdue: 0,
     },
   };
@@ -972,37 +810,6 @@ const getNigraniLegacyDashboard = async (filters = {}) => {
     overall,
     stateOverall,
     cgoOverall,
-  };
-};
-
-const getPmjvkLegacyDashboardHeaderData = async (filters = {}) => {
-  const data = await getPmjvkLegacyDashboard(filters);
-  return {
-    numberOfAspirationalBlocks: 0,
-    numberOfCompletedProjects: Number(data.statusCounts?.Completed || 0),
-    totalProjects: Number(data.totalProjects || 0),
-    totalGeoTaggedUnits: Number(data.totalGeoTaggedUnits || 0),
-    totalNonGeoTaggedUnits: Number(data.totalNonGeoTaggedUnits || 0),
-    totalBeneficiaries: 0,
-  };
-};
-
-const getNigraniLegacyDashboardHeaderData = async (filters = {}) => {
-  const data = await getNigraniLegacyDashboard(filters);
-  const buildHeaderSlice = (slice) => ({
-    numberOfAspirationalBlocks: 0,
-    numberOfCompletedProjects: Number(slice?.statusCounts?.Completed || 0),
-    totalProjects: Number(slice?.totalProjects || 0),
-    totalGeoTaggedUnits: Number(slice?.totalGeoTaggedUnits || 0),
-    totalNonGeoTaggedUnits: Number(slice?.totalNonGeoTaggedUnits || 0),
-    totalBeneficiaries: 0,
-  });
-
-  return {
-    ...buildHeaderSlice(data),
-    overall: buildHeaderSlice(data.overall || data),
-    stateOverall: buildHeaderSlice(data.stateOverall),
-    cgoOverall: buildHeaderSlice(data.cgoOverall),
   };
 };
 
@@ -1317,7 +1124,7 @@ const getFinancialDetailsReleaseAndBilledSums = async (filters = {}) => {
  *      (msdp_fund_allocation_id IN (236, 294, 295, 296, 297, 298)).
  * Verified exact match against a real target value (16,582.82cr).
  */
-const getCentralShareReleasedSum = async (filters = {}) => {
+const getCentralShareReleasedLakh = async (filters = {}) => {
   const APPROVED_REF_STATUS_ID = "2e48cf2e570a4ba";
   const EXCLUDED_CGO_ALLOCATION_IDS = [236, 294, 295, 296, 297, 298];
   const replacements = {
@@ -1361,10 +1168,11 @@ const getCentralShareReleasedSum = async (filters = {}) => {
     { replacements, type: db.Sequelize.QueryTypes.SELECT }
   );
 
-  const totalLakh = D(row?.unit_central_rel_lakh || 0).plus(row?.cgo_lakh || 0);
-
-  return rupeesToCrores(toNumber(totalLakh));
+  return toNumber(D(row?.unit_central_rel_lakh || 0).plus(row?.cgo_lakh || 0));
 };
+
+const getCentralShareReleasedSum = async (filters = {}) =>
+  rupeesToCrores(await getCentralShareReleasedLakh(filters));
 
 /**
  * "NET Central Release Details" modal (year-wise breakdown behind
@@ -1472,6 +1280,28 @@ const getNetCentralReleaseYearwiseDetails = async (filters = {}) => {
   return { rows, total: totals };
 };
 
+/** Dashboard state share released: msdp_state_fund.allocated_amount. */
+const getStateShareReleasedSum = async (filters = {}) => {
+  const replacements = {};
+  const hasState = hasFilterValue(filters.stateId);
+  if (hasState) replacements.stateId = String(filters.stateId).trim();
+
+  const [row] = await db.sequelize.query(
+    hasState
+      ? `SELECT COALESCE(SUM(COALESCE(msf.allocated_amount, 0)), 0) AS amt
+         FROM msdp_state_fund msf
+         JOIN "states" s ON s."legacyId" = msf.msdp_state_id
+         WHERE COALESCE(msf.is_delete, 0) = 0
+           AND s."Id" = :stateId`
+      : `SELECT COALESCE(SUM(COALESCE(allocated_amount, 0)), 0) AS amt
+         FROM msdp_state_fund
+         WHERE COALESCE(is_delete, 0) = 0`,
+    { replacements, type: db.Sequelize.QueryTypes.SELECT }
+  );
+
+  return toNumber(row?.amt || 0);
+};
+
 /**
  * State Share Released — confirmed source is msdp_state_fund.allocated_amount
  * (lakh-denominated like the rest of this codebase's financial fields),
@@ -1518,6 +1348,53 @@ const getCfiReturnsSum = async (filters = {}) => {
   );
 
   return toNumber(D(row?.remitted_lakh || 0));
+};
+
+/**
+ * Central billed amount: approved PMJVK bills (status 3) plus SPARSH
+ * pfmsData bills (status 3, not previously approved). Raw sum, no /100
+ * and no rounding. Only stateId narrows it: pmjvk_bills.state_code and
+ * pfmsData.stateId both store the state id.
+ */
+const getCentralBilledAmount = async (filters = {}) => {
+  const replacements = {};
+  const hasState = hasFilterValue(filters.stateId);
+  if (hasState) replacements.stateId = String(filters.stateId).trim();
+  const billStateFilter = hasState ? `AND b."state_code" = :stateId` : "";
+  const sparshStateFilter = hasState ? `AND s."stateId" = :stateId` : "";
+
+  const [row] = await db.sequelize.query(
+    `WITH active AS (
+       SELECT p."Id" AS project_id
+       FROM public.projects p
+       JOIN public."refStatuses" rs
+         ON rs."Id" = p."refStatusId" AND rs.name = 'APPROVED'
+       WHERE COALESCE(p."isDeleted", 0) = 0
+     )
+     SELECT
+       (
+         SELECT COALESCE(SUM(COALESCE(b.bill_central_share, 0)), 0)
+         FROM public.pmjvk_bills b
+         JOIN active a ON a.project_id = b.project_id
+         WHERE b.status::text = '3'
+           ${billStateFilter}
+       )
+       +
+       (
+         SELECT COALESCE(SUM(COALESCE(s.center_share_bill, 0)), 0)
+         FROM public."pfmsData" s
+         WHERE s.status::text = '3'
+           AND COALESCE(s.old_approved_status::text, '') <> '3'
+           AND (
+             EXISTS (SELECT 1 FROM active a WHERE a.project_id = s."projectId")
+             OR s."projectId" IS NULL
+           )
+           ${sparshStateFilter}
+       ) AS amt`,
+    { replacements, type: db.Sequelize.QueryTypes.SELECT }
+  );
+
+  return toNumber(D(row?.amt || 0));
 };
 
 /**
@@ -1589,63 +1466,6 @@ const getMotherSanctionYearwiseDetails = async (filters = {}) => {
 };
 
 /**
- * UC Approved — confirmed source is msdp_uc_certificate.total_uc_received
- * (÷100, lakh-denominated), joined to projects via
- * projects.legacyId = msdp_uc_certificate.pmjvk_uc_legacy_id, restricted to
- * projects whose refStatuses.name = 'APPROVED'. Verified against a real
- * target value (14,498.62cr).
- */
-const getUcApprovedSum = async (filters = {}) => {
-  const replacements = {};
-  const stateFilter = hasFilterValue(filters.stateId) ? `AND p."stateId" = :stateId` : "";
-  if (hasFilterValue(filters.stateId)) {
-    replacements.stateId = String(filters.stateId).trim();
-  }
-
-  const [row] = await db.sequelize.query(
-    `SELECT SUM(COALESCE(cert.total_uc_received / 100, 0)) AS uc_approved_cr
-     FROM public.msdp_uc_certificate cert
-     JOIN public.projects p ON p."legacyId" = cert.pmjvk_uc_legacy_id
-     JOIN public."refStatuses" rs ON rs."Id" = p."refStatusId" AND rs.name = 'APPROVED'
-     WHERE COALESCE(cert.is_deleted, 0) = 0
-       AND COALESCE(p."isDeleted", 0) = 0
-       ${stateFilter}`,
-    { replacements, type: db.Sequelize.QueryTypes.SELECT }
-  );
-
-  return toNumber(D(row?.uc_approved_cr || 0));
-};
-
-/**
- * UC Under Evaluation by Ministry — confirmed source is
- * msdp_submited_uc_certificate.new_uc_received (÷100, lakh-denominated,
- * stored as text so it's sanitized via regexp before casting), restricted to
- * status = 2. Verified against a real target value (20.57cr).
- */
-const getUcUnderEvaluationSum = async (filters = {}) => {
-  const replacements = {};
-  const stateJoin = hasFilterValue(filters.stateId)
-    ? `JOIN public.msdp_uc_certificate cert ON cert.id = msuc.uc_certificate_id
-       JOIN public.projects p ON p."legacyId" = cert.pmjvk_uc_legacy_id AND p."stateId" = :stateId`
-    : "";
-  if (hasFilterValue(filters.stateId)) {
-    replacements.stateId = String(filters.stateId).trim();
-  }
-
-  const [row] = await db.sequelize.query(
-    `SELECT SUM(
-       NULLIF(regexp_replace(COALESCE(msuc.new_uc_received::text, ''), '[^0-9.-]', '', 'g'), '')::numeric
-     ) / 100 AS uc_under_evaluation_cr
-     FROM public.msdp_submited_uc_certificate msuc
-     ${stateJoin}
-     WHERE msuc.status = 2`,
-    { replacements, type: db.Sequelize.QueryTypes.SELECT }
-  );
-
-  return toNumber(D(row?.uc_under_evaluation_cr || 0));
-};
-
-/**
  * UC In Draft (÷100, lakh-denominated) = sum of two parts, both on APPROVED,
  * non-deleted projects:
  *   A) new workflow: pmjvkfms.fmsPostSnaUcDetails.centralUcSubmitted for
@@ -1703,11 +1523,9 @@ const getUcDraftSum = async (filters = {}) => {
  *   - Remitted to CFI → cfiReturns.
  *   - Mother Sanction → motherSanction (via getPmjvkDashboardMotherSanction).
  *   - SPARSH UC Approved → 0 (confirmed)
- *   - UC STATUS (Approved/In Draft/Yet to be submitted) → msdp_uc_certificate,
- *     but the status-code-to-label mapping is still unconfirmed (see prior
- *     investigation: status values 1-6 have no documented meaning anywhere in
- *     this codebase or schema, and "Under Evaluation by Ministry" has no
- *     assigned source at all yet) — left null pending that.
+ *   - UC approved / under evaluation → the dashboard UC bucket sums
+ *     (totalUcApproved, totalUcUnderEvaluation), converted lakh → crore.
+ *   - UC in draft → getUcDraftSum (unchanged).
  */
 const getSnaSparshPanels = async (filters = {}, overallDash) => {
   const [
@@ -1716,8 +1534,6 @@ const getSnaSparshPanels = async (filters = {}, overallDash) => {
     centralShareReleasedCr,
     cfiReturnedLakh,
     motherSanctionCr,
-    ucApprovedCr,
-    ucUnderEvaluationByMinistryCr,
     netCentralReleaseYearwise,
     motherSanctionYearwise,
     ucDraftCr,
@@ -1727,12 +1543,13 @@ const getSnaSparshPanels = async (filters = {}, overallDash) => {
     getCentralShareReleasedSum(filters),
     getCfiReturnsSum(filters),
     getCurrentFinancialYearMotherSanctionSum(filters),
-    getUcApprovedSum(filters),
-    getUcUnderEvaluationSum(filters),
     getNetCentralReleaseYearwiseDetails(filters),
     getMotherSanctionYearwiseDetails(filters),
     getUcDraftSum(filters),
   ]);
+
+  const ucApprovedCr = rupeesToCrores(overallDash.totalUcApproved);
+  const ucUnderEvaluationByMinistryCr = rupeesToCrores(overallDash.totalUcUnderEvaluation);
 
   // CONFIRMED: cfiReturns.amount is lakh-denominated (÷100, not ÷1e7), and only
   // legacyId IS NOT NULL rows count — verified against a real target (860.69cr).
@@ -1861,10 +1678,7 @@ const getAsOnUnitStatusTable = async (filters = {}) => {
 // snapshot: top cards (units/cost/central share, infra vs non-infra),
 // year-wise sanctioned/dropped/net, the completed/WIP/not-started/TBD + UC%
 // breakdown, and the PRE SNA SPARSH / SNA SPARSH / totals-footer panels (see
-// getSnaSparshPanels for how each field's data source was verified). UC
-// STATUS (Approved/Under Evaluation/In Draft/Yet to be submitted) is left
-// null — msdp_uc_certificate.status has no documented label mapping in this
-// codebase or its schema, pending confirmation of that enum.
+// getSnaSparshPanels for how each field's data source was verified).
 const getPmjvkDashboardSummaryCards = async (filters = {}) => {
   const [overallDash, ucStatusByYear] = await Promise.all([
     getPmjvkLegacyDashboard(filters),
@@ -1929,18 +1743,15 @@ const getPmjvkDashboardSummaryCards = async (filters = {}) => {
       infrastructure: rupeesToCrores(overallDash.totalInfraCentralShareSum),
       nonInfrastructure: rupeesToCrores(overallDash.totalNonInfraCentralShareSum),
     },
+    totalUcApproved: overallDash.totalUcApproved,
+    totalUcUnderEvaluation: overallDash.totalUcUnderEvaluation,
+    totalUcInDraft: overallDash.totalUcInDraft,
     yearwiseTable,
     asOnUnitStatusDate: AS_ON_UNIT_STATUS_DATE,
     asOnUnitStatusTable,
     currentStatusTable,
     preSnaSparsh,
     snaSparsh,
-    // approvedCr/underEvaluationByMinistryCr/draftCr are null — no confirmed
-    // source for these three raw amounts in this database (msdp_uc_certificate's
-    // central_share/total_uc_received are effectively empty here). The
-    // relationship formula (yetToBeSubmittedCr = netCentralSnaReleaseCr − sum of
-    // the other three) is implemented and will compute correctly once a real
-    // source for those three is wired in.
     ucStatus,
     totalsFooter,
   };
@@ -1953,8 +1764,6 @@ module.exports = {
   getHomepageData,
   getPmjvkLegacyDashboard,
   getNigraniLegacyDashboard,
-  getPmjvkLegacyDashboardHeaderData,
-  getNigraniLegacyDashboardHeaderData,
   getPmjvkDashboardMotherSanction,
   getPfmsDataAggregates,
   getPmjvkDashboardSummaryCards,

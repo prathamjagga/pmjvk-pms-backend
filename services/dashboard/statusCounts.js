@@ -2,9 +2,10 @@
 
 const { filter } = require("pdfkit");
 const db = require("../../models");
-const { getPmjvkBaseStatsData, getNigraniBaseStatsData, getStatusAndScale, resolveYearApprovalIds, scaleWholeNumbersToSum, getLegacyTotalsByState } = require("./baseStats");
+const { getPmjvkBaseStatsData, getNigraniBaseStatsData, getStatusAndScale } = require("./baseStats");
 const { hasFilterValue, nigraniGeotaggedUnitWhere, nigraniSourcedUnitWhere, isNigraniStateOrganization, splitNigraniProjectsByOrganization, buildNigraniProjectUnitTotals, getNigraniFinancialScale } = require("./filterUtils");
 const { D, toNumber, add, div, rupeesToLakhs, accum, percent, pendingAmount, toFixedNumber } = require("../../utils/decimalMath");
+const { getPmjvkUcBucketSums } = require("./ucBucketSums");
 
 // Non-infra sub-item classification, ported from the legacy portal's hardcoded
 // ref_sub_items_id list (pmjvk_uc_legacy.ref_sub_items_id). Migrated projects carry this
@@ -16,6 +17,20 @@ const NON_INFRA_LEGACY_SUB_ITEM_IDS = new Set([121, 118, 56, 61, 113, 117, 116, 
 const isNonInfraProject = (p) =>
   NON_INFRA_LEGACY_SUB_ITEM_IDS.has(parseInt(p.refSubItemsLegacyId, 10)) &&
   String(p.infrastructureType || "").toLowerCase() !== "infra";
+
+/** Approved units for one project, same formula as /pmjvk-dashboard totalProjects. */
+const unitsApprovedForProject = (p) => {
+  const effUnits = Math.max(
+    (Number(p.nUnits) || 0) - (Number(p.projectDroppedUnitsNumber) || 0),
+    0
+  );
+  const trackedUnits =
+    (Number(p.unitsCompleted) || 0) +
+    (Number(p.wipUnits) || 0) +
+    (Number(p.notStartedUnits) || 0) +
+    (Number(p.tbdUnits) || 0);
+  return effUnits > 0 ? Math.min(trackedUnits, effUnits) : trackedUnits;
+};
 
 const mapAttachmentInstance = (att) => {
   if (!att) return null;
@@ -140,8 +155,6 @@ const aggregateGeotaggedBreakdown = async (projects, allEntities, isDistrict = f
 
   return {
     overall: {
-      totalGeoTaggedUnits: totalGeoTagged,
-      totalNonGeoTaggedUnits: totalNonGeoTagged,
       totalUnits: overallTotal,
       totalEligibleForGeotagging: overallTotal,
       percentageGeoTagged: overallPercentageGeoTagged,
@@ -516,8 +529,7 @@ const getPmjvkLegacyDashboardSectorWise = async (filters = {}) => {
   const aggregatedMap = new Map();
 
   for (const p of projects) {
-    const { matchesFilter, scale } = getStatusAndScale(p, filters.status);
-    if (!matchesFilter) continue;
+    const { scale } = getStatusAndScale(p);
 
     const rawKey = (p.sectorName || "").toUpperCase().trim();
     let sectorId = p.sectorId || null;
@@ -548,22 +560,11 @@ const getPmjvkLegacyDashboardSectorWise = async (filters = {}) => {
         sectorId,
         sectorName,
         totalProjects: 0,
-        totalGeoTaggedUnits: 0,
-        totalNonGeoTaggedUnits: 0,
         centralSupportSum: 0,
         totalUnitsCompleted: 0,
         totalEffectiveUnits: 0,
         totalProjectCost: 0,
-        centralShareBill: 0,
-        stateShareBill: 0,
-        totalBilledAmount: 0,
-        totalProjectCostForUnits: 0,
-        totalInfraProjectCostSumForUnits: 0,
-        totalNonInfraProjectCostSumForUnits: 0,
         totalCentralSupport: 0,
-        totalCentralSupportForUnits: 0,
-        totalStateSupport: 0,
-        totalStateSupportForUnits: 0,
         totalCentralUcReceivedSum: 0,
       });
     }
@@ -573,29 +574,13 @@ const getPmjvkLegacyDashboardSectorWise = async (filters = {}) => {
     const effectiveUnits = nUnits - droppedUnits;
     const completedUnits = parseFloat(p.unitsCompleted || 0);
 
-    const isNonInfra = isNonInfraProject(p);
-
     const acc = aggregatedMap.get(key);
     acc.totalProjects += effectiveUnits;
-    accum(acc, "totalGeoTaggedUnits", p.geotaggedUnits || 0, scale);
-    accum(acc, "totalNonGeoTaggedUnits", p.nonGeoTaggedUnits || 0, scale);
     accum(acc, "centralSupportSum", p.centralSupport || 0, scale);
     accum(acc, "totalUnitsCompleted", completedUnits, scale);
     accum(acc, "totalEffectiveUnits", effectiveUnits, scale);
     accum(acc, "totalProjectCost", p.totalProjectCost || 0, scale);
-    accum(acc, "centralShareBill", p.centralShareBill || 0, scale);
-    accum(acc, "stateShareBill", p.stateShareBill || 0, scale);
-    accum(acc, "totalBilledAmount", p.totalBilledAmount || 0, scale);
-    accum(acc, "totalProjectCostForUnits", p.totalProjectCost || 0, scale);
-    if (isNonInfra) {
-      accum(acc, "totalNonInfraProjectCostSumForUnits", p.totalProjectCost || 0, scale);
-    } else {
-      accum(acc, "totalInfraProjectCostSumForUnits", p.totalProjectCost || 0, scale);
-    }
     accum(acc, "totalCentralSupport", p.centralSupport || 0, scale);
-    accum(acc, "totalCentralSupportForUnits", p.centralSupport || 0, scale);
-    accum(acc, "totalStateSupport", p.stateSupport || 0, scale);
-    accum(acc, "totalStateSupportForUnits", p.stateSupport || 0, scale);
     accum(acc, "totalCentralUcReceivedSum", p.totalCentralUcReceived || 0, scale);
   }
 
@@ -610,8 +595,6 @@ const getPmjvkLegacyDashboardSectorWise = async (filters = {}) => {
       sectorId: acc.sectorId,
       sectorName: acc.sectorName,
       totalProjects: acc.totalProjects,
-      totalGeoTaggedUnits: toNumber(acc.totalGeoTaggedUnits),
-      totalNonGeoTaggedUnits: toNumber(acc.totalNonGeoTaggedUnits),
       totalProjectsPercentage,
       centralSupportSum: toNumber(acc.centralSupportSum),
       totalUnitsCompleted: toNumber(acc.totalUnitsCompleted),
@@ -619,24 +602,18 @@ const getPmjvkLegacyDashboardSectorWise = async (filters = {}) => {
       financialProgressPercent,
       physicalProgressPercent,
       totalProjectCost: toNumber(acc.totalProjectCost),
-      centralShareBill: toNumber(acc.centralShareBill),
-      stateShareBill: toNumber(acc.stateShareBill),
-      totalBilledAmount: toNumber(acc.totalBilledAmount),
-      totalProjectCostForUnits: toNumber(acc.totalProjectCostForUnits),
-      totalInfraProjectCostSumForUnits: toNumber(acc.totalInfraProjectCostSumForUnits),
-      totalNonInfraProjectCostSumForUnits: toNumber(acc.totalNonInfraProjectCostSumForUnits),
       totalCentralSupport: toNumber(acc.totalCentralSupport),
-      totalCentralSupportForUnits: toNumber(acc.totalCentralSupportForUnits),
-      totalStateSupport: toNumber(acc.totalStateSupport),
-      totalStateSupportForUnits: toNumber(acc.totalStateSupportForUnits),
     };
   });
 
   const filteredProgress = sectorWiseProgress.filter(s => s.sectorId !== null);
   filteredProgress.sort((a, b) => b.totalProjectCost - a.totalProjectCost);
 
+  const ucBuckets = await getPmjvkUcBucketSums(filters);
+
   return {
     totalProjects: allProjectsCount,
+    ...ucBuckets,
     sectorWiseProgress: filteredProgress,
   };
 };
@@ -870,26 +847,61 @@ const createEmptyStateAcc = (stateName, stateId) => ({
   wipProjects: 0,
   notStartedProjects: 0,
   overdueProjects: 0,
-  totalGeoTaggedUnits: 0,
-  totalNonGeoTaggedUnits: 0,
-  totalDroppedUnits: 0,
-  totalCentralRelease: 0,
   totalProjectCost: 0,
-  centralShareBill: 0,
-  stateShareBill: 0,
-  totalBilledAmount: 0,
   totalCentralSupport: 0,
-  totalStateSupport: 0,
-  totalCentralUcReceived: 0,
-  totalStateUcReceived: 0,
 });
 
+/**
+ * Per-state central share released for state-executed projects only.
+ * Same unit centralRel1/2/3 sum as /pmjvk-dashboard totalCentralShareReleased,
+ * without the CGO central-release add-on. Only stateId narrows it.
+ * A project is CGO when its unit organization is set and is not "state".
+ */
+const getCentralShareReleasedByState = async (filters = {}) => {
+  const replacements = {
+    approvedRefStatusId: "2e48cf2e570a4ba",
+  };
+  const hasState = hasFilterValue(filters.stateId);
+  if (hasState) replacements.stateId = String(filters.stateId).trim();
+  const unitStateFilter = hasState ? `AND p."stateId" = :stateId` : "";
+
+  const unitRows = await db.sequelize.query(
+    `SELECT p."stateId" AS "stateId",
+       COALESCE(SUM(
+         COALESCE(pud."centralRel1", 0) + COALESCE(pud."centralRel2", 0) + COALESCE(pud."centralRel3", 0)
+       ), 0) AS amt
+     FROM "projectUnitDetails" pud
+     JOIN "projects" p ON p."legacyId" = pud."pmjvkUcLegacyId"
+     WHERE COALESCE(pud."isDeleted", 0) = 0
+       AND COALESCE(p."isDeleted", 0) = 0
+       AND p."refStatusId" = :approvedRefStatusId
+       AND pud."pmjvkUcLegacyId" IS NOT NULL
+       AND COALESCE((
+         SELECT MAX(u.organization)
+         FROM "projectUnitDetails" u
+         WHERE u."projectId" = p."Id"
+           AND (u."isDeleted" IS NULL OR u."isDeleted" = '0')
+       ), 'state') IN ('state', 'State', 'STATE')
+       ${unitStateFilter}
+     GROUP BY p."stateId"`,
+    { replacements, type: db.Sequelize.QueryTypes.SELECT }
+  );
+
+  const byState = new Map();
+  let total = D(0);
+  for (const row of unitRows) {
+    const amount = D(row.amt || 0);
+    total = add(total, amount);
+    if (row.stateId == null || String(row.stateId).trim() === "") continue;
+    const key = String(row.stateId);
+    byState.set(key, add(byState.get(key) || 0, amount));
+  }
+
+  return { byState, total: toNumber(total) };
+};
+
 const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
-  const yearApprovalIds = await resolveYearApprovalIds(filters);
-  const [projects, legacyTotalsByState] = await Promise.all([
-    getPmjvkBaseStatsData(filters),
-    getLegacyTotalsByState(yearApprovalIds),
-  ]);
+  const projects = await getPmjvkBaseStatsData(filters);
 
   const allStates = await db.states.findAll({
     attributes: ["Id", "name", "stateCode"],
@@ -900,19 +912,12 @@ const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
 
   const stateMap = new Map();
 
-  // A state's totals should reflect state-executed projects only — Central Government
-  // Organization (CGO) projects (e.g. Kendriya Vidyalaya Sangathan, CCRUM) physically
-  // located in the state but centrally administered/funded don't belong in its total.
-  // Skip this exclusion when the caller explicitly asked for a specific organization.
-  const excludeCgoProjects = !hasFilterValue(filters.organization);
-
   for (const p of projects) {
-    if (excludeCgoProjects && p.organization && !["state", "State", "STATE"].includes(String(p.organization).trim())) {
+    if (p.organization && !["state", "State", "STATE"].includes(String(p.organization).trim())) {
       continue;
     }
 
-    const { matchesFilter, scale } = getStatusAndScale(p, filters.status);
-    if (!matchesFilter) continue;
+    const { scale } = getStatusAndScale(p);
 
     const resolvedStateId = p.stateId || null;
     if (!resolvedStateId) continue;
@@ -925,133 +930,36 @@ const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
       stateMap.set(key, createEmptyStateAcc(resolvedStateName, resolvedStateId));
     }
 
-    const nUnits = parseFloat(p.nUnits || 0);
-    const droppedUnits = parseFloat(p.droppedUnits || 0);
-    const actualDroppedUnits = parseFloat(p.unitDroppedUnits ?? p.droppedUnits ?? 0);
-    const effectiveUnits = nUnits - droppedUnits;
-    const completedUnits = parseFloat(p.unitsCompleted || 0);
     const wipUnits = parseFloat(p.wipUnits || 0);
     const notStartedUnits = parseFloat(p.notStartedUnits || 0);
 
-    const isComplete = (nUnits === (completedUnits + droppedUnits));
-    const physicalStatus = isComplete ? 'Complete' : 'Not Complete';
-
     const acc = stateMap.get(key);
-    acc.totalProjects += effectiveUnits;
-    if (physicalStatus === 'Complete') {
-      acc.completedProjects += effectiveUnits;
-    } else {
-      // completedUnits can be stale/inconsistent for a fully (or partially) dropped
-      // project — never let a project's own completed count exceed its own active
-      // (non-dropped) unit count, or completedProjects can end up exceeding totalProjects.
-      acc.completedProjects += Math.min(completedUnits, Math.max(0, effectiveUnits));
+    acc.totalProjects += unitsApprovedForProject(p);
+    if (p.yearApproval) {
+      acc.completedProjects += parseFloat(p.unitsCompleted || 0);
+      acc.wipProjects += wipUnits;
+      acc.notStartedProjects += notStartedUnits;
     }
-    acc.wipProjects += wipUnits;
-    acc.notStartedProjects += notStartedUnits;
-    accum(acc, "totalGeoTaggedUnits", p.geotaggedUnits || 0, scale);
-    accum(acc, "totalNonGeoTaggedUnits", p.nonGeoTaggedUnits || 0, scale);
-    acc.totalDroppedUnits += actualDroppedUnits;
-    accum(acc, "totalCentralRelease", p.totalCentralRelease || 0, scale);
     accum(acc, "totalProjectCost", p.totalProjectCost || 0, scale);
-    accum(acc, "centralShareBill", p.centralShareBill || 0, scale);
-    accum(acc, "stateShareBill", p.stateShareBill || 0, scale);
-    accum(acc, "totalBilledAmount", p.totalBilledAmount || 0, scale);
     accum(acc, "totalCentralSupport", p.centralSupport || 0, scale);
-    accum(acc, "totalStateSupport", p.stateSupport || 0, scale);
-    accum(acc, "totalCentralUcReceived", p.totalCentralUcReceived || 0, scale);
-    accum(acc, "totalStateUcReceived", p.totalStateUcReceived || 0, scale);
   }
 
-  // A state can have pre-migration legacy data but zero matching current PMS projects
-  // for this filter combo (e.g. isMsdp restricting the year window) — without this, such
-  // a state would silently disappear from stateWise instead of surfacing its legacy totals.
-  // Only backfill at state granularity: skip when drilling into a district/organization,
-  // which the legacy snapshot table can't be sliced by.
-  const canBackfillLegacyOnlyStates = !hasFilterValue(filters.districtId) && !hasFilterValue(filters.organization);
-  if (canBackfillLegacyOnlyStates) {
-    for (const stateCode of Object.keys(legacyTotalsByState)) {
-      if (hasFilterValue(filters.stateId) && String(filters.stateId) !== String(stateCode)) continue;
-      if (stateMap.has(stateCode)) continue;
-
-      const resolvedEntity = resolveEntityById(stateCode, stateById);
-      const resolvedStateName = resolvedEntity?.name || "Unknown";
-      stateMap.set(stateCode, createEmptyStateAcc(resolvedStateName, stateCode));
-    }
-  }
+  const centralRelease = await getCentralShareReleasedByState({
+    stateId: filters.stateId,
+  });
 
   const stateWise = Array.from(stateMap.values()).map((acc) => {
-    const totalCentralUcPending = toFixedNumber(pendingAmount(acc.totalCentralSupport, acc.totalCentralUcReceived));
-    const totalStateUcPending = toFixedNumber(pendingAmount(acc.totalStateSupport, acc.totalStateUcReceived));
-
-    const central_share_utilization_percentage = toNumber(percent(acc.totalCentralUcReceived, acc.totalCentralSupport));
-    const state_share_utilization_percentage = toNumber(percent(acc.totalStateUcReceived, acc.totalStateSupport));
-
-    const legacy = legacyTotalsByState[acc.stateId] || {
-      totalLegacyUnits: 0,
-      totalLegacyDrops: 0,
-      netLegacyActiveUnits: 0,
-    };
-
-    // Reconcile totalProjects/completedProjects/wipProjects/notStartedProjects (which feed
-    // the map hover tooltip's "Total Projects / Completed / Pending") against the
-    // authoritative legacy snapshot, same as the single-state dashboard tiles. Only valid
-    // at state granularity with no status drill-down, which the snapshot can't slice by.
-    const canReconcile =
-      !hasFilterValue(filters.districtId) &&
-      !hasFilterValue(filters.organization) &&
-      !hasFilterValue(filters.status);
-
-    let finalTotalProjects = acc.totalProjects;
-    let finalCompletedProjects = acc.completedProjects;
-    let finalWipProjects = acc.wipProjects;
-    let finalNotStartedProjects = acc.notStartedProjects;
-    let finalTotalDroppedUnits = acc.totalDroppedUnits;
-
-    if (canReconcile && legacyTotalsByState[acc.stateId]) {
-      const [scaledCompleted, scaledWip, scaledNotStarted] = scaleWholeNumbersToSum(
-        [acc.completedProjects, acc.wipProjects, acc.notStartedProjects],
-        legacy.netLegacyActiveUnits
-      );
-
-      finalTotalProjects = legacy.netLegacyActiveUnits;
-      finalCompletedProjects = scaledCompleted;
-      finalWipProjects = scaledWip;
-      finalNotStartedProjects = scaledNotStarted;
-      finalTotalDroppedUnits = legacy.totalLegacyDrops;
-    }
-
     return {
       stateName: acc.stateName,
       stateId: acc.stateId,
-      totalProjects: finalTotalProjects,
-      completedProjects: finalCompletedProjects,
-      wipProjects: finalWipProjects,
-      notStartedProjects: finalNotStartedProjects,
+      totalProjects: acc.totalProjects,
+      completedProjects: acc.completedProjects,
+      wipProjects: acc.wipProjects,
+      notStartedProjects: acc.notStartedProjects,
       overdueProjects: 0,
-      totalGeoTaggedUnits: toNumber(acc.totalGeoTaggedUnits),
-      totalNonGeoTaggedUnits: toNumber(acc.totalNonGeoTaggedUnits),
-      totalDroppedUnits: finalTotalDroppedUnits,
-      totalCentralRelease: Number(acc.totalCentralRelease.toFixed(2)),
+      totalCentralRelease: toNumber(centralRelease.byState.get(String(acc.stateId)) || 0),
       totalProjectCost: Number(acc.totalProjectCost.toFixed(2)),
-      centralShareBill: Number(acc.centralShareBill.toFixed(2)),
-      stateShareBill: Number(acc.stateShareBill.toFixed(2)),
-      totalBilledAmount: Number(acc.totalBilledAmount.toFixed(2)),
-      totalProjectCostForUnits: Number(acc.totalProjectCost.toFixed(2)),
-      totalInfraProjectCostSumForUnits: Number(acc.totalProjectCost.toFixed(2)),
-      totalNonInfraProjectCostSumForUnits: 0,
       totalCentralSupport: Number(acc.totalCentralSupport.toFixed(2)),
-      totalCentralSupportForUnits: Number(acc.totalCentralSupport.toFixed(2)),
-      totalStateSupport: Number(acc.totalStateSupport.toFixed(2)),
-      totalStateSupportForUnits: Number(acc.totalStateSupport.toFixed(2)),
-      total_central_uc_received: Number(acc.totalCentralUcReceived.toFixed(2)),
-      total_state_uc_received: Number(acc.totalStateUcReceived.toFixed(2)),
-      total_central_uc_pending: totalCentralUcPending,
-      total_state_uc_pending: totalStateUcPending,
-      central_share_utilization_percentage,
-      state_share_utilization_percentage,
-      total_legacy_units: legacy.totalLegacyUnits,
-      total_legacy_drops: legacy.totalLegacyDrops,
-      net_legacy_active_units: legacy.netLegacyActiveUnits,
     };
   });
 
@@ -1067,42 +975,24 @@ const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
       acc.completedProjects += s.completedProjects;
       acc.wipProjects += s.wipProjects;
       acc.notStartedProjects += s.notStartedProjects;
-      acc.totalGeoTaggedUnits += s.totalGeoTaggedUnits;
-      acc.totalNonGeoTaggedUnits += s.totalNonGeoTaggedUnits;
-      acc.totalDroppedUnits += s.totalDroppedUnits;
-      acc.totalCentralRelease = Number((acc.totalCentralRelease + s.totalCentralRelease).toFixed(2));
       acc.totalProjectCost = Number((acc.totalProjectCost + s.totalProjectCost).toFixed(2));
-      acc.centralShareBill = Number((acc.centralShareBill + s.centralShareBill).toFixed(2));
-      acc.stateShareBill = Number((acc.stateShareBill + s.stateShareBill).toFixed(2));
-      acc.totalBilledAmount = Number((acc.totalBilledAmount + s.totalBilledAmount).toFixed(2));
-      acc.totalProjectCostForUnits = Number((acc.totalProjectCostForUnits + s.totalProjectCostForUnits).toFixed(2));
-      acc.totalInfraProjectCostSumForUnits = Number((acc.totalInfraProjectCostSumForUnits + s.totalInfraProjectCostSumForUnits).toFixed(2));
       acc.totalCentralSupport = Number((acc.totalCentralSupport + s.totalCentralSupport).toFixed(2));
-      acc.totalCentralSupportForUnits = Number((acc.totalCentralSupportForUnits + s.totalCentralSupportForUnits).toFixed(2));
-      acc.totalStateSupport = Number((acc.totalStateSupport + s.totalStateSupport).toFixed(2));
-      acc.totalStateSupportForUnits = Number((acc.totalStateSupportForUnits + s.totalStateSupportForUnits).toFixed(2));
-      acc.total_central_uc_received = Number((acc.total_central_uc_received + s.total_central_uc_received).toFixed(2));
-      acc.total_state_uc_received = Number((acc.total_state_uc_received + s.total_state_uc_received).toFixed(2));
-      acc.total_legacy_units += s.total_legacy_units;
-      acc.total_legacy_drops += s.total_legacy_drops;
       return acc;
     },
     {
       totalProjects: 0, completedProjects: 0, wipProjects: 0, notStartedProjects: 0, overdueProjects: 0,
-      totalGeoTaggedUnits: 0, totalNonGeoTaggedUnits: 0, totalDroppedUnits: 0, totalCentralRelease: 0, totalProjectCost: 0,
-      centralShareBill: 0, stateShareBill: 0, totalBilledAmount: 0,
-      totalProjectCostForUnits: 0, totalInfraProjectCostSumForUnits: 0, totalNonInfraProjectCostSumForUnits: 0,
-      totalCentralSupport: 0, totalCentralSupportForUnits: 0, totalStateSupport: 0, totalStateSupportForUnits: 0,
-      total_central_uc_received: 0, total_state_uc_received: 0,
-      total_legacy_units: 0, total_legacy_drops: 0,
+      totalCentralRelease: 0, totalProjectCost: 0,
+      totalCentralSupport: 0,
     }
   );
+  overall.totalCentralRelease = centralRelease.total;
 
-  overall.total_central_uc_pending = toFixedNumber(pendingAmount(overall.totalCentralSupport, overall.total_central_uc_received));
-  overall.total_state_uc_pending = toFixedNumber(pendingAmount(overall.totalStateSupport, overall.total_state_uc_received));
-  overall.central_share_utilization_percentage = toNumber(percent(overall.total_central_uc_received, overall.totalCentralSupport));
-  overall.state_share_utilization_percentage = toNumber(percent(overall.total_state_uc_received, overall.totalStateSupport));
-  overall.net_legacy_active_units = overall.total_legacy_units - overall.total_legacy_drops;
+  Object.assign(
+    overall,
+    await getPmjvkUcBucketSums(filters, {
+      excludeCgoProjects: true,
+    })
+  );
 
   return {
     overall,
@@ -1423,8 +1313,7 @@ const getPmjvkLegacyDistrictwiseStatusCounts = async (filters = {}) => {
       continue;
     }
 
-    const { matchesFilter, scale } = getStatusAndScale(p, filters.status);
-    if (!matchesFilter) continue;
+    const { scale } = getStatusAndScale(p);
 
     const resolvedDistrictId = p.districtId || null;
     if (!resolvedDistrictId) continue;
@@ -1442,16 +1331,8 @@ const getPmjvkLegacyDistrictwiseStatusCounts = async (filters = {}) => {
         wipProjects: 0,
         notStartedProjects: 0,
         overdueProjects: 0,
-        totalGeoTaggedUnits: 0,
-        totalNonGeoTaggedUnits: 0,
         totalProjectCost: 0,
-        centralShareBill: 0,
-        stateShareBill: 0,
-        totalBilledAmount: 0,
         totalCentralSupport: 0,
-        totalStateSupport: 0,
-        totalCentralUcReceived: 0,
-        totalStateUcReceived: 0,
       });
     }
 
@@ -1477,25 +1358,11 @@ const getPmjvkLegacyDistrictwiseStatusCounts = async (filters = {}) => {
     }
     acc.wipProjects += wipUnits;
     acc.notStartedProjects += notStartedUnits;
-    accum(acc, "totalGeoTaggedUnits", p.geotaggedUnits || 0, scale);
-    accum(acc, "totalNonGeoTaggedUnits", p.nonGeoTaggedUnits || 0, scale);
     accum(acc, "totalProjectCost", p.totalProjectCost || 0, scale);
-    accum(acc, "centralShareBill", p.centralShareBill || 0, scale);
-    accum(acc, "stateShareBill", p.stateShareBill || 0, scale);
-    accum(acc, "totalBilledAmount", p.totalBilledAmount || 0, scale);
     accum(acc, "totalCentralSupport", p.centralSupport || 0, scale);
-    accum(acc, "totalStateSupport", p.stateSupport || 0, scale);
-    accum(acc, "totalCentralUcReceived", p.totalCentralUcReceived || 0, scale);
-    accum(acc, "totalStateUcReceived", p.totalStateUcReceived || 0, scale);
   }
 
   const districtWise = Array.from(districtMap.values()).map((acc) => {
-    const totalCentralUcPending = toFixedNumber(pendingAmount(acc.totalCentralSupport, acc.totalCentralUcReceived));
-    const totalStateUcPending = toFixedNumber(pendingAmount(acc.totalStateSupport, acc.totalStateUcReceived));
-
-    const central_share_utilization_percentage = toNumber(percent(acc.totalCentralUcReceived, acc.totalCentralSupport));
-    const state_share_utilization_percentage = toNumber(percent(acc.totalStateUcReceived, acc.totalStateSupport));
-
     return {
       districtName: acc.districtName,
       districtId: acc.districtId,
@@ -1504,25 +1371,8 @@ const getPmjvkLegacyDistrictwiseStatusCounts = async (filters = {}) => {
       wipProjects: acc.wipProjects,
       notStartedProjects: acc.notStartedProjects,
       overdueProjects: 0,
-      totalGeoTaggedUnits: toNumber(acc.totalGeoTaggedUnits),
-      totalNonGeoTaggedUnits: toNumber(acc.totalNonGeoTaggedUnits),
       totalProjectCost: Number(acc.totalProjectCost.toFixed(2)),
-      centralShareBill: Number(acc.centralShareBill.toFixed(2)),
-      stateShareBill: Number(acc.stateShareBill.toFixed(2)),
-      totalBilledAmount: Number(acc.totalBilledAmount.toFixed(2)),
-      totalProjectCostForUnits: Number(acc.totalProjectCost.toFixed(2)),
-      totalInfraProjectCostSumForUnits: Number(acc.totalProjectCost.toFixed(2)),
-      totalNonInfraProjectCostSumForUnits: 0,
       totalCentralSupport: Number(acc.totalCentralSupport.toFixed(2)),
-      totalCentralSupportForUnits: Number(acc.totalCentralSupport.toFixed(2)),
-      totalStateSupport: Number(acc.totalStateSupport.toFixed(2)),
-      totalStateSupportForUnits: Number(acc.totalStateSupport.toFixed(2)),
-      total_central_uc_received: Number(acc.totalCentralUcReceived.toFixed(2)),
-      total_state_uc_received: Number(acc.totalStateUcReceived.toFixed(2)),
-      total_central_uc_pending: totalCentralUcPending,
-      total_state_uc_pending: totalStateUcPending,
-      central_share_utilization_percentage,
-      state_share_utilization_percentage,
     };
   });
 
@@ -1538,36 +1388,23 @@ const getPmjvkLegacyDistrictwiseStatusCounts = async (filters = {}) => {
       acc.completedProjects += d.completedProjects;
       acc.wipProjects += d.wipProjects;
       acc.notStartedProjects += d.notStartedProjects;
-      acc.totalGeoTaggedUnits += d.totalGeoTaggedUnits;
-      acc.totalNonGeoTaggedUnits += d.totalNonGeoTaggedUnits;
       acc.totalProjectCost = Number((acc.totalProjectCost + d.totalProjectCost).toFixed(2));
-      acc.centralShareBill = Number((acc.centralShareBill + d.centralShareBill).toFixed(2));
-      acc.stateShareBill = Number((acc.stateShareBill + d.stateShareBill).toFixed(2));
-      acc.totalBilledAmount = Number((acc.totalBilledAmount + d.totalBilledAmount).toFixed(2));
-      acc.totalProjectCostForUnits = Number((acc.totalProjectCostForUnits + d.totalProjectCostForUnits).toFixed(2));
-      acc.totalInfraProjectCostSumForUnits = Number((acc.totalInfraProjectCostSumForUnits + d.totalInfraProjectCostSumForUnits).toFixed(2));
       acc.totalCentralSupport = Number((acc.totalCentralSupport + d.totalCentralSupport).toFixed(2));
-      acc.totalCentralSupportForUnits = Number((acc.totalCentralSupportForUnits + d.totalCentralSupportForUnits).toFixed(2));
-      acc.totalStateSupport = Number((acc.totalStateSupport + d.totalStateSupport).toFixed(2));
-      acc.totalStateSupportForUnits = Number((acc.totalStateSupportForUnits + d.totalStateSupportForUnits).toFixed(2));
-      acc.total_central_uc_received = Number((acc.total_central_uc_received + d.total_central_uc_received).toFixed(2));
-      acc.total_state_uc_received = Number((acc.total_state_uc_received + d.total_state_uc_received).toFixed(2));
       return acc;
     },
     {
       totalProjects: 0, completedProjects: 0, wipProjects: 0, notStartedProjects: 0, overdueProjects: 0,
-      totalGeoTaggedUnits: 0, totalNonGeoTaggedUnits: 0, totalProjectCost: 0,
-      centralShareBill: 0, stateShareBill: 0, totalBilledAmount: 0,
-      totalProjectCostForUnits: 0, totalInfraProjectCostSumForUnits: 0, totalNonInfraProjectCostSumForUnits: 0,
-      totalCentralSupport: 0, totalCentralSupportForUnits: 0, totalStateSupport: 0, totalStateSupportForUnits: 0,
-      total_central_uc_received: 0, total_state_uc_received: 0,
+      totalProjectCost: 0,
+      totalCentralSupport: 0,
     }
   );
 
-  overall.total_central_uc_pending = toFixedNumber(pendingAmount(overall.totalCentralSupport, overall.total_central_uc_received));
-  overall.total_state_uc_pending = toFixedNumber(pendingAmount(overall.totalStateSupport, overall.total_state_uc_received));
-  overall.central_share_utilization_percentage = toNumber(percent(overall.total_central_uc_received, overall.totalCentralSupport));
-  overall.state_share_utilization_percentage = toNumber(percent(overall.total_state_uc_received, overall.totalStateSupport));
+  Object.assign(
+    overall,
+    await getPmjvkUcBucketSums(filters, {
+      excludeCgoProjects: !hasFilterValue(filters.organization),
+    })
+  );
 
   return {
     overall,
@@ -1648,8 +1485,7 @@ const getPmjvkLegacyYearwiseStatusCounts = async (filters = {}) => {
   const yearMap = new Map();
 
   for (const p of projects) {
-    const { matchesFilter, scale } = getStatusAndScale(p, filters.status);
-    if (!matchesFilter) continue;
+    const { scale } = getStatusAndScale(p);
 
     const yearVal = p.approvalFyValue || "Unknown";
 
@@ -1664,9 +1500,6 @@ const getPmjvkLegacyYearwiseStatusCounts = async (filters = {}) => {
       yearMap.set(yearVal, {
         year: yearVal,
         totalProjects: 0,
-        totalDroppedUnits: 0,
-        totalGeoTaggedUnits: 0,
-        totalNonGeoTaggedUnits: 0,
         completedProjects: 0,
         wipProjects: 0,
         notStartedProjects: 0,
@@ -1674,16 +1507,12 @@ const getPmjvkLegacyYearwiseStatusCounts = async (filters = {}) => {
     }
 
     const nUnits = parseFloat(p.nUnits || 0);
-    const droppedUnits = parseFloat(p.droppedUnits || 0);
     const completedUnits = parseFloat(p.unitsCompleted || 0);
     const wipUnits = parseFloat(p.wipUnits || 0);
     const notStartedUnits = parseFloat(p.notStartedUnits || 0);
 
     const acc = yearMap.get(yearVal);
     accum(acc, "totalProjects", nUnits, scale);
-    accum(acc, "totalDroppedUnits", droppedUnits, scale);
-    accum(acc, "totalGeoTaggedUnits", p.geotaggedUnits || 0, scale);
-    accum(acc, "totalNonGeoTaggedUnits", p.nonGeoTaggedUnits || 0, scale);
     // completedUnits can be stale/inconsistent for a dropped project — never let it exceed
     // this project's own gross unit count (this function tracks totalProjects as gross
     // nUnits, not net of drops), or completedProjects can end up exceeding totalProjects.
@@ -1696,13 +1525,10 @@ const getPmjvkLegacyYearwiseStatusCounts = async (filters = {}) => {
     return {
       year: acc.year,
       totalProjects: toNumber(acc.totalProjects),
-      totalDroppedUnits: toNumber(acc.totalDroppedUnits),
       completedProjects: toNumber(acc.completedProjects),
       wipProjects: toNumber(acc.wipProjects),
       notStartedProjects: toNumber(acc.notStartedProjects),
       overdueProjects: 0,
-      totalGeoTaggedUnits: toNumber(acc.totalGeoTaggedUnits),
-      totalNonGeoTaggedUnits: toNumber(acc.totalNonGeoTaggedUnits),
     };
   });
 
@@ -1715,20 +1541,18 @@ const getPmjvkLegacyYearwiseStatusCounts = async (filters = {}) => {
   const overall = yearWise.reduce(
     (acc, y) => {
       acc.totalProjects += y.totalProjects;
-      acc.totalDroppedUnits += y.totalDroppedUnits;
       acc.completedProjects += y.completedProjects;
       acc.wipProjects += y.wipProjects;
       acc.notStartedProjects += y.notStartedProjects;
-      acc.totalGeoTaggedUnits += y.totalGeoTaggedUnits;
-      acc.totalNonGeoTaggedUnits += y.totalNonGeoTaggedUnits;
       return acc;
     },
     {
-      totalProjects: 0, totalDroppedUnits: 0, completedProjects: 0, wipProjects: 0,
+      totalProjects: 0, completedProjects: 0, wipProjects: 0,
       notStartedProjects: 0, overdueProjects: 0,
-      totalGeoTaggedUnits: 0, totalNonGeoTaggedUnits: 0,
     }
   );
+
+  Object.assign(overall, await getPmjvkUcBucketSums(filters));
 
   return {
     overall,
@@ -1828,12 +1652,6 @@ const getNigraniLegacyYearwiseStatusCounts = async (filters = {}) => {
     yearWise,
     cgoWise: cgoResult.cgoWise,
   };
-};
-
-const getPmjvkLegacyStatewiseGeotaggedBreakdown = async (filters = {}) => {
-  const projects = await getPmjvkBaseStatsData(filters, { isGeotaggedBreakdown: true });
-  const allStates = await db.states.findAll({ attributes: ["Id", "name"], raw: true });
-  return aggregateGeotaggedBreakdown(projects, allStates, false);
 };
 
 const getPmjvkLegacyDistrictwiseGeotaggedBreakdown = async (filters = {}) => {
@@ -2131,8 +1949,7 @@ const getPmjvkLegacyYearwiseUcStatus = async (filters = {}) => {
   const yearMap = new Map();
 
   for (const p of projects) {
-    const { matchesFilter, scale } = getStatusAndScale(p, filters.status);
-    if (!matchesFilter) continue;
+    const { scale } = getStatusAndScale(p);
 
     const yearVal = p.approvalFyValue || "Unknown";
 
@@ -2146,9 +1963,6 @@ const getPmjvkLegacyYearwiseUcStatus = async (filters = {}) => {
         notStarted: 0,
         tbd: 0,
         totalProjectCost: 0,
-        centralShareBill: 0,
-        stateShareBill: 0,
-        totalBilledAmount: 0,
         totalCentralSupport: 0,
         totalStateSupport: 0,
         totalCentralUcReceived: 0,
@@ -2178,9 +1992,6 @@ const getPmjvkLegacyYearwiseUcStatus = async (filters = {}) => {
     acc.tbd += tbdUnits;
 
     accum(acc, "totalProjectCost", p.totalProjectCost || 0, scale);
-    accum(acc, "centralShareBill", p.centralShareBill || 0, scale);
-    accum(acc, "stateShareBill", p.stateShareBill || 0, scale);
-    accum(acc, "totalBilledAmount", p.totalBilledAmount || 0, scale);
     accum(acc, "totalCentralSupport", p.centralSupport || 0, scale);
     accum(acc, "totalStateSupport", p.stateSupport || 0, scale);
     // UC "received" = certificate total + approved PMJVK bills + approved PFMS SPARSH bills
@@ -2213,8 +2024,6 @@ const getPmjvkLegacyYearwiseUcStatus = async (filters = {}) => {
     const totalCentralUcPending = toFixedNumber(pendingAmount(totalCentralSupport, totalCentralUcReceived));
     const totalStateUcPending = toFixedNumber(pendingAmount(totalStateSupport, totalStateUcReceived));
 
-    const central_share_utilization_percentage = toFixedNumber(percent(totalCentralUcReceived, totalCentralSupport));
-    const state_share_utilization_percentage = toFixedNumber(percent(totalStateUcReceived, totalStateSupport));
     const overall_uc_percentage = toFixedNumber(percent(totalCentralUcReceived, totalCentralSupport));
     const pendingUcCr = toFixedNumber(div(totalCentralUcPending, 100));
 
@@ -2228,18 +2037,12 @@ const getPmjvkLegacyYearwiseUcStatus = async (filters = {}) => {
       notStarted: toNumber(acc.notStarted),
       tbd: toNumber(acc.tbd),
       totalProjectCost: toNumber(acc.totalProjectCost),
-      centralShareBill: toNumber(acc.centralShareBill),
-      stateShareBill: toNumber(acc.stateShareBill),
-      totalBilledAmount: toNumber(acc.totalBilledAmount),
       totalCentralSupport: toNumber(totalCentralSupport),
-      totalStateSupport: toNumber(totalStateSupport),
       totalCentralUcReceived: toNumber(totalCentralUcReceived),
       totalCentralUcReceivedCertOnly: toNumber(totalCentralUcReceivedCertOnly),
       totalStateUcReceived: toNumber(totalStateUcReceived),
       totalCentralUcPending,
       totalStateUcPending,
-      central_share_utilization_percentage,
-      state_share_utilization_percentage,
       overall_uc_percentage,
       pendingUcCr,
     };
@@ -2261,11 +2064,7 @@ const getPmjvkLegacyYearwiseUcStatus = async (filters = {}) => {
       acc.notStarted += row.notStarted;
       acc.tbd += row.tbd;
       acc.totalProjectCost = Number((acc.totalProjectCost + row.totalProjectCost).toFixed(2));
-      acc.centralShareBill = Number((acc.centralShareBill + row.centralShareBill).toFixed(2));
-      acc.stateShareBill = Number((acc.stateShareBill + row.stateShareBill).toFixed(2));
-      acc.totalBilledAmount = Number((acc.totalBilledAmount + row.totalBilledAmount).toFixed(2));
       acc.totalCentralSupport = Number((acc.totalCentralSupport + row.totalCentralSupport).toFixed(2));
-      acc.totalStateSupport = Number((acc.totalStateSupport + row.totalStateSupport).toFixed(2));
       acc.totalCentralUcReceived = Number((acc.totalCentralUcReceived + row.totalCentralUcReceived).toFixed(2));
       acc.totalCentralUcReceivedCertOnly = Number((acc.totalCentralUcReceivedCertOnly + row.totalCentralUcReceivedCertOnly).toFixed(2));
       acc.totalStateUcReceived = Number((acc.totalStateUcReceived + row.totalStateUcReceived).toFixed(2));
@@ -2274,8 +2073,7 @@ const getPmjvkLegacyYearwiseUcStatus = async (filters = {}) => {
     {
       sanctioned: 0, dropped: 0, net: 0, completed: 0, wip: 0,
       notStarted: 0, tbd: 0, totalProjectCost: 0,
-      centralShareBill: 0, stateShareBill: 0, totalBilledAmount: 0,
-      totalCentralSupport: 0, totalStateSupport: 0,
+      totalCentralSupport: 0,
       totalCentralUcReceived: 0, totalCentralUcReceivedCertOnly: 0, totalStateUcReceived: 0,
     }
   );
@@ -2285,10 +2083,11 @@ const getPmjvkLegacyYearwiseUcStatus = async (filters = {}) => {
   // that (buggy but authoritative) legacy behavior for the overall total; each year row above
   // keeps the more complete, correct certificate+bills+PFMS figure.
   overall.totalCentralUcPending = toFixedNumber(pendingAmount(overall.totalCentralSupport, overall.totalCentralUcReceivedCertOnly));
-  overall.totalStateUcPending = toFixedNumber(pendingAmount(overall.totalStateSupport, overall.totalStateUcReceived));
+  overall.totalStateUcPending = toFixedNumber(pendingAmount(
+    Array.from(yearMap.values()).reduce((sum, row) => add(sum, row.totalStateSupport), D(0)),
+    overall.totalStateUcReceived
+  ));
   overall.pendingUcCr = toFixedNumber(div(overall.totalCentralUcPending, 100));
-  overall.central_share_utilization_percentage = toFixedNumber(percent(overall.totalCentralUcReceivedCertOnly, overall.totalCentralSupport));
-  overall.state_share_utilization_percentage = toFixedNumber(percent(overall.totalStateUcReceived, overall.totalStateSupport));
   overall.overall_uc_percentage = toFixedNumber(percent(overall.totalCentralUcReceivedCertOnly, overall.totalCentralSupport));
 
   // 1. ucUnderEvalCr
@@ -2323,6 +2122,8 @@ const getPmjvkLegacyYearwiseUcStatus = async (filters = {}) => {
   } catch (_) {
     overall.msdpPendingUcCr = null;
   }
+
+  Object.assign(overall, await getPmjvkUcBucketSums(filters));
 
   return {
     overall,
@@ -2722,9 +2523,6 @@ const mapPmjvkUnitGeoRow = (row, projectRow = {}) => {
       projectDistrictName: projectRow.districtName || row.district?.name || null,
       projectStateName: projectRow.stateName || row.state?.name || null,
       totalProjectCost: Number(projectRow.totalProjectCost || 0),
-      centralShareBill: Number(projectRow.centralShareBill || 0),
-      stateShareBill: Number(projectRow.stateShareBill || 0),
-      totalBilledAmount: Number(projectRow.totalBilledAmount || 0),
       status,
     },
   };
@@ -3258,7 +3056,6 @@ module.exports = {
   getNigraniLegacyDistrictwiseStatusCounts,
   getPmjvkLegacyYearwiseStatusCounts,
   getNigraniLegacyYearwiseStatusCounts,
-  getPmjvkLegacyStatewiseGeotaggedBreakdown,
   getPmjvkLegacyDistrictwiseGeotaggedBreakdown,
   getNigraniLegacyStatewiseGeotaggedBreakdown,
   getNigraniLegacyDistrictwiseGeotaggedBreakdown,

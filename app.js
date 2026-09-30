@@ -349,12 +349,10 @@ async function warmDashboardCache() {
   const isMsdpValues = ["true", "false", "all"];
   const fns = [
     svc.getPmjvkDashboard,
-    svc.getPmjvkDashboardHeaderData,
     svc.getPmjvkStatewiseStatusCounts,
     svc.getPmjvkDistrictwiseStatusCounts,
     svc.getPmjvkYearwiseStatusCounts,
     svc.getPmjvkDashboardSectorWise,
-    svc.getPmjvkStatewiseGeotaggedBreakdown,
     svc.getPmjvkYearwiseUcStatus,
   ].filter(Boolean);
 

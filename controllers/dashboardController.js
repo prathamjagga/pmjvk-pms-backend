@@ -157,20 +157,6 @@ const getPmjvkDashboardProjectUnitsPaginated = async (req, res) => {
   }
 };
 
-const getPmjvkDashboardHeaderData = async (req, res) => {
-  try {
-    const data = await dashboardService.getPmjvkDashboardHeaderData(
-      getPmjvkQueryFilters(req.query)
-    );
-    return resFound(res, data);
-  } catch (error) {
-    if (error.statusCode === 400) {
-      return resReqError(res, error.message);
-    }
-    return resServerError(res, error);
-  }
-};
-
 const getPmjvkStatewiseStatusCounts = async (req, res) => {
   try {
     const data = await dashboardService.getPmjvkStatewiseStatusCounts(
@@ -352,7 +338,6 @@ module.exports = {
   getPmjvkDashboard,
   getPmjvkDashboardSectorWise,
   getPmjvkDashboardProjectUnitsPaginated,
-  getPmjvkDashboardHeaderData,
   getPmjvkStatewiseStatusCounts,
   getPmjvkDistrictwiseStatusCounts,
   getPmjvkYearwiseStatusCounts,

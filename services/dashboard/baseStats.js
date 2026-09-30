@@ -184,6 +184,9 @@ const loadPmjvkBaseStatsData = async (filters = {}, options = {}) => {
   // projects — that redistribution could mark a project "dropped" purely by proportional
   // allocation even when its actual units are geotagged, functional, and not dropped at all.
   for (const p of projects) {
+    // Keep the projects.droppedUnitsNumber column. The loop below replaces
+    // droppedUnitsNumber with the unit-level drop sum for the other dashboard counts.
+    p.projectDroppedUnitsNumber = p.droppedUnitsNumber;
     const dropped = Math.min(toInt(p.nUnits), toInt(p.droppedUnits));
     p.droppedUnits = dropped;
     p.droppedUnitsNumber = dropped;

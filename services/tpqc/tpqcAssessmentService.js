@@ -9,7 +9,7 @@ const { createError } = require("../../utils/tpqcResponse");
 const generateId = () =>
     require("../../utils/generateUniqueId").genrateUUI();
 
-const toPublicUploadUrl = (filePath) => {
+const toPublicUploadUrl = (filePath, requestBaseUrl) => {
     if (typeof filePath !== "string" || !filePath) {
         return filePath ?? null;
     }
@@ -19,6 +19,7 @@ const toPublicUploadUrl = (filePath) => {
     }
 
     const baseUrl = (
+        requestBaseUrl ||
         process.env.APP_BASE_URL ||
         `http://localhost:${process.env.PORT || 3000}`
     ).replace(/\/$/, "");
@@ -648,7 +649,8 @@ const getMyProjects = async (userId) => {
 
 const formatQuestionsForDeveloperApi = (
     questionnaire,
-    responses = []
+    responses = [],
+    requestBaseUrl
 ) => {
 
     const responseMap = new Map(
@@ -764,7 +766,8 @@ const formatQuestionsForDeveloperApi = (
                         answer = toPublicUploadUrl(
                             savedResponse.proof?.path ??
                             savedResponse.proof ??
-                            null
+                            null,
+                            requestBaseUrl
                         );
 
                         break;
@@ -886,7 +889,8 @@ const getProjectQuestionMapping = (project) => {
 
 const getProjectQuestionsByProjectId = async (
     projectIdentifier,
-    userId
+    userId,
+    requestBaseUrl
 ) => {
     const context = await getCurrentUserContext(userId);
     const project = await findProject(projectIdentifier);
@@ -921,13 +925,15 @@ const getProjectQuestionsByProjectId = async (
             questionnaire,
             context.applicationRole
         ),
-        responses
+        responses,
+        requestBaseUrl
     );
 };
 
 const getProjectQuestions = async (
     mapping,
-    userId
+    userId,
+    requestBaseUrl
 ) => {
 
     const context =
@@ -998,7 +1004,8 @@ const getProjectQuestions = async (
                 questionnaire,
                 context.applicationRole
             ),
-            []
+            [],
+            requestBaseUrl
         )
     );
 };

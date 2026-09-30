@@ -18,6 +18,19 @@ const getUserId = (req) => {
     );
 };
 
+const getRequestBaseUrl = (req) => {
+    const forwardedHost = req.get("x-forwarded-host")
+        ?.split(",")[0]
+        .trim();
+    const host = forwardedHost || req.get("host");
+    const forwardedProtocol = req.get("x-forwarded-proto")
+        ?.split(",")[0]
+        .trim();
+    const protocol = forwardedProtocol || req.protocol;
+
+    return host ? `${protocol}://${host}` : undefined;
+};
+
 
 const prepareAssessmentResponses = async (req) => {
     let responses = req.body.responses ?? req.body.answers;
@@ -364,7 +377,8 @@ const getProjectQuestions = async (
                     projectTypeId: req.query.projectTypeId,
                     archetypeId: req.query.archetypeId,
                 },
-                userId
+                userId,
+                getRequestBaseUrl(req)
             );
 
         return successResponse(
@@ -392,7 +406,8 @@ const getProjectQuestionsByProjectId = async (
         const result =
             await assessmentService.getProjectQuestionsByProjectId(
                 req.params.projectId,
-                userId
+                userId,
+                getRequestBaseUrl(req)
             );
 
         return successResponse(

@@ -1,0 +1,64 @@
+const { generateTabularExport } = require("./tabularExport");
+
+const NIGRANI_PROJECT_UNITS_COLUMNS = [
+  { header: "Unit ID", key: "unitId", width: 22 },
+  { header: "State", key: "stateName", width: 20 },
+  { header: "District", key: "districtName", width: 20 },
+  { header: "Block", key: "blockName", width: 20 },
+  { header: "Sector", key: "sectorName", width: 24 },
+  { header: "Project Type", key: "projectTypeName", width: 24 },
+  { header: "CGO", key: "cgoName", width: 24 },
+  { header: "Unit Name", key: "unitName", width: 36 },
+  { header: "Project Name", key: "projectName", width: 36 },
+  { header: "Unit Cost", key: "unitCost", width: 16 },
+  { header: "Year Approval", key: "yearApproval", width: 16 },
+  { header: "Geo Tagged", key: "geoTagged", width: 14 },
+  { header: "Current Status", key: "currentStatus", width: 18 },
+];
+
+const NIGRANI_STATUS_LABELS = {
+  notStarted: "Not Started",
+  wip: "Work in Progress",
+  new: "New",
+  completed: "Completed",
+};
+
+const formatCurrentStatus = (status) => {
+  if (status == null || String(status).trim() === "") return "";
+  return NIGRANI_STATUS_LABELS[String(status).trim()] ?? status;
+};
+
+const toExportRow = (unit, cgoName) => ({
+  unitId: unit?.unitId ?? "",
+  stateName: unit?.state?.name ?? "",
+  districtName: unit?.district?.name ?? "",
+  blockName: unit?.block?.name ?? "",
+  sectorName: unit?.project?.sector?.name ?? "",
+  projectTypeName: unit?.project?.projectType?.name ?? "",
+  cgoName: cgoName ?? "",
+  unitName: unit?.titleOrProjectName ?? "",
+  projectName: unit?.project?.projectName ?? "",
+  unitCost: unit?.unitCost ?? "",
+  yearApproval: unit?.project?.yearApproval?.value ?? "",
+  geoTagged: unit?.isGeoTagged ? "yes" : "no",
+  currentStatus: formatCurrentStatus(unit?.nigraniCurrentStatus),
+});
+
+async function generateNigraniDashboardUnitsExport({ unitsList = [], cgoUnitsList = [] } = {}) {
+  const rows = [
+    ...unitsList.map((unit) => toExportRow(unit, "State")),
+    ...cgoUnitsList.map((unit) => toExportRow(unit, unit?.project?.cgo?.name ?? "")),
+  ];
+  const dateStamp = new Date().toISOString().slice(0, 10);
+  return generateTabularExport({
+    rows,
+    columns: NIGRANI_PROJECT_UNITS_COLUMNS,
+    format: "excel",
+    baseFileName: `nigrani-project-units-${dateStamp}`,
+    sheetName: "Units",
+  });
+}
+
+module.exports = {
+  generateNigraniDashboardUnitsExport,
+};

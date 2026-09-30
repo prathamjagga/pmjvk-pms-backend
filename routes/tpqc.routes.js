@@ -291,7 +291,6 @@ router.get(
 );
 
 
-// Get assessment by ID
 router.get(
   "/assessments/:id",
   assessmentController.getAssessment
@@ -301,6 +300,7 @@ router.get(
 // Save assessment responses
 router.put(
   "/assessments/:id/responses",
+  getTpqcAnswerUpload(),
   assessmentController.saveResponses
 );
 

@@ -5,6 +5,8 @@ const {
   parseNigraniNestedExcelMode,
   buildNigraniNestedGeotaggedExcel,
 } = require("../utils/nigraniGeotaggedNestedExport");
+const { generateNigraniDashboardUnitsExport } = require("../utils/nigraniProjectUnitsExport");
+const { parseIsNigrani } = require("../services/dashboard/filterUtils");
 
 const sendExportResponse = (res, result) => {
   res.setHeader("Content-Type", result.contentType);
@@ -134,10 +136,18 @@ const getPmjvkDashboardSectorWise = async (req, res) => {
 
 const getPmjvkDashboardProjectUnitsPaginated = async (req, res) => {
   try {
+    const filters = getPmjvkQueryFilters(req.query);
+    const isExport = String(req.query.export || "").toLowerCase() === "true";
+    if (isExport && parseIsNigrani(filters.isNigrani) === true) {
+      const data = await dashboardService.getPmjvkDashboardProjectUnitsPaginated({
+        ...filters,
+        export: "true",
+      });
+      const payload = await generateNigraniDashboardUnitsExport(data);
+      return sendExportResponse(res, payload);
+    }
     const data =
-      await dashboardService.getPmjvkDashboardProjectUnitsPaginated(
-        getPmjvkQueryFilters(req.query)
-      );
+      await dashboardService.getPmjvkDashboardProjectUnitsPaginated(filters);
     return resFound(res, data);
   } catch (error) {
     if (error.statusCode === 400) {

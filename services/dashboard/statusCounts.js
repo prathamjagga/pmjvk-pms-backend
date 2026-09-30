@@ -2930,11 +2930,17 @@ const mapNigraniUnitGeoRow = (row, projectRow = {}) => {
     noOfUnitsNotStarted: Number(row.noOfUnitsNotStarted || 0),
     droppedUnit: Number(row.droppedUnit || 0),
     organization: row.organization || null,
+    unitCost: row.unitCost != null ? Number(row.unitCost) : null,
+    nigraniCurrentStatus: row.nigraniCurrentStatus ?? null,
     status,
     attachments: (row.attachments || []).map(mapAttachmentInstance),
     project: {
       projectId: projectRow.legacyId || projectRow.Id,
-      projectName: projectRow.projectName || row.titleOrProjectName || null,
+      projectName:
+        projectRow.projectName ||
+        row.project?.projectName ||
+        row.titleOrProjectName ||
+        null,
       organization: projectRow.organization || row.organization || null,
       projectBlockName: projectRow.blockTownName || row.block?.name || null,
       projectDistrictName: projectRow.districtName || row.district?.name || null,
@@ -2943,6 +2949,16 @@ const mapNigraniUnitGeoRow = (row, projectRow = {}) => {
       centralShareBill: Number(projectRow.centralShareBill || 0),
       stateShareBill: Number(projectRow.stateShareBill || 0),
       totalBilledAmount: Number(projectRow.totalBilledAmount || 0),
+      sector: row.project?.sector?.name
+        ? { name: row.project.sector.name }
+        : null,
+      projectType: row.project?.projectType?.name
+        ? { name: row.project.projectType.name }
+        : null,
+      cgo: row.project?.cgo?.name ? { name: row.project.cgo.name } : null,
+      yearApproval: row.project?.approvalFinancialYear?.value
+        ? { value: row.project.approvalFinancialYear.value }
+        : null,
       status,
     },
   };
@@ -3000,7 +3016,7 @@ const fetchNigraniUnitsPage = async ({
   size,
   offset,
 }) => {
-  const { count, rows } = await db.projectUnitDetails.findAndCountAll({
+  const query = {
     where: {
       [db.Sequelize.Op.and]: unitWhereConditions,
     },
@@ -3008,6 +3024,28 @@ const fetchNigraniUnitsPage = async ({
       { model: db.blocks, as: "block", required: false },
       { model: db.districts, as: "district", required: false },
       { model: db.states, as: "state", required: false },
+      {
+        model: db.projects,
+        as: "project",
+        required: false,
+        attributes: ["Id", "projectName"],
+        include: [
+          { model: db.sectors, as: "sector", attributes: ["name"], required: false },
+          {
+            model: db.projectTypes,
+            as: "projectType",
+            attributes: ["name"],
+            required: false,
+          },
+          { model: db.cgos, as: "cgo", attributes: ["name"], required: false },
+          {
+            model: db.financialYears,
+            as: "approvalFinancialYear",
+            attributes: ["value"],
+            required: false,
+          },
+        ],
+      },
       {
         model: db.attachments,
         as: "attachments",
@@ -3020,10 +3058,13 @@ const fetchNigraniUnitsPage = async ({
       },
     ],
     order: [["createdAt", "DESC"]],
-    limit: size,
-    offset,
     distinct: true,
-  });
+  };
+  if (size != null) {
+    query.limit = size;
+    query.offset = offset;
+  }
+  const { count, rows } = await db.projectUnitDetails.findAndCountAll(query);
 
   return {
     unitsList: rows.map((row) =>
@@ -3032,16 +3073,20 @@ const fetchNigraniUnitsPage = async ({
     pagination: {
       total: count,
       page,
-      size,
-      totalPages: count > 0 ? Math.ceil(count / size) : 0,
+      size: size ?? count,
+      totalPages:
+        size != null ? (count > 0 ? Math.ceil(count / size) : 0) : count > 0 ? 1 : 0,
     },
   };
 };
 
 const getNigraniLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
+  const isExport = String(filters.export).toLowerCase() === "true";
   const page = Math.max(1, parseInt(filters.page, 10) || 1);
-  const size = Math.min(100000, Math.max(1, parseInt(filters.size, 10) || 1000));
-  const offset = (page - 1) * size;
+  const size = isExport
+    ? null
+    : Math.min(100000, Math.max(1, parseInt(filters.size, 10) || 1000));
+  const offset = isExport ? null : (page - 1) * size;
 
   // Fetch all base stats matching standard filters for Nigrani
   const projects = await getNigraniBaseStatsData(filters);

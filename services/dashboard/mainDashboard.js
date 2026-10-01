@@ -1108,37 +1108,6 @@ const getPfmsDataAggregates = async (filters = {}) => {
   };
 };
 
-/**
- * SPARSH Billed Amount — confirmed source is
- * projectFinancialDetails.central_share_bill (the same column
- * getPmjvkLegacyDashboard already reads elsewhere, here summed directly and
- * unscaled for the nationwide total).
- *
- * NOTE: State/Central Share Released do NOT come from here — see
- * getMsdpStateFundReleaseSum / getCentralShareReleasedSum below.
- */
-const getFinancialDetailsReleaseAndBilledSums = async (filters = {}) => {
-  const replacements = {};
-  const stateFilter = hasFilterValue(filters.stateId) ? `AND p."stateId" = :stateId` : "";
-  if (hasFilterValue(filters.stateId)) {
-    replacements.stateId = String(filters.stateId).trim();
-  }
-
-  const [row] = await db.sequelize.query(
-    `SELECT
-       COALESCE(SUM(fd.central_share_bill), 0) AS central_share_bill_rupees
-     FROM "projectFinancialDetails" fd
-     JOIN "projects" p ON p."Id" = fd."projectId"
-     WHERE COALESCE(p."isDeleted", 0) = 0
-       ${stateFilter}`,
-    { replacements, type: db.Sequelize.QueryTypes.SELECT }
-  );
-
-  return {
-    centralShareBillRupees: toNumber(D(row?.central_share_bill_rupees || 0)),
-  };
-};
-
 /** cgos.Id for the organization name, or null when that name is not a CGO. */
 const resolveCgoIdByOrganization = async (organization) => {
   if (!hasFilterValue(organization)) return null;
@@ -1545,8 +1514,8 @@ const getMotherSanctionYearwiseDetails = async (filters = {}) => {
  * mockup's section structure, per the confirmed table mapping:
  *   - State Share Released → projectUnitDetails.stateRel1/2/3
  *     (getMsdpStateFundReleaseSum).
- *   - Central Share Released, SPARSH Billed Amount → projectFinancialDetails
- *     (getFinancialDetailsReleaseAndBilledSums).
+ *   - Central Share Released → getCentralShareReleasedSum.
+ *   - SPARSH Billed Amount → dashboard centralBilledAmount, divided by 100.
  *   - Remitted to CFI → cfiReturns.
  *   - Mother Sanction → motherSanction (via getPmjvkDashboardMotherSanction).
  *   - SPARSH UC Approved → 0 (confirmed)
@@ -1555,7 +1524,6 @@ const getMotherSanctionYearwiseDetails = async (filters = {}) => {
  */
 const getSnaSparshPanels = async (filters = {}, overallDash) => {
   const [
-    financialSums,
     stateShareReleasedCr,
     centralShareReleasedCr,
     cfiReturnedLakh,
@@ -1563,7 +1531,6 @@ const getSnaSparshPanels = async (filters = {}, overallDash) => {
     netCentralReleaseYearwise,
     motherSanctionYearwise,
   ] = await Promise.all([
-    getFinancialDetailsReleaseAndBilledSums(filters),
     getMsdpStateFundReleaseSum(filters),
     getCentralShareReleasedSum(filters),
     getCfiReturnsSum(filters),
@@ -1582,12 +1549,9 @@ const getSnaSparshPanels = async (filters = {}, overallDash) => {
   // CONFIRMED formula (per business spec): Net Central SNA Release = Central Released − CFI Remitted.
   const netCentralSnaReleaseCr = toNumber(D(centralShareReleasedCr).minus(remittedToCfiCr));
 
-  const sparshBilledAmountCr = toNumber(D(financialSums.centralShareBillRupees) / 10000000);
-  // No dedicated "SPARSH UC approved" source found; observed as 0 in the live
-  // widget, so taken as 0 (not invented) rather than left null.
+  const sparshBilledAmountCr = rupeesToCrores(overallDash.centralBilledAmount);
   const sparshUcApprovedCr = 0;
-  // CONFIRMED formula: SPARSH UC Pending = SPARSH Billed Amount − SPARSH UC Approved.
-  const sparshUcPendingCr = toNumber(D(sparshBilledAmountCr).minus(sparshUcApprovedCr));
+  const sparshUcPendingCr = sparshBilledAmountCr;
 
   const totalCentralShareCr = rupeesToCrores(overallDash.totalCentralSupport);
   // CONFIRMED formula: Total Central Release = Net Central SNA Release +

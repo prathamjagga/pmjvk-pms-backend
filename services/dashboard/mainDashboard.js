@@ -6,7 +6,7 @@ const { getPmjvkBaseStatsData, getNigraniBaseStatsData, getStatusAndScale } = re
 const { getApprovedRefStatusInclude, hasFilterValue, splitNigraniProjectsByOrganization, buildNigraniProjectUnitTotals, getNigraniFinancialScale } = require("./filterUtils");
 const { D, toNumber, add, mul, max, rupeesToLakhs, accum, percent, pendingAmount } = require("../../utils/decimalMath");
 const { getPmjvkLegacyYearwiseUcStatus } = require("./statusCounts");
-const { getPmjvkUcBucketSums } = require("./ucBucketSums");
+const { getPmjvkUcBucketSums, buildPmjvkUcProjectScope } = require("./ucBucketSums");
 
 // Non-infra sub-item classification, ported from the legacy portal's hardcoded
 // ref_sub_items_id list (pmjvk_uc_legacy.ref_sub_items_id). Migrated projects carry this
@@ -955,7 +955,12 @@ const getPmjvkDashboardMotherSanction = async (filters = {}) => {
   };
 };
 
-/** Exact rupee amount from approved PFMS + PMJVK bills (central share). */
+/**
+ * Exact rupee amount from approved PMJVK bills (status 3, no is_deleted
+ * filter, joined to approved non-deleted projects) plus SPARSH pfmsData
+ * (status 3, not previously approved, linked to an approved project or
+ * unresolved with a null projectId). stateId still narrows both sides.
+ */
 const getPfmsDataAggregates = async (filters = {}) => {
   const replacements = {};
   const pfmsStateFilter = hasFilterValue(filters.stateId)
@@ -972,22 +977,39 @@ const getPfmsDataAggregates = async (filters = {}) => {
     replacements.stateId = String(filters.stateId).trim();
   }
 
+  const activeCte = `active AS (
+    SELECT p."Id" AS project_id
+    FROM public.projects p
+    JOIN public."refStatuses" rs
+      ON rs."Id" = p."refStatusId" AND rs.name = 'APPROVED'
+    WHERE COALESCE(p."isDeleted", 0) = 0
+  )`;
+
+  const pfmsWhere = `
+    WHERE pf.status::text = '3'
+      AND COALESCE(pf.old_approved_status::text, '') <> '3'
+      AND (
+        EXISTS (SELECT 1 FROM active a WHERE a.project_id = pf."projectId")
+        OR pf."projectId" IS NULL
+      )
+      ${pfmsStateFilter}
+  `;
+
   const combinedAmountSql = `
     SELECT
       pf."stateId" AS state_id,
-      pf."billDatePfms" AS bill_date,
-      COALESCE(CAST(pf."centerShareBill" AS NUMERIC), 0) AS amount_rupees
-    FROM pmjvkfms."fmsSparshBill" pf
-    WHERE pf.status = 3
-      ${pfmsStateFilter}
+      pf.bill_date_pfms AS bill_date,
+      COALESCE(CAST(pf.center_share_bill AS NUMERIC), 0) AS amount_rupees
+    FROM public."pfmsData" pf
+    ${pfmsWhere}
     UNION ALL
     SELECT
       pb."state_code" AS state_id,
       pb.bill_date AS bill_date,
       COALESCE(CAST(pb.bill_central_share AS NUMERIC), 0) AS amount_rupees
-    FROM "pmjvk_bills" pb
-    WHERE pb.status = '3'
-      AND (pb.is_deleted = 0 OR pb.is_deleted IS NULL)
+    FROM public.pmjvk_bills pb
+    JOIN active a ON a.project_id = pb.project_id
+    WHERE pb.status::text = '3'
       ${pmjvkStateFilter}
   `;
 
@@ -996,33 +1018,38 @@ const getPfmsDataAggregates = async (filters = {}) => {
   const [overallRows, dateWiseRows, monthWiseRows, yearWiseRows, stateWiseRows] =
     await Promise.all([
       db.sequelize.query(
-        `SELECT ${amountExpr} AS amount
+        `WITH ${activeCte}
+         SELECT ${amountExpr} AS amount
          FROM (${combinedAmountSql}) c`,
         { replacements, type: db.Sequelize.QueryTypes.SELECT }
       ),
       db.sequelize.query(
-        `SELECT c.bill_date AS date, ${amountExpr} AS amount
+        `WITH ${activeCte}
+         SELECT c.bill_date AS date, ${amountExpr} AS amount
          FROM (${combinedAmountSql}) c
          GROUP BY c.bill_date
          ORDER BY c.bill_date ASC NULLS LAST`,
         { replacements, type: db.Sequelize.QueryTypes.SELECT }
       ),
       db.sequelize.query(
-        `SELECT TO_CHAR(c.bill_date, 'YYYY-MM') AS month, ${amountExpr} AS amount
+        `WITH ${activeCte}
+         SELECT TO_CHAR(c.bill_date, 'YYYY-MM') AS month, ${amountExpr} AS amount
          FROM (${combinedAmountSql}) c
          GROUP BY TO_CHAR(c.bill_date, 'YYYY-MM')
          ORDER BY TO_CHAR(c.bill_date, 'YYYY-MM') ASC NULLS LAST`,
         { replacements, type: db.Sequelize.QueryTypes.SELECT }
       ),
       db.sequelize.query(
-        `SELECT EXTRACT(YEAR FROM c.bill_date)::int AS year, ${amountExpr} AS amount
+        `WITH ${activeCte}
+         SELECT EXTRACT(YEAR FROM c.bill_date)::int AS year, ${amountExpr} AS amount
          FROM (${combinedAmountSql}) c
          GROUP BY EXTRACT(YEAR FROM c.bill_date)
          ORDER BY EXTRACT(YEAR FROM c.bill_date) ASC NULLS LAST`,
         { replacements, type: db.Sequelize.QueryTypes.SELECT }
       ),
       db.sequelize.query(
-        `SELECT
+        `WITH ${activeCte}
+         SELECT
            s."Id" AS "stateId",
            s."name" AS "stateName",
            COALESCE(CAST(pfms.amount AS NUMERIC), 0) + COALESCE(CAST(pmjvk.amount AS NUMERIC), 0) AS amount
@@ -1030,19 +1057,18 @@ const getPfmsDataAggregates = async (filters = {}) => {
          LEFT JOIN (
            SELECT
              pf."stateId" AS state_id,
-             SUM(CAST(pf."centerShareBill" AS NUMERIC)) AS amount
-           FROM pmjvkfms."fmsSparshBill" pf
-           WHERE pf.status = 3
-             ${pfmsStateFilter}
+             SUM(CAST(pf.center_share_bill AS NUMERIC)) AS amount
+           FROM public."pfmsData" pf
+           ${pfmsWhere}
            GROUP BY pf."stateId"
          ) pfms ON pfms.state_id = s."Id"
          LEFT JOIN (
            SELECT
              pb."state_code" AS state_id,
              SUM(CAST(pb.bill_central_share AS NUMERIC)) AS amount
-           FROM "pmjvk_bills" pb
-           WHERE pb.status = '3'
-             AND (pb.is_deleted = 0 OR pb.is_deleted IS NULL)
+           FROM public.pmjvk_bills pb
+           JOIN active a ON a.project_id = pb.project_id
+           WHERE pb.status::text = '3'
              ${pmjvkStateFilter}
            GROUP BY pb."state_code"
          ) pmjvk ON pmjvk.state_id = s."Id"
@@ -1113,6 +1139,17 @@ const getFinancialDetailsReleaseAndBilledSums = async (filters = {}) => {
   };
 };
 
+/** cgos.Id for the organization name, or null when that name is not a CGO. */
+const resolveCgoIdByOrganization = async (organization) => {
+  if (!hasFilterValue(organization)) return null;
+  const row = await db.cgos.findOne({
+    where: { name: String(organization).trim() },
+    attributes: ["Id"],
+    raw: true,
+  });
+  return row?.Id || null;
+};
+
 /**
  * Central Share Released — confirmed two-part source:
  *   A) projectUnitDetails.centralRel1/centralRel2/centralRel3, joined via
@@ -1123,6 +1160,9 @@ const getFinancialDetailsReleaseAndBilledSums = async (filters = {}) => {
  *      financialYear >= 2023-24, excluding known bad/duplicate source rows
  *      (msdp_fund_allocation_id IN (236, 294, 295, 296, 297, 298)).
  * Verified exact match against a real target value (16,582.82cr).
+ * stateId narrows both parts. An organization name replaces stateId:
+ * unit releases are projects whose MAX(unit organization) equals that name,
+ * and the cgoCentralRelease sum is filtered by the matching cgos.Id.
  */
 const getCentralShareReleasedLakh = async (filters = {}) => {
   const APPROVED_REF_STATUS_ID = "2e48cf2e570a4ba";
@@ -1132,10 +1172,28 @@ const getCentralShareReleasedLakh = async (filters = {}) => {
     approvedRefStatusId: APPROVED_REF_STATUS_ID,
     excludedAllocationIds: EXCLUDED_CGO_ALLOCATION_IDS,
   };
-  const unitStateFilter = hasFilterValue(filters.stateId) ? `AND p."stateId" = :stateId` : "";
-  const cgoStateFilter = hasFilterValue(filters.stateId) ? `AND c."stateId" = :stateId` : "";
-  if (hasFilterValue(filters.stateId)) {
+
+  let unitScopeFilter = "";
+  let cgoReleaseScopeFilter = "";
+  if (hasFilterValue(filters.organization)) {
+    replacements.organization = String(filters.organization).trim();
+    unitScopeFilter = `AND COALESCE((
+             SELECT MAX(u.organization)
+             FROM "projectUnitDetails" u
+             WHERE u."projectId" = p."Id"
+               AND (u."isDeleted" IS NULL OR u."isDeleted" = '0')
+           ), '') = :organization`;
+    const cgoId = await resolveCgoIdByOrganization(filters.organization);
+    if (cgoId) {
+      replacements.cgoId = cgoId;
+      cgoReleaseScopeFilter = `AND c."cgoId" = :cgoId`;
+    } else {
+      cgoReleaseScopeFilter = `AND FALSE`;
+    }
+  } else if (hasFilterValue(filters.stateId)) {
     replacements.stateId = String(filters.stateId).trim();
+    unitScopeFilter = `AND p."stateId" = :stateId`;
+    cgoReleaseScopeFilter = `AND c."stateId" = :stateId`;
   }
 
   const [row] = await db.sequelize.query(
@@ -1150,7 +1208,7 @@ const getCentralShareReleasedLakh = async (filters = {}) => {
            AND COALESCE(p."isDeleted", 0) = 0
            AND p."refStatusId" = :approvedRefStatusId
            AND pud."pmjvkUcLegacyId" IS NOT NULL
-           ${unitStateFilter}
+           ${unitScopeFilter}
        ) AS unit_central_rel_lakh,
        (
          -- NOTE: cgoCentralRelease.stateId is NULL on every migrated
@@ -1163,7 +1221,7 @@ const getCentralShareReleasedLakh = async (filters = {}) => {
            AND c.amount IS NOT NULL
            AND c.msdp_fund_allocation_id IS NOT NULL
            AND c.msdp_fund_allocation_id NOT IN (:excludedAllocationIds)
-           ${cgoStateFilter}
+           ${cgoReleaseScopeFilter}
        ) AS cgo_lakh`,
     { replacements, type: db.Sequelize.QueryTypes.SELECT }
   );
@@ -1334,16 +1392,22 @@ const getMsdpStateFundReleaseSum = async (filters = {}) => {
  */
 const getCfiReturnsSum = async (filters = {}) => {
   const replacements = {};
-  const stateFilter = hasFilterValue(filters.stateId) ? `AND "stateId" = :stateId` : "";
-  if (hasFilterValue(filters.stateId)) {
+  let scopeFilter = "";
+  if (hasFilterValue(filters.organization)) {
+    const cgoId = await resolveCgoIdByOrganization(filters.organization);
+    if (!cgoId) return 0;
+    replacements.cgoId = cgoId;
+    scopeFilter = `AND "cgoId" = :cgoId`;
+  } else if (hasFilterValue(filters.stateId)) {
     replacements.stateId = String(filters.stateId).trim();
+    scopeFilter = `AND "stateId" = :stateId`;
   }
 
   const [row] = await db.sequelize.query(
     `SELECT COALESCE(SUM(amount), 0) AS remitted_lakh
      FROM public."cfiReturns"
      WHERE "legacyId" IS NOT NULL
-       ${stateFilter}`,
+       ${scopeFilter}`,
     { replacements, type: db.Sequelize.QueryTypes.SELECT }
   );
 
@@ -1354,9 +1418,12 @@ const getCfiReturnsSum = async (filters = {}) => {
  * Central billed amount: approved PMJVK bills (status 3) plus SPARSH
  * pfmsData bills (status 3, not previously approved). Raw sum, no /100
  * and no rounding. Only stateId narrows it: pmjvk_bills.state_code and
- * pfmsData.stateId both store the state id.
+ * pfmsData.stateId both store the state id. An organization filter
+ * returns 0 and ignores stateId.
  */
 const getCentralBilledAmount = async (filters = {}) => {
+  if (hasFilterValue(filters.organization)) return 0;
+
   const replacements = {};
   const hasState = hasFilterValue(filters.stateId);
   if (hasState) replacements.stateId = String(filters.stateId).trim();
@@ -1466,54 +1533,6 @@ const getMotherSanctionYearwiseDetails = async (filters = {}) => {
 };
 
 /**
- * UC In Draft (÷100, lakh-denominated) = sum of two parts, both on APPROVED,
- * non-deleted projects:
- *   A) new workflow: pmjvkfms.fmsPostSnaUcDetails.centralUcSubmitted for
- *      Draft batches;
- *   B) legacy post-SNA drafts (msdp_submited_uc_certificate_post_sna,
- *      status -1/5) not yet migrated into the new workflow (rand_number
- *      absent from fmsPostSnaUc.legacyRandNumber).
- */
-const getUcDraftSum = async (filters = {}) => {
-  const replacements = {};
-  const stateFilter = hasFilterValue(filters.stateId) ? `AND p."stateId" = :stateId` : "";
-  if (hasFilterValue(filters.stateId)) {
-    replacements.stateId = String(filters.stateId).trim();
-  }
-
-  const [row] = await db.sequelize.query(
-    `SELECT
-       (SELECT COALESCE(SUM(li."centralUcSubmitted"), 0)
-        FROM pmjvkfms."fmsPostSnaUcDetails" li
-        JOIN pmjvkfms."fmsPostSnaUc" m ON m."Id" = li."ucMasterId"
-        JOIN projects p ON p."Id" = li."projectId"
-        JOIN "refStatuses" rs ON rs."Id" = p."refStatusId"
-        WHERE li."isActive" = true
-          AND m."isActive" = true
-          AND p."isDeleted" = 0
-          AND rs."name" = 'APPROVED'
-          AND m."status" = 'Draft'
-          ${stateFilter}) AS new_lakh,
-       (SELECT COALESCE(SUM(ps.new_uc_received::numeric), 0)
-        FROM msdp_submited_uc_certificate_post_sna ps
-        JOIN projects p ON p."legacyId" = ps."pmjvk_uc_legacy_id"
-        JOIN "refStatuses" rs ON rs."Id" = p."refStatusId"
-        WHERE rs."name" = 'APPROVED'
-          AND p."isDeleted" = 0
-          AND ps."is_deleted" = 0
-          AND ps.status IN (-1, 5)
-          AND ps.rand_number NOT IN (
-            SELECT DISTINCT "legacyRandNumber" FROM pmjvkfms."fmsPostSnaUc"
-            WHERE "isActive" = true AND "legacyRandNumber" IS NOT NULL
-          )
-          ${stateFilter}) AS legacy_lakh`,
-    { replacements, type: db.Sequelize.QueryTypes.SELECT }
-  );
-
-  return rupeesToCrores(toNumber(D(row?.new_lakh || 0).plus(row?.legacy_lakh || 0)));
-};
-
-/**
  * PRE SNA SPARSH / SNA SPARSH / totals-footer panels, matching the legacy
  * mockup's section structure, per the confirmed table mapping:
  *   - State Share Released → projectUnitDetails.stateRel1/2/3
@@ -1523,9 +1542,8 @@ const getUcDraftSum = async (filters = {}) => {
  *   - Remitted to CFI → cfiReturns.
  *   - Mother Sanction → motherSanction (via getPmjvkDashboardMotherSanction).
  *   - SPARSH UC Approved → 0 (confirmed)
- *   - UC approved / under evaluation → the dashboard UC bucket sums
- *     (totalUcApproved, totalUcUnderEvaluation), converted lakh → crore.
- *   - UC in draft → getUcDraftSum (unchanged).
+ *   - UC approved / under evaluation / draft → the dashboard UC totals
+ *     (totalUcApproved, totalUcUnderEvaluation, totalUcInDraft), divided by 100.
  */
 const getSnaSparshPanels = async (filters = {}, overallDash) => {
   const [
@@ -1536,7 +1554,6 @@ const getSnaSparshPanels = async (filters = {}, overallDash) => {
     motherSanctionCr,
     netCentralReleaseYearwise,
     motherSanctionYearwise,
-    ucDraftCr,
   ] = await Promise.all([
     getFinancialDetailsReleaseAndBilledSums(filters),
     getMsdpStateFundReleaseSum(filters),
@@ -1545,11 +1562,11 @@ const getSnaSparshPanels = async (filters = {}, overallDash) => {
     getCurrentFinancialYearMotherSanctionSum(filters),
     getNetCentralReleaseYearwiseDetails(filters),
     getMotherSanctionYearwiseDetails(filters),
-    getUcDraftSum(filters),
   ]);
 
   const ucApprovedCr = rupeesToCrores(overallDash.totalUcApproved);
   const ucUnderEvaluationByMinistryCr = rupeesToCrores(overallDash.totalUcUnderEvaluation);
+  const ucDraftCr = rupeesToCrores(overallDash.totalUcInDraft);
 
   // CONFIRMED: cfiReturns.amount is lakh-denominated (÷100, not ÷1e7), and only
   // legacyId IS NOT NULL rows count — verified against a real target (860.69cr).
@@ -1674,32 +1691,98 @@ const getAsOnUnitStatusTable = async (filters = {}) => {
   return table;
 };
 
+/**
+ * Summary yearwiseTable. Sanctioned is SUM(nUnits). Dropped is the raw
+ * SUM(projectUnitDetails.droppedUnit) with no per-project cap. Net is
+ * sanctioned minus that raw dropped sum, so a year can be negative.
+ * Approval years are 2008-09 through 2025-26. Projects with no approval
+ * year stay in an Unknown row. Other dashboard filters still apply; the
+ * isMsdp/year window does not.
+ */
+const getSummaryYearwiseTable = async (filters = {}) => {
+  const excludeCgoProjects = hasFilterValue(filters.stateId) && !hasFilterValue(filters.organization);
+  const scope = await buildPmjvkUcProjectScope(
+    { ...filters, year: undefined, yearFrom: undefined, yearUpTo: undefined },
+    { excludeCgoProjects }
+  );
+
+  const rows = await db.sequelize.query(
+    `WITH drops AS (
+       SELECT pud."projectId", SUM(COALESCE(pud."droppedUnit", 0)) AS dropped
+       FROM public."projectUnitDetails" pud
+       WHERE COALESCE(pud."isDeleted", 0) = 0
+       GROUP BY pud."projectId"
+     )
+     SELECT
+       COALESCE(fy.value, 'Unknown') AS year,
+       SUM(COALESCE(p."nUnits", 0)) AS sanctioned,
+       COALESCE(SUM(d.dropped), 0) AS dropped,
+       (SUM(COALESCE(p."nUnits", 0)) - COALESCE(SUM(d.dropped), 0)) AS net
+     FROM public.projects p
+     JOIN public."refStatuses" rs
+       ON rs."Id" = p."refStatusId" AND rs.name = 'APPROVED'
+     LEFT JOIN public."financialYears" fy ON fy."Id" = p."yearApproval"
+     LEFT JOIN drops d ON d."projectId" = p."Id"
+     ${scope.financialJoin}
+     WHERE COALESCE(p."isDeleted", 0) = 0
+       AND (
+         fy."Id" IS NULL
+         OR (fy.value >= '2008-09' AND fy.value <= '2025-26')
+       )
+       ${scope.whereSql}
+     GROUP BY COALESCE(fy.value, 'Unknown')
+     ORDER BY COALESCE(fy.value, 'Unknown')`,
+    { replacements: scope.replacements, type: db.Sequelize.QueryTypes.SELECT }
+  );
+
+  const yearRows = rows
+    .map((row) => ({
+      year: row.year || "Unknown",
+      sanctioned: toNumber(row.sanctioned),
+      dropped: toNumber(row.dropped),
+      net: toNumber(row.net),
+    }))
+    .sort((a, b) => {
+      if (a.year === "Unknown") return 1;
+      if (b.year === "Unknown") return -1;
+      return a.year.localeCompare(b.year);
+    });
+
+  const totals = yearRows.reduce(
+    (acc, row) => ({
+      sanctioned: add(acc.sanctioned, row.sanctioned),
+      dropped: add(acc.dropped, row.dropped),
+      net: add(acc.net, row.net),
+    }),
+    { sanctioned: D(0), dropped: D(0), net: D(0) }
+  );
+
+  return [
+    ...yearRows,
+    {
+      year: "Total",
+      sanctioned: toNumber(totals.sanctioned),
+      dropped: toNumber(totals.dropped),
+      net: toNumber(totals.net),
+    },
+  ];
+};
+
 // Composite "summary card" dashboard matching the legacy portal's printed
 // snapshot: top cards (units/cost/central share, infra vs non-infra),
 // year-wise sanctioned/dropped/net, the completed/WIP/not-started/TBD + UC%
 // breakdown, and the PRE SNA SPARSH / SNA SPARSH / totals-footer panels (see
 // getSnaSparshPanels for how each field's data source was verified).
 const getPmjvkDashboardSummaryCards = async (filters = {}) => {
-  const [overallDash, ucStatusByYear] = await Promise.all([
+  const excludeCgoProjects = hasFilterValue(filters.stateId) && !hasFilterValue(filters.organization);
+  const [overallDash, ucStatusByYear, yearwiseTable] = await Promise.all([
     getPmjvkLegacyDashboard(filters),
-    getPmjvkLegacyYearwiseUcStatus(filters),
+    getPmjvkLegacyYearwiseUcStatus(filters, { excludeCgoProjects }),
+    getSummaryYearwiseTable(filters),
   ]);
   const { preSnaSparsh, snaSparsh, ucStatus, totalsFooter } = await getSnaSparshPanels(filters, overallDash);
 
   const { overall, yearWise } = ucStatusByYear;
-
-  const yearwiseTable = yearWise.map((y) => ({
-    year: y.year,
-    sanctioned: y.sanctioned,
-    dropped: y.dropped,
-    net: y.net,
-  }));
-  yearwiseTable.push({
-    year: "Total",
-    sanctioned: overall.sanctioned,
-    dropped: overall.dropped,
-    net: overall.net,
-  });
 
   const asOnUnitStatusTable = await getAsOnUnitStatusTable(filters);
 

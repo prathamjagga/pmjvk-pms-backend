@@ -222,7 +222,7 @@ module.exports = {
     getPmjvkDashboardMotherSanction,
     "getPmjvkDashboardMotherSanction"
   ),
-  getPfmsDataAggregates: withCaching(getPfmsDataAggregates, "getPfmsDataAggregates"),
+  getPfmsDataAggregates: withCaching(getPfmsDataAggregates, "getPfmsDataAggregates:v2"),
   getPmjvkDashboardSummary: withCaching(getPmjvkDashboardSummary, "getPmjvkDashboardSummary"),
   VALID_PMJVK_STATUSES,
 };

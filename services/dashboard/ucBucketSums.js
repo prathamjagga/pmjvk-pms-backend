@@ -214,4 +214,5 @@ const getPmjvkUcBucketSums = async (filters = {}, options = {}) => {
 
 module.exports = {
   getPmjvkUcBucketSums,
+  buildPmjvkUcProjectScope,
 };

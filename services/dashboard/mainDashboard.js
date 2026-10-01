@@ -1160,9 +1160,11 @@ const resolveCgoIdByOrganization = async (organization) => {
  *      financialYear >= 2023-24, excluding known bad/duplicate source rows
  *      (msdp_fund_allocation_id IN (236, 294, 295, 296, 297, 298)).
  * Verified exact match against a real target value (16,582.82cr).
- * stateId narrows both parts. An organization name replaces stateId:
- * unit releases are projects whose MAX(unit organization) equals that name,
- * and the cgoCentralRelease sum is filtered by the matching cgos.Id.
+ * stateId keeps state-executed projects only (MAX unit organization is blank
+ * or state) and drops the cgoCentralRelease add-on, matching centralSupport.
+ * An organization name replaces stateId: unit releases are projects whose
+ * MAX(unit organization) equals that name, and cgoCentralRelease is filtered
+ * by the matching cgos.Id.
  */
 const getCentralShareReleasedLakh = async (filters = {}) => {
   const APPROVED_REF_STATUS_ID = "2e48cf2e570a4ba";
@@ -1192,8 +1194,14 @@ const getCentralShareReleasedLakh = async (filters = {}) => {
     }
   } else if (hasFilterValue(filters.stateId)) {
     replacements.stateId = String(filters.stateId).trim();
-    unitScopeFilter = `AND p."stateId" = :stateId`;
-    cgoReleaseScopeFilter = `AND c."stateId" = :stateId`;
+    unitScopeFilter = `AND p."stateId" = :stateId
+           AND COALESCE((
+             SELECT MAX(u.organization)
+             FROM "projectUnitDetails" u
+             WHERE u."projectId" = p."Id"
+               AND (u."isDeleted" IS NULL OR u."isDeleted" = '0')
+           ), 'state') IN ('state', 'State', 'STATE')`;
+    cgoReleaseScopeFilter = `AND FALSE`;
   }
 
   const [row] = await db.sequelize.query(

@@ -1515,7 +1515,7 @@ const getMotherSanctionYearwiseDetails = async (filters = {}) => {
  *   - State Share Released → projectUnitDetails.stateRel1/2/3
  *     (getMsdpStateFundReleaseSum).
  *   - Central Share Released → getCentralShareReleasedSum.
- *   - SPARSH Billed Amount → dashboard centralBilledAmount, divided by 100.
+ *   - SPARSH Billed Amount → dashboard centralBilledAmount, divided by 10^7.
  *   - Remitted to CFI → cfiReturns.
  *   - Mother Sanction → motherSanction (via getPmjvkDashboardMotherSanction).
  *   - SPARSH UC Approved → 0 (confirmed)
@@ -1549,7 +1549,7 @@ const getSnaSparshPanels = async (filters = {}, overallDash) => {
   // CONFIRMED formula (per business spec): Net Central SNA Release = Central Released − CFI Remitted.
   const netCentralSnaReleaseCr = toNumber(D(centralShareReleasedCr).minus(remittedToCfiCr));
 
-  const sparshBilledAmountCr = rupeesToCrores(overallDash.centralBilledAmount);
+  const sparshBilledAmountCr = toNumber(D(overallDash.centralBilledAmount) / 10000000);
   const sparshUcApprovedCr = 0;
   const sparshUcPendingCr = sparshBilledAmountCr;
 

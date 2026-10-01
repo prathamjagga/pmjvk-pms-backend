@@ -12,6 +12,8 @@ const NIGRANI_PROJECT_UNITS_COLUMNS = [
   { header: "Project Name", key: "projectName", width: 36 },
   { header: "Unit Cost", key: "unitCost", width: 16 },
   { header: "Year Approval", key: "yearApproval", width: 16 },
+  { header: "Latitude", key: "lat", width: 16 },
+  { header: "Longitude", key: "lng", width: 16 },
   { header: "Geo Tagged", key: "geoTagged", width: 14 },
   { header: "Current Status", key: "currentStatus", width: 18 },
 ];
@@ -40,6 +42,8 @@ const toExportRow = (unit, cgoName) => ({
   projectName: unit?.project?.projectName ?? "",
   unitCost: unit?.unitCost ?? "",
   yearApproval: unit?.project?.yearApproval?.value ?? "",
+  lat: unit?.lat ?? "",
+  lng: unit?.lng ?? "",
   geoTagged: unit?.isGeoTagged ? "yes" : "no",
   currentStatus: formatCurrentStatus(unit?.nigraniCurrentStatus),
 });

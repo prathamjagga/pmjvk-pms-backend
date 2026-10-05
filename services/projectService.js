@@ -676,6 +676,7 @@ const buildUnitsListByRoleExportRows = (rows) =>
       unitState: plain.state?.name ?? "",
       unitBlock: plain.block?.name ?? "",
       unitDistrict: plain.district?.name ?? "",
+      unitCost: toNumberOrNull(plain.unitCost) ?? "",
     };
   });
 
@@ -3952,7 +3953,7 @@ const getUnitsListByRole = async (
     throw error;
   }
 
-  const cacheKey = `pms:project:unitslistbyrole:v4:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${billDate || ""}:${amount || ""}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${resolvedSectorIds.join(",")}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${minUnitCost ?? ""}:${maxUnitCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${isEligibleForGeotagging ?? ""}:${isNigrani ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}:${shouldHideNonInfraProjects}`;
+  const cacheKey = `pms:project:unitslistbyrole:v6:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${billDate || ""}:${amount || ""}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${resolvedSectorIds.join(",")}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${minUnitCost ?? ""}:${maxUnitCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${isEligibleForGeotagging ?? ""}:${isNigrani ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}:${shouldHideNonInfraProjects}`;
   let cached = null;
   if (!isExport && bypassCache !== "true") {
     cached = await redisService.get(cacheKey);
@@ -4029,7 +4030,12 @@ const getUnitsListByRole = async (
     projectListConditions.push({ sectorId: { [Op.in]: resolvedSectorIds } });
   }
   if (projectId) {
-    projectListConditions.push({ Id: projectId });
+    const trimmedProjectId = String(projectId).trim();
+    if (trimmedProjectId) {
+      projectListConditions.push({
+        [Op.or]: [{ Id: trimmedProjectId }, { projectUniqueId: trimmedProjectId }],
+      });
+    }
   }
   if (resolvedIsPmjvk === true) {
     projectListConditions.push({ isPmjvk: 1 });
@@ -4160,7 +4166,7 @@ const getUnitsListByRole = async (
 
   const listOrder = [[resolvedSortKey, resolvedSortOrder]];
 
-  const unitAttributes = ["Id", "unitCode", "titleOrProjectName"];
+  const unitAttributes = ["Id", "unitCode", "titleOrProjectName", "unitCost"];
   if (!unitAttributes.includes(resolvedSortKey)) {
     unitAttributes.push(resolvedSortKey);
   }
@@ -4403,6 +4409,7 @@ const getUnitsListByRole = async (
         unitState: plain.state?.name ?? null,
         unitBlock: plain.block?.name ?? null,
         unitDistrict: plain.district?.name ?? null,
+        unitCost: toNumberOrNull(plain.unitCost),
       };
     }),
     page: pageNum,
@@ -4869,7 +4876,12 @@ const buildUnitsListByRoleScope = async ({
     projectListConditions.push({ sectorId: { [Op.in]: resolvedSectorIds } });
   }
   if (projectId) {
-    projectListConditions.push({ Id: projectId });
+    const trimmedProjectId = String(projectId).trim();
+    if (trimmedProjectId) {
+      projectListConditions.push({
+        [Op.or]: [{ Id: trimmedProjectId }, { projectUniqueId: trimmedProjectId }],
+      });
+    }
   }
   if (resolvedIsPmjvk === true) {
     projectListConditions.push({ isPmjvk: 1 });

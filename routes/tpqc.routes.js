@@ -163,6 +163,12 @@ router.put(
 // QUESTIONS
 // ==========================================================================
 
+// Fetch all questions, including deactivated questions, for admin management
+router.get(
+  "/questionnaires/:questionnaireId/questions",
+  adminQuestionnaireController.getQuestionnaireQuestions
+);
+
 // Add question
 router.post(
   "/headings/:headingId/questions",
@@ -170,10 +176,27 @@ router.post(
 );
 
 
-// Edit question
+// Edit question (POST supported for clients that use POST for updates)
+router.post(
+  "/questions/:id",
+  adminQuestionnaireController.updateQuestion
+);
+
+// Keep PUT available for existing clients
 router.put(
   "/questions/:id",
   adminQuestionnaireController.updateQuestion
+);
+
+// Activate / deactivate a question
+router.post(
+  "/questions/:id/activate",
+  adminQuestionnaireController.activateQuestion
+);
+
+router.post(
+  "/questions/:id/deactivate",
+  adminQuestionnaireController.deactivateQuestion
 );
 
 

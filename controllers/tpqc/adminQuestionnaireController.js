@@ -335,6 +335,39 @@ const reorderHeadings = async (
 |--------------------------------------------------------------------------
 */
 
+const getQuestionnaireQuestions = async (
+    req,
+    res
+) => {
+    try {
+        const result =
+            await service.getQuestionnaireQuestions({
+                userId: getUserId(req),
+                questionnaireId:
+                    req.params.questionnaireId,
+            });
+
+        return res.status(200).json({
+            success: true,
+            message:
+                "Questionnaire questions fetched successfully",
+            data: result,
+        });
+    } catch (error) {
+        console.error(
+            "getQuestionnaireQuestions:",
+            error
+        );
+
+        return res.status(400).json({
+            success: false,
+            message:
+                error.message ||
+                "Unable to fetch questionnaire questions",
+        });
+    }
+};
+
 const addQuestion = async (
     req,
     res
@@ -463,6 +496,50 @@ const deleteQuestion = async (
         });
     }
 };
+
+const setQuestionActivation = async (
+    req,
+    res,
+    isActive
+) => {
+    const action =
+        isActive ? "activateQuestion" : "deactivateQuestion";
+
+    try {
+        const result =
+            await service.updateQuestion({
+                userId: getUserId(req),
+                questionId: req.params.id,
+                payload: { isActive },
+                req,
+            });
+
+        return res.status(200).json({
+            success: true,
+            message: isActive
+                ? "Question activated successfully"
+                : "Question deactivated successfully",
+            data: result,
+        });
+    } catch (error) {
+        console.error(`${action}:`, error);
+
+        return res.status(400).json({
+            success: false,
+            message:
+                error.message ||
+                (isActive
+                    ? "Unable to activate question"
+                    : "Unable to deactivate question"),
+        });
+    }
+};
+
+const activateQuestion = (req, res) =>
+    setQuestionActivation(req, res, true);
+
+const deactivateQuestion = (req, res) =>
+    setQuestionActivation(req, res, false);
 
 
 const reorderQuestions = async (
@@ -702,7 +779,10 @@ module.exports = {
     addQuestion,
     updateQuestion,
     deleteQuestion,
+    activateQuestion,
+    deactivateQuestion,
     reorderQuestions,
+    getQuestionnaireQuestions,
 
     addOption,
     updateOption,

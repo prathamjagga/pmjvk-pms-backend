@@ -2220,7 +2220,12 @@ const getPmjvkLegacyYearwiseUcStatus = async (filters = {}, { excludeCgoProjects
     overall.totalStateUcReceived
   ));
   overall.pendingUcCr = toFixedNumber(div(overall.totalCentralUcPending, 100));
-  overall.overall_uc_percentage = toFixedNumber(percent(overall.totalCentralUcReceivedCertOnly, overall.totalCentralSupport));
+  // For a single state the legacy portal's Total UC % uses the same certificate+bills+PFMS
+  // receipts as the year rows (verified: Uttarakhand 88.96%); only the all-India card stays
+  // certificate-only (verified: 77.33%).
+  overall.overall_uc_percentage = hasFilterValue(filters.stateId)
+    ? toFixedNumber(percent(overall.totalCentralUcReceived, overall.totalCentralSupport))
+    : toFixedNumber(percent(overall.totalCentralUcReceivedCertOnly, overall.totalCentralSupport));
 
   // 1. ucUnderEvalCr
   const activeLegacyIds = projects.map(p => p.legacyId).filter(Boolean);

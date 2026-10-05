@@ -1130,7 +1130,7 @@ const resolveCgoIdByOrganization = async (organization) => {
  *      (msdp_fund_allocation_id IN (236, 294, 295, 296, 297, 298)).
  * Verified exact match against a real target value (16,582.82cr).
  * stateId keeps state-executed projects only (MAX unit organization is blank
- * or state) and drops the cgoCentralRelease add-on, matching centralSupport.
+ * or state), plus that state's own cgoCentralRelease rows (no cgoId).
  * An organization name replaces stateId: unit releases are projects whose
  * MAX(unit organization) equals that name, and cgoCentralRelease is filtered
  * by the matching cgos.Id.
@@ -1170,7 +1170,9 @@ const getCentralShareReleasedLakh = async (filters = {}) => {
              WHERE u."projectId" = p."Id"
                AND (u."isDeleted" IS NULL OR u."isDeleted" = '0')
            ), 'state') IN ('state', 'State', 'STATE')`;
-    cgoReleaseScopeFilter = `AND FALSE`;
+    // The state's own msdp_fund_allocation releases (verified: Assam +279.00 → 1,896.44,
+    // Uttarakhand +117.96 → 332.38); releases to a CGO stay out, like CGO projects do.
+    cgoReleaseScopeFilter = `AND c."stateId" = :stateId AND c."cgoId" IS NULL`;
   }
 
   const [row] = await db.sequelize.query(
@@ -1188,9 +1190,6 @@ const getCentralShareReleasedLakh = async (filters = {}) => {
            ${unitScopeFilter}
        ) AS unit_central_rel_lakh,
        (
-         -- NOTE: cgoCentralRelease.stateId is NULL on every migrated
-         -- msdp_fund_allocation row observed so far, so this filter is a
-         -- no-op in practice until that's populated.
          SELECT COALESCE(SUM(c.amount), 0)
          FROM "cgoCentralRelease" c
          JOIN "financialYears" fy ON fy."Id" = c."financialYear"
@@ -1232,7 +1231,7 @@ const getNetCentralReleaseYearwiseDetails = async (filters = {}) => {
     excludedAllocationIds: EXCLUDED_CGO_ALLOCATION_IDS,
   };
   const unitStateFilter = hasFilterValue(filters.stateId) ? `AND p."stateId" = :stateId` : "";
-  const cgoStateFilter = hasFilterValue(filters.stateId) ? `AND c."stateId" = :stateId` : "";
+  const cgoStateFilter = hasFilterValue(filters.stateId) ? `AND c."stateId" = :stateId AND c."cgoId" IS NULL` : "";
   const cfiStateFilter = hasFilterValue(filters.stateId) ? `AND c."stateId" = :stateId` : "";
   if (hasFilterValue(filters.stateId)) {
     replacements.stateId = String(filters.stateId).trim();

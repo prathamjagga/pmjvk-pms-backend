@@ -25,6 +25,11 @@ async function main() {
   console.log(`Loaded ${records.length} records. Applying...`);
   const stats = await svc.syncRecords(records, { dryRun, syncAttachments });
   console.log("Result:", stats);
+
+  if (!dryRun && (stats.updated > 0 || stats.attachmentsCreated > 0 || stats.attachmentsUpdated > 0)) {
+    await require("../utils/cacheInvalidation").invalidateDashboardCache();
+    console.log("Dashboard cache invalidated.");
+  }
 }
 
 main()

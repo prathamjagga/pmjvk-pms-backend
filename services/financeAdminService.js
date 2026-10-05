@@ -204,18 +204,27 @@ const parseOptionalNumber = (value) => {
   return Number.isNaN(num) ? null : num;
 };
 
+const userRoleInclude = () => ({
+  model: db.roles,
+  as: "role",
+  attributes: ["Id", "name", "label"],
+  required: false,
+});
+
 const userIncludes = () => [
   {
     model: db.users,
     as: "creator",
     attributes: USER_ATTRIBUTES,
     required: false,
+    include: [userRoleInclude()],
   },
   {
     model: db.users,
     as: "updater",
     attributes: USER_ATTRIBUTES,
     required: false,
+    include: [userRoleInclude()],
   },
 ];
 

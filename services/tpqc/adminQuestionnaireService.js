@@ -67,6 +67,18 @@ const normalizeStatus = (status) => {
         .toUpperCase();
 };
 
+const assertQuestionnaireQuestionsEditable = (questionnaire) => {
+    if (
+        !["DRAFT", "PUBLISHED"].includes(
+            normalizeStatus(questionnaire.status)
+        )
+    ) {
+        throw new Error(
+            "Questions can only be modified on DRAFT or PUBLISHED questionnaires"
+        );
+    }
+};
+
 const isTpqcNoAuthTestMode = () =>
     process.env.TPQC_NO_AUTH === "true" &&
     ["local", "development", "dev", "qa", "staging"].includes(
@@ -1237,6 +1249,53 @@ const reorderHeadings = async ({
 |--------------------------------------------------------------------------
 */
 
+const getQuestionnaireQuestions = async ({
+    userId,
+    questionnaireId,
+}) => {
+    await verifyAdmin(userId);
+
+    const questionnaire =
+        await tpqcQuestionnaires.findByPk(
+            questionnaireId,
+            {
+                include: [
+                    {
+                        model: tpqcMainHeadings,
+                        as: "headings",
+                        required: false,
+                        separate: true,
+                        order: [["displayOrder", "ASC"]],
+                        include: [
+                            {
+                                model: tpqcQuestions,
+                                as: "questions",
+                                required: false,
+                                separate: true,
+                                order: [["displayOrder", "ASC"]],
+                                include: [
+                                    {
+                                        model: tpqcQuestionOptions,
+                                        as: "options",
+                                        required: false,
+                                        separate: true,
+                                        order: [["displayOrder", "ASC"]],
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                ],
+            }
+        );
+
+    if (!questionnaire) {
+        throw new Error("Questionnaire not found");
+    }
+
+    return questionnaire;
+};
+
 
 const addQuestion = async ({
     userId,
@@ -1276,14 +1335,7 @@ const addQuestion = async ({
             );
         }
 
-        if (
-            normalizeStatus(questionnaire.status) !==
-            "DRAFT"
-        ) {
-            throw new Error(
-                "Questions can only be added to a DRAFT questionnaire"
-            );
-        }
+        assertQuestionnaireQuestionsEditable(questionnaire);
 
 
         const questionText =
@@ -1389,7 +1441,9 @@ const addQuestion = async ({
                         Number(displayOrder),
 
                     status:
-                        "ACTIVE",
+                        payload.isActive === false
+                            ? "INACTIVE"
+                            : "ACTIVE",
 
                     isActive:
                         payload.isActive !== false,
@@ -1626,14 +1680,7 @@ const updateQuestion = async ({
         }
 
 
-        if (
-            normalizeStatus(questionnaire.status) !==
-            "DRAFT"
-        ) {
-            throw new Error(
-                "Published questionnaire cannot be modified"
-            );
-        }
+        assertQuestionnaireQuestionsEditable(questionnaire);
 
 
         const oldData =
@@ -1675,6 +1722,7 @@ const updateQuestion = async ({
                 "YES_NO",
                 "DROPDOWN",
                 "DATE",
+                "IMAGE",
             ];
 
             if (
@@ -1683,7 +1731,7 @@ const updateQuestion = async ({
                 )
             ) {
                 throw new Error(
-                    "Invalid questionType. Allowed: TEXT, INTEGER, YES_NO, DROPDOWN, DATE"
+                    "Invalid questionType. Allowed: TEXT, INTEGER, YES_NO, DROPDOWN, DATE, IMAGE"
                 );
             }
 
@@ -1766,6 +1814,11 @@ const updateQuestion = async ({
 
             updateData.status =
                 status;
+
+            if (payload.isActive === undefined) {
+                updateData.isActive =
+                    status === "ACTIVE";
+            }
         }
 
 
@@ -1777,6 +1830,11 @@ const updateQuestion = async ({
                 Boolean(
                     payload.isActive
                 );
+
+            updateData.status =
+                updateData.isActive
+                    ? "ACTIVE"
+                    : "INACTIVE";
         }
 
 
@@ -1937,6 +1995,40 @@ const updateQuestion = async ({
             }
         }
 
+        if (
+            updateData.isActive === true &&
+            resultingType === "DROPDOWN" &&
+            payload.options === undefined
+        ) {
+            const activeOption =
+                await tpqcQuestionOptions.findOne({
+                    where: {
+                        questionId,
+                        isActive: true,
+                    },
+                    transaction,
+                });
+
+            if (!activeOption) {
+                const inactiveOptions =
+                    await tpqcQuestionOptions.findAll({
+                        where: { questionId },
+                        transaction,
+                    });
+
+                if (inactiveOptions.length === 0) {
+                    throw new Error(
+                        "Dropdown question must have at least one option before it can be activated"
+                    );
+                }
+
+                await tpqcQuestionOptions.update(
+                    { isActive: true },
+                    { where: { questionId }, transaction }
+                );
+            }
+        }
+
 
         await createAuditLog({
             userId,
@@ -2018,14 +2110,7 @@ const deleteQuestion = async ({
         }
 
 
-        if (
-            normalizeStatus(questionnaire.status) !==
-            "DRAFT"
-        ) {
-            throw new Error(
-                "Published questionnaire cannot be modified"
-            );
-        }
+        assertQuestionnaireQuestionsEditable(questionnaire);
 
 
         const oldData =
@@ -2038,19 +2123,6 @@ const deleteQuestion = async ({
                 status: "INACTIVE",
             },
             {
-                transaction,
-            }
-        );
-
-
-        await tpqcQuestionOptions.update(
-            {
-                isActive: false,
-            },
-            {
-                where: {
-                    questionId,
-                },
                 transaction,
             }
         );
@@ -2272,15 +2344,7 @@ const addOption = async ({
                 { transaction }
             );
 
-        if (
-            normalizeStatus(
-                questionnaire.status
-            ) !== "DRAFT"
-        ) {
-            throw new Error(
-                "Options can only be added to a DRAFT questionnaire"
-            );
-        }
+        assertQuestionnaireQuestionsEditable(questionnaire);
 
 
         const optionValue =
@@ -2420,15 +2484,7 @@ const updateOption = async ({
             );
 
 
-        if (
-            normalizeStatus(
-                questionnaire.status
-            ) !== "DRAFT"
-        ) {
-            throw new Error(
-                "Published questionnaire cannot be modified"
-            );
-        }
+        assertQuestionnaireQuestionsEditable(questionnaire);
 
 
         const oldData =
@@ -2563,15 +2619,7 @@ const deleteOption = async ({
             );
 
 
-        if (
-            normalizeStatus(
-                questionnaire.status
-            ) !== "DRAFT"
-        ) {
-            throw new Error(
-                "Published questionnaire cannot be modified"
-            );
-        }
+        assertQuestionnaireQuestionsEditable(questionnaire);
 
 
         const oldData =
@@ -2758,6 +2806,7 @@ module.exports = {
     deleteHeading,
     reorderHeadings,
 
+    getQuestionnaireQuestions,
     addQuestion,
     updateQuestion,
     deleteQuestion,

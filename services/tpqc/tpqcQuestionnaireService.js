@@ -603,10 +603,11 @@ const questionnaireInclude = [
     },
 ];
 
-const getQuestionnaireById = async (id) => {
+const getQuestionnaireById = async (id, transaction = null) => {
     const questionnaire =
         await db.tpqcQuestionnaires.findByPk(id, {
             include: questionnaireInclude,
+            transaction,
         });
 
     if (!questionnaire) {
@@ -765,39 +766,17 @@ const deactivateQuestionnaire = async (id, actorId) => {
     const transaction = await db.sequelize.transaction();
 
     try {
-        // const context = await getCurrentUserContext(
-        //     actorId,
-        //     transaction
-        // );
-
-        // const allowedAdminRoleNames = [
-        //     "Admin",
-        //     "Administrator",
-        //     "Ministry",
-        //     "Ministry Officer",
-        //     "PMU",
-        //     "PMU Admin",
-        //     "PMU Officer",
-        // ];
-
-        // if (
-        //     !allowedAdminRoleNames.some(
-        //         (name) =>
-        //             name.toLowerCase() ===
-        //             String(context.roleName || "").toLowerCase()
-        //     )
-        // ) {
-        //     throw createError(
-        //         `Role "${context.roleName}" is not authorized`,
-        //         403
-        //     );
-        // }
-
-        const hasPermission = await hasTpqcPermission(
-            actorId,
-            "TPQC_QUESTIONNAIRE_DEACTIVATE",
-            transaction
-        );
+        const hasPermission =
+            await hasTpqcPermission(
+                actorId,
+                "TPQC_QUESTIONNAIRE_DEACTIVATE",
+                transaction
+            ) ||
+            await hasTpqcPermission(
+                actorId,
+                "TPQC_QUESTIONNAIRE_MANAGE",
+                transaction
+            );
 
         if (!hasPermission) {
             throw createError(
@@ -809,12 +788,14 @@ const deactivateQuestionnaire = async (id, actorId) => {
         const questionnaire =
             await db.tpqcQuestionnaires.findByPk(id, {
                 transaction,
+                lock: transaction.LOCK.UPDATE,
             });
 
         if (!questionnaire) {
             throw createError("Questionnaire not found", 404);
         }
 
+        const oldStatus = questionnaire.status;
         questionnaire.status = "INACTIVE";
 
         await questionnaire.save({ transaction });
@@ -826,6 +807,7 @@ const deactivateQuestionnaire = async (id, actorId) => {
                 action: "DEACTIVATE_QUESTIONNAIRE",
                 entityType: "tpqc_questionnaires",
                 entityId: id,
+                oldData: { status: oldStatus },
                 newData: {
                     status: "INACTIVE",
                 },
@@ -833,11 +815,13 @@ const deactivateQuestionnaire = async (id, actorId) => {
             { transaction }
         );
 
+        const result = await getQuestionnaireById(id, transaction);
         await transaction.commit();
-
-        return getQuestionnaireById(id);
+        return result;
     } catch (error) {
-        await transaction.rollback();
+        if (!transaction.finished) {
+            await transaction.rollback();
+        }
         throw error;
     }
 };
@@ -846,11 +830,17 @@ const activateQuestionnaire = async (id, actorId) => {
     const transaction = await db.sequelize.transaction();
 
     try {
-        const hasPermission = await hasTpqcPermission(
-            actorId,
-            "TPQC_QUESTIONNAIRE_PUBLISH",
-            transaction
-        );
+        const hasPermission =
+            await hasTpqcPermission(
+                actorId,
+                "TPQC_QUESTIONNAIRE_PUBLISH",
+                transaction
+            ) ||
+            await hasTpqcPermission(
+                actorId,
+                "TPQC_QUESTIONNAIRE_MANAGE",
+                transaction
+            );
 
         if (!hasPermission) {
             throw createError(
@@ -860,15 +850,6 @@ const activateQuestionnaire = async (id, actorId) => {
         }
 
         const questionnaire = await db.tpqcQuestionnaires.findByPk(id, {
-            include: [
-                {
-                    model: db.tpqcMainHeadings,
-                    as: "headings",
-                    where: { isActive: true },
-                    required: false,
-                    transaction,
-                },
-            ],
             transaction,
             lock: transaction.LOCK.UPDATE,
         });
@@ -877,17 +858,29 @@ const activateQuestionnaire = async (id, actorId) => {
             throw createError("Questionnaire not found", 404);
         }
 
-        if (questionnaire.status === "PUBLISHED") {
+        const status = String(questionnaire.status || "")
+            .trim()
+            .toUpperCase();
+
+        if (status === "PUBLISHED") {
             throw createError("Questionnaire is already active");
         }
 
-        if (!["INACTIVE", "DEACTIVATED"].includes(questionnaire.status)) {
+        if (!["INACTIVE", "DEACTIVATED"].includes(status)) {
             throw createError(
                 "Only a deactivated questionnaire can be activated"
             );
         }
 
-        if (!questionnaire.headings?.length) {
+        const activeHeading = await db.tpqcMainHeadings.findOne({
+            where: {
+                questionnaireId: id,
+                isActive: true,
+            },
+            transaction,
+        });
+
+        if (!activeHeading) {
             throw createError(
                 "Questionnaire must contain at least one active heading"
             );
@@ -909,10 +902,13 @@ const activateQuestionnaire = async (id, actorId) => {
             { transaction }
         );
 
+        const result = await getQuestionnaireById(id, transaction);
         await transaction.commit();
-        return getQuestionnaireById(id);
+        return result;
     } catch (error) {
-        await transaction.rollback();
+        if (!transaction.finished) {
+            await transaction.rollback();
+        }
         throw error;
     }
 };

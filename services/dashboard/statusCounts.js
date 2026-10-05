@@ -1012,6 +1012,43 @@ const getRemittedBackToCfiByState = async (filters = {}) => {
   return { byState, total: toNumber(total) };
 };
 
+/**
+ * Per-state UC approved. Same certificate sum as /pmjvk-dashboard
+ * totalUcApproved. Other dashboard filters apply. CGO projects are excluded
+ * unless an organization filter is passed, matching a state-scoped dashboard.
+ * Raw sum, no /100 and no rounding.
+ */
+const getPmjvkUcApprovedByState = async (filters = {}) => {
+  const scope = await buildPmjvkUcProjectScope(filters, {
+    excludeCgoProjects: !hasFilterValue(filters.organization),
+  });
+  const rows = await db.sequelize.query(
+    `SELECT p."stateId" AS "stateId",
+       COALESCE(SUM(COALESCE(cert.total_uc_received, 0)), 0) AS amt
+     FROM public.msdp_uc_certificate cert
+     JOIN public.projects p ON p."legacyId" = cert.pmjvk_uc_legacy_id
+     JOIN public."refStatuses" rs ON rs."Id" = p."refStatusId" AND rs.name = 'APPROVED'
+     ${scope.financialJoin}
+     WHERE COALESCE(cert.is_deleted, 0) = 0
+       AND COALESCE(p."isDeleted", 0) = 0
+       ${scope.whereSql}
+     GROUP BY p."stateId"`,
+    { replacements: scope.replacements, type: db.Sequelize.QueryTypes.SELECT }
+  );
+
+  const byState = new Map();
+  let total = D(0);
+  for (const row of rows) {
+    const amount = D(row.amt || 0);
+    total = add(total, amount);
+    if (row.stateId == null || String(row.stateId).trim() === "") continue;
+    const key = String(row.stateId);
+    byState.set(key, add(byState.get(key) || 0, amount));
+  }
+
+  return { byState, total: toNumber(total) };
+};
+
 const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
   const projects = await getPmjvkBaseStatsData(filters);
 
@@ -1056,13 +1093,19 @@ const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
     accum(acc, "totalCentralSupport", p.centralSupport || 0, scale);
   }
 
-  const [centralRelease, centralBilled, remittedBackToCfi] = await Promise.all([
+  const [centralRelease, centralBilled, remittedBackToCfi, ucApproved] = await Promise.all([
     getCentralShareReleasedByState({ stateId: filters.stateId }),
     getCentralBilledAmountByState({ stateId: filters.stateId }),
     getRemittedBackToCfiByState({ stateId: filters.stateId }),
+    getPmjvkUcApprovedByState(filters),
   ]);
 
   const stateWise = Array.from(stateMap.values()).map((acc) => {
+    const totalUcApproved = toNumber(ucApproved.byState.get(String(acc.stateId)) || 0);
+    const centralBilledAmount = toNumber(centralBilled.byState.get(String(acc.stateId)) || 0);
+    const totalCentralSupport = Number(acc.totalCentralSupport.toFixed(2));
+    const billedLakhs = rupeesToLakhs(centralBilledAmount);
+
     return {
       stateName: acc.stateName,
       stateId: acc.stateId,
@@ -1072,10 +1115,15 @@ const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
       notStartedProjects: acc.notStartedProjects,
       overdueProjects: 0,
       totalCentralRelease: toNumber(centralRelease.byState.get(String(acc.stateId)) || 0),
-      centralBilledAmount: toNumber(centralBilled.byState.get(String(acc.stateId)) || 0),
+      centralBilledAmount,
       remittedBackToCfi: toNumber(remittedBackToCfi.byState.get(String(acc.stateId)) || 0),
+      totalUcApproved,
+      ucPercentage: toNumber(percent(totalUcApproved, totalCentralSupport)),
+      utilizationPercentage: toNumber(
+        percent(add(totalUcApproved, billedLakhs), totalCentralSupport)
+      ),
       totalProjectCost: Number(acc.totalProjectCost.toFixed(2)),
-      totalCentralSupport: Number(acc.totalCentralSupport.toFixed(2)),
+      totalCentralSupport,
     };
   });
 
@@ -1097,8 +1145,8 @@ const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
     },
     {
       totalProjects: 0, completedProjects: 0, wipProjects: 0, notStartedProjects: 0, overdueProjects: 0,
-      totalCentralRelease: 0, centralBilledAmount: 0, remittedBackToCfi: 0, totalProjectCost: 0,
-      totalCentralSupport: 0,
+      totalCentralRelease: 0, centralBilledAmount: 0, remittedBackToCfi: 0, totalUcApproved: 0,
+      totalProjectCost: 0, totalCentralSupport: 0,
     }
   );
   overall.totalCentralRelease = centralRelease.total;
@@ -1108,7 +1156,7 @@ const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
   Object.assign(
     overall,
     await getPmjvkUcBucketSums(filters, {
-      excludeCgoProjects: true,
+      excludeCgoProjects: hasFilterValue(filters.stateId) && !hasFilterValue(filters.organization),
     })
   );
 

@@ -200,7 +200,7 @@ const getPmjvkDashboardSummary = async (filters = {}) => {
 
 const getPmjvkDashboardProjectUnitsPaginatedCached = withCaching(
   getPmjvkDashboardProjectUnitsPaginated,
-  "getPmjvkDashboardProjectUnitsPaginated"
+  "getPmjvkDashboardProjectUnitsPaginated:v2"
 );
 
 module.exports = {

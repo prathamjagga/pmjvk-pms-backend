@@ -2687,6 +2687,7 @@ const mapPmjvkUnitGeoRow = (row, projectRow = {}) => {
     noOfUnitsWorkInProgress: Number(row.noOfUnitsWorkInProgress || 0),
     noOfUnitsNotStarted: Number(row.noOfUnitsNotStarted || 0),
     droppedUnit: Number(row.droppedUnit || 0),
+    firstImageUploadDate: readFirstImageUploadDate(row),
     status,
     attachments: (row.attachments || []).map(mapAttachmentInstance),
     project: {
@@ -2794,6 +2795,7 @@ const getPmjvkLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
   }
   const unitStatusWhere = buildUnitStatusWhere(filters.status);
   if (unitStatusWhere) baseUnitWhereAnd.push(unitStatusWhere);
+  appendFirstImageUploadDateFilter(baseUnitWhereAnd, filters);
 
   const stateWhere = [
     ...baseUnitWhereAnd,
@@ -2865,6 +2867,68 @@ const NIGRANI_CGO_ORG_SQL = `(
   AND LOWER(TRIM("projectUnitDetails"."organization")) <> 'state'
 )`;
 
+const FIRST_IMAGE_UPLOAD_AT_SQL = `(
+  SELECT MIN(a."createdAt")
+  FROM attachments a
+  WHERE a."entityId" = "projectUnitDetails"."Id"
+    AND a."attachmentType" = 'image'
+)`;
+
+const firstImageUploadDateAttribute = [
+  db.sequelize.literal(FIRST_IMAGE_UPLOAD_AT_SQL),
+  "firstImageUploadDate",
+];
+
+const readFirstImageUploadDate = (row) => {
+  const value = row.get ? row.get("firstImageUploadDate") : row.firstImageUploadDate;
+  if (value == null || value === "") return null;
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toISOString();
+};
+
+const parseFirstImageUploadBound = (value, edge) => {
+  if (!hasFilterValue(value)) return null;
+  const raw = String(value).trim();
+  const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(raw);
+  const parsed = new Date(
+    dateOnly
+      ? edge === "max"
+        ? `${raw}T23:59:59.999Z`
+        : `${raw}T00:00:00.000Z`
+      : raw
+  );
+  if (Number.isNaN(parsed.getTime())) {
+    const error = new Error(
+      edge === "max"
+        ? "Invalid maxFirstImageUploadDate"
+        : "Invalid minFirstImageUploadDate"
+    );
+    error.statusCode = 400;
+    throw error;
+  }
+  return parsed;
+};
+
+const appendFirstImageUploadDateFilter = (conditions, filters) => {
+  const min = parseFirstImageUploadBound(filters.minFirstImageUploadDate, "min");
+  const max = parseFirstImageUploadBound(filters.maxFirstImageUploadDate, "max");
+  if (min && max && min > max) {
+    const error = new Error(
+      "minFirstImageUploadDate cannot be after maxFirstImageUploadDate"
+    );
+    error.statusCode = 400;
+    throw error;
+  }
+  if (!min && !max) return;
+  const sql = min && max
+    ? `${FIRST_IMAGE_UPLOAD_AT_SQL} BETWEEN ${db.sequelize.escape(min.toISOString())} AND ${db.sequelize.escape(max.toISOString())}`
+    : min
+      ? `${FIRST_IMAGE_UPLOAD_AT_SQL} >= ${db.sequelize.escape(min.toISOString())}`
+      : `${FIRST_IMAGE_UPLOAD_AT_SQL} <= ${db.sequelize.escape(max.toISOString())}`;
+  conditions.push(db.sequelize.literal(sql));
+};
+
 const emptyUnitsPagination = (page, size) => ({
   total: 0,
   page,
@@ -2909,6 +2973,7 @@ const mapNigraniUnitGeoRow = (row, projectRow = {}) => {
     organization: row.organization || null,
     unitCost: row.unitCost != null ? Number(row.unitCost) : null,
     nigraniCurrentStatus: row.nigraniCurrentStatus ?? null,
+    firstImageUploadDate: readFirstImageUploadDate(row),
     status,
     attachments: (row.attachments || []).map(mapAttachmentInstance),
     project: {
@@ -2949,6 +3014,9 @@ const fetchPmjvkUnitsPage = async ({
   offset,
 }) => {
   const { count, rows } = await db.projectUnitDetails.findAndCountAll({
+    attributes: {
+      include: [firstImageUploadDateAttribute],
+    },
     where: {
       [db.Sequelize.Op.and]: unitWhereConditions,
     },
@@ -2971,6 +3039,7 @@ const fetchPmjvkUnitsPage = async ({
     limit: size,
     offset,
     distinct: true,
+    subQuery: false,
   });
 
   return {
@@ -2994,6 +3063,9 @@ const fetchNigraniUnitsPage = async ({
   offset,
 }) => {
   const query = {
+    attributes: {
+      include: [firstImageUploadDateAttribute],
+    },
     where: {
       [db.Sequelize.Op.and]: unitWhereConditions,
     },
@@ -3036,6 +3108,7 @@ const fetchNigraniUnitsPage = async ({
     ],
     order: [["createdAt", "DESC"]],
     distinct: true,
+    subQuery: false,
   };
   if (size != null) {
     query.limit = size;
@@ -3131,6 +3204,8 @@ const getNigraniLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
   } else if (filters.isGeotagged === "false") {
     baseUnitWhereConditions.push({ isNigrani: 1, isGeotagged: 0 });
   }
+
+  appendFirstImageUploadDateFilter(baseUnitWhereConditions, filters);
 
   if (filters.isFieldOfficerAssigned === "true") {
     baseUnitWhereConditions.push(

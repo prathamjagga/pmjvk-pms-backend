@@ -15,6 +15,7 @@ const NIGRANI_PROJECT_UNITS_COLUMNS = [
   { header: "Latitude", key: "lat", width: 16 },
   { header: "Longitude", key: "lng", width: 16 },
   { header: "Geo Tagged", key: "geoTagged", width: 14 },
+  { header: "First Image Upload Date", key: "firstImageUploadDate", width: 28 },
   { header: "Current Status", key: "currentStatus", width: 18 },
 ];
 
@@ -45,6 +46,7 @@ const toExportRow = (unit, cgoName) => ({
   lat: unit?.lat ?? "",
   lng: unit?.lng ?? "",
   geoTagged: unit?.isGeoTagged ? "yes" : "no",
+  firstImageUploadDate: unit?.firstImageUploadDate ?? "",
   currentStatus: formatCurrentStatus(unit?.nigraniCurrentStatus),
 });
 

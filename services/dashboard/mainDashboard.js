@@ -1760,14 +1760,17 @@ const getPmjvkDashboardSummaryCards = async (filters = {}) => {
   const currentStatusTable = yearWise.map((y) => ({
     year: y.year,
     completed: y.completed,
-    completedPercentage: y.overall_uc_percentage != null
-      ? toNumber(percent(y.completed, y.net))
-      : 0,
+    completedPercentage: y.statusTableCompletedPercentage,
     wip: y.wip,
     notStarted: y.notStarted,
     tbd: y.tbd,
-    ucPercentage: y.overall_uc_percentage,
-    pendingCr: y.pendingUcCr,
+    ucPercentage: y.statusTableUcPercentage,
+    pendingCr: y.statusTablePendingCr,
+    centralSupport: y.totalCentralSupport,
+    pendingCrMinusBill: y.statusTablePendingCrMinusBill,
+    centralBillAmount: y.statusTableCentralBillAmount,
+    totalUcApproved: y.statusTableTotalUcApproved,
+    percentageIncludingBills: y.statusTablePercentageIncludingBills,
   }));
   currentStatusTable.push({
     year: "Total",

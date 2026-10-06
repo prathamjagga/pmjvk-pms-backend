@@ -2100,6 +2100,10 @@ const getPmjvkLegacyYearwiseUcStatus = async (filters = {}, { excludeCgoProjects
         totalCentralUcReceived: 0,
         totalCentralUcReceivedCertOnly: 0,
         totalStateUcReceived: 0,
+        financialCentralUcReceived: D(0),
+        financialCentralUcPending: D(0),
+        centralBillLakh: D(0),
+        financialCentralUcPendingMinusBill: D(0),
       });
     }
 
@@ -2142,6 +2146,24 @@ const getPmjvkLegacyYearwiseUcStatus = async (filters = {}, { excludeCgoProjects
     // legacy behavior while each year row keeps the more complete, correct figure.
     accum(acc, "totalCentralUcReceivedCertOnly", p.certUcReceivedLakh || 0, scale);
     accum(acc, "totalStateUcReceived", p.totalStateUcReceived || 0, scale);
+    const centralBillLakh = add(
+      rupeesToLakhs(p.billsCentralShareRupees),
+      rupeesToLakhs(p.pfmsCentralShareRupees)
+    );
+    accum(acc, "financialCentralUcReceived", p.totalCentralUcReceived || 0, scale);
+    accum(acc, "centralBillLakh", centralBillLakh, scale);
+    accum(
+      acc,
+      "financialCentralUcPending",
+      pendingAmount(p.centralSupport || 0, p.totalCentralUcReceived || 0),
+      scale
+    );
+    accum(
+      acc,
+      "financialCentralUcPendingMinusBill",
+      pendingAmount(p.centralSupport || 0, add(p.totalCentralUcReceived || 0, centralBillLakh)),
+      scale
+    );
   }
 
   const yearWise = Array.from(yearMap.values()).map((acc) => {
@@ -2159,6 +2181,18 @@ const getPmjvkLegacyYearwiseUcStatus = async (filters = {}, { excludeCgoProjects
 
     const overall_uc_percentage = toFixedNumber(percent(totalCentralUcReceived, totalCentralSupport));
     const pendingUcCr = toFixedNumber(div(totalCentralUcPending, 100));
+    const statusUnitTotal = add(completed, acc.wip, acc.notStarted, acc.tbd);
+    const statusTableCompletedPercentage = toNumber(percent(completed, statusUnitTotal));
+    const statusTableUcPercentage = toNumber(
+      percent(acc.financialCentralUcReceived, totalCentralSupport)
+    );
+    const statusTablePendingCr = toNumber(div(acc.financialCentralUcPending, 100));
+    const statusTablePendingCrMinusBill = toNumber(div(acc.financialCentralUcPendingMinusBill, 100));
+    const statusTableCentralBillAmount = toNumber(acc.centralBillLakh);
+    const statusTableTotalUcApproved = toNumber(acc.financialCentralUcReceived);
+    const statusTablePercentageIncludingBills = toNumber(
+      percent(add(acc.financialCentralUcReceived, acc.centralBillLakh), totalCentralSupport)
+    );
 
     return {
       year: acc.year || "Unknown",
@@ -2178,6 +2212,13 @@ const getPmjvkLegacyYearwiseUcStatus = async (filters = {}, { excludeCgoProjects
       totalStateUcPending,
       overall_uc_percentage,
       pendingUcCr,
+      statusTableCompletedPercentage,
+      statusTableUcPercentage,
+      statusTablePendingCr,
+      statusTablePendingCrMinusBill,
+      statusTableCentralBillAmount,
+      statusTableTotalUcApproved,
+      statusTablePercentageIncludingBills,
     };
   });
 

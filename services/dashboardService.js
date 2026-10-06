@@ -175,7 +175,22 @@ const getPmjvkYearwiseUcStatus = async (filters = {}) => {
     return getNigraniLegacyYearwiseUcStatus(filters);
   }
   const isMsdp = parseIsMsdp(filters.isMsdp);
-  return getPmjvkLegacyYearwiseUcStatus(addLegacyYearFilter(filters, isMsdp));
+  const result = await getPmjvkLegacyYearwiseUcStatus(addLegacyYearFilter(filters, isMsdp));
+  return {
+    ...result,
+    yearWise: result.yearWise.map(
+      ({
+        statusTableCompletedPercentage,
+        statusTableUcPercentage,
+        statusTablePendingCr,
+        statusTablePendingCrMinusBill,
+        statusTableCentralBillAmount,
+        statusTableTotalUcApproved,
+        statusTablePercentageIncludingBills,
+        ...row
+      }) => row
+    ),
+  };
 };
 
 const getPmjvkDashboardSummary = async (filters = {}) => {

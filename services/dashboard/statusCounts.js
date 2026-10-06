@@ -4,7 +4,7 @@ const { filter } = require("pdfkit");
 const db = require("../../models");
 const { getPmjvkBaseStatsData, getNigraniBaseStatsData, getStatusAndScale } = require("./baseStats");
 const { hasFilterValue, nigraniGeotaggedUnitWhere, nigraniSourcedUnitWhere, isNigraniStateOrganization, splitNigraniProjectsByOrganization, buildNigraniProjectUnitTotals, getNigraniFinancialScale } = require("./filterUtils");
-const { D, toNumber, add, div, rupeesToLakhs, accum, percent, pendingAmount, toFixedNumber } = require("../../utils/decimalMath");
+const { D, toNumber, add, div, rupeesToLakhs, accum, percent, pendingAmount, toFixedNumber, toTruncatedNumber } = require("../../utils/decimalMath");
 const { getPmjvkUcBucketSums, buildPmjvkUcProjectScope } = require("./ucBucketSums");
 
 // Non-infra sub-item classification, ported from the legacy portal's hardcoded
@@ -1101,9 +1101,9 @@ const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
   ]);
 
   const stateWise = Array.from(stateMap.values()).map((acc) => {
-    const totalUcApproved = toNumber(ucApproved.byState.get(String(acc.stateId)) || 0);
-    const centralBilledAmount = toNumber(centralBilled.byState.get(String(acc.stateId)) || 0);
-    const totalCentralSupport = Number(acc.totalCentralSupport.toFixed(2));
+    const totalUcApproved = ucApproved.byState.get(String(acc.stateId)) || D(0);
+    const centralBilledAmount = centralBilled.byState.get(String(acc.stateId)) || D(0);
+    const totalCentralSupport = D(acc.totalCentralSupport);
     const billedLakhs = rupeesToLakhs(centralBilledAmount);
 
     return {
@@ -1115,15 +1115,16 @@ const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
       notStartedProjects: acc.notStartedProjects,
       overdueProjects: 0,
       totalCentralRelease: toNumber(centralRelease.byState.get(String(acc.stateId)) || 0),
-      centralBilledAmount,
+      centralBilledAmount: toNumber(centralBilledAmount),
       remittedBackToCfi: toNumber(remittedBackToCfi.byState.get(String(acc.stateId)) || 0),
-      totalUcApproved,
-      ucPercentage: toNumber(percent(totalUcApproved, totalCentralSupport)),
-      utilizationPercentage: toNumber(
-        percent(add(totalUcApproved, billedLakhs), totalCentralSupport)
+      totalUcApproved: toNumber(totalUcApproved),
+      ucPercentage: toTruncatedNumber(percent(totalUcApproved, totalCentralSupport), 2),
+      expenditurePercentage: toTruncatedNumber(
+        percent(add(totalUcApproved, billedLakhs), totalCentralSupport),
+        2
       ),
       totalProjectCost: Number(acc.totalProjectCost.toFixed(2)),
-      totalCentralSupport,
+      totalCentralSupport: Number(totalCentralSupport.toFixed(2)),
     };
   });
 
@@ -2220,12 +2221,7 @@ const getPmjvkLegacyYearwiseUcStatus = async (filters = {}, { excludeCgoProjects
     overall.totalStateUcReceived
   ));
   overall.pendingUcCr = toFixedNumber(div(overall.totalCentralUcPending, 100));
-  // For a single state the legacy portal's Total UC % uses the same certificate+bills+PFMS
-  // receipts as the year rows (verified: Uttarakhand 88.96%); only the all-India card stays
-  // certificate-only (verified: 77.33%).
-  overall.overall_uc_percentage = hasFilterValue(filters.stateId)
-    ? toFixedNumber(percent(overall.totalCentralUcReceived, overall.totalCentralSupport))
-    : toFixedNumber(percent(overall.totalCentralUcReceivedCertOnly, overall.totalCentralSupport));
+  overall.overall_uc_percentage = toFixedNumber(percent(overall.totalCentralUcReceivedCertOnly, overall.totalCentralSupport));
 
   // 1. ucUnderEvalCr
   const activeLegacyIds = projects.map(p => p.legacyId).filter(Boolean);

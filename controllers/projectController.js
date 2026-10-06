@@ -211,6 +211,7 @@ const getUnitsListByRole = async (req, res) => {
       stateName,
       stateId,
       districtId,
+      cgoId,
       billDate,
       amount,
       bypassCache = "false",
@@ -227,6 +228,7 @@ const getUnitsListByRole = async (req, res) => {
       isPmjvk,
       isEligibleForGeotagging,
       isNigrani,
+      isGeotagged,
       pqProjectTypeId,
       approvalYear,
       projectPhysicalStatus,
@@ -275,7 +277,9 @@ const getUnitsListByRole = async (req, res) => {
       fetchAllMatchingIds,
       hideNonInfraProjects,
       exportFlag,
-      exportFormat
+      exportFormat,
+      cgoId,
+      isGeotagged
     );
     if (result?.isExport) {
       return sendExportResponse(res, result);

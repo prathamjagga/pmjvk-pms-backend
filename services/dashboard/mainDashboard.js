@@ -4,7 +4,7 @@ const { Sequelize } = require("sequelize");
 const db = require("../../models");
 const { getPmjvkBaseStatsData, getNigraniBaseStatsData, getStatusAndScale } = require("./baseStats");
 const { getApprovedRefStatusInclude, hasFilterValue, splitNigraniProjectsByOrganization, buildNigraniProjectUnitTotals, getNigraniFinancialScale } = require("./filterUtils");
-const { D, toNumber, add, mul, max, rupeesToLakhs, accum, percent, pendingAmount } = require("../../utils/decimalMath");
+const { D, toNumber, add, mul, max, rupeesToLakhs, accum, percent, pendingAmount, toTruncatedNumber } = require("../../utils/decimalMath");
 const { getPmjvkLegacyYearwiseUcStatus } = require("./statusCounts");
 const { getPmjvkUcBucketSums, buildPmjvkUcProjectScope } = require("./ucBucketSums");
 
@@ -1130,7 +1130,7 @@ const resolveCgoIdByOrganization = async (organization) => {
  *      (msdp_fund_allocation_id IN (236, 294, 295, 296, 297, 298)).
  * Verified exact match against a real target value (16,582.82cr).
  * stateId keeps state-executed projects only (MAX unit organization is blank
- * or state), plus that state's own cgoCentralRelease rows (no cgoId).
+ * or state), and adds that state's own cgoCentralRelease rows (cgoId is null).
  * An organization name replaces stateId: unit releases are projects whose
  * MAX(unit organization) equals that name, and cgoCentralRelease is filtered
  * by the matching cgos.Id.
@@ -1170,8 +1170,6 @@ const getCentralShareReleasedLakh = async (filters = {}) => {
              WHERE u."projectId" = p."Id"
                AND (u."isDeleted" IS NULL OR u."isDeleted" = '0')
            ), 'state') IN ('state', 'State', 'STATE')`;
-    // The state's own msdp_fund_allocation releases (verified: Assam +279.00 → 1,896.44,
-    // Uttarakhand +117.96 → 332.38); releases to a CGO stay out, like CGO projects do.
     cgoReleaseScopeFilter = `AND c."stateId" = :stateId AND c."cgoId" IS NULL`;
   }
 
@@ -1754,6 +1752,8 @@ const getPmjvkDashboardSummaryCards = async (filters = {}) => {
   const { preSnaSparsh, snaSparsh, ucStatus, totalsFooter } = await getSnaSparshPanels(filters, overallDash);
 
   const { overall, yearWise } = ucStatusByYear;
+  const centralShareTotalCr = rupeesToCrores(overallDash.totalCentralSupport);
+  const approvedPlusBilledCr = add(ucStatus.approvedCr, snaSparsh.sparshBilledAmountCr);
 
   const asOnUnitStatusTable = await getAsOnUnitStatusTable(filters);
 
@@ -1776,8 +1776,8 @@ const getPmjvkDashboardSummaryCards = async (filters = {}) => {
     wip: overall.wip,
     notStarted: overall.notStarted,
     tbd: overall.tbd,
-    ucPercentage: overall.overall_uc_percentage,
-    pendingCr: overall.pendingUcCr,
+    ucPercentage: toTruncatedNumber(percent(approvedPlusBilledCr, centralShareTotalCr), 2),
+    pendingCr: toNumber(D(centralShareTotalCr).minus(approvedPlusBilledCr)),
   });
 
   return {
@@ -1793,7 +1793,7 @@ const getPmjvkDashboardSummaryCards = async (filters = {}) => {
       nonInfrastructure: rupeesToCrores(overallDash.totalNonInfraProjectCostSum),
     },
     centralShareCr: {
-      total: rupeesToCrores(overallDash.totalCentralSupport),
+      total: centralShareTotalCr,
       infrastructure: rupeesToCrores(overallDash.totalInfraCentralShareSum),
       nonInfrastructure: rupeesToCrores(overallDash.totalNonInfraCentralShareSum),
     },

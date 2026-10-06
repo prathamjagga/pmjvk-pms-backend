@@ -3919,7 +3919,9 @@ const getUnitsListByRole = async (
   fetchAllMatchingIds = "false",
   hideNonInfraProjects = "false",
   exportFlag = "false",
-  exportFormat = "excel"
+  exportFormat = "excel",
+  cgoId = null,
+  isGeotagged = null
 ) => {
   const isExport = String(exportFlag).toLowerCase() === "true";
   const shouldOnlySelectIds = isTruthyFlag(onlySelectIds);
@@ -3937,6 +3939,7 @@ const getUnitsListByRole = async (
   const resolvedIsPmjvk = parseBooleanQueryFilter(isPmjvk);
   const resolvedIsEligibleForGeotagging = parseBooleanQueryFilter(isEligibleForGeotagging);
   const resolvedIsNigrani = parseBooleanQueryFilter(isNigrani);
+  const resolvedIsGeotagged = parseBooleanQueryFilter(isGeotagged);
   const resolvedProjectPhysicalStatus = parseProjectPhysicalStatusFilter(projectPhysicalStatus);
   const resolvedPqProjectTypeIds = [...new Set(parseIdList(pqProjectTypeId))].sort();
   const resolvedSectorIds = [...new Set(parseIdList(sectorId))].sort();
@@ -3953,7 +3956,7 @@ const getUnitsListByRole = async (
     throw error;
   }
 
-  const cacheKey = `pms:project:unitslistbyrole:v6:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${billDate || ""}:${amount || ""}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${resolvedSectorIds.join(",")}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${minUnitCost ?? ""}:${maxUnitCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${isEligibleForGeotagging ?? ""}:${isNigrani ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}:${shouldHideNonInfraProjects}`;
+  const cacheKey = `pms:project:unitslistbyrole:v7:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${cgoId || ""}:${billDate || ""}:${amount || ""}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${resolvedSectorIds.join(",")}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${minUnitCost ?? ""}:${maxUnitCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${isEligibleForGeotagging ?? ""}:${isNigrani ?? ""}:${isGeotagged ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}:${shouldHideNonInfraProjects}`;
   let cached = null;
   if (!isExport && bypassCache !== "true") {
     cached = await redisService.get(cacheKey);
@@ -4025,6 +4028,9 @@ const getUnitsListByRole = async (
   }
   if (districtId) {
     projectListConditions.push({ districtId: { [db.Sequelize.Op.in]: [districtId] } });
+  }
+  if (cgoId) {
+    projectListConditions.push({ cgoId: { [db.Sequelize.Op.in]: [cgoId] } });
   }
   if (resolvedSectorIds.length > 0) {
     projectListConditions.push({ sectorId: { [Op.in]: resolvedSectorIds } });
@@ -4166,7 +4172,7 @@ const getUnitsListByRole = async (
 
   const listOrder = [[resolvedSortKey, resolvedSortOrder]];
 
-  const unitAttributes = ["Id", "unitCode", "titleOrProjectName", "unitCost"];
+  const unitAttributes = ["Id", "unitCode", "titleOrProjectName", "unitCost", "isGeotagged"];
   if (!unitAttributes.includes(resolvedSortKey)) {
     unitAttributes.push(resolvedSortKey);
   }
@@ -4175,9 +4181,15 @@ const getUnitsListByRole = async (
     model: db.projects,
     as: "project",
     required: true,
-    attributes: ["isPmjvk"],
+    attributes: ["isPmjvk", "cgoId"],
     where: projectListWhere,
     include: [
+      {
+        model: db.cgos,
+        as: "cgo",
+        attributes: ["Id", "name"],
+        required: false,
+      },
       {
         model: db.states,
         as: "state",
@@ -4266,6 +4278,11 @@ const getUnitsListByRole = async (
     unitWhere[Op.and].push({ isNigrani: 1 });
   } else if (resolvedIsNigrani === false) {
     unitWhere[Op.and].push({ isNigrani: 0 });
+  }
+  if (resolvedIsGeotagged === true) {
+    unitWhere[Op.and].push({ isGeotagged: 1 });
+  } else if (resolvedIsGeotagged === false) {
+    unitWhere[Op.and].push({ isGeotagged: 0 });
   }
   if (searchPattern) {
     unitWhere[Op.and].push({
@@ -4410,6 +4427,11 @@ const getUnitsListByRole = async (
         unitBlock: plain.block?.name ?? null,
         unitDistrict: plain.district?.name ?? null,
         unitCost: toNumberOrNull(plain.unitCost),
+        isGeotagged: plain.isGeotagged ?? null,
+        cgoId: plain.project?.cgoId || plain.project?.cgo?.Id || null,
+        cgo: plain.project?.cgo
+          ? { Id: plain.project.cgo.Id, name: plain.project.cgo.name }
+          : null,
       };
     }),
     page: pageNum,

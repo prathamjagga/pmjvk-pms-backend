@@ -354,6 +354,8 @@ const createEmptyStats = () => ({
   attachmentsSkipped: 0,
   attachmentsWouldCreate: 0,
   attachmentsWouldUpdate: 0,
+  attachmentsMoved: 0,
+  flagsUpdated: 0,
   attachmentsFailed: 0,
   attachmentsDownloaded: 0,
   attachmentsDownloadFailed: 0,
@@ -462,10 +464,15 @@ const sameTimestamp = (a, b) => {
 
 const sameProgress = (a, b) => String(a ?? "") === String(b ?? "");
 
+// DB columns are DECIMAL(9,6) while the API sends 12+ decimals, so compare at
+// the stored precision — an exact compare always reports "different" and
+// rewrites the same rounded value on every run.
 const sameCoordinate = (a, b) => {
   if (a == null && b == null) return true;
   if (a == null || b == null) return false;
-  return Number(a) === Number(b);
+  // half a unit of the 6th decimal, plus a hair for float error (15.176208 vs
+  // 15.1762075 differ by exactly 5e-7 and must count as equal).
+  return Math.abs(Number(a) - Number(b)) < 5.1e-7;
 };
 
 /** Normalize Indian mobile numbers to last 10 digits. */
@@ -846,7 +853,16 @@ const buildLookupMaps = async () => {
   }
 
   const units = await db.projectUnitDetails.findAll({
-    attributes: ["Id", "projectId", "unitCode", "lat", "lng"],
+    attributes: [
+      "Id",
+      "projectId",
+      "unitCode",
+      "lat",
+      "lng",
+      "isNigrani",
+      "isGeotagged",
+      "nigraniCurrentStatus",
+    ],
     raw: true,
   });
 
@@ -930,6 +946,7 @@ const buildExistingUserProjectMap = async () => {
 };
 
 const UPDATE_CONCURRENCY = Number(process.env.NIGRANI_SYNC_UPDATE_CONCURRENCY || 10);
+const ATTACHMENT_MOVE_CHUNK = Number(process.env.NIGRANI_SYNC_ATTACHMENT_MOVE_CHUNK || 1000);
 const ATTACHMENT_INSERT_CHUNK = Number(process.env.NIGRANI_SYNC_ATTACHMENT_CHUNK || 500);
 const USER_PROJECT_INSERT_CHUNK = Number(
   process.env.NIGRANI_SYNC_USER_PROJECT_CHUNK || 500
@@ -956,6 +973,15 @@ const runWithConcurrency = async (items, limit, worker) => {
 // officers are only looked up among existing users (createdBy stays null for
 // unknown phones) unless createOfficerUsers=true, and userProjects links are
 // only written when syncUserProjects=true.
+// syncNigraniFlags=true also derives isNigrani / isGeotagged /
+// nigraniCurrentStatus from the response: every unit the API lists is a Nigrani
+// unit (isNigrani=1), has isGeotagged=1 when it carries lat+lng, and gets its
+// nigraniCurrentStatus from CurrentStatus. It only ever turns flags ON/sets
+// them for listed units — units missing from the response are never reset.
+// repointMisattachedAttachments=true (with syncAttachments): when the same
+// Nigrani file already exists under a DIFFERENT unit (left over from the old
+// unitId/positional matching), move that row to the correct unit instead of
+// creating a duplicate.
 const syncRecords = async (
   records,
   {
@@ -963,6 +989,8 @@ const syncRecords = async (
     syncAttachments = false,
     createOfficerUsers = false,
     syncUserProjects = false,
+    syncNigraniFlags = false,
+    repointMisattachedAttachments = false,
   } = {}
 ) => {
   const stats = createEmptyStats();
@@ -987,7 +1015,10 @@ const syncRecords = async (
   // UPDATE ... WHERE Id IN (...) statement (e.g. units sharing the same
   // lat/lng), and collect attachment rows for bulk insert.
   const updateGroups = new Map(); // payloadKey -> { updates, ids: [] }
-  const unitUpdates = new Map(); // unit Id -> { lat, lng } (last record wins)
+  const unitUpdates = new Map(); // unit Id -> { lat, lng, ...flags } (last record wins)
+  const flagChangedUnitIds = new Set();
+  const attachmentMoves = new Map(); // attachment Id -> correct unit Id
+  const claimedAttachmentIds = new Set(); // rows already matched/moved this run
   const attachmentRows = [];
   const attachmentMetaById = new Map(); // id -> updates
   const userProjectsToCreate = [];
@@ -1117,11 +1148,23 @@ const syncRecords = async (
     // Nigrani API is authoritative for lat/lng — force-override every record's
     // lat/lng on every run (not just when it differs) so this full re-sync
     // overwrites whatever bad values are currently in projectUnitDetails.
-    // This sync must only ever touch lat/lng on projectUnitDetails — never
-    // unitId/isNigrani/any other column.
+    // On projectUnitDetails this only ever touches lat/lng (plus
+    // isNigrani/isGeotagged/nigraniCurrentStatus when syncNigraniFlags) —
+    // never unitId or any other column.
     const updates = {};
     if (apiLat !== null) updates.lat = apiLat;
     if (apiLng !== null) updates.lng = apiLng;
+
+    if (syncNigraniFlags) {
+      const flagUpdates = { isNigrani: 1 };
+      if (apiLat !== null && apiLng !== null) flagUpdates.isGeotagged = 1;
+      const statusBucket = mapApiStatusToBucket(apiRecord[STATUS_FIELD]);
+      if (statusBucket !== "other") flagUpdates.nigraniCurrentStatus = statusBucket;
+      if (Object.entries(flagUpdates).some(([key, value]) => targetUnit[key] !== value)) {
+        flagChangedUnitIds.add(targetUnit.Id);
+      }
+      Object.assign(updates, flagUpdates);
+    }
 
     const newAttachments = [];
     let attachmentMetaUpdatesForUnit = 0;
@@ -1145,9 +1188,32 @@ const syncRecords = async (
         }
       }
 
-      if (byEntityPath.has(entityPathKey)) {
+      const ownRow = byEntityPath.get(entityPathKey);
+      if (ownRow) {
+        if (ownRow.Id) claimedAttachmentIds.add(ownRow.Id);
         if (!patchedAnyForPath) stats.attachmentsSkipped += 1;
         continue;
+      }
+
+      if (repointMisattachedAttachments) {
+        // Same file already stored under another unit (old wrong matching):
+        // move that row here rather than creating a duplicate. A row already
+        // claimed by another record this run is never moved again.
+        const misattached = samePathRows.find(
+          (row) =>
+            row.Id &&
+            row.entityId !== targetUnit.Id &&
+            !claimedAttachmentIds.has(row.Id)
+        );
+        if (misattached) {
+          claimedAttachmentIds.add(misattached.Id);
+          byEntityPath.delete(`${misattached.entityId}|${pathKey}`);
+          attachmentMoves.set(misattached.Id, targetUnit.Id);
+          misattached.entityId = targetUnit.Id;
+          byEntityPath.set(entityPathKey, misattached);
+          stats.attachmentsMoved += 1;
+          continue;
+        }
       }
 
       const placeholder = {
@@ -1167,7 +1233,7 @@ const syncRecords = async (
       newAttachments.push(attachment);
     }
 
-    const hasUnitUpdates = updates.lat != null || updates.lng != null;
+    const hasUnitUpdates = Object.keys(updates).length > 0;
 
     if (apiLat === null && apiLng === null) {
       stats.skippedNoCoords += 1;
@@ -1225,6 +1291,7 @@ const syncRecords = async (
   }
   stats.wouldUpdate = unitUpdates.size;
   if (!dryRun) stats.updated = unitUpdates.size;
+  stats.flagsUpdated = flagChangedUnitIds.size;
 
   if (dryRun) {
     return stats;
@@ -1276,6 +1343,33 @@ const syncRecords = async (
       stats.errors.push({ message: err.message, unitIds: group.ids.slice(0, 20) });
     }
   });
+
+  // Move attachments that were stored under the wrong unit to the correct one
+  // (empty unless repointMisattachedAttachments). Only entityId changes.
+  const moveEntries = Array.from(attachmentMoves.entries());
+  for (let start = 0; start < moveEntries.length; start += ATTACHMENT_MOVE_CHUNK) {
+    const chunk = moveEntries.slice(start, start + ATTACHMENT_MOVE_CHUNK);
+    try {
+      await db.sequelize.query(
+        `UPDATE "attachments" AS a
+         SET "entityId" = v.eid
+         FROM (
+           SELECT unnest(ARRAY[:ids]::text[]) AS id, unnest(ARRAY[:eids]::text[]) AS eid
+         ) AS v
+         WHERE a."Id" = v.id`,
+        {
+          replacements: {
+            ids: chunk.map(([attachmentId]) => attachmentId),
+            eids: chunk.map(([, unitId]) => unitId),
+          },
+        }
+      );
+    } catch (err) {
+      stats.attachmentsFailed += chunk.length;
+      stats.attachmentsMoved -= chunk.length;
+      stats.errors.push({ message: `attachment move: ${err.message}` });
+    }
+  }
 
   // Correct createdAt / progress / createdBy on existing attachments.
   // Includes duplicate/orphan rows that share the same path under another entityId.
@@ -1360,22 +1454,34 @@ const syncRecords = async (
   return stats;
 };
 
-async function executeNigraniGeotagSync({ dryRun = false, onPageFetched } = {}) {
-  const records = await fetchAllRecords({
-    onPageFetched: (info) => {
-      syncStatus.progress = {
-        page: info.page,
-        pageCount: info.pageCount,
-        fetched: info.total,
-      };
-      if (onPageFetched) onPageFetched(info);
-    },
-  });
-  const stats = await syncRecords(records, { dryRun });
+// `records` lets a caller (e.g. scripts/syncNigraniFromResponse.js) pass an
+// already-fetched response instead of hitting the SOAP source; `syncOptions` is
+// forwarded to syncRecords (the API endpoint passes neither).
+async function executeNigraniGeotagSync({
+  dryRun = false,
+  onPageFetched,
+  records: providedRecords = null,
+  syncOptions = {},
+} = {}) {
+  const records =
+    providedRecords ||
+    (await fetchAllRecords({
+      onPageFetched: (info) => {
+        syncStatus.progress = {
+          page: info.page,
+          pageCount: info.pageCount,
+          fetched: info.total,
+        };
+        if (onPageFetched) onPageFetched(info);
+      },
+    }));
+  const stats = await syncRecords(records, { dryRun, ...syncOptions });
 
   if (
     !dryRun &&
     (stats.updated > 0 ||
+      stats.flagsUpdated > 0 ||
+      stats.attachmentsMoved > 0 ||
       stats.attachmentsCreated > 0 ||
       stats.attachmentsUpdated > 0)
   ) {
@@ -1707,6 +1813,7 @@ module.exports = {
   downloadAndStoreAttachment,
   runWithConcurrency,
   syncRecords,
+  executeNigraniGeotagSync,
   syncNigraniGeotagData,
   startNigraniGeotagSync,
   getNigraniGeotagSyncStatus,

@@ -538,6 +538,8 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
   let notStarted = 0;
   let tbd = 0;
   let statusNetUnits = 0;
+  let totalIncludingDropped = 0;
+  let totalDropped = 0;
 
   // A STATE's dashboard totals should reflect state-executed projects only — Central
   // Government Organization (CGO — e.g. Kendriya Vidyalaya Sangathan, CCRUM) projects
@@ -561,6 +563,8 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
     const unitsApproved = unitsApprovedForProject(p);
 
     statusNetUnits += effectiveUnits;
+    totalIncludingDropped += nUnits;
+    totalDropped += droppedUnits;
     totalProjects += unitsApproved;
     totalUnits += unitsApproved;
 
@@ -615,6 +619,8 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
     totalUcInDraft: ucBuckets.totalUcInDraft,
     statusCounts: {
       totalProjects: statusNetUnits,
+      totalIncludingDropped,
+      totalDropped,
       Completed: completed,
       WIP: wip,
       "Not Started": notStarted,

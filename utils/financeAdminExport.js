@@ -2,6 +2,7 @@
 
 const { generateTabularExport } = require("./tabularExport");
 const { formatExportDateTime } = require("./exportFormat");
+const { lakhsToRupees, toNumber } = require("./decimalMath");
 
 const REMARKS_MAX_LENGTH = 200;
 
@@ -25,6 +26,12 @@ const userDisplayName = (user) => {
   return [user.firstName, user.lastName].filter(Boolean).join(" ").trim();
 };
 
+/** Listing tables store amounts in lakhs. Excel exports show rupees. */
+const lakhsToExportRupees = (value) => {
+  if (value == null || value === "") return "";
+  return toNumber(lakhsToRupees(value));
+};
+
 const mapSharedFields = (row) => ({
   stateOrCgoName: row.cgo?.name || row.state?.name || "",
   stateId: row.stateId || "",
@@ -45,7 +52,7 @@ const EXPORT_CONFIG = {
       { header: "State", key: "stateOrCgoName", width: 20 },
       { header: "Financial Year", key: "financialYear", width: 16 },
       { header: "Release Date", key: "releaseDate", width: 14 },
-      { header: "Amount Allocated", key: "amountAllocated", width: 18 },
+      { header: "Amount Allocated (Rs.)", key: "amountAllocated", width: 22 },
       { header: "Status", key: "statusName", width: 14 },
       { header: "Remarks", key: "remarks", width: 30 },
       { header: "Document URL", key: "documentUrl", width: 50 },
@@ -55,7 +62,7 @@ const EXPORT_CONFIG = {
       ...mapSharedFields(row),
       sanctionNumber: row.sanctionNumber || "",
       releaseDate: row.releaseDate || "",
-      amountAllocated: row.amountAllocated ?? "",
+      amountAllocated: lakhsToExportRupees(row.amountAllocated),
       statusName: row.statusDetails?.name || "",
     }),
   },
@@ -64,7 +71,7 @@ const EXPORT_CONFIG = {
     baseFileName: "cfi-returns",
     columns: [
       { header: "S.No.", key: "sno", width: 8 },
-      { header: "Amount", key: "amount", width: 16 },
+      { header: "Amount (Rs.)", key: "amount", width: 18 },
       { header: "Return Date", key: "returnDate", width: 14 },
       { header: "State/CGO", key: "stateOrCgoName", width: 20 },
       { header: "UTR/Challan", key: "sanctionNo", width: 22 },
@@ -79,7 +86,7 @@ const EXPORT_CONFIG = {
     mapRow: (row, index) => ({
       sno: index + 1,
       ...mapSharedFields(row),
-      amount: row.amount ?? "",
+      amount: lakhsToExportRupees(row.amount),
       returnDate: row.returnDate || "",
       sanctionNo: row.sanctionNo || "",
       createdByName: userDisplayName(row.creator),
@@ -93,7 +100,7 @@ const EXPORT_CONFIG = {
     baseFileName: "cgo-central-release",
     columns: [
       { header: "S.No.", key: "sno", width: 8 },
-      { header: "Amount", key: "amount", width: 16 },
+      { header: "Amount (Rs.)", key: "amount", width: 18 },
       { header: "Release Date", key: "releaseDate", width: 14 },
       { header: "State/CGO", key: "stateOrCgoName", width: 20 },
       { header: "Sanction No", key: "sanctionNo", width: 22 },
@@ -105,7 +112,7 @@ const EXPORT_CONFIG = {
     mapRow: (row, index) => ({
       sno: index + 1,
       ...mapSharedFields(row),
-      amount: row.amount ?? "",
+      amount: lakhsToExportRupees(row.amount),
       releaseDate: row.releaseDate || "",
       sanctionNo: row.sanctionNo || "",
     }),
@@ -115,7 +122,7 @@ const EXPORT_CONFIG = {
     baseFileName: "interest-remit",
     columns: [
       { header: "S.No.", key: "sno", width: 8 },
-      { header: "Amount", key: "amount", width: 16 },
+      { header: "Amount (Rs.)", key: "amount", width: 18 },
       { header: "Remittance Date", key: "remittanceDate", width: 16 },
       { header: "State/CGO", key: "stateOrCgoName", width: 20 },
       { header: "State Id", key: "stateId", width: 18 },
@@ -129,7 +136,7 @@ const EXPORT_CONFIG = {
     mapRow: (row, index) => ({
       sno: index + 1,
       ...mapSharedFields(row),
-      amount: row.amount ?? "",
+      amount: lakhsToExportRupees(row.amount),
       remittanceDate: row.remittanceDate || "",
       sanctionNo: row.sanctionNo || "",
       statusName: row.statusDetails?.name || "",
@@ -162,7 +169,7 @@ const EXPORT_CONFIG = {
     baseFileName: "state-release",
     columns: [
       { header: "S.No.", key: "sno", width: 8 },
-      { header: "Amount", key: "amount", width: 16 },
+      { header: "Amount (Rs.)", key: "amount", width: 18 },
       { header: "Release Date", key: "releaseDate", width: 14 },
       { header: "Release No", key: "releaseNo", width: 22 },
       { header: "Sanction No", key: "sanctionNo", width: 22 },
@@ -175,7 +182,7 @@ const EXPORT_CONFIG = {
     mapRow: (row, index) => ({
       sno: index + 1,
       ...mapSharedFields(row),
-      amount: row.amount ?? "",
+      amount: lakhsToExportRupees(row.amount),
       releaseDate: row.releaseDate || "",
       releaseNo: row.releaseNo || "",
       sanctionNo: row.sanctionNo || "",

@@ -464,10 +464,15 @@ const sameTimestamp = (a, b) => {
 
 const sameProgress = (a, b) => String(a ?? "") === String(b ?? "");
 
+// DB columns are DECIMAL(9,6) while the API sends 12+ decimals, so compare at
+// the stored precision — an exact compare always reports "different" and
+// rewrites the same rounded value on every run.
 const sameCoordinate = (a, b) => {
   if (a == null && b == null) return true;
   if (a == null || b == null) return false;
-  return Number(a) === Number(b);
+  // half a unit of the 6th decimal, plus a hair for float error (15.176208 vs
+  // 15.1762075 differ by exactly 5e-7 and must count as equal).
+  return Math.abs(Number(a) - Number(b)) < 5.1e-7;
 };
 
 /** Normalize Indian mobile numbers to last 10 digits. */

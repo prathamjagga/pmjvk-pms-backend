@@ -34,13 +34,29 @@ const PROJECT_LIST_BY_ROLE_COLUMNS = [
   { header: "Project Physical Status", key: "projectPhysicalStatus", width: 22, pdfWidth: 75 },
 ];
 
-async function generateProjectListByRoleExport(rows, format = "excel") {
+const UC_PAGE_PROJECT_LIST_COLUMNS = [
+  { header: "Project Id", key: "projectId", width: 22, pdfWidth: 70 },
+  { header: "State", key: "stateName", width: 20, pdfWidth: 65 },
+  { header: "District", key: "districtName", width: 20, pdfWidth: 65 },
+  { header: "Block", key: "blockName", width: 20, pdfWidth: 70 },
+  { header: "Project Name", key: "projectName", width: 40, pdfWidth: 110 },
+  { header: "Total Cost", key: "totalCost", width: 18, pdfWidth: 65 },
+  { header: "Central Share", key: "centralShare", width: 18, pdfWidth: 65 },
+  { header: "State Share", key: "stateShare", width: 18, pdfWidth: 65 },
+  { header: "Total Central UC Received", key: "totalCentralUcReceived", width: 24, pdfWidth: 80 },
+  { header: "Total Central Billed Amount", key: "totalCentralBilledAmount", width: 26, pdfWidth: 85 },
+  { header: "Total Utilization", key: "totalUtilization", width: 20, pdfWidth: 70 },
+  { header: "Utilization Pending", key: "utilizationPending", width: 22, pdfWidth: 75 },
+];
+
+async function generateProjectListByRoleExport(rows, format = "excel", { ucPage = false } = {}) {
   const dateStamp = new Date().toISOString().slice(0, 10);
+  const isUcPage = ucPage === true;
   return generateTabularExport({
     rows,
-    columns: PROJECT_LIST_BY_ROLE_COLUMNS,
+    columns: isUcPage ? UC_PAGE_PROJECT_LIST_COLUMNS : PROJECT_LIST_BY_ROLE_COLUMNS,
     format,
-    baseFileName: `project-list-${dateStamp}`,
+    baseFileName: isUcPage ? `project-uc-list-${dateStamp}` : `project-list-${dateStamp}`,
     sheetName: "Projects",
   });
 }

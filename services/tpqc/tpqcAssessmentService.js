@@ -9,6 +9,24 @@ const { createError } = require("../../utils/tpqcResponse");
 const generateId = () =>
     require("../../utils/generateUniqueId").genrateUUI();
 
+const toPublicUploadUrl = (filePath, requestBaseUrl) => {
+    if (typeof filePath !== "string" || !filePath) {
+        return filePath ?? null;
+    }
+
+    if (/^https?:\/\//i.test(filePath)) {
+        return filePath;
+    }
+
+    const baseUrl = (
+        requestBaseUrl ||
+        process.env.APP_BASE_URL ||
+        `http://localhost:${process.env.PORT || 3000}`
+    ).replace(/\/$/, "");
+
+    return `${baseUrl}${filePath.startsWith("/") ? "" : "/"}${filePath}`;
+};
+
 const {
 
     getCurrentUserContext,
@@ -631,7 +649,8 @@ const getMyProjects = async (userId) => {
 
 const formatQuestionsForDeveloperApi = (
     questionnaire,
-    responses = []
+    responses = [],
+    requestBaseUrl
 ) => {
 
     const responseMap = new Map(
@@ -644,35 +663,6 @@ const formatQuestionsForDeveloperApi = (
     const data = [];
 
     let displayOrder = 1;
-
-    const questionIdTypes = new Map(
-        (questionnaire.headings || [])
-            .flatMap((heading) => heading.questions || [])
-            .map((question) => [
-                question.Id,
-                question.questionType,
-            ])
-    );
-
-    const normalizeVisibleWhen = (visibleWhen) =>
-        (Array.isArray(visibleWhen) ? visibleWhen : null)?.map(
-            (condition) => {
-                const sourceType =
-                    questionIdTypes.get(condition?.key);
-
-                if (
-                    sourceType === "YES_NO" &&
-                    typeof condition?.value === "boolean"
-                ) {
-                    return {
-                        ...condition,
-                        value: condition.value ? "YES" : "NO",
-                    };
-                }
-
-                return condition;
-            }
-        ) ?? null;
 
     for (
         const heading of questionnaire.headings || []
@@ -709,10 +699,10 @@ const formatQuestionsForDeveloperApi = (
             maxLength:
                 null,
 
-            visibleWhen:
+            dateFormat:
                 null,
 
-            dateFormat:
+            visibleWhen:
                 null,
         });
 
@@ -745,7 +735,11 @@ const formatQuestionsForDeveloperApi = (
                     case "YES_NO":
 
                         answer =
-                            savedResponse.responseBoolean;
+                            savedResponse.responseBoolean === null
+                                ? null
+                                : savedResponse.responseBoolean
+                                    ? "YES"
+                                    : "NO";
 
                         break;
 
@@ -763,6 +757,18 @@ const formatQuestionsForDeveloperApi = (
 
                         answer =
                             savedResponse.responseText;
+
+                        break;
+
+
+                    case "IMAGE":
+
+                        answer = toPublicUploadUrl(
+                            savedResponse.proof?.path ??
+                            savedResponse.proof ??
+                            null,
+                            requestBaseUrl
+                        );
 
                         break;
 
@@ -827,9 +833,8 @@ const formatQuestionsForDeveloperApi = (
                     null,
 
                 visibleWhen:
-                    normalizeVisibleWhen(
-                        question.visibleWhen
-                    ),
+                    question.visibleWhen ??
+                    null,
 
                 ...(question.questionType ===
                     "DROPDOWN"
@@ -884,7 +889,8 @@ const getProjectQuestionMapping = (project) => {
 
 const getProjectQuestionsByProjectId = async (
     projectIdentifier,
-    userId
+    userId,
+    requestBaseUrl
 ) => {
     const context = await getCurrentUserContext(userId);
     const project = await findProject(projectIdentifier);
@@ -893,19 +899,41 @@ const getProjectQuestionsByProjectId = async (
 
     const mapping = getProjectQuestionMapping(project);
     const questionnaire = await getPublishedQuestionnaireForProject(mapping);
+    const latestSubmittedAssessment = await db.tpqcAssessments.findOne({
+        where: {
+            projectId: project.Id,
+            questionnaireId: questionnaire.Id,
+            userId,
+            status: "SUBMITTED",
+        },
+        attributes: ["Id"],
+        order: [
+            ["submittedAt", "DESC"],
+            ["createdAt", "DESC"],
+        ],
+    });
+    const responses = latestSubmittedAssessment
+        ? await db.tpqcAssessmentResponses.findAll({
+            where: {
+                assessmentId: latestSubmittedAssessment.Id,
+            },
+        })
+        : [];
 
     return formatQuestionsForDeveloperApi(
         filterQuestionnaireForRole(
             questionnaire,
             context.applicationRole
         ),
-        []
+        responses,
+        requestBaseUrl
     );
 };
 
 const getProjectQuestions = async (
     mapping,
-    userId
+    userId,
+    requestBaseUrl
 ) => {
 
     const context =
@@ -976,7 +1004,8 @@ const getProjectQuestions = async (
                 questionnaire,
                 context.applicationRole
             ),
-            []
+            [],
+            requestBaseUrl
         )
     );
 };
@@ -1564,7 +1593,6 @@ const getAssessmentById = async (
     return assessment;
 };
 
-
 const submitProjectAnswers = async (
     payload,
     userId
@@ -1601,6 +1629,69 @@ const submitProjectAnswers = async (
         );
     }
 
+    const normalizedAnswers = submittedAnswers.map((item) => ({
+        ...item,
+    }));
+    const questionDefinitions = await db.tpqcQuestions.findAll({
+        where: {
+            Id: questionIds.filter(Boolean),
+        },
+        attributes: ["Id", "questionType", "visibleWhen"],
+    });
+    const answersByQuestionId = new Map(
+        normalizedAnswers.map((item) => [
+            String(item.questionId),
+            item,
+        ])
+    );
+
+    for (const question of questionDefinitions) {
+        const conditions = Array.isArray(question.visibleWhen)
+            ? question.visibleWhen
+            : [];
+
+        for (const condition of conditions) {
+            const parentAnswer = answersByQuestionId.get(
+                String(condition?.key)
+            );
+            if (!parentAnswer) {
+                continue;
+            }
+
+            const conditionValue = String(condition.value).toUpperCase();
+            const followUpAnswer = normalizedAnswers.find(
+                (item) => String(item.questionId) === String(question.Id)
+            );
+            if (!followUpAnswer) {
+                continue;
+            }
+
+            if (
+                conditionValue === "NO" &&
+                question.questionType === "TEXT"
+            ) {
+                const reason =
+                    followUpAnswer.response ?? followUpAnswer.answer;
+                if (reason !== null && reason !== undefined) {
+                    parentAnswer.noReason = String(reason).trim();
+                }
+            }
+
+            if (
+                conditionValue === "YES" &&
+                question.questionType === "IMAGE"
+            ) {
+                const imageProof =
+                    followUpAnswer.proof ??
+                    followUpAnswer.proofs ??
+                    (followUpAnswer.response ?? followUpAnswer.answer);
+                if (imageProof && imageProof !== "__FILE__") {
+                    parentAnswer.proof = imageProof;
+                }
+            }
+        }
+    }
+
     const draft = await createAssessment(
         {
             projectId,
@@ -1623,7 +1714,7 @@ const submitProjectAnswers = async (
     await saveResponses(
         assessmentId,
         {
-            responses: submittedAnswers.map((item) => ({
+            responses: normalizedAnswers.map((item) => ({
                 questionId: item.questionId,
                 response:
                     item.response ?? item.answer,
@@ -1666,6 +1757,8 @@ const validateResponse = (question, response) => {
             );
         }
     }
+
+    // only test
 
     if (type === "YES_NO") {
         const normalized = String(response).toUpperCase();
@@ -1755,11 +1848,11 @@ const saveResponses = async (
 
 
 
-        if (assessment.status !== "DRAFT") {
+        if (!["DRAFT", "SUBMITTED"].includes(assessment.status)) {
 
             throw createError(
 
-                "Submitted assessment cannot be modified",
+                "Only draft or submitted assessments can be modified",
 
                 400
 
@@ -1777,6 +1870,21 @@ const saveResponses = async (
 
             );
 
+        }
+
+        if (payload.assessmentDate !== undefined) {
+            const assessmentDate = String(payload.assessmentDate);
+            const parsedDate = new Date(`${assessmentDate}T00:00:00.000Z`);
+
+            if (
+                !/^\d{4}-\d{2}-\d{2}$/.test(assessmentDate) ||
+                Number.isNaN(parsedDate.getTime()) ||
+                parsedDate.toISOString().slice(0, 10) !== assessmentDate
+            ) {
+                throw createError("assessmentDate must be in YYYY-MM-DD format");
+            }
+
+            assessment.assessmentDate = assessmentDate;
         }
 
 
@@ -2104,6 +2212,18 @@ const saveResponses = async (
 
                     break;
 
+
+                case "IMAGE":
+
+                    values.responseText = null;
+                    values.proof =
+                        values.proof ??
+                        (response && response !== "__FILE__"
+                            ? String(response)
+                            : null);
+
+                    break;
+
             }
 
 
@@ -2131,40 +2251,66 @@ const saveResponses = async (
 
 
             if (existing) {
-
-                await existing.update(
-
-                    values,
-
-                    { transaction }
-
-                );
-
+                await existing.update(values, { transaction });
             } else {
-
                 await db.tpqcAssessmentResponses.create(
-
                     {
-
                         Id: generateId(),
-
                         assessmentId,
-
                         questionId: question.Id,
-
                         ...values,
-
                     },
-
                     { transaction }
-
                 );
+            }
 
+            const followUpCondition = Array.isArray(question.visibleWhen)
+                ? question.visibleWhen[0]
+                : null;
+
+            if (
+                followUpCondition?.key &&
+                ["NO", "YES"].includes(
+                    String(followUpCondition.value).toUpperCase()
+                )
+            ) {
+                const parentResponse =
+                    await db.tpqcAssessmentResponses.findOne({
+                        where: {
+                            assessmentId,
+                            questionId: followUpCondition.key,
+                        },
+                        transaction,
+                    });
+
+                if (parentResponse) {
+                    if (
+                        String(followUpCondition.value).toUpperCase() === "NO" &&
+                        question.questionType === "TEXT"
+                    ) {
+                        await parentResponse.update(
+                            {
+                                noReason: values.responseText
+                                    ? String(values.responseText).trim()
+                                    : null,
+                            },
+                            { transaction }
+                        );
+                    }
+
+                    if (
+                        String(followUpCondition.value).toUpperCase() === "YES" &&
+                        question.questionType === "IMAGE"
+                    ) {
+                        await parentResponse.update(
+                            { proof: values.proof },
+                            { transaction }
+                        );
+                    }
+                }
             }
 
         }
-
-
 
         assessment.lastSyncedAt = new Date();
 

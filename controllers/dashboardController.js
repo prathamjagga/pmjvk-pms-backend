@@ -5,6 +5,8 @@ const {
   parseNigraniNestedExcelMode,
   buildNigraniNestedGeotaggedExcel,
 } = require("../utils/nigraniGeotaggedNestedExport");
+const { generateNigraniDashboardUnitsExport } = require("../utils/nigraniProjectUnitsExport");
+const { parseIsNigrani } = require("../services/dashboard/filterUtils");
 
 const sendExportResponse = (res, result) => {
   res.setHeader("Content-Type", result.contentType);
@@ -36,6 +38,8 @@ const getPmjvkQueryFilters = (query) => {
     organization,
     minApprovalYear,
     maxApprovalYear,
+    minFirstImageUploadDate,
+    maxFirstImageUploadDate,
   } = query;
 
   // Use isMsdp if provided; otherwise, fallback to isTrue
@@ -62,6 +66,8 @@ const getPmjvkQueryFilters = (query) => {
     organization,
     minApprovalYear,
     maxApprovalYear,
+    minFirstImageUploadDate,
+    maxFirstImageUploadDate,
   };
 };
 
@@ -134,24 +140,18 @@ const getPmjvkDashboardSectorWise = async (req, res) => {
 
 const getPmjvkDashboardProjectUnitsPaginated = async (req, res) => {
   try {
-    const data =
-      await dashboardService.getPmjvkDashboardProjectUnitsPaginated(
-        getPmjvkQueryFilters(req.query)
-      );
-    return resFound(res, data);
-  } catch (error) {
-    if (error.statusCode === 400) {
-      return resReqError(res, error.message);
+    const filters = getPmjvkQueryFilters(req.query);
+    const isExport = String(req.query.export || "").toLowerCase() === "true";
+    if (isExport && parseIsNigrani(filters.isNigrani) === true) {
+      const data = await dashboardService.getPmjvkDashboardProjectUnitsPaginated({
+        ...filters,
+        export: "true",
+      });
+      const payload = await generateNigraniDashboardUnitsExport(data);
+      return sendExportResponse(res, payload);
     }
-    return resServerError(res, error);
-  }
-};
-
-const getPmjvkDashboardHeaderData = async (req, res) => {
-  try {
-    const data = await dashboardService.getPmjvkDashboardHeaderData(
-      getPmjvkQueryFilters(req.query)
-    );
+    const data =
+      await dashboardService.getPmjvkDashboardProjectUnitsPaginated(filters);
     return resFound(res, data);
   } catch (error) {
     if (error.statusCode === 400) {
@@ -342,7 +342,6 @@ module.exports = {
   getPmjvkDashboard,
   getPmjvkDashboardSectorWise,
   getPmjvkDashboardProjectUnitsPaginated,
-  getPmjvkDashboardHeaderData,
   getPmjvkStatewiseStatusCounts,
   getPmjvkDistrictwiseStatusCounts,
   getPmjvkYearwiseStatusCounts,

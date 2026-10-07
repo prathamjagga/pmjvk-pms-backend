@@ -18,8 +18,6 @@ const {
   getHomepageData,
   getPmjvkLegacyDashboard,
   getNigraniLegacyDashboard,
-  getPmjvkLegacyDashboardHeaderData,
-  getNigraniLegacyDashboardHeaderData,
   getPmjvkDashboardMotherSanction,
   getPfmsDataAggregates,
   getPmjvkDashboardSummaryCards,
@@ -37,7 +35,6 @@ const {
   getNigraniLegacyDistrictwiseStatusCounts,
   getPmjvkLegacyYearwiseStatusCounts,
   getNigraniLegacyYearwiseStatusCounts,
-  getPmjvkLegacyStatewiseGeotaggedBreakdown,
   getPmjvkLegacyDistrictwiseGeotaggedBreakdown,
   getNigraniLegacyStatewiseGeotaggedBreakdown,
   getNigraniLegacyDistrictwiseGeotaggedBreakdown,
@@ -110,15 +107,6 @@ const getPmjvkDashboardProjectUnitsPaginated = async (filters = {}) => {
   return getPmjvkLegacyDashboardProjectUnitsPaginated(addLegacyYearFilter(filters, isMsdp));
 };
 
-const getPmjvkDashboardHeaderData = async (filters = {}) => {
-  const isNigrani = parseIsNigrani(filters.isNigrani);
-  if (isNigrani === true) {
-    return getNigraniLegacyDashboardHeaderData(filters);
-  }
-  const isMsdp = parseIsMsdp(filters.isMsdp);
-  return getPmjvkLegacyDashboardHeaderData(addLegacyYearFilter(filters, isMsdp));
-};
-
 const getPmjvkStatewiseStatusCounts = async (filters = {}) => {
   const isNigrani = parseIsNigrani(filters.isNigrani);
   if (isNigrani === true) {
@@ -139,11 +127,12 @@ const getPmjvkDistrictwiseStatusCounts = async (filters = {}) => {
 
 const getPmjvkStatewiseGeotaggedBreakdown = async (filters = {}) => {
   const isNigrani = parseIsNigrani(filters.isNigrani);
-  if (isNigrani === true) {
-    return getNigraniLegacyStatewiseGeotaggedBreakdown(filters);
+  if (isNigrani !== true) {
+    const error = new Error("isNigrani=true is required");
+    error.statusCode = 400;
+    throw error;
   }
-  const isMsdp = parseIsMsdp(filters.isMsdp);
-  return getPmjvkLegacyStatewiseGeotaggedBreakdown(addLegacyYearFilter(filters, isMsdp));
+  return getNigraniLegacyStatewiseGeotaggedBreakdown(filters);
 };
 
 const getPmjvkStateDistrictBlockwiseGeotaggedBreakdown = async (filters = {}) => {
@@ -186,13 +175,33 @@ const getPmjvkYearwiseUcStatus = async (filters = {}) => {
     return getNigraniLegacyYearwiseUcStatus(filters);
   }
   const isMsdp = parseIsMsdp(filters.isMsdp);
-  return getPmjvkLegacyYearwiseUcStatus(addLegacyYearFilter(filters, isMsdp));
+  const result = await getPmjvkLegacyYearwiseUcStatus(addLegacyYearFilter(filters, isMsdp));
+  return {
+    ...result,
+    yearWise: result.yearWise.map(
+      ({
+        statusTableCompletedPercentage,
+        statusTableUcPercentage,
+        statusTablePendingCr,
+        statusTablePendingCrMinusBill,
+        statusTableCentralBillAmount,
+        statusTableTotalUcApproved,
+        statusTablePercentageIncludingBills,
+        ...row
+      }) => row
+    ),
+  };
 };
 
 const getPmjvkDashboardSummary = async (filters = {}) => {
   const isMsdp = parseIsMsdp(filters.isMsdp);
   return getPmjvkDashboardSummaryCards(addLegacyYearFilter(filters, isMsdp));
 };
+
+const getPmjvkDashboardProjectUnitsPaginatedCached = withCaching(
+  getPmjvkDashboardProjectUnitsPaginated,
+  "getPmjvkDashboardProjectUnitsPaginated:v2"
+);
 
 module.exports = {
   getDashboard: withCaching(getDashboard, "getDashboard"),
@@ -204,8 +213,15 @@ module.exports = {
     getPmjvkDashboardSectorWise,
     "getPmjvkDashboardSectorWise"
   ),
-  getPmjvkDashboardProjectUnitsPaginated: withCaching(getPmjvkDashboardProjectUnitsPaginated, "getPmjvkDashboardProjectUnitsPaginated"),
-  getPmjvkDashboardHeaderData: withCaching(getPmjvkDashboardHeaderData, "getPmjvkDashboardHeaderData"),
+  getPmjvkDashboardProjectUnitsPaginated: async (filters = {}) => {
+    const isNigraniExport =
+      String(filters.export).toLowerCase() === "true" &&
+      parseIsNigrani(filters.isNigrani) === true;
+    if (isNigraniExport) {
+      return getPmjvkDashboardProjectUnitsPaginated(filters);
+    }
+    return getPmjvkDashboardProjectUnitsPaginatedCached(filters);
+  },
   getPmjvkStatewiseStatusCounts: withCaching(getPmjvkStatewiseStatusCounts, "getPmjvkStatewiseStatusCounts"),
   getPmjvkDistrictwiseStatusCounts: withCaching(getPmjvkDistrictwiseStatusCounts, "getPmjvkDistrictwiseStatusCounts"),
   getPmjvkYearwiseStatusCounts: withCaching(getPmjvkYearwiseStatusCounts, "getPmjvkYearwiseStatusCounts"),
@@ -221,7 +237,7 @@ module.exports = {
     getPmjvkDashboardMotherSanction,
     "getPmjvkDashboardMotherSanction"
   ),
-  getPfmsDataAggregates: withCaching(getPfmsDataAggregates, "getPfmsDataAggregates"),
+  getPfmsDataAggregates: withCaching(getPfmsDataAggregates, "getPfmsDataAggregates:v2"),
   getPmjvkDashboardSummary: withCaching(getPmjvkDashboardSummary, "getPmjvkDashboardSummary"),
   VALID_PMJVK_STATUSES,
 };

@@ -136,6 +136,7 @@ const getProjectListByRole = async (req, res) => {
       exportFormat,
       onlySelectIds,
       fetchAllMatchingIds,
+      ucPage,
     } = req.query;
     const roleBasedListing = "true";
     const actorId = resolveActorId(req);
@@ -185,7 +186,8 @@ const getProjectListByRole = async (req, res) => {
       hideNonCgoProjects,
       postSnaPage,
       isGreaterThan150CrProject,
-      majorInitiativeTypeIds || majorInitiativeTypesIds
+      majorInitiativeTypeIds || majorInitiativeTypesIds,
+      ucPage
     );
     if (result?.isExport) {
       return sendExportResponse(res, result);
@@ -209,6 +211,7 @@ const getUnitsListByRole = async (req, res) => {
       stateName,
       stateId,
       districtId,
+      cgoId,
       billDate,
       amount,
       bypassCache = "false",
@@ -225,6 +228,7 @@ const getUnitsListByRole = async (req, res) => {
       isPmjvk,
       isEligibleForGeotagging,
       isNigrani,
+      isGeotagged,
       pqProjectTypeId,
       approvalYear,
       projectPhysicalStatus,
@@ -273,7 +277,9 @@ const getUnitsListByRole = async (req, res) => {
       fetchAllMatchingIds,
       hideNonInfraProjects,
       exportFlag,
-      exportFormat
+      exportFormat,
+      cgoId,
+      isGeotagged
     );
     if (result?.isExport) {
       return sendExportResponse(res, result);

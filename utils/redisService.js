@@ -21,10 +21,10 @@ const initRedis = async () => {
     url,
     socket: {
       reconnectStrategy: (retries) => {
-        if (retries > 3) {
-          return false; // Stop reconnecting after 3 failed attempts
-        }
-        return Math.min(retries * 500, 2000);
+        // Retry indefinitely with exponential backoff, capped at 5 seconds.
+        // Never give up — a transient Redis blip must not permanently lock
+        // everyone out (isTokenBlacklisted fails-closed when disconnected).
+        return Math.min(retries * 500, 5000);
       }
     }
   });
@@ -34,9 +34,14 @@ const initRedis = async () => {
     isRedisConnected = false;
   });
 
-  redisClient.on("connect", () => {
-    console.log("Redis connected successfully");
+  redisClient.on("ready", () => {
+    console.log("Redis connected and ready");
     isRedisConnected = true;
+  });
+
+  redisClient.on("end", () => {
+    console.warn("Redis connection ended");
+    isRedisConnected = false;
   });
 
   try {

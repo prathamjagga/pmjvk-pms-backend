@@ -119,7 +119,8 @@ const VALID_QUESTION_TYPES = [
     "INTEGER",
     "YES_NO",
     "DROPDOWN",
-    "DATE"
+    "DATE",
+    "IMAGE",
 ];
 
 const VALID_QUESTION_ROLES = [
@@ -370,6 +371,8 @@ const createQuestionnaire = async (payload, actorId) => {
                 );
             }
 
+            let followUpDisplayOffset = 0;
+
             for (
                 let questionIndex = 0;
                 questionIndex < questions.length;
@@ -381,6 +384,9 @@ const createQuestionnaire = async (payload, actorId) => {
 
                 const questionId =
                     questionPayload.questionId || generateId();
+                const questionDisplayOrder =
+                    questionPayload.displayOrder ??
+                    questionIndex + 1 + followUpDisplayOffset;
 
                 await db.tpqcQuestions.create(
                     {
@@ -395,8 +401,7 @@ const createQuestionnaire = async (payload, actorId) => {
                         applicableRole:
                             questionPayload.applicableRole,
                         displayOrder:
-                            questionPayload.displayOrder ??
-                            questionIndex + 1,
+                            questionDisplayOrder,
                         status: "ACTIVE",
                         isActive: true,
                         visibleWhen:
@@ -404,6 +409,66 @@ const createQuestionnaire = async (payload, actorId) => {
                     },
                     { transaction }
                 );
+
+                if (
+                    questionPayload.questionType === "YES_NO" &&
+                    questionPayload.autoFollowUps !== false
+                ) {
+                    const followUpRole =
+                        questionPayload.applicableRole;
+                    const noReasonQuestionText =
+                        String(
+                            questionPayload.noReasonQuestionText ||
+                            `${questionPayload.questionText.trim()} - No reason`
+                        ).trim();
+                    const yesImageQuestionText =
+                        String(
+                            questionPayload.yesImageQuestionText ||
+                            `${questionPayload.questionText.trim()} - Image`
+                        ).trim();
+
+                    await db.tpqcQuestions.bulkCreate(
+                        [
+                            {
+                                Id: generateId(),
+                                headingId,
+                                questionText: noReasonQuestionText,
+                                questionType: "TEXT",
+                                isMandatory: false,
+                                applicableRole: followUpRole,
+                                displayOrder: questionDisplayOrder + 1,
+                                status: "ACTIVE",
+                                isActive: true,
+                                visibleWhen: [
+                                    {
+                                        key: questionId,
+                                        value: "NO",
+                                    },
+                                ],
+                            },
+                            {
+                                Id: generateId(),
+                                headingId,
+                                questionText: yesImageQuestionText,
+                                questionType: "IMAGE",
+                                isMandatory: false,
+                                applicableRole: followUpRole,
+                                displayOrder: questionDisplayOrder + 2,
+                                status: "ACTIVE",
+                                isActive: true,
+                                visibleWhen: [
+                                    {
+                                        key: questionId,
+                                        value: "YES",
+                                    },
+                                ],
+                            },
+                        ],
+                        { transaction }
+                    );
+
+                    followUpDisplayOffset += 2;
+                }
 
                 /*
                  * Dropdown options
@@ -538,10 +603,11 @@ const questionnaireInclude = [
     },
 ];
 
-const getQuestionnaireById = async (id) => {
+const getQuestionnaireById = async (id, transaction = null) => {
     const questionnaire =
         await db.tpqcQuestionnaires.findByPk(id, {
             include: questionnaireInclude,
+            transaction,
         });
 
     if (!questionnaire) {
@@ -700,39 +766,17 @@ const deactivateQuestionnaire = async (id, actorId) => {
     const transaction = await db.sequelize.transaction();
 
     try {
-        // const context = await getCurrentUserContext(
-        //     actorId,
-        //     transaction
-        // );
-
-        // const allowedAdminRoleNames = [
-        //     "Admin",
-        //     "Administrator",
-        //     "Ministry",
-        //     "Ministry Officer",
-        //     "PMU",
-        //     "PMU Admin",
-        //     "PMU Officer",
-        // ];
-
-        // if (
-        //     !allowedAdminRoleNames.some(
-        //         (name) =>
-        //             name.toLowerCase() ===
-        //             String(context.roleName || "").toLowerCase()
-        //     )
-        // ) {
-        //     throw createError(
-        //         `Role "${context.roleName}" is not authorized`,
-        //         403
-        //     );
-        // }
-
-        const hasPermission = await hasTpqcPermission(
-            actorId,
-            "TPQC_QUESTIONNAIRE_DEACTIVATE",
-            transaction
-        );
+        const hasPermission =
+            await hasTpqcPermission(
+                actorId,
+                "TPQC_QUESTIONNAIRE_DEACTIVATE",
+                transaction
+            ) ||
+            await hasTpqcPermission(
+                actorId,
+                "TPQC_QUESTIONNAIRE_MANAGE",
+                transaction
+            );
 
         if (!hasPermission) {
             throw createError(
@@ -744,12 +788,14 @@ const deactivateQuestionnaire = async (id, actorId) => {
         const questionnaire =
             await db.tpqcQuestionnaires.findByPk(id, {
                 transaction,
+                lock: transaction.LOCK.UPDATE,
             });
 
         if (!questionnaire) {
             throw createError("Questionnaire not found", 404);
         }
 
+        const oldStatus = questionnaire.status;
         questionnaire.status = "INACTIVE";
 
         await questionnaire.save({ transaction });
@@ -761,6 +807,7 @@ const deactivateQuestionnaire = async (id, actorId) => {
                 action: "DEACTIVATE_QUESTIONNAIRE",
                 entityType: "tpqc_questionnaires",
                 entityId: id,
+                oldData: { status: oldStatus },
                 newData: {
                     status: "INACTIVE",
                 },
@@ -768,11 +815,100 @@ const deactivateQuestionnaire = async (id, actorId) => {
             { transaction }
         );
 
+        const result = await getQuestionnaireById(id, transaction);
         await transaction.commit();
-
-        return getQuestionnaireById(id);
+        return result;
     } catch (error) {
-        await transaction.rollback();
+        if (!transaction.finished) {
+            await transaction.rollback();
+        }
+        throw error;
+    }
+};
+
+const activateQuestionnaire = async (id, actorId) => {
+    const transaction = await db.sequelize.transaction();
+
+    try {
+        const hasPermission =
+            await hasTpqcPermission(
+                actorId,
+                "TPQC_QUESTIONNAIRE_PUBLISH",
+                transaction
+            ) ||
+            await hasTpqcPermission(
+                actorId,
+                "TPQC_QUESTIONNAIRE_MANAGE",
+                transaction
+            );
+
+        if (!hasPermission) {
+            throw createError(
+                "You do not have permission to activate TPQC questionnaires",
+                403
+            );
+        }
+
+        const questionnaire = await db.tpqcQuestionnaires.findByPk(id, {
+            transaction,
+            lock: transaction.LOCK.UPDATE,
+        });
+
+        if (!questionnaire) {
+            throw createError("Questionnaire not found", 404);
+        }
+
+        const status = String(questionnaire.status || "")
+            .trim()
+            .toUpperCase();
+
+        if (status === "PUBLISHED") {
+            throw createError("Questionnaire is already active");
+        }
+
+        if (!["INACTIVE", "DEACTIVATED"].includes(status)) {
+            throw createError(
+                "Only a deactivated questionnaire can be activated"
+            );
+        }
+
+        const activeHeading = await db.tpqcMainHeadings.findOne({
+            where: {
+                questionnaireId: id,
+                isActive: true,
+            },
+            transaction,
+        });
+
+        if (!activeHeading) {
+            throw createError(
+                "Questionnaire must contain at least one active heading"
+            );
+        }
+
+        questionnaire.status = "PUBLISHED";
+        questionnaire.publishedAt = questionnaire.publishedAt || new Date();
+        await questionnaire.save({ transaction });
+
+        await db.tpqcAuditLogs.create(
+            {
+                Id: generateId(),
+                userId: actorId,
+                action: "ACTIVATE_QUESTIONNAIRE",
+                entityType: "tpqc_questionnaires",
+                entityId: id,
+                newData: { status: "PUBLISHED" },
+            },
+            { transaction }
+        );
+
+        const result = await getQuestionnaireById(id, transaction);
+        await transaction.commit();
+        return result;
+    } catch (error) {
+        if (!transaction.finished) {
+            await transaction.rollback();
+        }
         throw error;
     }
 };
@@ -783,4 +919,5 @@ module.exports = {
     listQuestionnaires,
     publishQuestionnaire,
     deactivateQuestionnaire,
+    activateQuestionnaire,
 };

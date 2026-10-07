@@ -402,6 +402,7 @@ module.exports = {
   parseIsNigrani,
   parseProjectCostFilter,
   buildPmjvkOrmFilters,
+  resolveExpandedSectorIds,
   applyNigraniApprovalYearRangeFilter,
   applyNigraniMinApprovalYearFilter,
   addLegacyYearFilter,

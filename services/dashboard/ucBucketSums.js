@@ -1,0 +1,218 @@
+"use strict";
+
+const db = require("../../models");
+const { Op } = db.Sequelize;
+const { D, toNumber, add } = require("../../utils/decimalMath");
+const {
+  hasFilterValue,
+  parseProjectCostFilter,
+  resolveExpandedSectorIds,
+} = require("./filterUtils");
+
+const resolveYearApprovalIds = async (filters = {}) => {
+  if (hasFilterValue(filters.year) && String(filters.year).trim() !== "All") {
+    const year = String(filters.year).trim();
+    const fy = await db.financialYears.findOne({
+      where: {
+        [Op.or]: [{ startYear: parseInt(year, 10) || 0 }, { value: year }],
+      },
+      attributes: ["Id"],
+    });
+    return fy ? [fy.Id] : [year];
+  }
+
+  let fromIds = null;
+  let upToIds = null;
+  if (hasFilterValue(filters.yearFrom)) {
+    const rows = await db.financialYears.findAll({
+      where: { value: { [Op.gte]: String(filters.yearFrom).trim() } },
+      attributes: ["Id"],
+    });
+    fromIds = rows.map((row) => row.Id);
+  }
+  if (hasFilterValue(filters.yearUpTo)) {
+    const rows = await db.financialYears.findAll({
+      where: { value: { [Op.lte]: String(filters.yearUpTo).trim() } },
+      attributes: ["Id"],
+    });
+    upToIds = rows.map((row) => row.Id);
+  }
+  if (fromIds && upToIds) {
+    const upTo = new Set(upToIds);
+    return fromIds.filter((id) => upTo.has(id));
+  }
+  return fromIds || upToIds;
+};
+
+/**
+ * Extra project predicates matching the non-Nigrani dashboard filters
+ * (state, district, block, sector, year, cost, organization, and the
+ * state-scoped CGO skip). Empty when nothing narrows the approved-project set.
+ */
+const buildPmjvkUcProjectScope = async (filters = {}, { excludeCgoProjects = false } = {}) => {
+  const conditions = [];
+  const replacements = {};
+  let financialJoin = "";
+
+  if (hasFilterValue(filters.stateId)) {
+    conditions.push(`p."stateId" = :stateId`);
+    replacements.stateId = String(filters.stateId).trim();
+  }
+  if (hasFilterValue(filters.districtId)) {
+    conditions.push(`p."districtId" = :districtId`);
+    replacements.districtId = String(filters.districtId).trim();
+  }
+  if (hasFilterValue(filters.blockId)) {
+    conditions.push(`p."blockId" = :blockId`);
+    replacements.blockId = String(filters.blockId).trim();
+  }
+
+  if (hasFilterValue(filters.sectorId)) {
+    const sectorIds = await resolveExpandedSectorIds(filters.sectorId);
+    if (sectorIds?.length) {
+      conditions.push(`p."sectorId" IN (:sectorIds)`);
+      replacements.sectorIds = sectorIds;
+    }
+  }
+
+  const yearApprovalIds = await resolveYearApprovalIds(filters);
+  if (yearApprovalIds) {
+    if (yearApprovalIds.length === 0) {
+      conditions.push("FALSE");
+    } else {
+      conditions.push(`p."yearApproval" IN (:yearApprovalIds)`);
+      replacements.yearApprovalIds = yearApprovalIds;
+    }
+  }
+
+  const minCost = parseProjectCostFilter(filters.minCost);
+  const maxCost = parseProjectCostFilter(filters.maxCost);
+  if (minCost !== null || maxCost !== null) {
+    financialJoin = `JOIN public."projectFinancialDetails" fd ON fd."projectId" = p."Id"`;
+    if (minCost !== null) {
+      conditions.push(`CAST(fd."totalProjectCost" AS NUMERIC) >= :minCost`);
+      replacements.minCost = minCost;
+    }
+    if (maxCost !== null) {
+      conditions.push(`CAST(fd."totalProjectCost" AS NUMERIC) <= :maxCost`);
+      replacements.maxCost = maxCost;
+    }
+  }
+
+  if (hasFilterValue(filters.organization)) {
+    conditions.push(`EXISTS (
+      SELECT 1 FROM public."projectUnitDetails" u
+      WHERE u."projectId" = p."Id"
+        AND (u."isDeleted" IS NULL OR u."isDeleted" = '0')
+        AND u.organization = :organization
+    )`);
+    replacements.organization = String(filters.organization).trim();
+  }
+
+  if (excludeCgoProjects) {
+    conditions.push(`COALESCE((
+      SELECT MAX(u.organization)
+      FROM public."projectUnitDetails" u
+      WHERE u."projectId" = p."Id"
+        AND (u."isDeleted" IS NULL OR u."isDeleted" = '0')
+    ), 'state') IN ('state', 'State', 'STATE')`);
+  }
+
+  return {
+    financialJoin,
+    whereSql: conditions.length ? `AND ${conditions.join("\n      AND ")}` : "",
+    replacements,
+    hasNarrowingFilters: conditions.length > 0,
+  };
+};
+
+const selectAmount = async (sql, replacements) => {
+  const [row] = await db.sequelize.query(sql, {
+    replacements,
+    type: db.Sequelize.QueryTypes.SELECT,
+  });
+  return D(row?.amt || 0);
+};
+
+/**
+ * Approved UC, UC under evaluation, and UC in draft.
+ * Amounts are the raw sums from the certificate tables (no /100, no rounding).
+ * Project filters apply on every leg that joins projects. The pre-SNA under-evaluation
+ * leg has no project in the unfiltered query, so that join is added only when a
+ * dashboard filter actually narrows the project set.
+ */
+const getPmjvkUcBucketSums = async (filters = {}, options = {}) => {
+  const scope = await buildPmjvkUcProjectScope(filters, options);
+  const { financialJoin, whereSql, replacements } = scope;
+
+  const approvedSql = `
+    SELECT COALESCE(SUM(COALESCE(cert.total_uc_received, 0)), 0) AS amt
+    FROM public.msdp_uc_certificate cert
+    JOIN public.projects p ON p."legacyId" = cert.pmjvk_uc_legacy_id
+    JOIN public."refStatuses" rs ON rs."Id" = p."refStatusId" AND rs.name = 'APPROVED'
+    ${financialJoin}
+    WHERE COALESCE(cert.is_deleted, 0) = 0
+      AND COALESCE(p."isDeleted", 0) = 0
+      ${whereSql}`;
+
+  const underEvalSnaSql = `
+    SELECT COALESCE(SUM(COALESCE(NULLIF(TRIM(sna.new_uc_received), '')::numeric, 0)), 0) AS amt
+    FROM public.msdp_submited_uc_certificate_post_sna sna
+    JOIN public.projects p ON p."legacyId" = sna.pmjvk_uc_legacy_id
+    JOIN public."refStatuses" rs ON rs."Id" = p."refStatusId" AND rs.name = 'APPROVED'
+    ${financialJoin}
+    WHERE sna.status = 2
+      AND COALESCE(sna.is_deleted, 0) = 0
+      AND COALESCE(p."isDeleted", 0) = 0
+      ${whereSql}`;
+
+  const preSnaProjectSql = scope.hasNarrowingFilters
+    ? `
+    JOIN public.msdp_uc_certificate cert ON cert.id::text = pre_sna.uc_certificate_id::text
+    JOIN public.projects p ON p."legacyId" = cert.pmjvk_uc_legacy_id
+    JOIN public."refStatuses" rs ON rs."Id" = p."refStatusId" AND rs.name = 'APPROVED'
+    ${financialJoin}`
+    : "";
+  const preSnaFilterSql = scope.hasNarrowingFilters
+    ? `AND COALESCE(p."isDeleted", 0) = 0
+      ${whereSql}`
+    : "";
+
+  const underEvalPreSnaSql = `
+    SELECT COALESCE(SUM(COALESCE(NULLIF(TRIM(pre_sna.new_uc_received), '')::numeric, 0)), 0) AS amt
+    FROM public.msdp_submited_uc_certificate pre_sna
+    JOIN public.users u ON u."Id" = pre_sna.created_by
+    ${preSnaProjectSql}
+    WHERE pre_sna.status = 2
+      AND COALESCE(pre_sna.is_deleted, 0) = 0
+      ${preSnaFilterSql}`;
+
+  const draftSql = `
+    SELECT COALESCE(SUM(COALESCE(NULLIF(TRIM(sna.new_uc_received), '')::numeric, 0)), 0) AS amt
+    FROM public.msdp_submited_uc_certificate_post_sna sna
+    JOIN public.projects p ON p."legacyId" = sna.pmjvk_uc_legacy_id
+    JOIN public."refStatuses" rs ON rs."Id" = p."refStatusId" AND rs.name = 'APPROVED'
+    ${financialJoin}
+    WHERE sna.status IN (-1, 5)
+      AND COALESCE(sna.is_deleted, 0) = 0
+      AND COALESCE(p."isDeleted", 0) = 0
+      ${whereSql}`;
+
+  const [approved, underEvalSna, underEvalPreSna, draft] = await Promise.all([
+    selectAmount(approvedSql, replacements),
+    selectAmount(underEvalSnaSql, replacements),
+    selectAmount(underEvalPreSnaSql, replacements),
+    selectAmount(draftSql, replacements),
+  ]);
+
+  return {
+    totalUcApproved: toNumber(approved),
+    totalUcUnderEvaluation: toNumber(add(underEvalSna, underEvalPreSna)),
+    totalUcInDraft: toNumber(draft),
+  };
+};
+
+module.exports = {
+  getPmjvkUcBucketSums,
+  buildPmjvkUcProjectScope,
+};

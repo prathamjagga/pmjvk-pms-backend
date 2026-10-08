@@ -455,6 +455,39 @@ const updateQuestion = async (
     }
 };
 
+const bulkUpdateQuestions = async (
+    req,
+    res
+) => {
+    try {
+        const result =
+            await service.bulkUpdateQuestions({
+                userId: getUserId(req),
+                questionnaireId:
+                    req.params.questionnaireId,
+                questionUpdates:
+                    req.body?.questions,
+                req,
+            });
+
+        return res.status(200).json({
+            success: true,
+            message:
+                "Questions updated successfully",
+            data: result,
+        });
+    } catch (error) {
+        console.error("bulkUpdateQuestions:", error);
+
+        return res.status(400).json({
+            success: false,
+            message:
+                error.message ||
+                "Unable to update questions",
+        });
+    }
+};
+
 
 const deleteQuestion = async (
     req,
@@ -778,6 +811,7 @@ module.exports = {
 
     addQuestion,
     updateQuestion,
+    bulkUpdateQuestions,
     deleteQuestion,
     activateQuestion,
     deactivateQuestion,

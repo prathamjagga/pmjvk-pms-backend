@@ -371,22 +371,34 @@ const createQuestionnaire = async (payload, actorId) => {
                 );
             }
 
-            let followUpDisplayOffset = 0;
+            const orderedQuestions = questions
+                .map((questionPayload, index) => ({
+                    questionPayload,
+                    index,
+                    requestedOrder:
+                        questionPayload?.displayOrder ?? index + 1,
+                }))
+                .sort(
+                    (left, right) =>
+                        Number(left.requestedOrder) -
+                            Number(right.requestedOrder) ||
+                        left.index - right.index
+                );
+            let nextDisplayOrder = 1;
 
             for (
                 let questionIndex = 0;
-                questionIndex < questions.length;
+                questionIndex < orderedQuestions.length;
                 questionIndex++
             ) {
-                const questionPayload = questions[questionIndex];
+                const questionPayload =
+                    orderedQuestions[questionIndex].questionPayload;
 
                 validateQuestion(questionPayload);
 
                 const questionId =
                     questionPayload.questionId || generateId();
-                const questionDisplayOrder =
-                    questionPayload.displayOrder ??
-                    questionIndex + 1 + followUpDisplayOffset;
+                const questionDisplayOrder = nextDisplayOrder++;
 
                 await db.tpqcQuestions.create(
                     {
@@ -436,7 +448,7 @@ const createQuestionnaire = async (payload, actorId) => {
                                 questionType: "TEXT",
                                 isMandatory: false,
                                 applicableRole: followUpRole,
-                                displayOrder: questionDisplayOrder + 1,
+                                displayOrder: nextDisplayOrder++,
                                 status: "ACTIVE",
                                 isActive: true,
                                 visibleWhen: [
@@ -453,7 +465,7 @@ const createQuestionnaire = async (payload, actorId) => {
                                 questionType: "IMAGE",
                                 isMandatory: false,
                                 applicableRole: followUpRole,
-                                displayOrder: questionDisplayOrder + 2,
+                                displayOrder: nextDisplayOrder++,
                                 status: "ACTIVE",
                                 isActive: true,
                                 visibleWhen: [
@@ -466,8 +478,6 @@ const createQuestionnaire = async (payload, actorId) => {
                         ],
                         { transaction }
                     );
-
-                    followUpDisplayOffset += 2;
                 }
 
                 /*
@@ -498,11 +508,7 @@ const createQuestionnaire = async (payload, actorId) => {
                                 Id: generateId(),
                                 questionId,
                                 optionValue: optionValue.trim(),
-                                displayOrder:
-                                    typeof option === "object" &&
-                                        option.displayOrder
-                                        ? option.displayOrder
-                                        : optionIndex + 1,
+                                displayOrder: optionIndex + 1,
                                 isActive: true,
                             },
                             { transaction }

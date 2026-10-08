@@ -799,6 +799,18 @@ const formatQuestionsForDeveloperApi = (
                 }
             }
 
+            const orderedOptions =
+                (question.options || [])
+                    .map((option, index) => ({
+                        option,
+                        index,
+                    }))
+                    .sort(
+                        (left, right) =>
+                            Number(left.option.displayOrder || 0) -
+                                Number(right.option.displayOrder || 0) ||
+                            left.index - right.index
+                    );
 
             data.push({
 
@@ -840,20 +852,15 @@ const formatQuestionsForDeveloperApi = (
                     "DROPDOWN"
                     ? {
                         option:
-                            (
-                                question.options ||
-                                []
-                            ).map(
-                                (option, index) => ({
+                            orderedOptions.map(
+                                ({ option }, index) => ({
                                     optionId:
                                         option.Id,
 
                                     optionValue:
                                         option.optionValue,
 
-                                    displayOrder:
-                                        option.displayOrder ??
-                                        index + 1,
+                                    displayOrder: index + 1,
                                 })
                             ),
                     }

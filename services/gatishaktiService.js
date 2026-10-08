@@ -48,6 +48,7 @@ const PROJECT_INCLUDE = {
     "projectTypeId",
     "isPmjvk",
     "infrastructureType",
+    "yearApproval",
   ],
   include: [
     { model: db.states, as: "state", attributes: ["name"], required: false },
@@ -58,6 +59,12 @@ const PROJECT_INCLUDE = {
       model: db.projectTypes,
       as: "projectType",
       attributes: ["name"],
+      required: false,
+    },
+    {
+      model: db.financialYears,
+      as: "approvalFinancialYear",
+      attributes: ["value"],
       required: false,
     },
     {
@@ -269,6 +276,7 @@ const mapUnitToGatishaktiPayload = async (plainUnit, baseUrl) => {
     "Block/Town/Village": project.block?.name ?? null,
     Sector: project.sector?.name ?? null,
     "Project Type": project.projectType?.name ?? null,
+    yearApproval: project.approvalFinancialYear?.value ?? null,
     mocked: false,
     "Unit Cost":
       plainUnit.unitCost != null && plainUnit.unitCost !== ""

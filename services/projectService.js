@@ -456,6 +456,13 @@ const parseIdList = (value) => {
   return [];
 };
 
+/** One cgoId or a comma-separated list (`id1` or `id1,id2`). */
+const parseCgoIdList = (value) => {
+  if (value === undefined || value === null || value === "") return [];
+  const source = Array.isArray(value) || typeof value === "string" ? value : String(value);
+  return [...new Set(parseIdList(source))].sort();
+};
+
 const isTruthyFlag = (value) =>
   value === true || value === 1 || String(value).toLowerCase() === "true";
 
@@ -676,6 +683,7 @@ const buildUnitsListByRoleExportRows = (rows) =>
       unitState: plain.state?.name ?? "",
       unitBlock: plain.block?.name ?? "",
       unitDistrict: plain.district?.name ?? "",
+      unitCost: toNumberOrNull(plain.unitCost) ?? "",
     };
   });
 
@@ -2813,6 +2821,7 @@ const getProjectListByRole = async (
   const resolvedUcPage = parseBooleanQueryFilter(ucPage) === true;
   const resolvedProjectPhysicalStatus = parseProjectPhysicalStatusFilter(projectPhysicalStatus);
   const resolvedPqProjectTypeIds = [...new Set(parseIdList(pqProjectTypeId))].sort();
+  const resolvedCgoIds = parseCgoIdList(cgoId);
   const resolvedMajorInitiativeTypeIds = [
     ...new Set(parseIdList(majorInitiativeTypeIds)),
   ].sort();
@@ -2823,7 +2832,7 @@ const getProjectListByRole = async (
     throw error;
   }
 
-  const cacheKey = `pms:project:listbyrole:v26:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${cgoId || ""}:${billDate || ""}:${amount || ""}:${fieldOfficerAssigned ?? ""}:${stateOfficerAssigned ?? ""}:${districtOfficerAssigned ?? ""}:${cgoFieldOfficerAssigned ?? ""}:${includeProjectAssignments}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${sectorId || ""}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${hideActivePostSnaUcProjects ?? ""}:${hideActiveUcReconciliationProjects ?? ""}:${hideActiveTenderReconciliationProjects ?? ""}:${hideActiveQprDropsProjects ?? ""}:${hideActiveSparshBillsProjects ?? ""}:${hideCgoProjects ?? ""}:${hideNonCgoProjects ?? ""}:${postSnaPage ?? ""}:${isGreaterThan150CrProject ?? ""}:${resolvedMajorInitiativeTypeIds.join(",")}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}`;
+  const cacheKey = `pms:project:listbyrole:v27:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${resolvedCgoIds.join(",")}:${billDate || ""}:${amount || ""}:${fieldOfficerAssigned ?? ""}:${stateOfficerAssigned ?? ""}:${districtOfficerAssigned ?? ""}:${cgoFieldOfficerAssigned ?? ""}:${includeProjectAssignments}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${sectorId || ""}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${hideActivePostSnaUcProjects ?? ""}:${hideActiveUcReconciliationProjects ?? ""}:${hideActiveTenderReconciliationProjects ?? ""}:${hideActiveQprDropsProjects ?? ""}:${hideActiveSparshBillsProjects ?? ""}:${hideCgoProjects ?? ""}:${hideNonCgoProjects ?? ""}:${postSnaPage ?? ""}:${isGreaterThan150CrProject ?? ""}:${resolvedMajorInitiativeTypeIds.join(",")}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}`;
   let cached = null;
   if (!isExport && bypassCache !== "true") {
     cached = await redisService.get(cacheKey);
@@ -2912,8 +2921,8 @@ const getProjectListByRole = async (
     where.cgoId = null;
   } else if (resolvedHideNonCgoProjects === true) {
     where.cgoId = { [db.Sequelize.Op.ne]: null };
-  } else if (cgoId) {
-    where.cgoId = { [db.Sequelize.Op.in]: [cgoId] };
+  } else if (resolvedCgoIds.length > 0) {
+    where.cgoId = { [db.Sequelize.Op.in]: resolvedCgoIds };
   }
   if (sectorId) {
     where.sectorId = sectorId;
@@ -3918,7 +3927,9 @@ const getUnitsListByRole = async (
   fetchAllMatchingIds = "false",
   hideNonInfraProjects = "false",
   exportFlag = "false",
-  exportFormat = "excel"
+  exportFormat = "excel",
+  cgoId = null,
+  isGeotagged = null
 ) => {
   const isExport = String(exportFlag).toLowerCase() === "true";
   const shouldOnlySelectIds = isTruthyFlag(onlySelectIds);
@@ -3936,8 +3947,10 @@ const getUnitsListByRole = async (
   const resolvedIsPmjvk = parseBooleanQueryFilter(isPmjvk);
   const resolvedIsEligibleForGeotagging = parseBooleanQueryFilter(isEligibleForGeotagging);
   const resolvedIsNigrani = parseBooleanQueryFilter(isNigrani);
+  const resolvedIsGeotagged = parseBooleanQueryFilter(isGeotagged);
   const resolvedProjectPhysicalStatus = parseProjectPhysicalStatusFilter(projectPhysicalStatus);
   const resolvedPqProjectTypeIds = [...new Set(parseIdList(pqProjectTypeId))].sort();
+  const resolvedCgoIds = parseCgoIdList(cgoId);
   const resolvedSectorIds = [...new Set(parseIdList(sectorId))].sort();
 
   if (resolvedMinCost != null && resolvedMaxCost != null && resolvedMinCost > resolvedMaxCost) {
@@ -3952,7 +3965,7 @@ const getUnitsListByRole = async (
     throw error;
   }
 
-  const cacheKey = `pms:project:unitslistbyrole:v4:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${billDate || ""}:${amount || ""}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${resolvedSectorIds.join(",")}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${minUnitCost ?? ""}:${maxUnitCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${isEligibleForGeotagging ?? ""}:${isNigrani ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}:${shouldHideNonInfraProjects}`;
+  const cacheKey = `pms:project:unitslistbyrole:v8:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${resolvedCgoIds.join(",")}:${billDate || ""}:${amount || ""}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${resolvedSectorIds.join(",")}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${minUnitCost ?? ""}:${maxUnitCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${isEligibleForGeotagging ?? ""}:${isNigrani ?? ""}:${isGeotagged ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}:${shouldHideNonInfraProjects}`;
   let cached = null;
   if (!isExport && bypassCache !== "true") {
     cached = await redisService.get(cacheKey);
@@ -4025,11 +4038,19 @@ const getUnitsListByRole = async (
   if (districtId) {
     projectListConditions.push({ districtId: { [db.Sequelize.Op.in]: [districtId] } });
   }
+  if (resolvedCgoIds.length > 0) {
+    projectListConditions.push({ cgoId: { [db.Sequelize.Op.in]: resolvedCgoIds } });
+  }
   if (resolvedSectorIds.length > 0) {
     projectListConditions.push({ sectorId: { [Op.in]: resolvedSectorIds } });
   }
   if (projectId) {
-    projectListConditions.push({ Id: projectId });
+    const trimmedProjectId = String(projectId).trim();
+    if (trimmedProjectId) {
+      projectListConditions.push({
+        [Op.or]: [{ Id: trimmedProjectId }, { projectUniqueId: trimmedProjectId }],
+      });
+    }
   }
   if (resolvedIsPmjvk === true) {
     projectListConditions.push({ isPmjvk: 1 });
@@ -4160,7 +4181,7 @@ const getUnitsListByRole = async (
 
   const listOrder = [[resolvedSortKey, resolvedSortOrder]];
 
-  const unitAttributes = ["Id", "unitCode", "titleOrProjectName"];
+  const unitAttributes = ["Id", "unitCode", "titleOrProjectName", "unitCost", "isGeotagged"];
   if (!unitAttributes.includes(resolvedSortKey)) {
     unitAttributes.push(resolvedSortKey);
   }
@@ -4169,9 +4190,15 @@ const getUnitsListByRole = async (
     model: db.projects,
     as: "project",
     required: true,
-    attributes: ["isPmjvk"],
+    attributes: ["isPmjvk", "cgoId"],
     where: projectListWhere,
     include: [
+      {
+        model: db.cgos,
+        as: "cgo",
+        attributes: ["Id", "name"],
+        required: false,
+      },
       {
         model: db.states,
         as: "state",
@@ -4260,6 +4287,11 @@ const getUnitsListByRole = async (
     unitWhere[Op.and].push({ isNigrani: 1 });
   } else if (resolvedIsNigrani === false) {
     unitWhere[Op.and].push({ isNigrani: 0 });
+  }
+  if (resolvedIsGeotagged === true) {
+    unitWhere[Op.and].push({ isGeotagged: 1 });
+  } else if (resolvedIsGeotagged === false) {
+    unitWhere[Op.and].push({ isGeotagged: 0 });
   }
   if (searchPattern) {
     unitWhere[Op.and].push({
@@ -4403,6 +4435,12 @@ const getUnitsListByRole = async (
         unitState: plain.state?.name ?? null,
         unitBlock: plain.block?.name ?? null,
         unitDistrict: plain.district?.name ?? null,
+        unitCost: toNumberOrNull(plain.unitCost),
+        isGeotagged: plain.isGeotagged ?? null,
+        cgoId: plain.project?.cgoId || plain.project?.cgo?.Id || null,
+        cgo: plain.project?.cgo
+          ? { Id: plain.project.cgo.Id, name: plain.project.cgo.name }
+          : null,
       };
     }),
     page: pageNum,
@@ -4869,7 +4907,12 @@ const buildUnitsListByRoleScope = async ({
     projectListConditions.push({ sectorId: { [Op.in]: resolvedSectorIds } });
   }
   if (projectId) {
-    projectListConditions.push({ Id: projectId });
+    const trimmedProjectId = String(projectId).trim();
+    if (trimmedProjectId) {
+      projectListConditions.push({
+        [Op.or]: [{ Id: trimmedProjectId }, { projectUniqueId: trimmedProjectId }],
+      });
+    }
   }
   if (resolvedIsPmjvk === true) {
     projectListConditions.push({ isPmjvk: 1 });

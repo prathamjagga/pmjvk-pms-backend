@@ -4,7 +4,7 @@ const { Sequelize } = require("sequelize");
 const db = require("../../models");
 const { getPmjvkBaseStatsData, getNigraniBaseStatsData, getStatusAndScale } = require("./baseStats");
 const { getApprovedRefStatusInclude, hasFilterValue, splitNigraniProjectsByOrganization, buildNigraniProjectUnitTotals, getNigraniFinancialScale } = require("./filterUtils");
-const { D, toNumber, add, mul, max, rupeesToLakhs, accum, percent, pendingAmount } = require("../../utils/decimalMath");
+const { D, toNumber, add, mul, max, rupeesToLakhs, accum, percent, pendingAmount, toTruncatedNumber } = require("../../utils/decimalMath");
 const { getPmjvkLegacyYearwiseUcStatus } = require("./statusCounts");
 const { getPmjvkUcBucketSums, buildPmjvkUcProjectScope } = require("./ucBucketSums");
 
@@ -538,6 +538,8 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
   let notStarted = 0;
   let tbd = 0;
   let statusNetUnits = 0;
+  let totalIncludingDropped = 0;
+  let totalDropped = 0;
 
   // A STATE's dashboard totals should reflect state-executed projects only — Central
   // Government Organization (CGO — e.g. Kendriya Vidyalaya Sangathan, CCRUM) projects
@@ -561,6 +563,8 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
     const unitsApproved = unitsApprovedForProject(p);
 
     statusNetUnits += effectiveUnits;
+    totalIncludingDropped += nUnits;
+    totalDropped += droppedUnits;
     totalProjects += unitsApproved;
     totalUnits += unitsApproved;
 
@@ -615,6 +619,8 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
     totalUcInDraft: ucBuckets.totalUcInDraft,
     statusCounts: {
       totalProjects: statusNetUnits,
+      totalIncludingDropped,
+      totalDropped,
       Completed: completed,
       WIP: wip,
       "Not Started": notStarted,
@@ -1130,7 +1136,7 @@ const resolveCgoIdByOrganization = async (organization) => {
  *      (msdp_fund_allocation_id IN (236, 294, 295, 296, 297, 298)).
  * Verified exact match against a real target value (16,582.82cr).
  * stateId keeps state-executed projects only (MAX unit organization is blank
- * or state) and drops the cgoCentralRelease add-on, matching centralSupport.
+ * or state), and adds that state's own cgoCentralRelease rows (cgoId is null).
  * An organization name replaces stateId: unit releases are projects whose
  * MAX(unit organization) equals that name, and cgoCentralRelease is filtered
  * by the matching cgos.Id.
@@ -1170,7 +1176,7 @@ const getCentralShareReleasedLakh = async (filters = {}) => {
              WHERE u."projectId" = p."Id"
                AND (u."isDeleted" IS NULL OR u."isDeleted" = '0')
            ), 'state') IN ('state', 'State', 'STATE')`;
-    cgoReleaseScopeFilter = `AND FALSE`;
+    cgoReleaseScopeFilter = `AND c."stateId" = :stateId AND c."cgoId" IS NULL`;
   }
 
   const [row] = await db.sequelize.query(
@@ -1188,9 +1194,6 @@ const getCentralShareReleasedLakh = async (filters = {}) => {
            ${unitScopeFilter}
        ) AS unit_central_rel_lakh,
        (
-         -- NOTE: cgoCentralRelease.stateId is NULL on every migrated
-         -- msdp_fund_allocation row observed so far, so this filter is a
-         -- no-op in practice until that's populated.
          SELECT COALESCE(SUM(c.amount), 0)
          FROM "cgoCentralRelease" c
          JOIN "financialYears" fy ON fy."Id" = c."financialYear"
@@ -1232,7 +1235,7 @@ const getNetCentralReleaseYearwiseDetails = async (filters = {}) => {
     excludedAllocationIds: EXCLUDED_CGO_ALLOCATION_IDS,
   };
   const unitStateFilter = hasFilterValue(filters.stateId) ? `AND p."stateId" = :stateId` : "";
-  const cgoStateFilter = hasFilterValue(filters.stateId) ? `AND c."stateId" = :stateId` : "";
+  const cgoStateFilter = hasFilterValue(filters.stateId) ? `AND c."stateId" = :stateId AND c."cgoId" IS NULL` : "";
   const cfiStateFilter = hasFilterValue(filters.stateId) ? `AND c."stateId" = :stateId` : "";
   if (hasFilterValue(filters.stateId)) {
     replacements.stateId = String(filters.stateId).trim();
@@ -1755,20 +1758,25 @@ const getPmjvkDashboardSummaryCards = async (filters = {}) => {
   const { preSnaSparsh, snaSparsh, ucStatus, totalsFooter } = await getSnaSparshPanels(filters, overallDash);
 
   const { overall, yearWise } = ucStatusByYear;
+  const centralShareTotalCr = rupeesToCrores(overallDash.totalCentralSupport);
+  const approvedPlusBilledCr = add(ucStatus.approvedCr, snaSparsh.sparshBilledAmountCr);
 
   const asOnUnitStatusTable = await getAsOnUnitStatusTable(filters);
 
   const currentStatusTable = yearWise.map((y) => ({
     year: y.year,
     completed: y.completed,
-    completedPercentage: y.overall_uc_percentage != null
-      ? toNumber(percent(y.completed, y.net))
-      : 0,
+    completedPercentage: y.statusTableCompletedPercentage,
     wip: y.wip,
     notStarted: y.notStarted,
     tbd: y.tbd,
-    ucPercentage: y.overall_uc_percentage,
-    pendingCr: y.pendingUcCr,
+    ucPercentage: y.statusTableUcPercentage,
+    pendingCr: y.statusTablePendingCr,
+    centralSupport: y.totalCentralSupport,
+    pendingCrMinusBill: y.statusTablePendingCrMinusBill,
+    centralBillAmount: y.statusTableCentralBillAmount,
+    totalUcApproved: y.statusTableTotalUcApproved,
+    percentageIncludingBills: y.statusTablePercentageIncludingBills,
   }));
   currentStatusTable.push({
     year: "Total",
@@ -1777,8 +1785,8 @@ const getPmjvkDashboardSummaryCards = async (filters = {}) => {
     wip: overall.wip,
     notStarted: overall.notStarted,
     tbd: overall.tbd,
-    ucPercentage: overall.overall_uc_percentage,
-    pendingCr: overall.pendingUcCr,
+    ucPercentage: toTruncatedNumber(percent(approvedPlusBilledCr, centralShareTotalCr), 2),
+    pendingCr: toNumber(D(centralShareTotalCr).minus(approvedPlusBilledCr)),
   });
 
   return {
@@ -1794,7 +1802,7 @@ const getPmjvkDashboardSummaryCards = async (filters = {}) => {
       nonInfrastructure: rupeesToCrores(overallDash.totalNonInfraProjectCostSum),
     },
     centralShareCr: {
-      total: rupeesToCrores(overallDash.totalCentralSupport),
+      total: centralShareTotalCr,
       infrastructure: rupeesToCrores(overallDash.totalInfraCentralShareSum),
       nonInfrastructure: rupeesToCrores(overallDash.totalNonInfraCentralShareSum),
     },

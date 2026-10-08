@@ -4,6 +4,7 @@ const UNITS_LIST_BY_ROLE_COLUMNS = [
   { header: "S.No.", key: "sno", width: 8, pdfWidth: 35 },
   { header: "Unit Code", key: "unitCode", width: 20, pdfWidth: 70 },
   { header: "Unit Name", key: "titleOrProjectName", width: 35, pdfWidth: 100 },
+  { header: "Unit Cost", key: "unitCost", width: 16, pdfWidth: 55 },
   { header: "PMJVK", key: "isPmjvk", width: 10, pdfWidth: 45 },
   { header: "PQ Project Type", key: "pqProjectTypeName", width: 28, pdfWidth: 90 },
   { header: "Project State", key: "projectState", width: 18, pdfWidth: 65 },

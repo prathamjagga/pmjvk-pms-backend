@@ -880,12 +880,12 @@ const createEmptyStateAcc = (stateName, stateId) => ({
  * without the CGO central-release add-on. Only stateId narrows it.
  * A project is CGO when its unit organization is set and is not "state".
  */
-const getCentralShareReleasedByState = async (filters = {}) => {
+const getCentralShareReleasedByState = async (stateId) => {
   const replacements = {
     approvedRefStatusId: "2e48cf2e570a4ba",
   };
-  const hasState = hasFilterValue(filters.stateId);
-  if (hasState) replacements.stateId = String(filters.stateId).trim();
+  const hasState = hasFilterValue(stateId);
+  if (hasState) replacements.stateId = String(stateId).trim();
   const unitStateFilter = hasState ? `AND p."stateId" = :stateId` : "";
 
   const unitRows = await db.sequelize.query(
@@ -929,10 +929,10 @@ const getCentralShareReleasedByState = async (filters = {}) => {
  * (status 3, not previously approved). Raw sum, no /100 and no rounding.
  * Only stateId narrows it, via pmjvk_bills.state_code and pfmsData.stateId.
  */
-const getCentralBilledAmountByState = async (filters = {}) => {
+const getCentralBilledAmountByState = async (stateId) => {
   const replacements = {};
-  const hasState = hasFilterValue(filters.stateId);
-  if (hasState) replacements.stateId = String(filters.stateId).trim();
+  const hasState = hasFilterValue(stateId);
+  if (hasState) replacements.stateId = String(stateId).trim();
   const billStateFilter = hasState ? `AND b."state_code" = :stateId` : "";
   const sparshStateFilter = hasState ? `AND s."stateId" = :stateId` : "";
 
@@ -980,14 +980,75 @@ const getCentralBilledAmountByState = async (filters = {}) => {
 };
 
 /**
+ * Per-district central billed amount. Same two-part sum as the statewise
+ * centralBilledAmount, grouped by district. pmjvk_bills.disct_code stores
+ * districts.Id. pfmsData.dist_code stores districts.distCode, joined within
+ * the PFMS row's state so the same code in another state is not reused.
+ * Only stateId narrows it.
+ */
+const getCentralBilledAmountByDistrict = async (stateId) => {
+  const replacements = {};
+  const hasState = hasFilterValue(stateId);
+  if (hasState) replacements.stateId = String(stateId).trim();
+  const billStateFilter = hasState ? `AND b."state_code" = :stateId` : "";
+  const sparshStateFilter = hasState ? `AND s."stateId" = :stateId` : "";
+
+  const rows = await db.sequelize.query(
+    `WITH active AS (
+       SELECT p."Id" AS project_id
+       FROM public.projects p
+       JOIN public."refStatuses" rs
+         ON rs."Id" = p."refStatusId" AND rs.name = 'APPROVED'
+       WHERE COALESCE(p."isDeleted", 0) = 0
+     )
+     SELECT district_id AS "districtId", COALESCE(SUM(amt), 0) AS amt
+     FROM (
+       SELECT b."disct_code" AS district_id, COALESCE(b.bill_central_share, 0) AS amt
+       FROM public.pmjvk_bills b
+       JOIN active a ON a.project_id = b.project_id
+       WHERE b.status::text = '3'
+         ${billStateFilter}
+       UNION ALL
+       SELECT d."Id" AS district_id, COALESCE(s.center_share_bill, 0) AS amt
+       FROM public."pfmsData" s
+       JOIN public.districts d
+         ON d."stateId" = s."stateId"
+        AND NULLIF(TRIM(d."distCode"::text), '') IS NOT NULL
+        AND TRIM(d."distCode"::text) = TRIM(s.dist_code::text)
+       WHERE s.status::text = '3'
+         AND COALESCE(s.old_approved_status::text, '') <> '3'
+         AND (
+           EXISTS (SELECT 1 FROM active a WHERE a.project_id = s."projectId")
+           OR s."projectId" IS NULL
+         )
+         ${sparshStateFilter}
+     ) billed
+     GROUP BY district_id`,
+    { replacements, type: db.Sequelize.QueryTypes.SELECT }
+  );
+
+  const byDistrict = new Map();
+  let total = D(0);
+  for (const row of rows) {
+    const amount = D(row.amt || 0);
+    total = add(total, amount);
+    if (row.districtId == null || String(row.districtId).trim() === "") continue;
+    const key = String(row.districtId);
+    byDistrict.set(key, add(byDistrict.get(key) || 0, amount));
+  }
+
+  return { byDistrict, total: toNumber(total) };
+};
+
+/**
  * Per-state remitted back to CFI. Same sum as /pmjvk-dashboard
  * remittedBackToCfi: cfiReturns.amount where legacyId is set. Raw sum,
  * no /100 and no rounding. Only stateId narrows it.
  */
-const getRemittedBackToCfiByState = async (filters = {}) => {
+const getRemittedBackToCfiByState = async (stateId) => {
   const replacements = {};
-  const hasState = hasFilterValue(filters.stateId);
-  if (hasState) replacements.stateId = String(filters.stateId).trim();
+  const hasState = hasFilterValue(stateId);
+  if (hasState) replacements.stateId = String(stateId).trim();
   const stateFilter = hasState ? `AND "stateId" = :stateId` : "";
 
   const rows = await db.sequelize.query(
@@ -1014,14 +1075,14 @@ const getRemittedBackToCfiByState = async (filters = {}) => {
 
 /**
  * Per-state UC approved. Same certificate sum as /pmjvk-dashboard
- * totalUcApproved. Other dashboard filters apply. CGO projects are excluded
- * unless an organization filter is passed, matching a state-scoped dashboard.
+ * totalUcApproved. Only stateId narrows it. CGO projects are excluded.
  * Raw sum, no /100 and no rounding.
  */
-const getPmjvkUcApprovedByState = async (filters = {}) => {
-  const scope = await buildPmjvkUcProjectScope(filters, {
-    excludeCgoProjects: !hasFilterValue(filters.organization),
-  });
+const getPmjvkUcApprovedByState = async (stateId) => {
+  const scope = await buildPmjvkUcProjectScope(
+    hasFilterValue(stateId) ? { stateId: String(stateId).trim() } : {},
+    { excludeCgoProjects: true }
+  );
   const rows = await db.sequelize.query(
     `SELECT p."stateId" AS "stateId",
        COALESCE(SUM(COALESCE(cert.total_uc_received, 0)), 0) AS amt
@@ -1049,8 +1110,87 @@ const getPmjvkUcApprovedByState = async (filters = {}) => {
   return { byState, total: toNumber(total) };
 };
 
+/**
+ * Per-district UC approved. Same certificate sum as the statewise
+ * totalUcApproved, grouped by project district. Only stateId narrows it.
+ * CGO projects are excluded. Raw sum, no /100 and no rounding.
+ */
+const getPmjvkUcApprovedByDistrict = async (stateId) => {
+  const scope = await buildPmjvkUcProjectScope(
+    hasFilterValue(stateId) ? { stateId: String(stateId).trim() } : {},
+    { excludeCgoProjects: true }
+  );
+  const rows = await db.sequelize.query(
+    `SELECT p."districtId" AS "districtId",
+       COALESCE(SUM(COALESCE(cert.total_uc_received, 0)), 0) AS amt
+     FROM public.msdp_uc_certificate cert
+     JOIN public.projects p ON p."legacyId" = cert.pmjvk_uc_legacy_id
+     JOIN public."refStatuses" rs ON rs."Id" = p."refStatusId" AND rs.name = 'APPROVED'
+     ${scope.financialJoin}
+     WHERE COALESCE(cert.is_deleted, 0) = 0
+       AND COALESCE(p."isDeleted", 0) = 0
+       ${scope.whereSql}
+     GROUP BY p."districtId"`,
+    { replacements: scope.replacements, type: db.Sequelize.QueryTypes.SELECT }
+  );
+
+  const byDistrict = new Map();
+  let total = D(0);
+  for (const row of rows) {
+    const amount = D(row.amt || 0);
+    total = add(total, amount);
+    if (row.districtId == null || String(row.districtId).trim() === "") continue;
+    const key = String(row.districtId);
+    byDistrict.set(key, add(byDistrict.get(key) || 0, amount));
+  }
+
+  return { byDistrict, total: toNumber(total) };
+};
+
+const isStateExecutedOrganization = (organization) =>
+  !organization || ["state", "State", "STATE"].includes(String(organization).trim());
+
+/**
+ * State-executed project cost and central support.
+ * groupField is "stateId" or "districtId". Callers pass projects narrowed by
+ * stateId only, so other dashboard filters are ignored.
+ */
+const accumulateStateExecutedFinancials = (projects, groupField) => {
+  const byGroup = new Map();
+  let totalProjectCost = D(0);
+  let totalCentralSupport = D(0);
+
+  for (const p of projects) {
+    if (!isStateExecutedOrganization(p.organization)) continue;
+    if (!p[groupField]) continue;
+
+    const cost = D(p.totalProjectCost || 0);
+    const support = D(p.centralSupport || 0);
+    totalProjectCost = add(totalProjectCost, cost);
+    totalCentralSupport = add(totalCentralSupport, support);
+
+    const key = String(p[groupField]);
+    const prev = byGroup.get(key) || { totalProjectCost: D(0), totalCentralSupport: D(0) };
+    prev.totalProjectCost = add(prev.totalProjectCost, cost);
+    prev.totalCentralSupport = add(prev.totalCentralSupport, support);
+    byGroup.set(key, prev);
+  }
+
+  return {
+    byGroup,
+    totalProjectCost: Number(totalProjectCost.toFixed(2)),
+    totalCentralSupport: Number(totalCentralSupport.toFixed(2)),
+  };
+};
+
 const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
-  const projects = await getPmjvkBaseStatsData(filters);
+  const stateId = hasFilterValue(filters.stateId) ? String(filters.stateId).trim() : undefined;
+  const stateOnlyFilters = stateId ? { stateId } : {};
+  const [projects, stateScopedProjects] = await Promise.all([
+    getPmjvkBaseStatsData(filters),
+    getPmjvkBaseStatsData(stateOnlyFilters),
+  ]);
+  const stateScopedFinancials = accumulateStateExecutedFinancials(stateScopedProjects, "stateId");
 
   const allStates = await db.states.findAll({
     attributes: ["Id", "name", "stateCode"],
@@ -1062,11 +1202,7 @@ const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
   const stateMap = new Map();
 
   for (const p of projects) {
-    if (p.organization && !["state", "State", "STATE"].includes(String(p.organization).trim())) {
-      continue;
-    }
-
-    const { scale } = getStatusAndScale(p);
+    if (!isStateExecutedOrganization(p.organization)) continue;
 
     const resolvedStateId = p.stateId || null;
     if (!resolvedStateId) continue;
@@ -1089,21 +1225,23 @@ const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
       acc.wipProjects += wipUnits;
       acc.notStartedProjects += notStartedUnits;
     }
-    accum(acc, "totalProjectCost", p.totalProjectCost || 0, scale);
-    accum(acc, "totalCentralSupport", p.centralSupport || 0, scale);
   }
 
   const [centralRelease, centralBilled, remittedBackToCfi, ucApproved] = await Promise.all([
-    getCentralShareReleasedByState({ stateId: filters.stateId }),
-    getCentralBilledAmountByState({ stateId: filters.stateId }),
-    getRemittedBackToCfiByState({ stateId: filters.stateId }),
-    getPmjvkUcApprovedByState(filters),
+    getCentralShareReleasedByState(stateId),
+    getCentralBilledAmountByState(stateId),
+    getRemittedBackToCfiByState(stateId),
+    getPmjvkUcApprovedByState(stateId),
   ]);
 
   const stateWise = Array.from(stateMap.values()).map((acc) => {
+    const stateFinancials = stateScopedFinancials.byGroup.get(String(acc.stateId)) || {
+      totalProjectCost: D(0),
+      totalCentralSupport: D(0),
+    };
     const totalUcApproved = ucApproved.byState.get(String(acc.stateId)) || D(0);
     const centralBilledAmount = centralBilled.byState.get(String(acc.stateId)) || D(0);
-    const totalCentralSupport = D(acc.totalCentralSupport);
+    const totalCentralSupport = stateFinancials.totalCentralSupport;
     const billedLakhs = rupeesToLakhs(centralBilledAmount);
 
     return {
@@ -1123,7 +1261,7 @@ const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
         percent(add(totalUcApproved, billedLakhs), totalCentralSupport),
         2
       ),
-      totalProjectCost: Number(acc.totalProjectCost.toFixed(2)),
+      totalProjectCost: Number(stateFinancials.totalProjectCost.toFixed(2)),
       totalCentralSupport: Number(totalCentralSupport.toFixed(2)),
     };
   });
@@ -1140,8 +1278,6 @@ const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
       acc.completedProjects += s.completedProjects;
       acc.wipProjects += s.wipProjects;
       acc.notStartedProjects += s.notStartedProjects;
-      acc.totalProjectCost = Number((acc.totalProjectCost + s.totalProjectCost).toFixed(2));
-      acc.totalCentralSupport = Number((acc.totalCentralSupport + s.totalCentralSupport).toFixed(2));
       return acc;
     },
     {
@@ -1150,16 +1286,19 @@ const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
       totalProjectCost: 0, totalCentralSupport: 0,
     }
   );
+  // Financial keys follow stateId only. Other filters do not change them, including when they hide states.
+  overall.totalProjectCost = stateScopedFinancials.totalProjectCost;
+  overall.totalCentralSupport = stateScopedFinancials.totalCentralSupport;
   overall.totalCentralRelease = centralRelease.total;
   overall.centralBilledAmount = centralBilled.total;
   overall.remittedBackToCfi = remittedBackToCfi.total;
+  overall.totalUcApproved = ucApproved.total;
 
-  Object.assign(
-    overall,
-    await getPmjvkUcBucketSums(filters, {
-      excludeCgoProjects: hasFilterValue(filters.stateId) && !hasFilterValue(filters.organization),
-    })
-  );
+  const ucBuckets = await getPmjvkUcBucketSums(filters, {
+    excludeCgoProjects: hasFilterValue(filters.stateId) && !hasFilterValue(filters.organization),
+  });
+  Object.assign(overall, ucBuckets);
+  overall.totalUcApproved = ucApproved.total;
 
   return {
     overall,
@@ -1459,7 +1598,15 @@ const getNigraniLegacyStatewiseStatusCounts = async (filters = {}) => {
 };
 
 const getPmjvkLegacyDistrictwiseStatusCounts = async (filters = {}) => {
-  const projects = await getPmjvkBaseStatsData(filters);
+  const stateId = hasFilterValue(filters.stateId) ? String(filters.stateId).trim() : undefined;
+  const stateOnlyFilters = stateId ? { stateId } : {};
+  const [projects, stateScopedProjects, centralBilled, ucApproved] = await Promise.all([
+    getPmjvkBaseStatsData(filters),
+    getPmjvkBaseStatsData(stateOnlyFilters),
+    getCentralBilledAmountByDistrict(stateId),
+    getPmjvkUcApprovedByDistrict(stateId),
+  ]);
+  const stateScopedFinancials = accumulateStateExecutedFinancials(stateScopedProjects, "districtId");
 
   const allDistricts = await db.districts.findAll({
     attributes: ["Id", "name"],
@@ -1479,8 +1626,6 @@ const getPmjvkLegacyDistrictwiseStatusCounts = async (filters = {}) => {
       continue;
     }
 
-    const { scale } = getStatusAndScale(p);
-
     const resolvedDistrictId = p.districtId || null;
     if (!resolvedDistrictId) continue;
 
@@ -1497,8 +1642,6 @@ const getPmjvkLegacyDistrictwiseStatusCounts = async (filters = {}) => {
         wipProjects: 0,
         notStartedProjects: 0,
         overdueProjects: 0,
-        totalProjectCost: 0,
-        totalCentralSupport: 0,
       });
     }
 
@@ -1512,11 +1655,13 @@ const getPmjvkLegacyDistrictwiseStatusCounts = async (filters = {}) => {
       acc.wipProjects += wipUnits;
       acc.notStartedProjects += notStartedUnits;
     }
-    accum(acc, "totalProjectCost", p.totalProjectCost || 0, scale);
-    accum(acc, "totalCentralSupport", p.centralSupport || 0, scale);
   }
 
   const districtWise = Array.from(districtMap.values()).map((acc) => {
+    const districtFinancials = stateScopedFinancials.byGroup.get(String(acc.districtId)) || {
+      totalProjectCost: D(0),
+      totalCentralSupport: D(0),
+    };
     return {
       districtName: acc.districtName,
       districtId: acc.districtId,
@@ -1525,8 +1670,10 @@ const getPmjvkLegacyDistrictwiseStatusCounts = async (filters = {}) => {
       wipProjects: acc.wipProjects,
       notStartedProjects: acc.notStartedProjects,
       overdueProjects: 0,
-      totalProjectCost: Number(acc.totalProjectCost.toFixed(2)),
-      totalCentralSupport: Number(acc.totalCentralSupport.toFixed(2)),
+      totalProjectCost: Number(districtFinancials.totalProjectCost.toFixed(2)),
+      totalCentralSupport: Number(districtFinancials.totalCentralSupport.toFixed(2)),
+      totalUcApproved: toNumber(ucApproved.byDistrict.get(String(acc.districtId)) || 0),
+      centralBilledAmount: toNumber(centralBilled.byDistrict.get(String(acc.districtId)) || 0),
     };
   });
 

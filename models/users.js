@@ -95,6 +95,11 @@ module.exports = (sequelize, DataTypes) => {
         type: DataTypes.STRING(255),
         allowNull: true,
       },
+      // bcrypt hash of the user's mobile PIN
+      pinHash: {
+        type: DataTypes.STRING(255),
+        allowNull: true,
+      },
       roleId: {
         type: DataTypes.STRING(15),
         allowNull: true,

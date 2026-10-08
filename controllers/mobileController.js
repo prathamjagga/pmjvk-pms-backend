@@ -1,7 +1,11 @@
+const bcrypt = require("bcryptjs");
 const mobileService = require("../services/mobileService");
+const { findUserByDecryptedField } = require("./loginController");
+const redisService = require("../utils/redisService");
 const {
   resServerError,
   resDocCreated,
+  resDocCreatedCustom,
   resDocUpdated,
   resFound,
   resReqError,
@@ -325,4 +329,65 @@ const exportUnitQuestionnaire = async (req, res) => {
   }
 };
 
-module.exports = { getDashboard, getStateDashboard,getProjectsByStatus,getStateProjectsByStatus,getFieldOfficerDetails, getAllAssignedProjects, uploadMilestoneFiles,uploadMilestoneFiles1,updateLatLng,projectsNotVisitedFor3Months,exportAssignedProjects,updateFunctionality, saveUnitQuestionnaire, getUnitQuestionnaire, exportUnitQuestionnaire };
+// Max failed PIN attempts before phone-level lockout
+const PIN_MAX_ATTEMPTS = 5;
+const PIN_LOCKOUT_SEC = 30 * 60;
+
+const verifyPin = async (req, res) => {
+  try {
+    const { phoneNumber, pin } = req.body;
+    if (!phoneNumber || !pin) return resReqError(res, "Phone number and PIN are required");
+
+    const lockKey = `pin:lock:${phoneNumber}`;
+    const attKey = `pin:att:${phoneNumber}`;
+    if (await redisService.get(lockKey)) {
+      return res.status(429).json({
+        statusCode: "429",
+        statusMessage: "Account temporarily locked due to too many failed attempts. Please try again after 30 minutes.",
+        error: "Account locked",
+      });
+    }
+
+    const user = await findUserByDecryptedField("phoneNumber", String(phoneNumber));
+    const pinMatches =
+      !!user?.pinHash && (await bcrypt.compare(String(pin), user.pinHash));
+
+    if (!pinMatches) {
+      const attempts = await redisService.incrWithExpiry(attKey, PIN_LOCKOUT_SEC);
+      if (attempts !== null && attempts >= PIN_MAX_ATTEMPTS) {
+        await redisService.set(lockKey, 1, PIN_LOCKOUT_SEC);
+        return resReqError(res, "Too many failed attempts. Account locked for 30 minutes.");
+      }
+      return resReqError(res, "Invalid phone number or PIN");
+    }
+
+    await redisService.del(attKey);
+    return resFound(res, { message: "PIN verified successfully", userId: user.Id });
+  } catch (error) {
+    console.error(error);
+    return resServerError(res, error);
+  }
+};
+
+// Sets a user's mobile PIN for the first time (called when /login returns isPin: "no").
+const createPin = async (req, res) => {
+  try {
+    const { phoneNumber, pin} = req.body;
+    if (!phoneNumber || !pin) return resReqError(res, "Phone number and PIN are required");
+    if (!/^\d{4,6}$/.test(String(pin))) return resReqError(res, "PIN must be 4 to 6 digits");
+    const user = await findUserByDecryptedField("phoneNumber", String(phoneNumber));
+    if (!user || user.isActive === false) return resNotFound(res, "User not found");
+    // Without OTP this endpoint must never overwrite an existing PIN
+    if (user.pinHash) return resReqError(res, "PIN already exists for this user");
+
+    user.pinHash = await bcrypt.hash(String(pin), 10);
+    await user.save();
+
+    return resDocCreatedCustom(res, "PIN created successfully", { userId: user.Id });
+  } catch (error) {
+    console.error(error);
+    return resServerError(res, error);
+  }
+};
+
+module.exports = { createPin, verifyPin, getDashboard, getStateDashboard,getProjectsByStatus,getStateProjectsByStatus,getFieldOfficerDetails, getAllAssignedProjects, uploadMilestoneFiles,uploadMilestoneFiles1,updateLatLng,projectsNotVisitedFor3Months,exportAssignedProjects,updateFunctionality, saveUnitQuestionnaire, getUnitQuestionnaire, exportUnitQuestionnaire };

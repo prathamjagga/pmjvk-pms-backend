@@ -8,6 +8,8 @@ const {
   resServerError,
 } = require("../utils/response");
 
+routes.post("/createPin", mobileController.createPin);
+routes.post("/verifyPin", mobileController.verifyPin);
 routes.get("/dashboard",authMiddleware,mobileController.getDashboard);
 routes.get("/stateDashboard",authMiddleware,mobileController.getStateDashboard);
 routes.get("/getOfficerDetails",authMiddleware,mobileController.getFieldOfficerDetails);

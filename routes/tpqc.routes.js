@@ -169,6 +169,12 @@ router.get(
   adminQuestionnaireController.getQuestionnaireQuestions
 );
 
+// Update multiple questions belonging to one questionnaire atomically
+router.post(
+  "/questionnaires/:questionnaireId/questions/bulk",
+  adminQuestionnaireController.bulkUpdateQuestions
+);
+
 // Add question
 router.post(
   "/headings/:headingId/questions",

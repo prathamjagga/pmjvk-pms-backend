@@ -200,6 +200,7 @@ const login = async (req, res) => {
     // Case V: never return the OTP in the response
     return resFound(res, {
       message: "OTP sent to your registered mobile number. Please enter OTP to continue.",
+      isPin: user.pinHash ? "yes" : "no",
     });
   } catch (error) {
     console.error(error);
@@ -966,4 +967,5 @@ module.exports = {
   getPublicKey,
   getLoginNonce,
   getMe,
+  findUserByDecryptedField,
 };

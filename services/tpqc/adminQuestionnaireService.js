@@ -21,8 +21,8 @@ const utils = require("../../utils/generateUniqueId");
 | - Option reorder
 |
 | IMPORTANT:
-| Published questionnaires are immutable.
-| Admin must clone a published questionnaire to create a new version.
+| Published questionnaire metadata remains immutable. Question records can
+| be edited in place through the question-management endpoints.
 |
 |--------------------------------------------------------------------------
 */
@@ -1572,11 +1572,7 @@ const addQuestion = async ({
 
                         optionValue,
 
-                        displayOrder:
-                            Number(
-                                option.displayOrder ||
-                                index + 1
-                            ),
+                        displayOrder: index + 1,
 
                         isActive:
                             option.isActive !== false,
@@ -1860,6 +1856,97 @@ const updateQuestion = async ({
             { transaction }
         );
 
+        if (updateData.isActive === false) {
+            const dependentQuestions =
+                await tpqcQuestions.findAll({
+                    where: {
+                        headingId: question.headingId,
+                        Id: { [Op.ne]: question.Id },
+                    },
+                    transaction,
+                    lock: transaction.LOCK.UPDATE,
+                });
+
+            const dependentByController = new Map();
+
+            for (const dependentQuestion of dependentQuestions) {
+                const conditions =
+                    Array.isArray(dependentQuestion.visibleWhen)
+                        ? dependentQuestion.visibleWhen
+                        : [];
+
+                for (const condition of conditions) {
+                    if (!condition?.key) {
+                        continue;
+                    }
+
+                    const controllerId = String(condition.key);
+                    const dependents =
+                        dependentByController.get(controllerId) || [];
+
+                    dependents.push(dependentQuestion);
+                    dependentByController.set(
+                        controllerId,
+                        dependents
+                    );
+                }
+            }
+
+            const pendingControllerIds = [String(question.Id)];
+            const visitedQuestionIds = new Set([
+                String(question.Id),
+            ]);
+
+            while (pendingControllerIds.length > 0) {
+                const controllerId =
+                    pendingControllerIds.shift();
+                const dependents =
+                    dependentByController.get(controllerId) || [];
+
+                for (const dependentQuestion of dependents) {
+                    const dependentId =
+                        String(dependentQuestion.Id);
+
+                    if (visitedQuestionIds.has(dependentId)) {
+                        continue;
+                    }
+
+                    visitedQuestionIds.add(dependentId);
+                    pendingControllerIds.push(dependentId);
+
+                    if (
+                        dependentQuestion.isActive === false &&
+                        normalizeStatus(dependentQuestion.status) ===
+                            "INACTIVE"
+                    ) {
+                        continue;
+                    }
+
+                    const dependentOldData =
+                        dependentQuestion.toJSON();
+
+                    await dependentQuestion.update(
+                        {
+                            isActive: false,
+                            status: "INACTIVE",
+                        },
+                        { transaction }
+                    );
+
+                    await createAuditLog({
+                        userId,
+                        action: "DEACTIVATE_DEPENDENT_QUESTION",
+                        entityType: "tpqc_questions",
+                        entityId: dependentQuestion.Id,
+                        oldData: dependentOldData,
+                        newData: dependentQuestion.toJSON(),
+                        req,
+                        transaction,
+                    });
+                }
+            }
+        }
+
 
         /*
         |--------------------------------------------------------------------------
@@ -2050,6 +2137,740 @@ const updateQuestion = async ({
 
         await transaction.rollback();
 
+        throw error;
+    }
+};
+
+const bulkUpdateQuestions = async ({
+    userId,
+    questionnaireId,
+    questionUpdates,
+    req,
+}) => {
+    const transaction = await db.sequelize.transaction();
+
+    try {
+        await verifyAdmin(userId, transaction);
+
+        if (
+            !Array.isArray(questionUpdates) ||
+            questionUpdates.length === 0
+        ) {
+            throw new Error(
+                "questions must be a non-empty array"
+            );
+        }
+
+        if (
+            questionUpdates.some(
+                (item) =>
+                    !item ||
+                    typeof item !== "object" ||
+                    Array.isArray(item)
+            )
+        ) {
+            throw new Error(
+                "Each questions item must be an object"
+            );
+        }
+
+        const existingUpdates = questionUpdates.filter(
+            (item) => item.isNew !== true && item.questionId
+        );
+        const newQuestions = questionUpdates.filter(
+            (item) => item.isNew === true || !item.questionId
+        );
+        const questionIds = existingUpdates.map(
+            (item) => String(item.questionId).trim()
+        );
+
+        if (questionIds.some((id) => !id)) {
+            throw new Error("Every existing question requires a questionId");
+        }
+
+        if (new Set(questionIds).size !== questionIds.length) {
+            throw new Error("Duplicate questionId values are not allowed");
+        }
+
+        if (
+            newQuestions.some(
+                (item) => !String(item.headingId || "").trim()
+            )
+        ) {
+            throw new Error(
+                "Every new question requires a headingId"
+            );
+        }
+
+        const questionnaire =
+            await tpqcQuestionnaires.findByPk(
+                questionnaireId,
+                { transaction }
+            );
+
+        if (!questionnaire) {
+            throw new Error("Questionnaire not found");
+        }
+
+        assertQuestionnaireQuestionsEditable(questionnaire);
+
+        const questions =
+            await tpqcQuestions.findAll({
+                where: {
+                    Id: { [Op.in]: questionIds },
+                },
+                include: [
+                    {
+                        model: tpqcMainHeadings,
+                        as: "heading",
+                        required: true,
+                        where: { questionnaireId },
+                    },
+                ],
+                transaction,
+                lock: transaction.LOCK.UPDATE,
+            });
+
+        if (questions.length !== questionIds.length) {
+            throw new Error(
+                "One or more questions do not belong to this questionnaire"
+            );
+        }
+
+        const allowedTypes = [
+            "TEXT",
+            "INTEGER",
+            "YES_NO",
+            "DROPDOWN",
+            "DATE",
+            "IMAGE",
+        ];
+        const allowedRoles = [
+            "FO",
+            "TPQA",
+            "STATE",
+            "DISTRICT",
+            "IA",
+            "ALL",
+        ];
+        const questionsById = new Map(
+            questions.map((question) => [
+                String(question.Id),
+                question,
+            ])
+        );
+        const deactivatedQuestionIds = [];
+        const cascadedQuestionIds = [];
+        const addedQuestionIds = [];
+
+        const headingIds = [
+            ...new Set(
+                newQuestions.map((item) =>
+                    String(item.headingId).trim()
+                )
+            ),
+        ];
+        const headings = headingIds.length
+            ? await tpqcMainHeadings.findAll({
+                where: {
+                    Id: { [Op.in]: headingIds },
+                    questionnaireId,
+                },
+                transaction,
+                lock: transaction.LOCK.UPDATE,
+            })
+            : [];
+        const headingsById = new Map(
+            headings.map((heading) => [
+                String(heading.Id),
+                heading,
+            ])
+        );
+
+        if (headings.length !== headingIds.length) {
+            throw new Error(
+                "One or more new questions reference a heading outside this questionnaire"
+            );
+        }
+
+        const nextOrderByHeading = new Map();
+
+        for (const item of newQuestions) {
+            const headingId = String(item.headingId).trim();
+            const questionText =
+                String(item.questionText || "").trim();
+            const questionType =
+                normalizeQuestionType(item.questionType);
+            const applicableRole =
+                normalizeRole(item.applicableRole || "ALL");
+            const isActive = item.isActive !== false &&
+                normalizeStatus(item.status) !== "INACTIVE";
+
+            if (!questionText) {
+                throw new Error(
+                    "questionText is required for each new question"
+                );
+            }
+
+            if (!allowedTypes.includes(questionType)) {
+                throw new Error(
+                    `Invalid questionType for new question "${questionText}"`
+                );
+            }
+
+            if (!allowedRoles.includes(applicableRole)) {
+                throw new Error(
+                    `Invalid applicableRole for new question "${questionText}"`
+                );
+            }
+
+            if (
+                questionType === "DROPDOWN" &&
+                (
+                    !Array.isArray(item.options) ||
+                    item.options.length === 0
+                )
+            ) {
+                throw new Error(
+                    `Dropdown question "${questionText}" requires at least one option`
+                );
+            }
+
+            let displayOrder =
+                nextOrderByHeading.get(headingId);
+
+            if (displayOrder === undefined) {
+                const maxOrder =
+                    await tpqcQuestions.max("displayOrder", {
+                        where: { headingId },
+                        transaction,
+                    });
+                displayOrder = Number(maxOrder || 0) + 1;
+            }
+
+            const newQuestionId = generateId();
+            const createdQuestion =
+                await tpqcQuestions.create(
+                    {
+                        Id: newQuestionId,
+                        headingId,
+                        questionText,
+                        questionType,
+                        isMandatory: Boolean(item.isMandatory),
+                        applicableRole,
+                        displayOrder,
+                        status: isActive ? "ACTIVE" : "INACTIVE",
+                        isActive,
+                        visibleWhen: item.visibleWhen ?? null,
+                    },
+                    { transaction }
+                );
+
+                addedQuestionIds.push(newQuestionId);
+                nextOrderByHeading.set(
+                    headingId,
+                    displayOrder + 1
+            );
+
+            if (
+                questionType === "YES_NO" &&
+                item.autoFollowUps !== false
+            ) {
+                const reasonQuestion =
+                    await tpqcQuestions.create(
+                        {
+                            Id: generateId(),
+                            headingId,
+                            questionText: String(
+                                item.noReasonQuestionText ||
+                                `${questionText} - No reason`
+                            ).trim(),
+                            questionType: "TEXT",
+                            isMandatory: false,
+                            applicableRole,
+                            displayOrder: displayOrder + 1,
+                            status: isActive ? "ACTIVE" : "INACTIVE",
+                            isActive,
+                            visibleWhen: [
+                                {
+                                    key: createdQuestion.Id,
+                                    value: "NO",
+                                },
+                            ],
+                        },
+                        { transaction }
+                    );
+                const imageQuestion =
+                    await tpqcQuestions.create(
+                        {
+                            Id: generateId(),
+                            headingId,
+                            questionText: String(
+                                item.yesImageQuestionText ||
+                                `${questionText} - Image`
+                            ).trim(),
+                            questionType: "IMAGE",
+                            isMandatory: false,
+                            applicableRole,
+                            displayOrder: displayOrder + 2,
+                            status: isActive ? "ACTIVE" : "INACTIVE",
+                            isActive,
+                            visibleWhen: [
+                                {
+                                    key: createdQuestion.Id,
+                                    value: "YES",
+                                },
+                            ],
+                        },
+                        { transaction }
+                    );
+
+                addedQuestionIds.push(
+                    reasonQuestion.Id,
+                    imageQuestion.Id
+                );
+                nextOrderByHeading.set(
+                    headingId,
+                    displayOrder + 3
+                );
+            }
+
+            if (questionType === "DROPDOWN") {
+                for (
+                    let index = 0;
+                    index < item.options.length;
+                    index++
+                ) {
+                    let option = item.options[index];
+
+                    if (typeof option === "string") {
+                        option = { optionValue: option };
+                    } else if (
+                        !option ||
+                        typeof option !== "object" ||
+                        Array.isArray(option)
+                    ) {
+                        throw new Error(
+                            `Invalid dropdown option for question "${questionText}"`
+                        );
+                    }
+
+                    const optionValue =
+                        String(option.optionValue || "").trim();
+
+                    if (!optionValue) {
+                        throw new Error(
+                            `Dropdown option cannot be empty for question "${questionText}"`
+                        );
+                    }
+
+                    await tpqcQuestionOptions.create(
+                        {
+                            Id: generateId(),
+                            questionId: createdQuestion.Id,
+                            optionValue,
+                            displayOrder: index + 1,
+                            isActive: option.isActive !== false,
+                        },
+                        { transaction }
+                    );
+                }
+            }
+
+            await createAuditLog({
+                userId,
+                action: "CREATE_QUESTION",
+                entityType: "tpqc_questions",
+                entityId: createdQuestion.Id,
+                newData: createdQuestion.toJSON(),
+                req,
+                transaction,
+            });
+        }
+
+        for (const item of existingUpdates) {
+            const question = questionsById.get(
+                String(item.questionId)
+            );
+            const oldData = question.toJSON();
+            const updateData = {};
+
+            if (item.questionText !== undefined) {
+                const questionText =
+                    String(item.questionText).trim();
+
+                if (!questionText) {
+                    throw new Error(
+                        `questionText cannot be empty for question ${question.Id}`
+                    );
+                }
+
+                updateData.questionText = questionText;
+            }
+
+            if (item.questionType !== undefined) {
+                const questionType =
+                    normalizeQuestionType(item.questionType);
+
+                if (!allowedTypes.includes(questionType)) {
+                    throw new Error(
+                        `Invalid questionType for question ${question.Id}`
+                    );
+                }
+
+                updateData.questionType = questionType;
+            }
+
+            if (item.isMandatory !== undefined) {
+                updateData.isMandatory =
+                    Boolean(item.isMandatory);
+            }
+
+            if (item.applicableRole !== undefined) {
+                const applicableRole =
+                    normalizeRole(item.applicableRole);
+
+                if (!allowedRoles.includes(applicableRole)) {
+                    throw new Error(
+                        `Invalid applicableRole for question ${question.Id}`
+                    );
+                }
+
+                updateData.applicableRole = applicableRole;
+            }
+
+            if (item.displayOrder !== undefined) {
+                const displayOrder = Number(item.displayOrder);
+
+                if (
+                    !Number.isInteger(displayOrder) ||
+                    displayOrder < 1
+                ) {
+                    throw new Error(
+                        `displayOrder must be a positive integer for question ${question.Id}`
+                    );
+                }
+
+                updateData.displayOrder = displayOrder;
+            }
+
+            if (item.status !== undefined) {
+                const status = normalizeStatus(item.status);
+
+                if (!["ACTIVE", "INACTIVE"].includes(status)) {
+                    throw new Error(
+                        `Invalid question status for question ${question.Id}`
+                    );
+                }
+
+                updateData.status = status;
+                if (item.isActive === undefined) {
+                    updateData.isActive = status === "ACTIVE";
+                }
+            }
+
+            if (item.isActive !== undefined) {
+                updateData.isActive = Boolean(item.isActive);
+                updateData.status =
+                    updateData.isActive ? "ACTIVE" : "INACTIVE";
+            }
+
+            if (item.visibleWhen !== undefined) {
+                if (
+                    item.visibleWhen !== null &&
+                    !Array.isArray(item.visibleWhen)
+                ) {
+                    throw new Error(
+                        `visibleWhen must be an array or null for question ${question.Id}`
+                    );
+                }
+
+                updateData.visibleWhen = item.visibleWhen;
+            }
+
+            const resultingType =
+                updateData.questionType || question.questionType;
+
+            if (
+                item.options !== undefined &&
+                resultingType === "DROPDOWN" &&
+                (
+                    !Array.isArray(item.options) ||
+                    item.options.length === 0
+                )
+            ) {
+                throw new Error(
+                    `Dropdown question ${question.Id} requires at least one option`
+                );
+            }
+
+            await question.update(updateData, { transaction });
+
+            if (
+                resultingType === "DROPDOWN" &&
+                item.options !== undefined
+            ) {
+                await tpqcQuestionOptions.update(
+                    { isActive: false },
+                    {
+                        where: { questionId: question.Id },
+                        transaction,
+                    }
+                );
+
+                for (
+                    let index = 0;
+                    index < item.options.length;
+                    index++
+                ) {
+                    let option = item.options[index];
+
+                    if (typeof option === "string") {
+                        option = { optionValue: option };
+                    } else if (
+                        !option ||
+                        typeof option !== "object" ||
+                        Array.isArray(option)
+                    ) {
+                        throw new Error(
+                            `Invalid dropdown option for question ${question.Id}`
+                        );
+                    }
+
+                    const optionValue =
+                        String(option?.optionValue || "").trim();
+
+                    if (!optionValue) {
+                        throw new Error(
+                            `Dropdown option cannot be empty for question ${question.Id}`
+                        );
+                    }
+
+                    let existing = null;
+                    if (option.Id) {
+                        existing =
+                            await tpqcQuestionOptions.findOne({
+                                where: {
+                                    Id: option.Id,
+                                    questionId: question.Id,
+                                },
+                                transaction,
+                            });
+                    }
+
+                    if (existing) {
+                        await existing.update(
+                            {
+                                optionValue,
+                                displayOrder: index + 1,
+                                isActive: option.isActive !== false,
+                            },
+                            { transaction }
+                        );
+                    } else {
+                        await tpqcQuestionOptions.create(
+                            {
+                                Id: generateId(),
+                                questionId: question.Id,
+                                optionValue,
+                                displayOrder: index + 1,
+                                isActive: option.isActive !== false,
+                            },
+                            { transaction }
+                        );
+                    }
+                }
+            } else if (
+                updateData.isActive === true &&
+                resultingType === "DROPDOWN"
+            ) {
+                const activeOption =
+                    await tpqcQuestionOptions.findOne({
+                        where: {
+                            questionId: question.Id,
+                            isActive: true,
+                        },
+                        transaction,
+                    });
+
+                if (!activeOption) {
+                    const optionCount =
+                        await tpqcQuestionOptions.count({
+                            where: { questionId: question.Id },
+                            transaction,
+                        });
+
+                    if (!optionCount) {
+                        throw new Error(
+                            `Dropdown question ${question.Id} has no options to activate`
+                        );
+                    }
+
+                    await tpqcQuestionOptions.update(
+                        { isActive: true },
+                        {
+                            where: { questionId: question.Id },
+                            transaction,
+                        }
+                    );
+                }
+            }
+
+            await createAuditLog({
+                userId,
+                action: "UPDATE_QUESTION",
+                entityType: "tpqc_questions",
+                entityId: question.Id,
+                oldData,
+                newData: question.toJSON(),
+                req,
+                transaction,
+            });
+
+            if (updateData.isActive === false) {
+                deactivatedQuestionIds.push(String(question.Id));
+            }
+        }
+
+        if (deactivatedQuestionIds.length > 0) {
+            const questionnaireHeadings =
+                await tpqcMainHeadings.findAll({
+                    where: { questionnaireId },
+                    attributes: ["Id"],
+                    transaction,
+                });
+            const headingIds =
+                questionnaireHeadings.map((heading) => heading.Id);
+            const dependentQuestions =
+                await tpqcQuestions.findAll({
+                    where: {
+                        headingId: { [Op.in]: headingIds },
+                    },
+                    transaction,
+                    lock: transaction.LOCK.UPDATE,
+                });
+            const dependentsByController = new Map();
+
+            for (const dependentQuestion of dependentQuestions) {
+                const conditions =
+                    Array.isArray(dependentQuestion.visibleWhen)
+                        ? dependentQuestion.visibleWhen
+                        : [];
+
+                for (const condition of conditions) {
+                    if (!condition?.key) {
+                        continue;
+                    }
+
+                    const controllerId = String(condition.key);
+                    const dependents =
+                        dependentsByController.get(controllerId) || [];
+
+                    dependents.push(dependentQuestion);
+                    dependentsByController.set(
+                        controllerId,
+                        dependents
+                    );
+                }
+            }
+
+            const pendingControllerIds = [
+                ...deactivatedQuestionIds,
+            ];
+            const visitedQuestionIds = new Set(
+                deactivatedQuestionIds
+            );
+
+            while (pendingControllerIds.length > 0) {
+                const controllerId =
+                    pendingControllerIds.shift();
+
+                for (
+                    const dependentQuestion of
+                    dependentsByController.get(controllerId) || []
+                ) {
+                    const dependentId =
+                        String(dependentQuestion.Id);
+
+                    if (visitedQuestionIds.has(dependentId)) {
+                        continue;
+                    }
+
+                    visitedQuestionIds.add(dependentId);
+                    pendingControllerIds.push(dependentId);
+
+                    if (
+                        dependentQuestion.isActive === false &&
+                        normalizeStatus(dependentQuestion.status) ===
+                            "INACTIVE"
+                    ) {
+                        continue;
+                    }
+
+                    const oldData =
+                        dependentQuestion.toJSON();
+
+                    await dependentQuestion.update(
+                        {
+                            isActive: false,
+                            status: "INACTIVE",
+                        },
+                        { transaction }
+                    );
+                    cascadedQuestionIds.push(dependentId);
+
+                    await createAuditLog({
+                        userId,
+                        action: "DEACTIVATE_DEPENDENT_QUESTION",
+                        entityType: "tpqc_questions",
+                        entityId: dependentQuestion.Id,
+                        oldData,
+                        newData: dependentQuestion.toJSON(),
+                        req,
+                        transaction,
+                    });
+                }
+            }
+        }
+
+        const changedQuestionIds = [
+            ...new Set([
+                ...questionIds,
+                ...cascadedQuestionIds,
+                ...addedQuestionIds,
+            ]),
+        ];
+        const changedQuestions =
+            await tpqcQuestions.findAll({
+                where: {
+                    Id: { [Op.in]: changedQuestionIds },
+                },
+                include: [
+                    {
+                        model: tpqcQuestionOptions,
+                        as: "options",
+                        required: false,
+                        separate: true,
+                        order: [["displayOrder", "ASC"]],
+                    },
+                ],
+                transaction,
+            });
+        const changedQuestionsById = new Map(
+            changedQuestions.map((question) => [
+                String(question.Id),
+                question,
+            ])
+        );
+
+        await transaction.commit();
+        return changedQuestionIds
+            .map((id) => changedQuestionsById.get(String(id)))
+            .filter(Boolean);
+    } catch (error) {
+        if (!transaction.finished) {
+            await transaction.rollback();
+        }
         throw error;
     }
 };
@@ -2809,6 +3630,7 @@ module.exports = {
     getQuestionnaireQuestions,
     addQuestion,
     updateQuestion,
+    bulkUpdateQuestions,
     deleteQuestion,
     reorderQuestions,
 

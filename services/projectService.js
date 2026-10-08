@@ -456,6 +456,23 @@ const parseIdList = (value) => {
   return [];
 };
 
+/** qs turns a repeated param into an object once it passes arrayLimit. */
+const parseIndexedQueryObject = (value) => {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return [];
+  const keys = Object.keys(value);
+  if (!keys.length || !keys.every((key) => /^\d+$/.test(key))) return [];
+  return keys
+    .sort((a, b) => Number(a) - Number(b))
+    .map((key) => String(value[key]).trim())
+    .filter(Boolean);
+};
+
+const resolvePqProjectTypeIds = (value) => {
+  const parsed = parseIdList(value);
+  const ids = parsed.length > 0 ? parsed : parseIndexedQueryObject(value);
+  return [...new Set(ids)].sort();
+};
+
 /** One cgoId or a comma-separated list (`id1` or `id1,id2`). */
 const parseCgoIdList = (value) => {
   if (value === undefined || value === null || value === "") return [];
@@ -2820,7 +2837,7 @@ const getProjectListByRole = async (
   );
   const resolvedUcPage = parseBooleanQueryFilter(ucPage) === true;
   const resolvedProjectPhysicalStatus = parseProjectPhysicalStatusFilter(projectPhysicalStatus);
-  const resolvedPqProjectTypeIds = [...new Set(parseIdList(pqProjectTypeId))].sort();
+  const resolvedPqProjectTypeIds = resolvePqProjectTypeIds(pqProjectTypeId);
   const resolvedCgoIds = parseCgoIdList(cgoId);
   const resolvedMajorInitiativeTypeIds = [
     ...new Set(parseIdList(majorInitiativeTypeIds)),
@@ -3949,7 +3966,7 @@ const getUnitsListByRole = async (
   const resolvedIsNigrani = parseBooleanQueryFilter(isNigrani);
   const resolvedIsGeotagged = parseBooleanQueryFilter(isGeotagged);
   const resolvedProjectPhysicalStatus = parseProjectPhysicalStatusFilter(projectPhysicalStatus);
-  const resolvedPqProjectTypeIds = [...new Set(parseIdList(pqProjectTypeId))].sort();
+  const resolvedPqProjectTypeIds = resolvePqProjectTypeIds(pqProjectTypeId);
   const resolvedCgoIds = parseCgoIdList(cgoId);
   const resolvedSectorIds = [...new Set(parseIdList(sectorId))].sort();
 
@@ -4825,7 +4842,7 @@ const buildUnitsListByRoleScope = async ({
   const resolvedIsNigrani = parseBooleanQueryFilter(isNigrani);
   const resolvedProjectPhysicalStatus =
     parseProjectPhysicalStatusFilter(projectPhysicalStatus);
-  const resolvedPqProjectTypeIds = [...new Set(parseIdList(pqProjectTypeId))].sort();
+  const resolvedPqProjectTypeIds = resolvePqProjectTypeIds(pqProjectTypeId);
   const resolvedSectorIds = [...new Set(parseIdList(sectorId))].sort();
   const shouldOnlyIncludeEligible = onlyIncludeEligibleAmtProjects === "true";
   const searchPattern = search ? `%${search.trim()}%` : null;

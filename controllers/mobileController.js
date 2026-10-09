@@ -371,7 +371,7 @@ const verifyPin = async (req, res) => {
           { expiresIn: process.env.JWT_EXPIRES_IN || "8h" }
         );
     await seedActivityKey(token);
-    return resFound(res, { message: "PIN verified successfully", user: userData });
+    return resFound(res, { message: "PIN verified successfully",token, user: userData });
   } catch (error) {
     console.error(error);
     return resServerError(res, error);

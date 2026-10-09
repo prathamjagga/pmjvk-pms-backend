@@ -968,4 +968,5 @@ module.exports = {
   getLoginNonce,
   getMe,
   findUserByDecryptedField,
+  seedActivityKey
 };

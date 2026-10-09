@@ -158,17 +158,17 @@ const buildPhotoLoc = (attachment) => {
 // };
 
 
+
 const resolvePhotoPath = (path, baseUrl) => {
   if (!path) return null;
 
-  // LOCAL environment mein HTTP ko HTTPS mein convert karein
-  if (process.env.NODE_ENV === "local") {
+  // Production environment: HTTP to HTTPS
+  if (process.env.NODE_ENV === "production") {
     if (String(path).startsWith("http://")) {
       return String(path).replace(/^http:\/\//i, "https://");
     }
   }
 
-  // Existing behaviour for absolute URLs
   if (/^https?:\/\//i.test(String(path))) {
     return path;
   }
@@ -181,6 +181,7 @@ const resolvePhotoPath = (path, baseUrl) => {
 
   return `${baseUrl}${normalizedPath}`;
 };
+
 
 
 const pickPhotos = (attachments = []) => {

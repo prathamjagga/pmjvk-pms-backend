@@ -243,6 +243,391 @@ const createAuditLog = async ({
     );
 };
 
+const deactivateDependentQuestions = async ({
+    userId,
+    questionId,
+    headingId,
+    req,
+    transaction,
+}) => {
+    const dependentQuestions =
+        await tpqcQuestions.findAll({
+            where: {
+                headingId,
+                Id: { [Op.ne]: questionId },
+            },
+            transaction,
+            lock: transaction.LOCK.UPDATE,
+        });
+
+    const dependentsByController = new Map();
+
+    for (const dependentQuestion of dependentQuestions) {
+        const conditions =
+            Array.isArray(dependentQuestion.visibleWhen)
+                ? dependentQuestion.visibleWhen
+                : [];
+
+        for (const condition of conditions) {
+            if (!condition?.key) {
+                continue;
+            }
+
+            const controllerId = String(condition.key);
+            const dependents =
+                dependentsByController.get(controllerId) || [];
+
+            dependents.push(dependentQuestion);
+            dependentsByController.set(
+                controllerId,
+                dependents
+            );
+        }
+    }
+
+    const pendingControllerIds = [String(questionId)];
+    const visitedQuestionIds = new Set([String(questionId)]);
+
+    while (pendingControllerIds.length > 0) {
+        const controllerId = pendingControllerIds.shift();
+        const dependents =
+            dependentsByController.get(controllerId) || [];
+
+        for (const dependentQuestion of dependents) {
+            const dependentId = String(dependentQuestion.Id);
+
+            if (visitedQuestionIds.has(dependentId)) {
+                continue;
+            }
+
+            visitedQuestionIds.add(dependentId);
+            pendingControllerIds.push(dependentId);
+
+            if (
+                dependentQuestion.isActive === false &&
+                normalizeStatus(dependentQuestion.status) === "INACTIVE"
+            ) {
+                continue;
+            }
+
+            const oldData = dependentQuestion.toJSON();
+
+            await dependentQuestion.update(
+                {
+                    isActive: false,
+                    status: "INACTIVE",
+                },
+                { transaction }
+            );
+
+            await createAuditLog({
+                userId,
+                action: "DEACTIVATE_DEPENDENT_QUESTION",
+                entityType: "tpqc_questions",
+                entityId: dependentQuestion.Id,
+                oldData,
+                newData: dependentQuestion.toJSON(),
+                req,
+                transaction,
+            });
+        }
+    }
+};
+
+const activateDependentQuestions = async ({
+    userId,
+    questionId,
+    headingId,
+    req,
+    transaction,
+}) => {
+    const dependentQuestions =
+        await tpqcQuestions.findAll({
+            where: {
+                headingId,
+                Id: { [Op.ne]: questionId },
+            },
+            transaction,
+            lock: transaction.LOCK.UPDATE,
+        });
+    const dependentsByController = new Map();
+
+    for (const dependentQuestion of dependentQuestions) {
+        const conditions =
+            Array.isArray(dependentQuestion.visibleWhen)
+                ? dependentQuestion.visibleWhen
+                : [];
+
+        for (const condition of conditions) {
+            if (!condition?.key) {
+                continue;
+            }
+
+            const controllerId = String(condition.key);
+            const dependents =
+                dependentsByController.get(controllerId) || [];
+
+            dependents.push(dependentQuestion);
+            dependentsByController.set(controllerId, dependents);
+        }
+    }
+
+    const pendingControllerIds = [String(questionId)];
+    const visitedQuestionIds = new Set([String(questionId)]);
+
+    while (pendingControllerIds.length > 0) {
+        const controllerId = pendingControllerIds.shift();
+        const dependents =
+            dependentsByController.get(controllerId) || [];
+
+        for (const dependentQuestion of dependents) {
+            const dependentId = String(dependentQuestion.Id);
+
+            if (visitedQuestionIds.has(dependentId)) {
+                continue;
+            }
+
+            visitedQuestionIds.add(dependentId);
+            pendingControllerIds.push(dependentId);
+
+            if (
+                dependentQuestion.isActive === true &&
+                normalizeStatus(dependentQuestion.status) === "ACTIVE"
+            ) {
+                continue;
+            }
+
+            const oldData = dependentQuestion.toJSON();
+
+            await dependentQuestion.update(
+                {
+                    isActive: true,
+                    status: "ACTIVE",
+                },
+                { transaction }
+            );
+
+            await createAuditLog({
+                userId,
+                action: "ACTIVATE_DEPENDENT_QUESTION",
+                entityType: "tpqc_questions",
+                entityId: dependentQuestion.Id,
+                oldData,
+                newData: dependentQuestion.toJSON(),
+                req,
+                transaction,
+            });
+        }
+    }
+};
+
+const orderQuestionsWithDependents = (questions = []) => {
+    const orderedQuestions = questions
+        .map((question, index) => ({
+            question:
+                typeof question.toJSON === "function"
+                    ? question.toJSON()
+                    : question,
+            index,
+        }))
+        .sort(
+            (left, right) =>
+                Number(left.question.displayOrder || 0) -
+                    Number(right.question.displayOrder || 0) ||
+                left.index - right.index
+        );
+    const questionsByController = new Map();
+
+    for (const { question } of orderedQuestions) {
+        const conditions = Array.isArray(question.visibleWhen)
+            ? question.visibleWhen
+            : [];
+
+        for (const condition of conditions) {
+            if (!condition?.key) {
+                continue;
+            }
+
+            const controllerId = String(condition.key);
+            const dependents =
+                questionsByController.get(controllerId) || [];
+
+            dependents.push(question);
+            questionsByController.set(controllerId, dependents);
+        }
+    }
+
+    const result = [];
+    const visitedQuestionIds = new Set();
+
+    const appendQuestionAndDependents = (question) => {
+        const questionId = String(question.Id);
+
+        if (visitedQuestionIds.has(questionId)) {
+            return;
+        }
+
+        visitedQuestionIds.add(questionId);
+        result.push(question);
+
+        for (
+            const dependent of
+            questionsByController.get(questionId) || []
+        ) {
+            appendQuestionAndDependents(dependent);
+        }
+    };
+
+    for (const { question } of orderedQuestions) {
+        appendQuestionAndDependents(question);
+    }
+
+    return result.map((question, index) => ({
+        ...question,
+        displayOrder: index + 1,
+    }));
+};
+
+const ensureYesNoFollowUps = async ({
+    question,
+    userId,
+    req,
+    transaction,
+    payload = {},
+}) => {
+    if (
+        normalizeQuestionType(question.questionType) !== "YES_NO" ||
+        payload.autoFollowUps === false
+    ) {
+        return [];
+    }
+
+    const questionsInHeading =
+        await tpqcQuestions.findAll({
+            where: { headingId: question.headingId },
+            transaction,
+            lock: transaction.LOCK.UPDATE,
+        });
+    const existingConditions = questionsInHeading.flatMap(
+        (candidate) =>
+            (Array.isArray(candidate.visibleWhen)
+                ? candidate.visibleWhen
+                : []
+            ).map((condition) => ({
+                condition,
+            }))
+    );
+    const missingFollowUps = [
+        {
+            value: "NO",
+            questionType: "TEXT",
+            questionText: String(
+                payload.noReasonQuestionText ||
+                `${question.questionText} - No reason`
+            ).trim(),
+        },
+        {
+            value: "YES",
+            questionType: "IMAGE",
+            questionText: String(
+                payload.yesImageQuestionText ||
+                `${question.questionText} - Image`
+            ).trim(),
+        },
+    ].filter(
+        (followUp) =>
+            !existingConditions.some(
+                ({ condition }) =>
+                    String(condition?.key) === String(question.Id) &&
+                    String(condition?.value).toUpperCase() === followUp.value
+            )
+    );
+
+    if (missingFollowUps.length === 0) {
+        return [];
+    }
+
+    const maxOrder = await tpqcQuestions.max("displayOrder", {
+        where: { headingId: question.headingId },
+        transaction,
+    });
+    const startOrder = Number(maxOrder || 0) + 1;
+    const isActive =
+        question.isActive !== false &&
+        normalizeStatus(question.status) !== "INACTIVE";
+    const createdIds = [];
+
+    for (
+        let index = 0;
+        index < missingFollowUps.length;
+        index++
+    ) {
+        const followUp = missingFollowUps[index];
+        const created =
+            await tpqcQuestions.create(
+                {
+                    Id: generateId(),
+                    headingId: question.headingId,
+                    questionText: followUp.questionText,
+                    questionType: followUp.questionType,
+                    isMandatory: false,
+                    applicableRole: question.applicableRole,
+                    displayOrder: startOrder + index,
+                    status: isActive ? "ACTIVE" : "INACTIVE",
+                    isActive,
+                    visibleWhen: [
+                        {
+                            key: question.Id,
+                            value: followUp.value,
+                        },
+                    ],
+                },
+                { transaction }
+            );
+
+        createdIds.push(created.Id);
+
+        await createAuditLog({
+            userId,
+            action: "CREATE_QUESTION_FOLLOW_UP",
+            entityType: "tpqc_questions",
+            entityId: created.Id,
+            newData: created.toJSON(),
+            req,
+            transaction,
+        });
+    }
+
+    return createdIds;
+};
+
+const persistQuestionOrder = async ({
+    headingId,
+    transaction,
+}) => {
+    const questions = await tpqcQuestions.findAll({
+        where: { headingId },
+        transaction,
+        lock: transaction.LOCK.UPDATE,
+    });
+    const orderedQuestions =
+        orderQuestionsWithDependents(questions);
+
+    for (const question of orderedQuestions) {
+        const existing =
+            questions.find(
+                (item) => String(item.Id) === String(question.Id)
+            );
+
+        if (existing.displayOrder !== question.displayOrder) {
+            await existing.update(
+                { displayOrder: question.displayOrder },
+                { transaction }
+            );
+        }
+    }
+};
+
 
 /*
 |--------------------------------------------------------------------------
@@ -1253,47 +1638,119 @@ const getQuestionnaireQuestions = async ({
     userId,
     questionnaireId,
 }) => {
-    await verifyAdmin(userId);
+    const transaction = await db.sequelize.transaction();
 
-    const questionnaire =
-        await tpqcQuestionnaires.findByPk(
-            questionnaireId,
-            {
-                include: [
-                    {
-                        model: tpqcMainHeadings,
-                        as: "headings",
-                        required: false,
-                        separate: true,
-                        order: [["displayOrder", "ASC"]],
-                        include: [
-                            {
-                                model: tpqcQuestions,
-                                as: "questions",
-                                required: false,
-                                separate: true,
-                                order: [["displayOrder", "ASC"]],
-                                include: [
-                                    {
-                                        model: tpqcQuestionOptions,
-                                        as: "options",
-                                        required: false,
-                                        separate: true,
-                                        order: [["displayOrder", "ASC"]],
-                                    },
-                                ],
-                            },
-                        ],
-                    },
-                ],
+    try {
+        await verifyAdmin(userId, transaction);
+
+        const questionnaire =
+            await tpqcQuestionnaires.findByPk(
+                questionnaireId,
+                {
+                    include: [
+                        {
+                            model: tpqcMainHeadings,
+                            as: "headings",
+                            required: false,
+                            separate: true,
+                            order: [["displayOrder", "ASC"]],
+                            include: [
+                                {
+                                    model: tpqcQuestions,
+                                    as: "questions",
+                                    required: false,
+                                    separate: true,
+                                    order: [["displayOrder", "ASC"]],
+                                },
+                            ],
+                        },
+                    ],
+                    transaction,
+                    lock: transaction.LOCK.UPDATE,
+                }
+            );
+
+        if (!questionnaire) {
+            throw new Error("Questionnaire not found");
+        }
+
+        for (const heading of questionnaire.headings || []) {
+            for (const question of heading.questions || []) {
+                if (
+                    normalizeQuestionType(question.questionType) !==
+                    "YES_NO"
+                ) {
+                    continue;
+                }
+
+                await ensureYesNoFollowUps({
+                    question,
+                    userId,
+                    transaction,
+                });
+
+                if (
+                    question.isActive === false ||
+                    normalizeStatus(question.status) === "INACTIVE"
+                ) {
+                    await deactivateDependentQuestions({
+                        userId,
+                        questionId: question.Id,
+                        headingId: heading.Id,
+                        transaction,
+                    });
+                }
             }
-        );
 
-    if (!questionnaire) {
-        throw new Error("Questionnaire not found");
+            await persistQuestionOrder({
+                headingId: heading.Id,
+                transaction,
+            });
+        }
+
+        const result =
+            await tpqcQuestionnaires.findByPk(
+                questionnaireId,
+                {
+                    include: [
+                        {
+                            model: tpqcMainHeadings,
+                            as: "headings",
+                            required: false,
+                            separate: true,
+                            order: [["displayOrder", "ASC"]],
+                            include: [
+                                {
+                                    model: tpqcQuestions,
+                                    as: "questions",
+                                    required: false,
+                                    separate: true,
+                                    order: [["displayOrder", "ASC"]],
+                                    include: [
+                                        {
+                                            model: tpqcQuestionOptions,
+                                            as: "options",
+                                            required: false,
+                                            separate: true,
+                                            order: [["displayOrder", "ASC"]],
+                                        },
+                                    ],
+                                },
+                            ],
+                        },
+                    ],
+                    transaction,
+                }
+            );
+
+        await transaction.commit();
+        return result;
+    } catch (error) {
+        if (!transaction.finished) {
+            await transaction.rollback();
+        }
+        throw error;
     }
-
-    return questionnaire;
 };
 
 
@@ -1420,6 +1877,43 @@ const addQuestion = async ({
                 Number(maxQuestion || 0) + 1;
         }
 
+        const questionDisplayOrder =
+            Number(displayOrder);
+
+        if (
+            !Number.isInteger(questionDisplayOrder) ||
+            questionDisplayOrder < 1
+        ) {
+            throw new Error(
+                "displayOrder must be a positive integer"
+            );
+        }
+
+        const followUpCount =
+            questionType === "YES_NO" &&
+            payload.autoFollowUps !== false
+                ? 2
+                : 0;
+
+        if (
+            payload.displayOrder !== undefined &&
+            payload.displayOrder !== null
+        ) {
+            await tpqcQuestions.increment(
+                "displayOrder",
+                {
+                    by: followUpCount + 1,
+                    where: {
+                        headingId,
+                        displayOrder: {
+                            [Op.gte]: questionDisplayOrder,
+                        },
+                    },
+                    transaction,
+                }
+            );
+        }
+
 
         const question =
             await tpqcQuestions.create(
@@ -1438,7 +1932,7 @@ const addQuestion = async ({
                     applicableRole,
 
                     displayOrder:
-                        Number(displayOrder),
+                        questionDisplayOrder,
 
                     status:
                         payload.isActive === false
@@ -1480,9 +1974,12 @@ const addQuestion = async ({
                         questionType: "TEXT",
                         isMandatory: false,
                         applicableRole,
-                        displayOrder: Number(displayOrder) + 1,
-                        status: "ACTIVE",
-                        isActive: true,
+                        displayOrder: questionDisplayOrder + 1,
+                        status:
+                            question.isActive
+                                ? "ACTIVE"
+                                : "INACTIVE",
+                        isActive: question.isActive,
                         visibleWhen: [
                             {
                                 key: question.Id,
@@ -1497,9 +1994,12 @@ const addQuestion = async ({
                         questionType: "IMAGE",
                         isMandatory: false,
                         applicableRole,
-                        displayOrder: Number(displayOrder) + 2,
-                        status: "ACTIVE",
-                        isActive: true,
+                        displayOrder: questionDisplayOrder + 2,
+                        status:
+                            question.isActive
+                                ? "ACTIVE"
+                                : "INACTIVE",
+                        isActive: question.isActive,
                         visibleWhen: [
                             {
                                 key: question.Id,
@@ -1583,6 +2083,11 @@ const addQuestion = async ({
                 );
             }
         }
+
+        await persistQuestionOrder({
+            headingId,
+            transaction,
+        });
 
 
         /*
@@ -1856,95 +2361,44 @@ const updateQuestion = async ({
             { transaction }
         );
 
-        if (updateData.isActive === false) {
-            const dependentQuestions =
-                await tpqcQuestions.findAll({
-                    where: {
-                        headingId: question.headingId,
-                        Id: { [Op.ne]: question.Id },
-                    },
+        const resultingType =
+            updateData.questionType ||
+            question.questionType;
+
+        if (resultingType === "YES_NO") {
+            const followUpIds =
+                await ensureYesNoFollowUps({
+                    question,
+                    userId,
+                    req,
                     transaction,
-                    lock: transaction.LOCK.UPDATE,
+                    payload,
                 });
 
-            const dependentByController = new Map();
-
-            for (const dependentQuestion of dependentQuestions) {
-                const conditions =
-                    Array.isArray(dependentQuestion.visibleWhen)
-                        ? dependentQuestion.visibleWhen
-                        : [];
-
-                for (const condition of conditions) {
-                    if (!condition?.key) {
-                        continue;
-                    }
-
-                    const controllerId = String(condition.key);
-                    const dependents =
-                        dependentByController.get(controllerId) || [];
-
-                    dependents.push(dependentQuestion);
-                    dependentByController.set(
-                        controllerId,
-                        dependents
-                    );
-                }
+            if (followUpIds.length > 0) {
+                await persistQuestionOrder({
+                    headingId: question.headingId,
+                    transaction,
+                });
             }
+        }
 
-            const pendingControllerIds = [String(question.Id)];
-            const visitedQuestionIds = new Set([
-                String(question.Id),
-            ]);
-
-            while (pendingControllerIds.length > 0) {
-                const controllerId =
-                    pendingControllerIds.shift();
-                const dependents =
-                    dependentByController.get(controllerId) || [];
-
-                for (const dependentQuestion of dependents) {
-                    const dependentId =
-                        String(dependentQuestion.Id);
-
-                    if (visitedQuestionIds.has(dependentId)) {
-                        continue;
-                    }
-
-                    visitedQuestionIds.add(dependentId);
-                    pendingControllerIds.push(dependentId);
-
-                    if (
-                        dependentQuestion.isActive === false &&
-                        normalizeStatus(dependentQuestion.status) ===
-                            "INACTIVE"
-                    ) {
-                        continue;
-                    }
-
-                    const dependentOldData =
-                        dependentQuestion.toJSON();
-
-                    await dependentQuestion.update(
-                        {
-                            isActive: false,
-                            status: "INACTIVE",
-                        },
-                        { transaction }
-                    );
-
-                    await createAuditLog({
-                        userId,
-                        action: "DEACTIVATE_DEPENDENT_QUESTION",
-                        entityType: "tpqc_questions",
-                        entityId: dependentQuestion.Id,
-                        oldData: dependentOldData,
-                        newData: dependentQuestion.toJSON(),
-                        req,
-                        transaction,
-                    });
-                }
-            }
+        if (updateData.isActive === false) {
+            await deactivateDependentQuestions({
+                userId,
+                questionId: question.Id,
+                headingId: question.headingId,
+                req,
+                transaction,
+            });
+        } else if (updateData.isActive === true) {
+            await activateDependentQuestions({
+                userId,
+                questionId: question.Id,
+                headingId: question.headingId,
+                req,
+                transaction,
+            });
         }
 
 
@@ -1953,10 +2407,6 @@ const updateQuestion = async ({
         | Replace dropdown options when options are supplied
         |--------------------------------------------------------------------------
         */
-
-        const resultingType =
-            updateData.questionType ||
-            question.questionType;
 
         if (
             resultingType === "DROPDOWN" &&
@@ -2606,6 +3056,29 @@ const bulkUpdateQuestions = async ({
 
             await question.update(updateData, { transaction });
 
+            if (resultingType === "YES_NO") {
+                const followUpIds =
+                    await ensureYesNoFollowUps({
+                        question,
+                        userId,
+                        req,
+                        transaction,
+                        payload: item,
+                    });
+
+                addedQuestionIds.push(...followUpIds);
+            }
+
+            if (updateData.isActive === true) {
+                await activateDependentQuestions({
+                    userId,
+                    questionId: question.Id,
+                    headingId: question.headingId,
+                    req,
+                    transaction,
+                });
+            }
+
             if (
                 resultingType === "DROPDOWN" &&
                 item.options !== undefined
@@ -2833,6 +3306,20 @@ const bulkUpdateQuestions = async ({
             }
         }
 
+        const questionnaireHeadingsForOrder =
+            await tpqcMainHeadings.findAll({
+                where: { questionnaireId },
+                attributes: ["Id"],
+                transaction,
+            });
+
+        for (const heading of questionnaireHeadingsForOrder) {
+            await persistQuestionOrder({
+                headingId: heading.Id,
+                transaction,
+            });
+        }
+
         const changedQuestionIds = [
             ...new Set([
                 ...questionIds,
@@ -2956,6 +3443,14 @@ const deleteQuestion = async ({
             entityId: question.Id,
             oldData,
             newData: question.toJSON(),
+            req,
+            transaction,
+        });
+
+        await deactivateDependentQuestions({
+            userId,
+            questionId: question.Id,
+            headingId: question.headingId,
             req,
             transaction,
         });

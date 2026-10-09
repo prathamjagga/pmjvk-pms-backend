@@ -48,6 +48,7 @@ const PROJECT_INCLUDE = {
     "projectTypeId",
     "isPmjvk",
     "infrastructureType",
+    "yearApproval",
   ],
   include: [
     { model: db.states, as: "state", attributes: ["name"], required: false },
@@ -58,6 +59,12 @@ const PROJECT_INCLUDE = {
       model: db.projectTypes,
       as: "projectType",
       attributes: ["name"],
+      required: false,
+    },
+    {
+      model: db.financialYears,
+      as: "approvalFinancialYear",
+      attributes: ["value"],
       required: false,
     },
     {
@@ -142,13 +149,40 @@ const buildPhotoLoc = (attachment) => {
   });
 };
 
+// const resolvePhotoPath = (path, baseUrl) => {
+//   if (!path) return null;
+//   if (String(path).startsWith("http")) return path;
+//   if (!baseUrl) return path;
+//   const normalizedPath = String(path).startsWith("/") ? path : `/${path}`;
+//   return `${baseUrl}${normalizedPath}`;
+// };
+
+
+
 const resolvePhotoPath = (path, baseUrl) => {
   if (!path) return null;
-  if (String(path).startsWith("http")) return path;
+
+  // Production environment: HTTP to HTTPS
+  if (process.env.NODE_ENV === "production") {
+    if (String(path).startsWith("http://")) {
+      return String(path).replace(/^http:\/\//i, "https://");
+    }
+  }
+
+  if (/^https?:\/\//i.test(String(path))) {
+    return path;
+  }
+
   if (!baseUrl) return path;
-  const normalizedPath = String(path).startsWith("/") ? path : `/${path}`;
+
+  const normalizedPath = String(path).startsWith("/")
+    ? path
+    : `/${path}`;
+
   return `${baseUrl}${normalizedPath}`;
 };
+
+
 
 const pickPhotos = (attachments = []) => {
   const sorted = [...attachments].sort((a, b) => {
@@ -269,6 +303,7 @@ const mapUnitToGatishaktiPayload = async (plainUnit, baseUrl) => {
     "Block/Town/Village": project.block?.name ?? null,
     Sector: project.sector?.name ?? null,
     "Project Type": project.projectType?.name ?? null,
+    yearApproval: project.approvalFinancialYear?.value ?? null,
     mocked: false,
     "Unit Cost":
       plainUnit.unitCost != null && plainUnit.unitCost !== ""
@@ -276,7 +311,7 @@ const mapUnitToGatishaktiPayload = async (plainUnit, baseUrl) => {
         : null,
     "Total Cost":
       project.financialDetails?.totalProjectCost != null &&
-      project.financialDetails.totalProjectCost !== ""
+        project.financialDetails.totalProjectCost !== ""
         ? String(project.financialDetails.totalProjectCost)
         : null,
   };

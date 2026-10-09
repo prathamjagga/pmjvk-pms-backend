@@ -80,6 +80,16 @@ routes.get(
   authMiddleware,
   dashboardController.getPmjvkDashboardSummary
 );
+routes.get(
+  "/pmjvk-dashboard-yearwise-status-projects",
+  authMiddleware,
+  dashboardController.getPmjvkYearwiseStatusProjects
+);
+routes.get(
+  "/pmjvk-dashboard-project-status-units",
+  authMiddleware,
+  dashboardController.getPmjvkProjectStatusUnits
+);
 routes.post(
   "/sync-nigrani-geotag",
   authMiddleware,

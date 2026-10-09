@@ -1,6 +1,6 @@
 const dashboardService = require("../services/dashboardService");
 const { startNigraniGeotagSync, getNigraniGeotagSyncStatus, startNigraniAttachmentBackfill, getBackfillStatus } = require("../services/nigraniGeotagSyncService");
-const { resFound, resServerError, resReqError } = require("../utils/response");
+const { resFound, resServerError, resReqError, resNotFound } = require("../utils/response");
 const {
   parseNigraniNestedExcelMode,
   buildNigraniNestedGeotaggedExcel,
@@ -277,6 +277,42 @@ const getPmjvkYearwiseUcStatus = async (req, res) => {
   }
 };
 
+// ?approvalYear=2008-09&status=Completed&projectId=&page=1&size=10 plus the summary's filters
+const getPmjvkYearwiseStatusProjects = async (req, res) => {
+  try {
+    const data = await dashboardService.getPmjvkYearwiseStatusProjects({
+      ...getPmjvkQueryFilters(req.query),
+      approvalYear: req.query.approvalYear,
+      projectId: req.query.projectId,
+    });
+    return resFound(res, data);
+  } catch (error) {
+    if (error.statusCode === 400) {
+      return resReqError(res, error.message);
+    }
+    return resServerError(res, error);
+  }
+};
+
+// ?projectId=BRHL20090019&status=Completed
+const getPmjvkProjectStatusUnits = async (req, res) => {
+  try {
+    const data = await dashboardService.getPmjvkProjectStatusUnits({
+      projectId: req.query.projectId,
+      status: req.query.status,
+    });
+    return resFound(res, data);
+  } catch (error) {
+    if (error.statusCode === 400) {
+      return resReqError(res, error.message);
+    }
+    if (error.statusCode === 404) {
+      return resNotFound(res, error.message);
+    }
+    return resServerError(res, error);
+  }
+};
+
 const getPmjvkDashboardSummary = async (req, res) => {
   try {
     const data = await dashboardService.getPmjvkDashboardSummary(
@@ -353,6 +389,8 @@ module.exports = {
   getPmjvkDashboardMotherSanction,
   getPfmsDataAggregates,
   getPmjvkDashboardSummary,
+  getPmjvkYearwiseStatusProjects,
+  getPmjvkProjectStatusUnits,
   syncNigraniGeotag,
   getNigraniGeotagSyncStatusHandler,
   startBackfillNigraniAttachments: async (req, res) => {

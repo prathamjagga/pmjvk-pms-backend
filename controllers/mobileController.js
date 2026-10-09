@@ -11,6 +11,7 @@ const {
   resReqError,
   resNotFound,
 } = require("../utils/response");
+const { decryptStringWithPrivateKey } = require("../utils/crypto");
 
 const getDashboard = async (req, res) => {
   try {
@@ -335,7 +336,7 @@ const PIN_LOCKOUT_SEC = 30 * 60;
 
 const verifyPin = async (req, res) => {
   try {
-    const { phoneNumber, pin } = req.body;
+    const { phoneNumber, pin, fcmToken} = req.body;
     if (!phoneNumber || !pin) return resReqError(res, "Phone number and PIN are required");
 
     const lockKey = `pin:lock:${phoneNumber}`;
@@ -362,11 +363,31 @@ const verifyPin = async (req, res) => {
     }
 
     await redisService.del(attKey);
-    return resFound(res, { message: "PIN verified successfully", userId: user.Id });
+    const userData = await sanitizeUserForResponse(user);
+    return resFound(res, { message: "PIN verified successfully", user: userData });
   } catch (error) {
     console.error(error);
     return resServerError(res, error);
   }
+};
+
+const sanitizeUserForResponse = async (userOrJson) => {
+  const userData = userOrJson?.toJSON ? userOrJson.toJSON() : { ...userOrJson };
+  delete userData.passwordHash;
+
+  for (const field of ["username", "email", "phoneNumber"]) {
+    if (userData[field] && typeof userData[field] === "string" && userData[field].startsWith("eyJ")) {
+      try {
+        userData[field] = await decryptStringWithPrivateKey(
+          userData[field],
+          process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
+        );
+      } catch {
+        delete userData[field];
+      }
+    }
+  }
+  return userData;
 };
 
 // Sets a user's mobile PIN for the first time (called when /login returns isPin: "no").

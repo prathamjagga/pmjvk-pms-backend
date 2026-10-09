@@ -3446,7 +3446,231 @@ const getPmjvkStatewiseAspirationalBlockCounts = async () => {
   }));
 };
 
+// Drill-down behind the summary's "CURRENT STATUS" year-wise table: lists the projects of one
+// approval year that contribute to a status column. Built from the same per-project base stats
+// and the same unit fields as getPmjvkLegacyYearwiseUcStatus, so the clicked count equals the
+// sum of this list's status units. Financial values are in Lakhs.
+const YEARWISE_STATUS_UNIT_FIELD = {
+  Completed: "unitsCompleted",
+  WIP: "wipUnits",
+  "Not Started": "notStartedUnits",
+  TBD: "tbdUnits",
+};
+// "Pending" lists projects behind the Pending Works column instead of a unit-status column
+const PENDING_STATUS = "Pending";
+
+// Utilization pending per project (Lakhs). Central uses the Pending Works formula of the
+// year-wise table: Central Share - (UC Approved + Bill); state has no bills.
+const getProjectUtilizationPending = (p) => {
+  const centralBillLakh = add(rupeesToLakhs(p.billsCentralShareRupees), rupeesToLakhs(p.pfmsCentralShareRupees));
+  return {
+    central: D(p.centralSupport || 0).minus(add(p.totalCentralUcReceived || 0, centralBillLakh)),
+    state: D(p.stateSupport || 0).minus(p.totalStateUcReceived || 0),
+  };
+};
+
+const getPmjvkYearwiseStatusProjects = async (filters = {}) => {
+  const approvalYear = String(filters.approvalYear || "").trim();
+  const status = String(filters.status || "Completed").trim();
+  const isPending = status === PENDING_STATUS;
+  const unitField = YEARWISE_STATUS_UNIT_FIELD[status];
+  if (!approvalYear) {
+    const error = new Error("approvalYear is required");
+    error.statusCode = 400;
+    throw error;
+  }
+  if (!unitField && !isPending) {
+    const error = new Error(`status must be one of ${[...Object.keys(YEARWISE_STATUS_UNIT_FIELD), PENDING_STATUS].join(", ")}`);
+    error.statusCode = 400;
+    throw error;
+  }
+  const page = Math.max(1, parseInt(filters.page, 10) || 1);
+  const size = Math.min(1000, Math.max(1, parseInt(filters.size, 10) || 10));
+  const projectIdSearch = String(filters.projectId || "").trim().toUpperCase();
+
+  // Same project set as the summary table (status/year are applied here, not in the base query)
+  const { status: _status, approvalYear: _year, projectId: _pid, page: _p, size: _s, ...baseFilters } = filters;
+  const projects = await getPmjvkBaseStatsData(baseFilters);
+  const excludeCgoProjects = hasFilterValue(filters.stateId) && !hasFilterValue(filters.organization);
+
+  const yearProjects = projects.filter((p) => {
+    if (excludeCgoProjects && p.organization && !["state", "State", "STATE"].includes(String(p.organization).trim())) {
+      return false;
+    }
+    return (p.approvalFyValue || "Unknown") === approvalYear;
+  });
+
+  const summary = yearProjects.reduce(
+    (acc, p) => {
+      acc.approved += parseFloat(p.nUnits || 0) - parseFloat(p.droppedUnits || 0);
+      acc.completed += parseFloat(p.unitsCompleted || 0);
+      acc.wip += parseFloat(p.wipUnits || 0);
+      acc.notStarted += parseFloat(p.notStartedUnits || 0);
+      acc.tbd += parseFloat(p.tbdUnits || 0);
+      return acc;
+    },
+    { approved: 0, completed: 0, wip: 0, notStarted: 0, tbd: 0 }
+  );
+
+  let matching = isPending
+    ? yearProjects.filter((p) => getProjectUtilizationPending(p).central.gt(0))
+    : yearProjects.filter((p) => parseFloat(p[unitField] || 0) > 0);
+
+  // Project Id search needs projectUniqueId, which base stats does not carry
+  const idRows = matching.length
+    ? await db.projects.findAll({
+        attributes: ["Id", "projectUniqueId", "updatedAt"],
+        where: { Id: { [db.Sequelize.Op.in]: matching.map((p) => p.Id) } },
+        raw: true,
+      })
+    : [];
+  const idMap = new Map(idRows.map((r) => [r.Id, r]));
+  if (projectIdSearch) {
+    matching = matching.filter((p) =>
+      String(idMap.get(p.Id)?.projectUniqueId || "").toUpperCase().includes(projectIdSearch)
+    );
+  }
+  matching.sort((a, b) =>
+    String(idMap.get(a.Id)?.projectUniqueId || "").localeCompare(String(idMap.get(b.Id)?.projectUniqueId || ""))
+  );
+
+  const total = matching.length;
+  const offset = (page - 1) * size;
+  const projectsList = matching.slice(offset, offset + size).map((p, i) => {
+    const centralSupport = D(p.centralSupport || 0);
+    const stateSupport = D(p.stateSupport || 0);
+    const centralUcReceived = D(p.totalCentralUcReceived || 0);
+    const stateUcReceived = D(p.totalStateUcReceived || 0);
+    const utilizationPending = getProjectUtilizationPending(p);
+    return {
+      slNo: offset + i + 1,
+      Id: p.Id,
+      projectId: idMap.get(p.Id)?.projectUniqueId || p.legacyId || p.Id,
+      projectName: p.projectName || null,
+      stateName: p.stateName || null,
+      districtName: p.districtName || null,
+      netUnits: parseFloat(p.nUnits || 0) - parseFloat(p.droppedUnits || 0),
+      statusUnits: unitField ? parseFloat(p[unitField] || 0) : null,
+      // "Physical Status" column (e.g. WIP: 1 / Comp: 1); each count can open the units drill-down
+      physicalStatus: {
+        completed: parseFloat(p.unitsCompleted || 0),
+        wip: parseFloat(p.wipUnits || 0),
+        notStarted: parseFloat(p.notStartedUnits || 0),
+        tbd: parseFloat(p.tbdUnits || 0),
+      },
+      utilizationPending: {
+        central: toFixedNumber(utilizationPending.central),
+        state: toFixedNumber(utilizationPending.state),
+      },
+      projectCost: toFixedNumber(p.totalProjectCost || 0),
+      funding: { central: toFixedNumber(centralSupport), state: toFixedNumber(stateSupport) },
+      ucReceived: { central: toFixedNumber(centralUcReceived), state: toFixedNumber(stateUcReceived) },
+      ucPercentage: {
+        central: toFixedNumber(percent(centralUcReceived, centralSupport)),
+        state: toFixedNumber(percent(stateUcReceived, stateSupport)),
+      },
+      lastUpdated: idMap.get(p.Id)?.updatedAt || null,
+    };
+  });
+
+  return {
+    approvalYear,
+    status,
+    summary,
+    projectsList,
+    pagination: { total, page, size, totalPages: total > 0 ? Math.ceil(total / size) : 0 },
+  };
+};
+
+// Per-unit SQL for each status, matching the SUMs in baseStats so "Unit Number" adds up to
+// the project's statusUnits in getPmjvkYearwiseStatusProjects.
+const UNIT_STATUS_COUNT_SQL = {
+  Completed: `COALESCE("projectUnitDetails"."noOfUnitsCompleted", 0) + COALESCE("projectUnitDetails"."noOfUnitsCompletedNotFunctional", 0) + COALESCE("projectUnitDetails"."noOfUnitsFunctional", 0)`,
+  WIP: `COALESCE("projectUnitDetails"."noOfUnitsWorkInProgress", 0)`,
+  "Not Started": `COALESCE("projectUnitDetails"."noOfUnitsNotStarted", 0)`,
+  TBD: `COALESCE("projectUnitDetails"."noOfUnitsTobedropped", 0)`,
+};
+
+// Unit drill-down behind a project's status units in getPmjvkYearwiseStatusProjects
+const getPmjvkProjectStatusUnits = async (filters = {}) => {
+  const projectId = String(filters.projectId || "").trim();
+  const status = String(filters.status || "Completed").trim();
+  const countSql = UNIT_STATUS_COUNT_SQL[status];
+  if (!projectId) {
+    const error = new Error("projectId is required");
+    error.statusCode = 400;
+    throw error;
+  }
+  if (!countSql) {
+    const error = new Error(`status must be one of ${Object.keys(UNIT_STATUS_COUNT_SQL).join(", ")}`);
+    error.statusCode = 400;
+    throw error;
+  }
+
+  // Accept either the internal Id or the projectUniqueId shown on screen (e.g. BRHL20090019)
+  const project = await db.projects.findOne({
+    where: { [db.Sequelize.Op.or]: [{ Id: projectId }, { projectUniqueId: projectId }] },
+    attributes: ["Id", "projectUniqueId", "legacyId", "projectName", "stateName", "districtName"],
+    include: [
+      { model: db.projectFinancialDetails, as: "financialDetails", attributes: ["totalProjectCost"], required: false },
+      { model: db.financialYears, as: "approvalFinancialYear", attributes: ["value"], required: false },
+      { model: db.states, as: "state", attributes: ["name"], required: false },
+      { model: db.districts, as: "district", attributes: ["name"], required: false },
+      { model: db.sectors, as: "sector", attributes: ["name"], required: false },
+      { model: db.projectTypes, as: "projectType", attributes: ["name"], required: false },
+      { model: db.projectSubTypes, as: "projectSubType", attributes: ["name"], required: false },
+    ],
+  });
+  if (!project) {
+    const error = new Error("Project not found");
+    error.statusCode = 404;
+    throw error;
+  }
+
+  const units = await db.projectUnitDetails.findAll({
+    attributes: ["Id", "unitCode", "unitId", "unitCost", [db.sequelize.literal(`(${countSql})`), "statusUnitCount"]],
+    where: {
+      [db.Sequelize.Op.and]: [
+        { projectId: project.Id },
+        db.sequelize.literal(`("projectUnitDetails"."isDeleted" IS NULL OR "projectUnitDetails"."isDeleted" = '0')`),
+        db.sequelize.literal(`(${countSql}) > 0`),
+      ],
+    },
+    order: [["unitCode", "DESC"]],
+    raw: true,
+  });
+
+  const sector = project.sector?.name || null;
+  const projectType = project.projectType?.name || null;
+  const projectSubType = project.projectSubType?.name || null;
+
+  return {
+    project: {
+      Id: project.Id,
+      projectId: project.projectUniqueId || project.legacyId || project.Id,
+      projectName: project.projectName || null,
+      stateName: project.stateName || project.state?.name || null,
+      districtName: project.districtName || project.district?.name || null,
+      approvalYear: project.approvalFinancialYear?.value || null,
+      totalProjectCost: toFixedNumber(project.financialDetails?.totalProjectCost || 0, 3),
+    },
+    status,
+    unitsList: units.map((u, i) => ({
+      slNo: i + 1,
+      Id: u.Id,
+      unitId: u.unitCode || u.unitId || null,
+      unitCost: toFixedNumber(u.unitCost || 0),
+      unitNumber: parseFloat(u.statusUnitCount || 0),
+      sector,
+      projectType,
+      projectSubType,
+    })),
+  };
+};
+
 module.exports = {
+  getPmjvkYearwiseStatusProjects,
+  getPmjvkProjectStatusUnits,
   getPmjvkLegacyDashboardSectorWise,
   getNigraniLegacyDashboardSectorWise,
   getPmjvkLegacyDashboardProjectUnitsPaginated,

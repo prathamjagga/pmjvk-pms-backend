@@ -29,6 +29,8 @@ const {
   getNigraniLegacyDashboardSectorWise,
   getPmjvkLegacyDashboardProjectUnitsPaginated,
   getNigraniLegacyDashboardProjectUnitsPaginated,
+  getPmjvkYearwiseStatusProjects,
+  getPmjvkProjectStatusUnits,
   getPmjvkLegacyStatewiseStatusCounts,
   getNigraniLegacyStatewiseStatusCounts,
   getPmjvkLegacyDistrictwiseStatusCounts,
@@ -198,6 +200,12 @@ const getPmjvkDashboardSummary = async (filters = {}) => {
   return getPmjvkDashboardSummaryCards(addLegacyYearFilter(filters, isMsdp));
 };
 
+// Projects behind a clicked status count in the summary's year-wise table (same filters as the summary)
+const getPmjvkYearwiseStatusProjectsList = async (filters = {}) => {
+  const isMsdp = parseIsMsdp(filters.isMsdp);
+  return getPmjvkYearwiseStatusProjects(addLegacyYearFilter(filters, isMsdp));
+};
+
 const getPmjvkDashboardProjectUnitsPaginatedCached = withCaching(
   getPmjvkDashboardProjectUnitsPaginated,
   "getPmjvkDashboardProjectUnitsPaginated:v2"
@@ -239,5 +247,7 @@ module.exports = {
   ),
   getPfmsDataAggregates: withCaching(getPfmsDataAggregates, "getPfmsDataAggregates:v2"),
   getPmjvkDashboardSummary: withCaching(getPmjvkDashboardSummary, "getPmjvkDashboardSummary"),
+  getPmjvkYearwiseStatusProjects: withCaching(getPmjvkYearwiseStatusProjectsList, "getPmjvkYearwiseStatusProjects"),
+  getPmjvkProjectStatusUnits: withCaching(getPmjvkProjectStatusUnits, "getPmjvkProjectStatusUnits"),
   VALID_PMJVK_STATUSES,
 };

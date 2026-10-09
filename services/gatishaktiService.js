@@ -160,27 +160,98 @@ const buildPhotoLoc = (attachment) => {
 
 
 const resolvePhotoPath = (path, baseUrl) => {
-  if (!path) return null;
+  console.log("[resolvePhotoPath] START");
+  console.log("[resolvePhotoPath] NODE_ENV:", process.env.NODE_ENV);
+  console.log("[resolvePhotoPath] Original path:", path);
+  console.log("[resolvePhotoPath] Base URL:", baseUrl);
 
-  // Production environment: HTTP to HTTPS
-  if (process.env.NODE_ENV === "production") {
-    if (String(path).startsWith("http://")) {
-      return String(path).replace(/^http:\/\//i, "https://");
-    }
+  if (!path) {
+    console.log("[resolvePhotoPath] Path is empty/null");
+    return null;
   }
 
-  if (/^https?:\/\//i.test(String(path))) {
+  const originalPath = String(path);
+
+  console.log(
+    "[resolvePhotoPath] Is HTTP URL:",
+    originalPath.startsWith("http://")
+  );
+
+  console.log(
+    "[resolvePhotoPath] Is HTTPS URL:",
+    originalPath.startsWith("https://")
+  );
+
+  if (process.env.NODE_ENV === "production") {
+    console.log("[resolvePhotoPath] Production environment detected");
+
+    if (originalPath.startsWith("http://")) {
+      const convertedPath = originalPath.replace(
+        /^http:\/\//i,
+        "https://"
+      );
+
+      console.log(
+        "[resolvePhotoPath] Converted HTTP to HTTPS:",
+        convertedPath
+      );
+
+      return convertedPath;
+    }
+  } else {
+    console.log(
+      "[resolvePhotoPath] Production condition NOT matched. NODE_ENV:",
+      process.env.NODE_ENV
+    );
+  }
+
+  if (/^https?:\/\//i.test(originalPath)) {
+    console.log("[resolvePhotoPath] Returning absolute URL:", originalPath);
+    return originalPath;
+  }
+
+  if (!baseUrl) {
+    console.log("[resolvePhotoPath] Base URL missing, returning path:", path);
     return path;
   }
 
-  if (!baseUrl) return path;
+  const normalizedPath = originalPath.startsWith("/")
+    ? originalPath
+    : `/${originalPath}`;
 
-  const normalizedPath = String(path).startsWith("/")
-    ? path
-    : `/${path}`;
+  const finalPath = `${baseUrl}${normalizedPath}`;
 
-  return `${baseUrl}${normalizedPath}`;
+  console.log("[resolvePhotoPath] Final generated URL:", finalPath);
+  console.log("[resolvePhotoPath] END");
+
+  return finalPath;
 };
+
+
+
+
+// const resolvePhotoPath = (path, baseUrl) => {
+//   if (!path) return null;
+
+//   // Production environment: HTTP to HTTPS
+//   if (process.env.NODE_ENV === "production") {
+//     if (String(path).startsWith("http://")) {
+//       return String(path).replace(/^http:\/\//i, "https://");
+//     }
+//   }
+
+//   if (/^https?:\/\//i.test(String(path))) {
+//     return path;
+//   }
+
+//   if (!baseUrl) return path;
+
+//   const normalizedPath = String(path).startsWith("/")
+//     ? path
+//     : `/${path}`;
+
+//   return `${baseUrl}${normalizedPath}`;
+// };
 
 
 

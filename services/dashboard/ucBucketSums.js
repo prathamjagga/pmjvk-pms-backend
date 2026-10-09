@@ -212,7 +212,32 @@ const getPmjvkUcBucketSums = async (filters = {}, options = {}) => {
   };
 };
 
+/**
+ * "In Draft" UC grouped by the project's approval year — same rows and filters as the
+ * draft leg of getPmjvkUcBucketSums, so the year amounts add up to totalUcInDraft.
+ * Amounts are raw sums (Lakhs), like getPmjvkUcBucketSums.
+ */
+const getPmjvkUcDraftYearwise = async (filters = {}, options = {}) => {
+  const { financialJoin, whereSql, replacements } = await buildPmjvkUcProjectScope(filters, options);
+  return db.sequelize.query(
+    `SELECT COALESCE(fy.value, 'Unknown') AS year,
+       COALESCE(SUM(COALESCE(NULLIF(TRIM(sna.new_uc_received), '')::numeric, 0)), 0) AS amt
+     FROM public.msdp_submited_uc_certificate_post_sna sna
+     JOIN public.projects p ON p."legacyId" = sna.pmjvk_uc_legacy_id
+     JOIN public."refStatuses" rs ON rs."Id" = p."refStatusId" AND rs.name = 'APPROVED'
+     LEFT JOIN public."financialYears" fy ON fy."Id" = p."yearApproval"
+     ${financialJoin}
+     WHERE sna.status IN (-1, 5)
+       AND COALESCE(sna.is_deleted, 0) = 0
+       AND COALESCE(p."isDeleted", 0) = 0
+       ${whereSql}
+     GROUP BY COALESCE(fy.value, 'Unknown')`,
+    { replacements, type: db.Sequelize.QueryTypes.SELECT }
+  );
+};
+
 module.exports = {
   getPmjvkUcBucketSums,
+  getPmjvkUcDraftYearwise,
   buildPmjvkUcProjectScope,
 };

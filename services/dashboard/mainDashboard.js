@@ -4,9 +4,9 @@ const { Sequelize } = require("sequelize");
 const db = require("../../models");
 const { getPmjvkBaseStatsData, getNigraniBaseStatsData, getStatusAndScale } = require("./baseStats");
 const { getApprovedRefStatusInclude, hasFilterValue, splitNigraniProjectsByOrganization, buildNigraniProjectUnitTotals, getNigraniFinancialScale } = require("./filterUtils");
-const { D, toNumber, add, mul, max, rupeesToLakhs, accum, percent, pendingAmount, toTruncatedNumber } = require("../../utils/decimalMath");
+const { D, toNumber, add, mul, div, max, rupeesToLakhs, accum, percent, pendingAmount, toTruncatedNumber } = require("../../utils/decimalMath");
 const { getPmjvkLegacyYearwiseUcStatus } = require("./statusCounts");
-const { getPmjvkUcBucketSums, buildPmjvkUcProjectScope } = require("./ucBucketSums");
+const { getPmjvkUcBucketSums, getPmjvkUcDraftYearwise, buildPmjvkUcProjectScope } = require("./ucBucketSums");
 
 // Non-infra sub-item classification, ported from the legacy portal's hardcoded
 // ref_sub_items_id list (pmjvk_uc_legacy.ref_sub_items_id). Migrated projects carry this
@@ -1533,6 +1533,7 @@ const getSnaSparshPanels = async (filters = {}, overallDash) => {
     motherSanctionCr,
     netCentralReleaseYearwise,
     motherSanctionYearwise,
+    ucDraftYearwiseRows,
   ] = await Promise.all([
     getMsdpStateFundReleaseSum(filters),
     getCentralShareReleasedSum(filters),
@@ -1540,7 +1541,25 @@ const getSnaSparshPanels = async (filters = {}, overallDash) => {
     getCurrentFinancialYearMotherSanctionSum(filters),
     getNetCentralReleaseYearwiseDetails(filters),
     getMotherSanctionYearwiseDetails(filters),
+    // Same excludeCgoProjects rule as the totalUcInDraft card in getPmjvkLegacyDashboard
+    getPmjvkUcDraftYearwise(filters, {
+      excludeCgoProjects: hasFilterValue(filters.stateId) && !hasFilterValue(filters.organization),
+    }),
   ]);
+
+  // "In Draft" modal (year-wise breakdown behind draftCr), like netCentralReleaseDetails
+  const ucDraftDetails = {
+    rows: ucDraftYearwiseRows
+      .map((r) => ({ year: r.year, draftCr: rupeesToCrores(r.amt || 0) }))
+      .sort((a, b) => {
+        if (a.year === "Unknown") return 1;
+        if (b.year === "Unknown") return -1;
+        return a.year.localeCompare(b.year);
+      }),
+    total: {
+      draftCr: rupeesToCrores(ucDraftYearwiseRows.reduce((sum, r) => D(sum).plus(r.amt || 0), D(0))),
+    },
+  };
 
   const ucApprovedCr = rupeesToCrores(overallDash.totalUcApproved);
   const ucUnderEvaluationByMinistryCr = rupeesToCrores(overallDash.totalUcUnderEvaluation);
@@ -1590,6 +1609,7 @@ const getSnaSparshPanels = async (filters = {}, overallDash) => {
       approvedCr: ucApprovedCr,
       underEvaluationByMinistryCr: ucUnderEvaluationByMinistryCr,
       draftCr: ucDraftCr,
+      draftDetails: ucDraftDetails,
       yetToBeSubmittedCr: ucYetToBeSubmittedCr,
     },
     totalsFooter: {
@@ -1763,6 +1783,12 @@ const getPmjvkDashboardSummaryCards = async (filters = {}) => {
 
   const asOnUnitStatusTable = await getAsOnUnitStatusTable(filters);
 
+  // Pending Works (Cr) = Central Share - (UC Approved + Bill); all inputs are in Lakhs.
+  // Year rows and the Total row both use this. Bills are summed per project and bucketed by the
+  // project's sanction year, so a 2008-09 project billed in 2010-11 stays in 2008-09.
+  const pendingWorksCr = (centralSupportLakh, ucApprovedLakh, billLakh) =>
+    toNumber(div(D(centralSupportLakh || 0).minus(add(ucApprovedLakh || 0, billLakh || 0)), 100));
+
   const currentStatusTable = yearWise.map((y) => ({
     year: y.year,
     completed: y.completed,
@@ -1771,7 +1797,7 @@ const getPmjvkDashboardSummaryCards = async (filters = {}) => {
     notStarted: y.notStarted,
     tbd: y.tbd,
     ucPercentage: y.statusTableUcPercentage,
-    pendingCr: y.statusTablePendingCr,
+    pendingCr: pendingWorksCr(y.totalCentralSupport, y.statusTableTotalUcApproved, y.statusTableCentralBillAmount),
     centralSupport: y.totalCentralSupport,
     pendingCrMinusBill: y.statusTablePendingCrMinusBill,
     centralBillAmount: y.statusTableCentralBillAmount,
@@ -1786,7 +1812,11 @@ const getPmjvkDashboardSummaryCards = async (filters = {}) => {
     notStarted: overall.notStarted,
     tbd: overall.tbd,
     ucPercentage: toTruncatedNumber(percent(approvedPlusBilledCr, centralShareTotalCr), 2),
-    pendingCr: toNumber(D(centralShareTotalCr).minus(approvedPlusBilledCr)),
+    pendingCr: pendingWorksCr(
+      yearWise.reduce((sum, y) => add(sum, y.totalCentralSupport || 0), D(0)),
+      yearWise.reduce((sum, y) => add(sum, y.statusTableTotalUcApproved || 0), D(0)),
+      yearWise.reduce((sum, y) => add(sum, y.statusTableCentralBillAmount || 0), D(0))
+    ),
   });
 
   return {

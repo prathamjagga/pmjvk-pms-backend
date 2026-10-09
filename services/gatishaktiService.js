@@ -149,13 +149,39 @@ const buildPhotoLoc = (attachment) => {
   });
 };
 
+// const resolvePhotoPath = (path, baseUrl) => {
+//   if (!path) return null;
+//   if (String(path).startsWith("http")) return path;
+//   if (!baseUrl) return path;
+//   const normalizedPath = String(path).startsWith("/") ? path : `/${path}`;
+//   return `${baseUrl}${normalizedPath}`;
+// };
+
+
 const resolvePhotoPath = (path, baseUrl) => {
   if (!path) return null;
-  if (String(path).startsWith("http")) return path;
+
+  // LOCAL environment mein HTTP ko HTTPS mein convert karein
+  if (process.env.NODE_ENV === "local") {
+    if (String(path).startsWith("http://")) {
+      return String(path).replace(/^http:\/\//i, "https://");
+    }
+  }
+
+  // Existing behaviour for absolute URLs
+  if (/^https?:\/\//i.test(String(path))) {
+    return path;
+  }
+
   if (!baseUrl) return path;
-  const normalizedPath = String(path).startsWith("/") ? path : `/${path}`;
+
+  const normalizedPath = String(path).startsWith("/")
+    ? path
+    : `/${path}`;
+
   return `${baseUrl}${normalizedPath}`;
 };
+
 
 const pickPhotos = (attachments = []) => {
   const sorted = [...attachments].sort((a, b) => {
@@ -284,7 +310,7 @@ const mapUnitToGatishaktiPayload = async (plainUnit, baseUrl) => {
         : null,
     "Total Cost":
       project.financialDetails?.totalProjectCost != null &&
-      project.financialDetails.totalProjectCost !== ""
+        project.financialDetails.totalProjectCost !== ""
         ? String(project.financialDetails.totalProjectCost)
         : null,
   };

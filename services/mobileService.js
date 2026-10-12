@@ -587,12 +587,15 @@ const getFieldOfficerDetails = async (userId) => {
             model: db.attachments,
             as: "attachments",
             where: {
-              entityType: "PROJECT_UNIT_IMAGE",
+              entityType: {
+                [Op.in]: ["PROJECT_UNIT_IMAGE", "PROJECT_UNIT_VIDEO"],
+              },
             },
             required: false,
             attributes: [
               "Id",
               "path",
+              "entityType",
               "createdAt",
               "createdBy",
             ],
@@ -613,7 +616,10 @@ const getFieldOfficerDetails = async (userId) => {
   const projectsWithLastVisit = userProjects.map((up) => {
     const upJson = up.toJSON();
 
-    const attachments = upJson?.unitDetails?.attachments || [];
+    const allAttachments = upJson?.unitDetails?.attachments || [];
+    // Images stay in "attachments" (and drive lastVisitedDate) as before; videos go in "videos"
+    const attachments = allAttachments.filter((a) => a.entityType !== "PROJECT_UNIT_VIDEO");
+    const videos = allAttachments.filter((a) => a.entityType === "PROJECT_UNIT_VIDEO");
 
     const lastVisitedDate =
       attachments.length > 0
@@ -625,13 +631,13 @@ const getFieldOfficerDetails = async (userId) => {
         }, attachments[0].createdAt)
         : "";
 
-    const attachmentsWithUploader = attachments.map(
-      (attachment) => ({
-        ...attachment,
-        uploadedBy:
-          attachment.uploadedBy?.name || null,
-      })
-    );
+    const withUploader = (attachment) => ({
+      ...attachment,
+      uploadedBy:
+        attachment.uploadedBy?.name || null,
+    });
+    const attachmentsWithUploader = attachments.map(withUploader);
+    const videosWithUploader = videos.map(withUploader);
 
     return {
       ...upJson,
@@ -647,6 +653,7 @@ const getFieldOfficerDetails = async (userId) => {
           upJson.unitDetails?.block?.name || null,
 
         attachments: attachmentsWithUploader,
+        videos: videosWithUploader,
       },
     };
   });

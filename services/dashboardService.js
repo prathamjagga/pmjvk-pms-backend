@@ -208,7 +208,7 @@ const getPmjvkYearwiseStatusProjectsList = async (filters = {}) => {
 
 const getPmjvkDashboardProjectUnitsPaginatedCached = withCaching(
   getPmjvkDashboardProjectUnitsPaginated,
-  "getPmjvkDashboardProjectUnitsPaginated:v2"
+  "getPmjvkDashboardProjectUnitsPaginated:v4"
 );
 
 module.exports = {
@@ -216,7 +216,7 @@ module.exports = {
   getFinancialSummary: withCaching(getFinancialSummary, "getFinancialSummary"),
   getProjectTypeStateSummary: withCaching(getProjectTypeStateSummary, "getProjectTypeStateSummary"),
   getHomepageData: withCaching(getHomepageData, "getHomepageData"),
-  getPmjvkDashboard: withCaching(getPmjvkDashboard, "getPmjvkDashboard"),
+  getPmjvkDashboard: withCaching(getPmjvkDashboard, "getPmjvkDashboard:v2"),
   getPmjvkDashboardSectorWise: withCaching(
     getPmjvkDashboardSectorWise,
     "getPmjvkDashboardSectorWise"

@@ -325,6 +325,14 @@ const getNigraniBaseStatsData = async (filters = {}, options = {}) => {
         [db.Sequelize.fn("SUM", db.Sequelize.literal(`CASE WHEN ${nonGeotaggedUnit} AND ${nigraniNotStartedUnit} THEN 1 ELSE 0 END`)), "notStartedNonGeotaggedNigraniUnits"],
         [db.Sequelize.fn("SUM", db.Sequelize.literal(`CASE WHEN ${nonGeotaggedUnit} AND ${nigraniNewUnit} THEN 1 ELSE 0 END`)), "newNonGeotaggedNigraniUnits"],
         [db.Sequelize.fn("COUNT", db.Sequelize.col("unitDetails.Id")), "totalNigraniUnits"],
+        [db.Sequelize.fn("SUM", db.Sequelize.literal(`
+          CASE WHEN EXISTS (
+            SELECT 1
+            FROM attachments a
+            WHERE a."entityId" = "unitDetails"."Id"
+              AND a."attachmentType" = 'video'
+          ) THEN 1 ELSE 0 END
+        `)), "functionalNigraniUnits"],
         [db.Sequelize.fn("SUM", db.Sequelize.literal('COALESCE("unitDetails"."noOfUnitsCompleted", 0) + COALESCE("unitDetails"."noOfUnitsCompletedNotFunctional", 0) + COALESCE("unitDetails"."noOfUnitsFunctional", 0)')), "unitsCompleted"],
         [db.Sequelize.fn("SUM", db.Sequelize.literal(`
         CASE WHEN EXISTS (

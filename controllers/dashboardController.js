@@ -40,6 +40,8 @@ const getPmjvkQueryFilters = (query) => {
     maxApprovalYear,
     minFirstImageUploadDate,
     maxFirstImageUploadDate,
+    minFirstVideoUploadDate,
+    maxFirstVideoUploadDate,
   } = query;
 
   // Use isMsdp if provided; otherwise, fallback to isTrue
@@ -68,6 +70,8 @@ const getPmjvkQueryFilters = (query) => {
     maxApprovalYear,
     minFirstImageUploadDate,
     maxFirstImageUploadDate,
+    minFirstVideoUploadDate,
+    maxFirstVideoUploadDate,
   };
 };
 

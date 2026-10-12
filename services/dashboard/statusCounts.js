@@ -3014,67 +3014,140 @@ const NIGRANI_CGO_ORG_SQL = `(
   AND LOWER(TRIM("projectUnitDetails"."organization")) <> 'state'
 )`;
 
-const FIRST_IMAGE_UPLOAD_AT_SQL = `(
+const firstUploadAtSql = (attachmentType) => `(
   SELECT MIN(a."createdAt")
   FROM attachments a
   WHERE a."entityId" = "projectUnitDetails"."Id"
-    AND a."attachmentType" = 'image'
+    AND a."attachmentType" = '${attachmentType}'
 )`;
+
+const firstUploadPathSql = (attachmentType) => `(
+  SELECT a."path"
+  FROM attachments a
+  WHERE a."entityId" = "projectUnitDetails"."Id"
+    AND a."attachmentType" = '${attachmentType}'
+    AND a."createdAt" IS NOT DISTINCT FROM (
+      SELECT MIN(a2."createdAt")
+      FROM attachments a2
+      WHERE a2."entityId" = "projectUnitDetails"."Id"
+        AND a2."attachmentType" = '${attachmentType}'
+    )
+  ORDER BY a."Id" ASC
+  LIMIT 1
+)`;
+
+const FIRST_IMAGE_UPLOAD_AT_SQL = firstUploadAtSql("image");
+const FIRST_VIDEO_UPLOAD_AT_SQL = firstUploadAtSql("video");
+const FIRST_IMAGE_PATH_SQL = firstUploadPathSql("image");
+const FIRST_VIDEO_PATH_SQL = firstUploadPathSql("video");
 
 const firstImageUploadDateAttribute = [
   db.sequelize.literal(FIRST_IMAGE_UPLOAD_AT_SQL),
   "firstImageUploadDate",
 ];
 
-const readFirstImageUploadDate = (row) => {
-  const value = row.get ? row.get("firstImageUploadDate") : row.firstImageUploadDate;
+const firstVideoUploadDateAttribute = [
+  db.sequelize.literal(FIRST_VIDEO_UPLOAD_AT_SQL),
+  "firstVideoUploadDate",
+];
+
+const firstImagePathAttribute = [
+  db.sequelize.literal(FIRST_IMAGE_PATH_SQL),
+  "firstImagePath",
+];
+
+const firstVideoPathAttribute = [
+  db.sequelize.literal(FIRST_VIDEO_PATH_SQL),
+  "firstVideoPath",
+];
+
+const nigraniUnitMediaAttributes = [
+  firstImageUploadDateAttribute,
+  firstVideoUploadDateAttribute,
+  firstImagePathAttribute,
+  firstVideoPathAttribute,
+];
+
+const readLiteralValue = (row, attribute) =>
+  row.get ? row.get(attribute) : row[attribute];
+
+const readUploadDate = (row, attribute) => {
+  const value = readLiteralValue(row, attribute);
   if (value == null || value === "") return null;
   const date = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(date.getTime())) return null;
   return date.toISOString();
 };
 
-const parseFirstImageUploadBound = (value, edge) => {
+const readFirstImageUploadDate = (row) => readUploadDate(row, "firstImageUploadDate");
+
+const readFirstVideoUploadDate = (row) => readUploadDate(row, "firstVideoUploadDate");
+
+const readAttachmentPath = (row, attribute) => {
+  const value = readLiteralValue(row, attribute);
+  if (value == null || String(value).trim() === "") return null;
+  return String(value);
+};
+
+/** True when the unit has any attachment with attachmentType video. */
+const readIsFunctional = (row) =>
+  readFirstVideoUploadDate(row) != null ||
+  readAttachmentPath(row, "firstVideoPath") != null;
+
+const parseUploadDateBound = (value, fieldName) => {
   if (!hasFilterValue(value)) return null;
   const raw = String(value).trim();
   const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(raw);
+  const isMax = fieldName.startsWith("max");
   const parsed = new Date(
     dateOnly
-      ? edge === "max"
+      ? isMax
         ? `${raw}T23:59:59.999Z`
         : `${raw}T00:00:00.000Z`
       : raw
   );
   if (Number.isNaN(parsed.getTime())) {
-    const error = new Error(
-      edge === "max"
-        ? "Invalid maxFirstImageUploadDate"
-        : "Invalid minFirstImageUploadDate"
-    );
+    const error = new Error(`Invalid ${fieldName}`);
     error.statusCode = 400;
     throw error;
   }
   return parsed;
 };
 
-const appendFirstImageUploadDateFilter = (conditions, filters) => {
-  const min = parseFirstImageUploadBound(filters.minFirstImageUploadDate, "min");
-  const max = parseFirstImageUploadBound(filters.maxFirstImageUploadDate, "max");
+const appendUploadDateFilter = (conditions, filters, atSql, minField, maxField) => {
+  const min = parseUploadDateBound(filters[minField], minField);
+  const max = parseUploadDateBound(filters[maxField], maxField);
   if (min && max && min > max) {
-    const error = new Error(
-      "minFirstImageUploadDate cannot be after maxFirstImageUploadDate"
-    );
+    const error = new Error(`${minField} cannot be after ${maxField}`);
     error.statusCode = 400;
     throw error;
   }
   if (!min && !max) return;
   const sql = min && max
-    ? `${FIRST_IMAGE_UPLOAD_AT_SQL} BETWEEN ${db.sequelize.escape(min.toISOString())} AND ${db.sequelize.escape(max.toISOString())}`
+    ? `${atSql} BETWEEN ${db.sequelize.escape(min.toISOString())} AND ${db.sequelize.escape(max.toISOString())}`
     : min
-      ? `${FIRST_IMAGE_UPLOAD_AT_SQL} >= ${db.sequelize.escape(min.toISOString())}`
-      : `${FIRST_IMAGE_UPLOAD_AT_SQL} <= ${db.sequelize.escape(max.toISOString())}`;
+      ? `${atSql} >= ${db.sequelize.escape(min.toISOString())}`
+      : `${atSql} <= ${db.sequelize.escape(max.toISOString())}`;
   conditions.push(db.sequelize.literal(sql));
 };
+
+const appendFirstImageUploadDateFilter = (conditions, filters) =>
+  appendUploadDateFilter(
+    conditions,
+    filters,
+    FIRST_IMAGE_UPLOAD_AT_SQL,
+    "minFirstImageUploadDate",
+    "maxFirstImageUploadDate"
+  );
+
+const appendFirstVideoUploadDateFilter = (conditions, filters) =>
+  appendUploadDateFilter(
+    conditions,
+    filters,
+    FIRST_VIDEO_UPLOAD_AT_SQL,
+    "minFirstVideoUploadDate",
+    "maxFirstVideoUploadDate"
+  );
 
 const emptyUnitsPagination = (page, size) => ({
   total: 0,
@@ -3121,6 +3194,10 @@ const mapNigraniUnitGeoRow = (row, projectRow = {}) => {
     unitCost: row.unitCost != null ? Number(row.unitCost) : null,
     nigraniCurrentStatus: row.nigraniCurrentStatus ?? null,
     firstImageUploadDate: readFirstImageUploadDate(row),
+    firstVideoUploadDate: readFirstVideoUploadDate(row),
+    firstImagePath: readAttachmentPath(row, "firstImagePath"),
+    firstVideoPath: readAttachmentPath(row, "firstVideoPath"),
+    isFunctional: readIsFunctional(row),
     status,
     attachments: (row.attachments || []).map(mapAttachmentInstance),
     project: {
@@ -3211,7 +3288,7 @@ const fetchNigraniUnitsPage = async ({
 }) => {
   const query = {
     attributes: {
-      include: [firstImageUploadDateAttribute],
+      include: nigraniUnitMediaAttributes,
     },
     where: {
       [db.Sequelize.Op.and]: unitWhereConditions,
@@ -3353,6 +3430,7 @@ const getNigraniLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
   }
 
   appendFirstImageUploadDateFilter(baseUnitWhereConditions, filters);
+  appendFirstVideoUploadDateFilter(baseUnitWhereConditions, filters);
 
   if (filters.isFieldOfficerAssigned === "true") {
     baseUnitWhereConditions.push(

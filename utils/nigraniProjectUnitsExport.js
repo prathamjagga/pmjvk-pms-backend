@@ -16,6 +16,8 @@ const NIGRANI_PROJECT_UNITS_COLUMNS = [
   { header: "Longitude", key: "lng", width: 16 },
   { header: "Geo Tagged", key: "geoTagged", width: 14 },
   { header: "First Image Upload Date", key: "firstImageUploadDate", width: 28 },
+  { header: "First Video Upload Date", key: "firstVideoUploadDate", width: 28 },
+  { header: "Functional Status", key: "functionalStatus", width: 18 },
   { header: "Current Status", key: "currentStatus", width: 18 },
 ];
 
@@ -25,6 +27,8 @@ const NIGRANI_STATUS_LABELS = {
   new: "New",
   completed: "Completed",
 };
+
+const formatFunctionalStatus = (isFunctional) => (isFunctional ? "Yes" : "No");
 
 const formatCurrentStatus = (status) => {
   if (status == null || String(status).trim() === "") return "";
@@ -47,6 +51,8 @@ const toExportRow = (unit, cgoName) => ({
   lng: unit?.lng ?? "",
   geoTagged: unit?.isGeoTagged ? "yes" : "no",
   firstImageUploadDate: unit?.firstImageUploadDate ?? "",
+  firstVideoUploadDate: unit?.firstVideoUploadDate ?? "",
+  functionalStatus: formatFunctionalStatus(unit?.isFunctional),
   currentStatus: formatCurrentStatus(unit?.nigraniCurrentStatus),
 });
 

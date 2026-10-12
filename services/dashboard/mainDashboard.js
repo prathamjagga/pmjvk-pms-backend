@@ -642,6 +642,7 @@ const getNigraniLegacyDashboard = async (filters = {}) => {
 
   const buildOverall = (rows) => {
     let totalProjects = 0;
+    let functionalUnits = 0;
     let totalUnits = 0;
     let completed = 0;
     let wip = 0;
@@ -681,6 +682,7 @@ const getNigraniLegacyDashboard = async (filters = {}) => {
       const nonGeotagged = parseFloat(p.nonGeotaggedUnits || 0);
 
       totalProjects += nigUnits;
+      functionalUnits += parseInt(p.functionalNigraniUnits || 0, 10);
       totalUnits += nigUnits;
       totalGeoTaggedUnits += geotagged;
       totalNonGeoTaggedUnits += nonGeotagged;
@@ -729,6 +731,7 @@ const getNigraniLegacyDashboard = async (filters = {}) => {
 
     return {
       totalProjects,
+      functionalUnits,
       totalUnits,
       totalGeoTaggedUnits,
       totalNonGeoTaggedUnits,

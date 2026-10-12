@@ -2990,6 +2990,20 @@ const UNIT_FIELD_OFFICER_ASSIGNED_EXISTS_SQL = `
   )
 `;
 
+const UNIT_HAS_VIDEO_SQL = `EXISTS (
+  SELECT 1
+  FROM attachments a
+  WHERE a."entityId" = "projectUnitDetails"."Id"
+    AND a."attachmentType" = 'video'
+)`;
+
+const UNIT_HAS_NO_VIDEO_SQL = `NOT EXISTS (
+  SELECT 1
+  FROM attachments a
+  WHERE a."entityId" = "projectUnitDetails"."Id"
+    AND a."attachmentType" = 'video'
+)`;
+
 const UNIT_FIELD_OFFICER_NOT_ASSIGNED_EXISTS_SQL = `
   NOT EXISTS (
     SELECT 1
@@ -3431,6 +3445,12 @@ const getNigraniLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
 
   appendFirstImageUploadDateFilter(baseUnitWhereConditions, filters);
   appendFirstVideoUploadDateFilter(baseUnitWhereConditions, filters);
+
+  if (filters.isFunctional === "true") {
+    baseUnitWhereConditions.push(db.sequelize.literal(UNIT_HAS_VIDEO_SQL));
+  } else if (filters.isFunctional === "false") {
+    baseUnitWhereConditions.push(db.sequelize.literal(UNIT_HAS_NO_VIDEO_SQL));
+  }
 
   if (filters.isFieldOfficerAssigned === "true") {
     baseUnitWhereConditions.push(

@@ -2626,6 +2626,8 @@ const submitAssessment = async (
 
                 case "TEXT":
 
+                case "DATE":
+
                     answered =
 
                         response.responseText !==

@@ -422,6 +422,9 @@ const getUnitDataByUnitCode = async (unitCode, { baseUrl } = {}) => {
 };
 
 const getUnitList = async ({ page, size, baseUrl } = {}) => {
+  const hasPagination =
+    (page !== undefined && page !== null && String(page).trim() !== "") ||
+    (size !== undefined && size !== null && String(size).trim() !== "");
   const pageNum = Math.max(1, parseInt(page, 10) || DEFAULT_PAGE);
   const sizeNum = Math.min(
     MAX_SIZE,
@@ -429,7 +432,7 @@ const getUnitList = async ({ page, size, baseUrl } = {}) => {
   );
   const offset = (pageNum - 1) * sizeNum;
 
-  const { rows, count } = await db.projectUnitDetails.findAndCountAll({
+  const queryOptions = {
     where: UNIT_LIST_WHERE,
     attributes: [
       "Id",
@@ -456,17 +459,31 @@ const getUnitList = async ({ page, size, baseUrl } = {}) => {
       ["createdAt", "ASC"],
       ["Id", "ASC"],
     ],
-    limit: sizeNum,
-    offset,
     distinct: true,
     col: "Id",
-  });
+  };
+
+  let rows;
+  let count;
+  if (hasPagination) {
+    ({ rows, count } = await db.projectUnitDetails.findAndCountAll({
+      ...queryOptions,
+      limit: sizeNum,
+      offset,
+    }));
+  } else {
+    rows = await db.projectUnitDetails.findAll(queryOptions);
+  }
 
   const data = await Promise.all(
     rows.map((row) =>
       mapUnitToGatishaktiPayload(row.get({ plain: true }), baseUrl)
     )
   );
+
+  if (!hasPagination) {
+    return { data };
+  }
 
   return {
     data,

@@ -1643,7 +1643,7 @@ const submitProjectAnswers = async (
         where: {
             Id: questionIds.filter(Boolean),
         },
-        attributes: ["Id", "questionType", "visibleWhen"],
+        attributes: ["Id", "questionType", "visibleWhen", "isActive", "status"],
     });
     const answersByQuestionId = new Map(
         normalizedAnswers.map((item) => [
@@ -1653,6 +1653,13 @@ const submitProjectAnswers = async (
     );
 
     for (const question of questionDefinitions) {
+        if (
+            question.isActive === false ||
+            String(question.status || "").toUpperCase() === "INACTIVE"
+        ) {
+            continue;
+        }
+
         const conditions = Array.isArray(question.visibleWhen)
             ? question.visibleWhen
             : [];
@@ -1992,6 +1999,13 @@ const saveResponses = async (
                     `Question not found: ${item.questionId}`,
                     404
                 );
+            }
+
+            if (
+                question.isActive === false ||
+                String(question.status || "").toUpperCase() === "INACTIVE"
+            ) {
+                continue;
             }
 
 
@@ -2591,6 +2605,13 @@ const submitAssessment = async (
 
 
         for (const question of questions) {
+
+            if (
+                question.isActive === false ||
+                String(question.status || "").toUpperCase() === "INACTIVE"
+            ) {
+                continue;
+            }
 
             if (!question.isMandatory) {
 

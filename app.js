@@ -203,6 +203,7 @@ app.use("/api/v1/pms/master", routes.master);
 app.use("/api/v1/pms/dashboard", routes.dashboard);
 app.use("/api/v1/pms/user", routes.user);
 app.use("/api/v1/pms/administrative_sanction", routes.administrativeSanction);
+app.use("/api/v1/pms/proposal", routes.proposal);
 app.use("/api/v1/pms/announcement", routes.announcements);
 app.use("/api/v1/pms/latest-update", routes.latestUpdates);
 app.use("/api/v1/pms/roles", routes.roles);

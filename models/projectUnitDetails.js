@@ -92,6 +92,14 @@ module.exports = (sequelize, DataTypes) => {
         allowNull: false,
         defaultValue: 0,
       },
+      gatishaktifetch: {
+        type: DataTypes.INTEGER,
+        allowNull: true,
+      },
+      datatime: {
+        type: DataTypes.DATE,
+        allowNull: true,
+      },
 
       // Cost and duration for the unit
       unitCost: DataTypes.DECIMAL(20, 4),
@@ -214,4 +222,3 @@ module.exports = (sequelize, DataTypes) => {
 
   return projectUnitDetails;
 };
-

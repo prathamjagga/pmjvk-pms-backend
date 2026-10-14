@@ -147,3 +147,21 @@
 - `GET /api/v1/pms/role-to-role-mapping`
 - `GET /dev-admin`
 
+### Gatishakti unit-list access and fetch tracking
+
+`GET /api/v1/pms/gatishakti/unit-list` accepts a comma-separated
+`GATISHAKTI_ALLOWED_IPS` environment variable. Leave it empty to allow requests
+from any IP; when configured, only listed IP addresses are allowed and other
+requests receive `403 Forbidden`. Restart the API after changing the variable.
+
+No request-log table is used for this endpoint. On a successful fetch, each
+returned unit is marked in `projectUnitDetails` with `gatishaktifetch = 1` and
+its first-fetch time in `datatime`. Later requests do not overwrite that
+unit's original fetch time.
+
+If the API is behind a reverse proxy, set its IP in
+`GATISHAKTI_TRUSTED_PROXY_IPS`; the proxy must pass the client address in
+`X-Forwarded-For`. Only requests received from a configured trusted proxy use
+that header, preventing direct callers from spoofing it.
+Before deploying, add the `gatishaktifetch` and `datatime` columns to
+`projectUnitDetails` manually; no migration is provided for this change.

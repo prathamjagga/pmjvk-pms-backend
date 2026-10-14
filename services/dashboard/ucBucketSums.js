@@ -110,12 +110,22 @@ const buildPmjvkUcProjectScope = async (filters = {}, { excludeCgoProjects = fal
   }
 
   if (excludeCgoProjects) {
-    conditions.push(`COALESCE((
-      SELECT MAX(u.organization)
+    // Keep projects whose MAX(unit organization) is null or 'state'. Written as an
+    // uncorrelated NOT IN (computed once) rather than a per-project correlated MAX:
+    // the correlated form made Postgres estimate 1 matching project and re-scan the
+    // joined UC tables once per project (West Bengal: ~50s per query, vs <1.5s).
+    const stateScopeSql = hasFilterValue(filters.stateId)
+      ? `AND u."projectId" IN (SELECT sp."Id" FROM public.projects sp WHERE sp."stateId" = :stateId)`
+      : "";
+    conditions.push(`p."Id" NOT IN (
+      SELECT u."projectId"
       FROM public."projectUnitDetails" u
-      WHERE u."projectId" = p."Id"
+      WHERE u."projectId" IS NOT NULL
         AND (u."isDeleted" IS NULL OR u."isDeleted" = '0')
-    ), 'state') IN ('state', 'State', 'STATE')`);
+        ${stateScopeSql}
+      GROUP BY u."projectId"
+      HAVING MAX(u.organization) NOT IN ('state', 'State', 'STATE')
+    )`);
   }
 
   return {
@@ -125,6 +135,21 @@ const buildPmjvkUcProjectScope = async (filters = {}, { excludeCgoProjects = fal
     hasNarrowingFilters: conditions.length > 0,
   };
 };
+
+/**
+ * Post-SNA UC rows for the given statuses, materialized before joining projects.
+ * Joined directly, Postgres underestimates the scoped project count (often as 1)
+ * and re-scans this ~19k-row table once per project — ~50s for West Bengal.
+ * The slice is small, so materializing it keeps every state well under a second.
+ */
+const postSnaCte = (statusList) => `
+    WITH sna AS MATERIALIZED (
+      SELECT pmjvk_uc_legacy_id,
+             COALESCE(NULLIF(TRIM(new_uc_received), '')::numeric, 0) AS amt
+      FROM public.msdp_submited_uc_certificate_post_sna
+      WHERE status IN (${statusList})
+        AND COALESCE(is_deleted, 0) = 0
+    )`;
 
 const selectAmount = async (sql, replacements) => {
   const [row] = await db.sequelize.query(sql, {
@@ -156,14 +181,13 @@ const getPmjvkUcBucketSums = async (filters = {}, options = {}) => {
       ${whereSql}`;
 
   const underEvalSnaSql = `
-    SELECT COALESCE(SUM(COALESCE(NULLIF(TRIM(sna.new_uc_received), '')::numeric, 0)), 0) AS amt
-    FROM public.msdp_submited_uc_certificate_post_sna sna
+    ${postSnaCte("2")}
+    SELECT COALESCE(SUM(sna.amt), 0) AS amt
+    FROM sna
     JOIN public.projects p ON p."legacyId" = sna.pmjvk_uc_legacy_id
     JOIN public."refStatuses" rs ON rs."Id" = p."refStatusId" AND rs.name = 'APPROVED'
     ${financialJoin}
-    WHERE sna.status = 2
-      AND COALESCE(sna.is_deleted, 0) = 0
-      AND COALESCE(p."isDeleted", 0) = 0
+    WHERE COALESCE(p."isDeleted", 0) = 0
       ${whereSql}`;
 
   const preSnaProjectSql = scope.hasNarrowingFilters
@@ -188,14 +212,13 @@ const getPmjvkUcBucketSums = async (filters = {}, options = {}) => {
       ${preSnaFilterSql}`;
 
   const draftSql = `
-    SELECT COALESCE(SUM(COALESCE(NULLIF(TRIM(sna.new_uc_received), '')::numeric, 0)), 0) AS amt
-    FROM public.msdp_submited_uc_certificate_post_sna sna
+    ${postSnaCte("-1, 5")}
+    SELECT COALESCE(SUM(sna.amt), 0) AS amt
+    FROM sna
     JOIN public.projects p ON p."legacyId" = sna.pmjvk_uc_legacy_id
     JOIN public."refStatuses" rs ON rs."Id" = p."refStatusId" AND rs.name = 'APPROVED'
     ${financialJoin}
-    WHERE sna.status IN (-1, 5)
-      AND COALESCE(sna.is_deleted, 0) = 0
-      AND COALESCE(p."isDeleted", 0) = 0
+    WHERE COALESCE(p."isDeleted", 0) = 0
       ${whereSql}`;
 
   const [approved, underEvalSna, underEvalPreSna, draft] = await Promise.all([
@@ -220,16 +243,15 @@ const getPmjvkUcBucketSums = async (filters = {}, options = {}) => {
 const getPmjvkUcDraftYearwise = async (filters = {}, options = {}) => {
   const { financialJoin, whereSql, replacements } = await buildPmjvkUcProjectScope(filters, options);
   return db.sequelize.query(
-    `SELECT COALESCE(fy.value, 'Unknown') AS year,
-       COALESCE(SUM(COALESCE(NULLIF(TRIM(sna.new_uc_received), '')::numeric, 0)), 0) AS amt
-     FROM public.msdp_submited_uc_certificate_post_sna sna
+    `${postSnaCte("-1, 5")}
+     SELECT COALESCE(fy.value, 'Unknown') AS year,
+       COALESCE(SUM(sna.amt), 0) AS amt
+     FROM sna
      JOIN public.projects p ON p."legacyId" = sna.pmjvk_uc_legacy_id
      JOIN public."refStatuses" rs ON rs."Id" = p."refStatusId" AND rs.name = 'APPROVED'
      LEFT JOIN public."financialYears" fy ON fy."Id" = p."yearApproval"
      ${financialJoin}
-     WHERE sna.status IN (-1, 5)
-       AND COALESCE(sna.is_deleted, 0) = 0
-       AND COALESCE(p."isDeleted", 0) = 0
+     WHERE COALESCE(p."isDeleted", 0) = 0
        ${whereSql}
      GROUP BY COALESCE(fy.value, 'Unknown')`,
     { replacements, type: db.Sequelize.QueryTypes.SELECT }

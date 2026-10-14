@@ -1817,6 +1817,7 @@ const updateFunctionality = async (req, files, res) => {
       {
         noOfUnitsFunctional: isFunctional ? 1 : 0,
         noOfUnitsCompletedNotFunctional: isFunctional ? 0 : 1,
+        noOfUnitsCompleted : 0
       },
       { transaction }
     );

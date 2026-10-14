@@ -481,12 +481,46 @@ const getUnitList = async ({ page, size, baseUrl } = {}) => {
     )
   );
 
+  let newRecordsCount = 0;
+  const fetchedAt = new Date();
+  const unitIds = rows.map((row) => row.Id);
+  if (unitIds.length > 0) {
+    const transaction = await db.sequelize.transaction();
+    try {
+      for (let start = 0; start < unitIds.length; start += 1000) {
+        const batch = unitIds.slice(start, start + 1000);
+        const [updatedCount] = await db.projectUnitDetails.update(
+          {
+            gatishaktifetch: 1,
+            datatime: fetchedAt,
+          },
+          {
+            where: {
+              Id: { [Op.in]: batch },
+              [Op.or]: [
+                { gatishaktifetch: null },
+                { gatishaktifetch: { [Op.ne]: 1 } },
+              ],
+            },
+            transaction,
+          }
+        );
+        newRecordsCount += updatedCount;
+      }
+      await transaction.commit();
+    } catch (error) {
+      await transaction.rollback();
+      throw error;
+    }
+  }
+
   if (!hasPagination) {
-    return { data };
+    return { data, newRecordsCount };
   }
 
   return {
     data,
+    newRecordsCount,
     paginate: {
       page: pageNum,
       size: sizeNum,

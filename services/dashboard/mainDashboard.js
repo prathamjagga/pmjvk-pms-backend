@@ -1141,6 +1141,37 @@ const resolveCgoIdByOrganization = async (organization) => {
  * MAX(unit organization) equals that name, and cgoCentralRelease is filtered
  * by the matching cgos.Id.
  */
+/**
+ * isMsdp year window (filters.yearFrom / yearUpTo, set by addLegacyYearFilter:
+ * true → up to 2017-18, false → from 2018-19, all → none) as SQL on a "YYYY-YY"
+ * year column. Empty when no window is set. Rows without a year drop out when it is.
+ */
+const hasFyWindow = (filters = {}) =>
+  hasFilterValue(filters.yearFrom) || hasFilterValue(filters.yearUpTo);
+
+const fyWindowSql = (filters, column, replacements) => {
+  const parts = [];
+  if (hasFilterValue(filters.yearFrom)) {
+    replacements.fyWindowFrom = String(filters.yearFrom).trim();
+    parts.push(`${column} >= :fyWindowFrom`);
+  }
+  if (hasFilterValue(filters.yearUpTo)) {
+    replacements.fyWindowUpTo = String(filters.yearUpTo).trim();
+    parts.push(`${column} <= :fyWindowUpTo`);
+  }
+  return parts.length ? `AND ${parts.join(" AND ")}` : "";
+};
+
+// Same window applied through a financialYears Id column (e.g. p."yearApproval")
+const fyIdWindowSql = (filters, idColumn, replacements) => {
+  if (!hasFyWindow(filters)) return "";
+  return `AND EXISTS (
+    SELECT 1 FROM "financialYears" wfy
+    WHERE wfy."Id" = ${idColumn}
+      ${fyWindowSql(filters, "wfy.value", replacements)}
+  )`;
+};
+
 const getCentralShareReleasedLakh = async (filters = {}) => {
   const APPROVED_REF_STATUS_ID = "2e48cf2e570a4ba";
   const EXCLUDED_CGO_ALLOCATION_IDS = [236, 294, 295, 296, 297, 298];
@@ -1178,6 +1209,9 @@ const getCentralShareReleasedLakh = async (filters = {}) => {
            ), 'state') IN ('state', 'State', 'STATE')`;
     cgoReleaseScopeFilter = `AND c."stateId" = :stateId AND c."cgoId" IS NULL`;
   }
+  // isMsdp: unit releases by the project's approval year, CGO releases by their own year
+  unitScopeFilter += `\n           ${fyIdWindowSql(filters, `p."yearApproval"`, replacements)}`;
+  cgoReleaseScopeFilter += `\n           ${fyWindowSql(filters, "fy.value", replacements)}`;
 
   const [row] = await db.sequelize.query(
     `SELECT
@@ -1240,6 +1274,8 @@ const getNetCentralReleaseYearwiseDetails = async (filters = {}) => {
   if (hasFilterValue(filters.stateId)) {
     replacements.stateId = String(filters.stateId).trim();
   }
+  // isMsdp window on each query's own fy.value (project approval year / release year / refund year)
+  const yearWindow = fyWindowSql(filters, "fy.value", replacements);
 
   const [unitRows, cgoRows, cfiRows] = await Promise.all([
     db.sequelize.query(
@@ -1255,6 +1291,7 @@ const getNetCentralReleaseYearwiseDetails = async (filters = {}) => {
          AND p."refStatusId" = :approvedRefStatusId
          AND pud."pmjvkUcLegacyId" IS NOT NULL
          ${unitStateFilter}
+         ${yearWindow}
        GROUP BY fy.value`,
       { replacements, type: db.Sequelize.QueryTypes.SELECT }
     ),
@@ -1267,6 +1304,7 @@ const getNetCentralReleaseYearwiseDetails = async (filters = {}) => {
          AND c.msdp_fund_allocation_id IS NOT NULL
          AND c.msdp_fund_allocation_id NOT IN (:excludedAllocationIds)
          ${cgoStateFilter}
+         ${yearWindow}
        GROUP BY fy.value`,
       { replacements, type: db.Sequelize.QueryTypes.SELECT }
     ),
@@ -1276,6 +1314,7 @@ const getNetCentralReleaseYearwiseDetails = async (filters = {}) => {
        JOIN "financialYears" fy ON fy."Id" = c."financialYear"
        WHERE c."legacyId" IS NOT NULL
          ${cfiStateFilter}
+         ${yearWindow}
        GROUP BY fy.value`,
       { replacements, type: db.Sequelize.QueryTypes.SELECT }
     ),
@@ -1323,6 +1362,8 @@ const getStateShareReleasedSum = async (filters = {}) => {
   const replacements = {};
   const hasState = hasFilterValue(filters.stateId);
   if (hasState) replacements.stateId = String(filters.stateId).trim();
+  // isMsdp: by the fund row's own year ("YYYY-YY")
+  const yearWindow = fyWindowSql(filters, "msf.year", replacements);
 
   const [row] = await db.sequelize.query(
     hasState
@@ -1330,10 +1371,12 @@ const getStateShareReleasedSum = async (filters = {}) => {
          FROM msdp_state_fund msf
          JOIN "states" s ON s."legacyId" = msf.msdp_state_id
          WHERE COALESCE(msf.is_delete, 0) = 0
-           AND s."Id" = :stateId`
-      : `SELECT COALESCE(SUM(COALESCE(allocated_amount, 0)), 0) AS amt
-         FROM msdp_state_fund
-         WHERE COALESCE(is_delete, 0) = 0`,
+           AND s."Id" = :stateId
+           ${yearWindow}`
+      : `SELECT COALESCE(SUM(COALESCE(msf.allocated_amount, 0)), 0) AS amt
+         FROM msdp_state_fund msf
+         WHERE COALESCE(msf.is_delete, 0) = 0
+           ${yearWindow}`,
     { replacements, type: db.Sequelize.QueryTypes.SELECT }
   );
 
@@ -1358,7 +1401,8 @@ const getMsdpStateFundReleaseSum = async (filters = {}) => {
      FROM msdp_state_fund msf
      JOIN "states" s ON s."legacyId" = msf.msdp_state_id
      WHERE COALESCE(msf.is_delete, 0) = 0
-       ${stateFilter}`,
+       ${stateFilter}
+       ${fyWindowSql(filters, "msf.year", replacements)}`,
     { replacements, type: db.Sequelize.QueryTypes.SELECT }
   );
 
@@ -1387,7 +1431,8 @@ const getCfiReturnsSum = async (filters = {}) => {
     `SELECT COALESCE(SUM(amount), 0) AS remitted_lakh
      FROM public."cfiReturns"
      WHERE "legacyId" IS NOT NULL
-       ${scopeFilter}`,
+       ${scopeFilter}
+       ${fyIdWindowSql(filters, `"cfiReturns"."financialYear"`, replacements)}`,
     { replacements, type: db.Sequelize.QueryTypes.SELECT }
   );
 
@@ -1409,6 +1454,10 @@ const getCentralBilledAmount = async (filters = {}) => {
   if (hasState) replacements.stateId = String(filters.stateId).trim();
   const billStateFilter = hasState ? `AND b."state_code" = :stateId` : "";
   const sparshStateFilter = hasState ? `AND s."stateId" = :stateId` : "";
+  // isMsdp: bills follow their project's approval year; SPARSH rows with no project
+  // have no year, so they only count when no window is set
+  const projectYearWindow = fyIdWindowSql(filters, `p."yearApproval"`, replacements);
+  const unlinkedSparshSql = hasFyWindow(filters) ? "" : `OR s."projectId" IS NULL`;
 
   const [row] = await db.sequelize.query(
     `WITH active AS (
@@ -1417,6 +1466,7 @@ const getCentralBilledAmount = async (filters = {}) => {
        JOIN public."refStatuses" rs
          ON rs."Id" = p."refStatusId" AND rs.name = 'APPROVED'
        WHERE COALESCE(p."isDeleted", 0) = 0
+         ${projectYearWindow}
      )
      SELECT
        (
@@ -1434,7 +1484,7 @@ const getCentralBilledAmount = async (filters = {}) => {
            AND COALESCE(s.old_approved_status::text, '') <> '3'
            AND (
              EXISTS (SELECT 1 FROM active a WHERE a.project_id = s."projectId")
-             OR s."projectId" IS NULL
+             ${unlinkedSparshSql}
            )
            ${sparshStateFilter}
        ) AS amt`,
@@ -1467,7 +1517,8 @@ const getCurrentFinancialYearMotherSanctionSum = async (filters = {}) => {
      FROM public."motherSanction" ms
      JOIN public."financialYears" fy ON fy."Id" = ms."financialYear"
      WHERE fy.value = :fyValue
-       ${stateFilter}`,
+       ${stateFilter}
+       ${fyWindowSql(filters, "fy.value", replacements)}`,
     { replacements, type: db.Sequelize.QueryTypes.SELECT }
   );
 
@@ -1495,6 +1546,7 @@ const getMotherSanctionYearwiseDetails = async (filters = {}) => {
      LEFT JOIN public."financialYears" fy ON fy."Id" = ms."financialYear"
      WHERE 1 = 1
        ${stateFilter}
+       ${fyWindowSql(filters, "fy.value", replacements)}
      GROUP BY fy.value
      ORDER BY fy.value ASC NULLS LAST`,
     { replacements, type: db.Sequelize.QueryTypes.SELECT }
@@ -1691,13 +1743,14 @@ const getAsOnUnitStatusTable = async (filters = {}) => {
  * SUM(projectUnitDetails.droppedUnit) with no per-project cap. Net is
  * sanctioned minus that raw dropped sum, so a year can be negative.
  * Approval years are 2008-09 through 2025-26. Projects with no approval
- * year stay in an Unknown row. Other dashboard filters still apply; the
- * isMsdp/year window does not.
+ * year stay in an Unknown row (dropped when an isMsdp window is set). Other
+ * dashboard filters and the isMsdp window (yearFrom/yearUpTo) apply; a
+ * single-year filter does not.
  */
 const getSummaryYearwiseTable = async (filters = {}) => {
   const excludeCgoProjects = hasFilterValue(filters.stateId) && !hasFilterValue(filters.organization);
   const scope = await buildPmjvkUcProjectScope(
-    { ...filters, year: undefined, yearFrom: undefined, yearUpTo: undefined },
+    { ...filters, year: undefined },
     { excludeCgoProjects }
   );
 

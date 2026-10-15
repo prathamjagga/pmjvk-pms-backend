@@ -26,13 +26,24 @@ const CONCURRENCY = Number(process.env.NIGRANI_BACKFILL_CONCURRENCY || 5);
  * every other column untouched. New/unrelated attachments are never touched.
  *
  * Usage:
- *   node scripts/backfillNigraniAttachmentFiles.js            (dry run, no writes)
- *   node scripts/backfillNigraniAttachmentFiles.js --run       (downloads + applies)
+ *   node scripts/backfillNigraniAttachmentFiles.js                    (dry run, no writes)
+ *   node scripts/backfillNigraniAttachmentFiles.js --run --limit 3    (small trial: first 3 rows)
+ *   node scripts/backfillNigraniAttachmentFiles.js --run              (downloads + applies ALL)
+ * Needs FILE_SERVER_URL (file-server microservice running). Safe to re-run — rows
+ * that were downloaded no longer have a remote path and are skipped.
  */
+const limitIdx = process.argv.indexOf("--limit");
+const LIMIT = limitIdx >= 0 ? Number(process.argv[limitIdx + 1]) || 0 : 0;
+
 const run = async (isDryRun) => {
   console.log(`Mode: ${isDryRun ? "DRY-RUN (no downloads/writes)" : "LIVE (downloads + DB writes)"}\n`);
 
-  const notYetDownloaded = await db.attachments.findAll({
+  if (!isDryRun && !process.env.FILE_SERVER_URL) {
+    throw new Error("FILE_SERVER_URL is not set — start the file-server microservice and set it in .env");
+  }
+
+  const sampleErrors = new Set();
+  let notYetDownloaded = await db.attachments.findAll({
     where: {
       entityType: { [Op.in]: [IMAGE_ENTITY_TYPE, VIDEO_ENTITY_TYPE, AUDIO_ENTITY_TYPE] },
       [Op.or]: [
@@ -41,8 +52,10 @@ const run = async (isDryRun) => {
       ],
     },
     attributes: ["Id", "entityId", "attachmentType", "path", "sourceUrl"],
+    order: [["Id", "ASC"]],
     raw: true,
   });
+  if (LIMIT > 0) notYetDownloaded = notYetDownloaded.slice(0, LIMIT);
 
   const missingSourceUrl = notYetDownloaded.filter((row) => !row.sourceUrl).length;
 
@@ -90,7 +103,8 @@ const run = async (isDryRun) => {
     }
 
     const remoteUrl = row.sourceUrl || row.path;
-    const localPath = await downloadAndStoreAttachment({
+    // downloadAndStoreAttachment resolves to { path, error } — never the bare path.
+    const { path: localPath, error: dlErr } = await downloadAndStoreAttachment({
       url: remoteUrl,
       projectUniqueId,
       attachmentType: row.attachmentType,
@@ -104,11 +118,23 @@ const run = async (isDryRun) => {
       downloaded += 1;
     } else {
       failed += 1;
+      if (dlErr && sampleErrors.size < 5) {
+        sampleErrors.add(String(dlErr).replace(/\d{4,}/g, "<n>"));
+      }
+    }
+
+    const done = downloaded + failed + skippedNoProject;
+    if (done % 500 === 0) {
+      console.log(`  progress: ${done}/${notYetDownloaded.length} (ok ${downloaded}, failed ${failed})`);
     }
   });
 
   console.log(`\nDownloaded & path updated : ${downloaded}`);
   console.log(`Failed (kept remote URL)  : ${failed}`);
+  if (sampleErrors.size > 0) {
+    console.log("Sample errors:");
+    for (const msg of sampleErrors) console.log(`  - ${msg}`);
+  }
   console.log(`Skipped (no resolvable project): ${skippedNoProject}`);
 };
 

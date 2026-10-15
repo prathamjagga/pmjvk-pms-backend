@@ -1147,12 +1147,12 @@ const searchProjects = async (options = {}) => {
       ...(project.financialDetails
         ? { utilizationPercentage: getUtilizationPercentage(project) }
         : {}),
-      totalSanctioned: ucShare.totalShareAgainstCenter,
-      totalUtilized: ucShare.totalUtilizedAgainstCenter,
-      totalUcAmount: ucShare.totalUcAgainstCenter,
-      totalSanctionedAgainstState: ucShare.totalShareAgainstState,
-      totalUtilizedAgainstState: ucShare.totalUtilizedAgainstState,
-      totalUcAmountAgainstState: ucShare.totalUcAgainstState,
+      totalSanctioned: toNumber(lakhsToRupees(ucShare.totalShareAgainstCenter)),
+      totalUtilized: toNumber(lakhsToRupees(ucShare.totalUtilizedAgainstCenter)),
+      totalUcAmount: toNumber(lakhsToRupees(ucShare.totalUcRemainingAgainstCenter)),
+      totalSanctionedAgainstState: toNumber(lakhsToRupees(ucShare.totalShareAgainstState)),
+      totalUtilizedAgainstState: toNumber(lakhsToRupees(ucShare.totalUtilizedAgainstState)),
+      totalUcAmountAgainstState: toNumber(lakhsToRupees(ucShare.totalUcRemainingAgainstState)),
       totalUcAgainstCenter: ucShare.totalUcAgainstCenter,
       totalUcAgainstState: ucShare.totalUcAgainstState,
       totalBillAmountAgainstCenter: ucShare.totalBillAmountAgainstCenter,

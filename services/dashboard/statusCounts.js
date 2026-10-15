@@ -875,44 +875,68 @@ const createEmptyStateAcc = (stateName, stateId) => ({
 });
 
 /**
- * Per-state central share released for state-executed projects only.
- * Same unit centralRel1/2/3 sum as /pmjvk-dashboard totalCentralShareReleased,
- * without the CGO central-release add-on. Only stateId narrows it.
- * A project is CGO when its unit organization is set and is not "state".
+ * Per-state central share released for state-executed projects.
+ * Same two-part sum as /pmjvk-dashboard totalCentralShareReleased when a
+ * stateId is set:
+ *   A) unit centralRel1/2/3 on approved projects whose unit organization is state
+ *   B) cgoCentralRelease from FY 2023-24, msdp allocation rows, excluding known
+ *      bad ids, and only that state's own rows (cgoId is null).
+ * Only stateId narrows it. A project is CGO when its unit organization is set
+ * and is not "state".
  */
 const getCentralShareReleasedByState = async (stateId) => {
+  const EXCLUDED_CGO_ALLOCATION_IDS = [236, 294, 295, 296, 297, 298];
   const replacements = {
     approvedRefStatusId: "2e48cf2e570a4ba",
+    fyFrom: "2023-24",
+    excludedAllocationIds: EXCLUDED_CGO_ALLOCATION_IDS,
   };
   const hasState = hasFilterValue(stateId);
   if (hasState) replacements.stateId = String(stateId).trim();
   const unitStateFilter = hasState ? `AND p."stateId" = :stateId` : "";
+  const cgoStateFilter = hasState ? `AND c."stateId" = :stateId` : "";
 
-  const unitRows = await db.sequelize.query(
-    `SELECT p."stateId" AS "stateId",
-       COALESCE(SUM(
-         COALESCE(pud."centralRel1", 0) + COALESCE(pud."centralRel2", 0) + COALESCE(pud."centralRel3", 0)
-       ), 0) AS amt
-     FROM "projectUnitDetails" pud
-     JOIN "projects" p ON p."legacyId" = pud."pmjvkUcLegacyId"
-     WHERE COALESCE(pud."isDeleted", 0) = 0
-       AND COALESCE(p."isDeleted", 0) = 0
-       AND p."refStatusId" = :approvedRefStatusId
-       AND pud."pmjvkUcLegacyId" IS NOT NULL
-       AND COALESCE((
-         SELECT MAX(u.organization)
-         FROM "projectUnitDetails" u
-         WHERE u."projectId" = p."Id"
-           AND (u."isDeleted" IS NULL OR u."isDeleted" = '0')
-       ), 'state') IN ('state', 'State', 'STATE')
-       ${unitStateFilter}
-     GROUP BY p."stateId"`,
-    { replacements, type: db.Sequelize.QueryTypes.SELECT }
-  );
+  const [unitRows, cgoRows] = await Promise.all([
+    db.sequelize.query(
+      `SELECT p."stateId" AS "stateId",
+         COALESCE(SUM(
+           COALESCE(pud."centralRel1", 0) + COALESCE(pud."centralRel2", 0) + COALESCE(pud."centralRel3", 0)
+         ), 0) AS amt
+       FROM "projectUnitDetails" pud
+       JOIN "projects" p ON p."legacyId" = pud."pmjvkUcLegacyId"
+       WHERE COALESCE(pud."isDeleted", 0) = 0
+         AND COALESCE(p."isDeleted", 0) = 0
+         AND p."refStatusId" = :approvedRefStatusId
+         AND pud."pmjvkUcLegacyId" IS NOT NULL
+         AND COALESCE((
+           SELECT MAX(u.organization)
+           FROM "projectUnitDetails" u
+           WHERE u."projectId" = p."Id"
+             AND (u."isDeleted" IS NULL OR u."isDeleted" = '0')
+         ), 'state') IN ('state', 'State', 'STATE')
+         ${unitStateFilter}
+       GROUP BY p."stateId"`,
+      { replacements, type: db.Sequelize.QueryTypes.SELECT }
+    ),
+    db.sequelize.query(
+      `SELECT c."stateId" AS "stateId",
+         COALESCE(SUM(c.amount), 0) AS amt
+       FROM "cgoCentralRelease" c
+       JOIN "financialYears" fy ON fy."Id" = c."financialYear"
+       WHERE fy.value >= :fyFrom
+         AND c.amount IS NOT NULL
+         AND c.msdp_fund_allocation_id IS NOT NULL
+         AND c.msdp_fund_allocation_id NOT IN (:excludedAllocationIds)
+         AND c."cgoId" IS NULL
+         ${cgoStateFilter}
+       GROUP BY c."stateId"`,
+      { replacements, type: db.Sequelize.QueryTypes.SELECT }
+    ),
+  ]);
 
   const byState = new Map();
   let total = D(0);
-  for (const row of unitRows) {
+  for (const row of [...unitRows, ...cgoRows]) {
     const amount = D(row.amt || 0);
     total = add(total, amount);
     if (row.stateId == null || String(row.stateId).trim() === "") continue;

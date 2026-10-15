@@ -63,18 +63,9 @@ module.exports = (sequelize, DataTypes) => {
             },
 
             applicableRole: {
-                type: DataTypes.STRING(20),
-                defaultValue: "ALL",
-                validate: {
-                    isIn: [[
-                        "FO",
-                        "TPQA",
-                        "STATE",
-                        "DISTRICT",
-                        "IA",
-                        "ALL",
-                    ]],
-                },
+                type: DataTypes.JSONB,
+                allowNull: false,
+                defaultValue: [],
             },
 
             displayOrder: {

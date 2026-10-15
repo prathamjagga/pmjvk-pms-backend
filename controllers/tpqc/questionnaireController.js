@@ -52,6 +52,19 @@ const getQuestionnaires = async (req, res) => {
     }
 };
 
+const getApplicableRoles = async (req, res) => {
+    try {
+        const result = await questionnaireService.getTpqcRoles();
+        return successResponse(
+            res,
+            result,
+            "TPQC applicable roles fetched successfully"
+        );
+    } catch (error) {
+        return errorResponse(res, error);
+    }
+};
+
 const getQuestionnaire = async (req, res) => {
     try {
         const result =
@@ -135,6 +148,7 @@ const activateQuestionnaire = async (req, res) => {
 module.exports = {
     createQuestionnaire,
     getQuestionnaires,
+    getApplicableRoles,
     getQuestionnaire,
     publishQuestionnaire,
     deactivateQuestionnaire,

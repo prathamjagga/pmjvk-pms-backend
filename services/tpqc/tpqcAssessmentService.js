@@ -343,7 +343,7 @@ const filterQuestionnaireForRole = (
 
     questionnaire,
 
-    applicationRole
+    userContext
 
 ) => {
 
@@ -369,7 +369,7 @@ const filterQuestionnaireForRole = (
 
                         question.applicableRole,
 
-                        applicationRole
+                        userContext
 
                     )
 
@@ -437,7 +437,7 @@ const getProjectQuestionnaire = async (
 
             questionnaire,
 
-            context.applicationRole
+            context
 
         );
 
@@ -930,7 +930,7 @@ const getProjectQuestionsByProjectId = async (
     return formatQuestionsForDeveloperApi(
         filterQuestionnaireForRole(
             questionnaire,
-            context.applicationRole
+            context
         ),
         responses,
         requestBaseUrl
@@ -1009,7 +1009,7 @@ const getProjectQuestions = async (
         formatQuestionsForDeveloperApi(
             filterQuestionnaireForRole(
                 questionnaire,
-                context.applicationRole
+                context
             ),
             [],
             requestBaseUrl
@@ -1594,7 +1594,7 @@ const getAssessmentById = async (
 
     assessment.questionnaire = filterQuestionnaireForRole(
         assessment.questionnaire,
-        context.applicationRole
+        context
     );
 
     return assessment;
@@ -2024,7 +2024,7 @@ const saveResponses = async (
 
                     question.applicableRole,
 
-                    applicationRole
+                    context
 
                 )
 
@@ -2568,7 +2568,7 @@ const submitAssessment = async (
 
                         question.applicableRole,
 
-                        applicationRole
+                        context
 
                     )
 

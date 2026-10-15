@@ -16,6 +16,12 @@ const PHOTO_ENTITY_TYPE = "PROJECT_UNIT_IMAGE";
 const UNIT_LIST_WHERE = {
   isDeleted: 0,
   [Op.and]: [
+    {
+      [Op.or]: [
+        { gatishaktifetch: null },
+        { gatishaktifetch: { [Op.ne]: 1 } },
+      ],
+    },
     db.sequelize.literal(`EXISTS (
       SELECT 1
       FROM "attachments" AS a

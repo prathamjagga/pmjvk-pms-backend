@@ -40,16 +40,11 @@ const {
     projectTypes,
     projectSubTypes,
 } = db;
+const {
+    normalizeApplicableRoleIds,
+} = require("./tpqcRoleService");
 
 const generateId = () => utils.genrateUUI();
-
-const normalizeRole = (role) => {
-    if (!role) return null;
-
-    return String(role)
-        .trim()
-        .toUpperCase();
-};
 
 const normalizeQuestionType = (type) => {
     if (!type) return null;
@@ -1830,29 +1825,10 @@ const addQuestion = async ({
         }
 
 
-        const applicableRole =
-            normalizeRole(
-                payload.applicableRole
-            );
-
-        const allowedRoles = [
-            "FO",
-            "TPQA",
-            "STATE",
-            "DISTRICT",
-            "IA",
-            "ALL",
-        ];
-
-        if (
-            !allowedRoles.includes(
-                applicableRole
-            )
-        ) {
-            throw new Error(
-                "Invalid applicableRole"
-            );
-        }
+        const applicableRole = await normalizeApplicableRoleIds(
+            payload.applicableRole,
+            transaction
+        );
 
         let displayOrder =
             payload.displayOrder;
@@ -2255,29 +2231,10 @@ const updateQuestion = async ({
             payload.applicableRole !== undefined
         ) {
 
-            const applicableRole =
-                normalizeRole(
-                    payload.applicableRole
-                );
-
-            const allowedRoles = [
-                "FO",
-                "TPQA",
-                "STATE",
-                "DISTRICT",
-                "IA",
-                "ALL",
-            ];
-
-            if (
-                !allowedRoles.includes(
-                    applicableRole
-                )
-            ) {
-                throw new Error(
-                    "Invalid applicableRole"
-                );
-            }
+            const applicableRole = await normalizeApplicableRoleIds(
+                payload.applicableRole,
+                transaction
+            );
 
             updateData.applicableRole =
                 applicableRole;
@@ -2695,14 +2652,6 @@ const bulkUpdateQuestions = async ({
             "DATE",
             "IMAGE",
         ];
-        const allowedRoles = [
-            "FO",
-            "TPQA",
-            "STATE",
-            "DISTRICT",
-            "IA",
-            "ALL",
-        ];
         const questionsById = new Map(
             questions.map((question) => [
                 String(question.Id),
@@ -2751,8 +2700,10 @@ const bulkUpdateQuestions = async ({
                 String(item.questionText || "").trim();
             const questionType =
                 normalizeQuestionType(item.questionType);
-            const applicableRole =
-                normalizeRole(item.applicableRole || "ALL");
+            const applicableRole = await normalizeApplicableRoleIds(
+                item.applicableRole,
+                transaction
+            );
             const isActive = item.isActive !== false &&
                 normalizeStatus(item.status) !== "INACTIVE";
 
@@ -2765,12 +2716,6 @@ const bulkUpdateQuestions = async ({
             if (!allowedTypes.includes(questionType)) {
                 throw new Error(
                     `Invalid questionType for new question "${questionText}"`
-                );
-            }
-
-            if (!allowedRoles.includes(applicableRole)) {
-                throw new Error(
-                    `Invalid applicableRole for new question "${questionText}"`
                 );
             }
 
@@ -2977,14 +2922,10 @@ const bulkUpdateQuestions = async ({
             }
 
             if (item.applicableRole !== undefined) {
-                const applicableRole =
-                    normalizeRole(item.applicableRole);
-
-                if (!allowedRoles.includes(applicableRole)) {
-                    throw new Error(
-                        `Invalid applicableRole for question ${question.Id}`
-                    );
-                }
+                const applicableRole = await normalizeApplicableRoleIds(
+                    item.applicableRole,
+                    transaction
+                );
 
                 updateData.applicableRole = applicableRole;
             }

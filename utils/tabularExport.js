@@ -1,12 +1,7 @@
 const ExcelJS = require("exceljs");
 const { Parser } = require("json2csv");
-const PDFDocument = require("pdfkit-table");
 const { getExportFileMeta } = require("./exportFormat");
-
-const PDF_MARGIN = 40;
-const PDF_CELL_PADDING = 4;
-const PDF_BODY_FONT_SIZE = 7;
-const PDF_HEADER_FONT_SIZE = 7;
+const { rowsToPdf } = require("./tablePdf");
 
 const formatCellValue = (value) => {
   if (value === null || value === undefined) return "";
@@ -24,13 +19,6 @@ const serializeRows = (rows, columns) =>
     }
     return serialized;
   });
-
-const resolvePdfColumnWidths = (availableWidth, columns) => {
-  const baseWidths = columns.map((column) => column.pdfWidth || 60);
-  const totalBaseWidth = baseWidths.reduce((sum, width) => sum + width, 0);
-  const scale = totalBaseWidth > availableWidth ? availableWidth / totalBaseWidth : 1;
-  return baseWidths.map((width) => Math.floor(width * scale));
-};
 
 async function generateExcelBuffer(rows, columns, sheetName) {
   const workbook = new ExcelJS.Workbook();
@@ -56,48 +44,8 @@ function generateCsvBuffer(rows, columns) {
   return Buffer.from(parser.parse(serializedRows), "utf8");
 }
 
-async function generatePdfBuffer(rows, columns) {
-  const doc = new PDFDocument({
-    margin: PDF_MARGIN,
-    size: "A4",
-    layout: "landscape",
-  });
-
-  const availableWidth =
-    doc.page.width - doc.page.margins.left - doc.page.margins.right;
-  const colWidths = resolvePdfColumnWidths(availableWidth, columns);
-  const serializedRows = serializeRows(rows, columns);
-
-  await doc.table(
-    {
-      headers: columns.map((column, index) => ({
-        label: column.header,
-        property: column.key,
-        width: colWidths[index],
-        align: "left",
-        headerAlign: "left",
-      })),
-      datas: serializedRows,
-    },
-    {
-      width: colWidths.reduce((sum, width) => sum + width, 0),
-      columnsSize: colWidths,
-      columnSpacing: 0,
-      padding: [PDF_CELL_PADDING, PDF_CELL_PADDING, PDF_CELL_PADDING, PDF_CELL_PADDING],
-      prepareHeader: () =>
-        doc.font("Helvetica-Bold").fontSize(PDF_HEADER_FONT_SIZE).fillColor("#000000"),
-      prepareRow: () =>
-        doc.font("Helvetica").fontSize(PDF_BODY_FONT_SIZE).fillColor("#000000"),
-    }
-  );
-
-  return new Promise((resolve, reject) => {
-    const buffers = [];
-    doc.on("data", (chunk) => buffers.push(chunk));
-    doc.on("end", () => resolve(Buffer.concat(buffers)));
-    doc.on("error", (err) => reject(err));
-    doc.end();
-  });
+function generatePdfBuffer(title, rows, columns) {
+  return rowsToPdf(title, columns, rows);
 }
 
 async function generateTabularExport({ rows, columns, format, baseFileName, sheetName }) {
@@ -109,7 +57,7 @@ async function generateTabularExport({ rows, columns, format, baseFileName, shee
   } else if (meta.format === "csv") {
     buffer = generateCsvBuffer(rows, columns);
   } else {
-    buffer = await generatePdfBuffer(rows, columns);
+    buffer = generatePdfBuffer(sheetName, rows, columns);
   }
 
   return {

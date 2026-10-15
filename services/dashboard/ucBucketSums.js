@@ -258,8 +258,75 @@ const getPmjvkUcDraftYearwise = async (filters = {}, options = {}) => {
   );
 };
 
+/**
+ * PMS project Id for a SPARSH bill row aliased "s" in "pfmsData". Some bills were
+ * mapped in FMS (fmsSparshBill) with the project ID in another case, e.g.
+ * "tnhl20220119" for TNHL20220119, so pfmsData.projectId stayed NULL. Falls back to
+ * that FMS mapping (case-insensitive) when it points to exactly one project.
+ */
+const PFMS_RESOLVED_PROJECT_ID_SQL = `COALESCE(s."projectId", (
+    SELECT MIN(rp."Id")
+    FROM pmjvkfms."fmsSparshBill" fb
+    JOIN public.projects rp ON UPPER(rp."projectUniqueId") = UPPER(fb."projectId")
+    WHERE fb."uniqueTxnId" = s.unique_txn_id
+    HAVING COUNT(DISTINCT rp."Id") = 1
+  ))`;
+
+/**
+ * Pending Works inputs per project approval year, from the same sources as the
+ * summary cards: UC Approved = msdp_uc_certificate.total_uc_received (Lakhs, as in
+ * getPmjvkUcBucketSums) and Bill = approved pmjvk_bills + SPARSH pfmsData bills
+ * (raw rupees, as in getCentralBilledAmount). SPARSH bills with no project have no
+ * year, so they are only in the card total, not in any year row.
+ */
+const getPmjvkPendingWorksYearwiseInputs = async (filters = {}, options = {}) => {
+  const { financialJoin, whereSql, replacements } = await buildPmjvkUcProjectScope(filters, options);
+  return db.sequelize.query(
+    `WITH scoped AS MATERIALIZED (
+       SELECT p."Id", p."legacyId", COALESCE(fy.value, 'Unknown') AS year
+       FROM public.projects p
+       JOIN public."refStatuses" rs ON rs."Id" = p."refStatusId" AND rs.name = 'APPROVED'
+       LEFT JOIN public."financialYears" fy ON fy."Id" = p."yearApproval"
+       ${financialJoin}
+       WHERE COALESCE(p."isDeleted", 0) = 0
+         ${whereSql}
+     ),
+     uc AS (
+       SELECT cert.pmjvk_uc_legacy_id AS legacy_id, SUM(COALESCE(cert.total_uc_received, 0)) AS lakh
+       FROM public.msdp_uc_certificate cert
+       WHERE COALESCE(cert.is_deleted, 0) = 0
+       GROUP BY cert.pmjvk_uc_legacy_id
+     ),
+     bills AS (
+       SELECT project_id, SUM(amt) AS rupees
+       FROM (
+         SELECT b.project_id, COALESCE(b.bill_central_share, 0) AS amt
+         FROM public.pmjvk_bills b
+         WHERE b.status::text = '3'
+         UNION ALL
+         SELECT ${PFMS_RESOLVED_PROJECT_ID_SQL}, COALESCE(s.center_share_bill, 0)
+         FROM public."pfmsData" s
+         WHERE s.status::text = '3'
+           AND COALESCE(s.old_approved_status::text, '') <> '3'
+       ) x
+       WHERE project_id IS NOT NULL
+       GROUP BY project_id
+     )
+     SELECT s.year,
+            COALESCE(SUM(uc.lakh), 0) AS uc_lakh,
+            COALESCE(SUM(bills.rupees), 0) AS bill_rupees
+     FROM scoped s
+     LEFT JOIN uc ON uc.legacy_id = s."legacyId"
+     LEFT JOIN bills ON bills.project_id = s."Id"
+     GROUP BY s.year`,
+    { replacements, type: db.Sequelize.QueryTypes.SELECT }
+  );
+};
+
 module.exports = {
+  PFMS_RESOLVED_PROJECT_ID_SQL,
   getPmjvkUcBucketSums,
+  getPmjvkPendingWorksYearwiseInputs,
   getPmjvkUcDraftYearwise,
   buildPmjvkUcProjectScope,
 };

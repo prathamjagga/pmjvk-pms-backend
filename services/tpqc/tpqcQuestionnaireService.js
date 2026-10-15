@@ -6,6 +6,8 @@ const { Op } = db.Sequelize;
 const {
     getCurrentUserContext,
     assertRole,
+    getTpqcRoles,
+    normalizeApplicableRoleIds,
 } = require("./tpqcRoleService");
 
 const { createError } = require("../../utils/tpqcResponse");
@@ -123,16 +125,7 @@ const VALID_QUESTION_TYPES = [
     "IMAGE",
 ];
 
-const VALID_QUESTION_ROLES = [
-    "FO",
-    "TPQA",
-    "STATE",
-    "DISTRICT",
-    "IA",
-    "ALL",
-];
-
-const validateQuestion = (question) => {
+const validateQuestion = async (question, transaction) => {
     if (!question?.questionText?.trim()) {
         throw createError("Question text is required");
     }
@@ -140,12 +133,6 @@ const validateQuestion = (question) => {
     if (!VALID_QUESTION_TYPES.includes(question.questionType)) {
         throw createError(
             `Invalid question type. Allowed: ${VALID_QUESTION_TYPES.join(", ")}`
-        );
-    }
-
-    if (!VALID_QUESTION_ROLES.includes(question.applicableRole)) {
-        throw createError(
-            `Invalid applicable role. Allowed: ${VALID_QUESTION_ROLES.join(", ")}`
         );
     }
 
@@ -157,6 +144,11 @@ const validateQuestion = (question) => {
             `Dropdown question "${question.questionText}" requires options`
         );
     }
+
+    return normalizeApplicableRoleIds(
+        question.applicableRole,
+        transaction
+    );
 
 };
 
@@ -394,7 +386,10 @@ const createQuestionnaire = async (payload, actorId) => {
                 const questionPayload =
                     orderedQuestions[questionIndex].questionPayload;
 
-                validateQuestion(questionPayload);
+                const applicableRole = await validateQuestion(
+                    questionPayload,
+                    transaction
+                );
 
                 const questionId =
                     questionPayload.questionId || generateId();
@@ -411,7 +406,7 @@ const createQuestionnaire = async (payload, actorId) => {
                         isMandatory:
                             Boolean(questionPayload.isMandatory),
                         applicableRole:
-                            questionPayload.applicableRole,
+                            applicableRole,
                         displayOrder:
                             questionDisplayOrder,
                         status: "ACTIVE",
@@ -427,7 +422,7 @@ const createQuestionnaire = async (payload, actorId) => {
                     questionPayload.autoFollowUps !== false
                 ) {
                     const followUpRole =
-                        questionPayload.applicableRole;
+                        applicableRole;
                     const noReasonQuestionText =
                         String(
                             questionPayload.noReasonQuestionText ||
@@ -926,4 +921,5 @@ module.exports = {
     publishQuestionnaire,
     deactivateQuestionnaire,
     activateQuestionnaire,
+    getTpqcRoles,
 };

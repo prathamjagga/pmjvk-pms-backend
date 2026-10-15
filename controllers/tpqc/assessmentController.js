@@ -31,6 +31,11 @@ const getRequestBaseUrl = (req) => {
     return host ? `${protocol}://${host}` : undefined;
 };
 
+const isQuestionActive = (question) =>
+    question &&
+    question.isActive !== false &&
+    String(question.status || "").toUpperCase() !== "INACTIVE";
+
 
 const prepareAssessmentResponses = async (req) => {
     let responses = req.body.responses ?? req.body.answers;
@@ -59,7 +64,7 @@ const prepareAssessmentResponses = async (req) => {
         .filter(Boolean);
     const questionDefinitions = await db.tpqcQuestions.findAll({
         where: { Id: questionIds },
-        attributes: ["Id", "questionType", "visibleWhen"],
+        attributes: ["Id", "questionType", "visibleWhen", "isActive", "status"],
     });
     const definitionById = new Map(
         questionDefinitions.map((question) => [
@@ -69,7 +74,11 @@ const prepareAssessmentResponses = async (req) => {
     );
     const yesNoParentIdsWithImage = new Set(
         questionDefinitions
-            .filter((question) => question.questionType === "IMAGE")
+            .filter(
+                (question) =>
+                    isQuestionActive(question) &&
+                    question.questionType === "IMAGE"
+            )
             .flatMap((question) =>
                 Array.isArray(question.visibleWhen)
                     ? question.visibleWhen
@@ -88,6 +97,11 @@ const prepareAssessmentResponses = async (req) => {
 
     for (const item of prepared) {
         const definition = definitionById.get(String(item.questionId));
+        if (definition && !isQuestionActive(definition)) {
+            item.response = item.response ?? item.answer;
+            continue;
+        }
+
         const response = item.response ?? item.answer;
         const normalizedResponse = String(response ?? "").toUpperCase();
         const isImageQuestion = definition?.questionType === "IMAGE";
@@ -157,6 +171,10 @@ const prepareAssessmentResponses = async (req) => {
         prepared.map((item) => [String(item.questionId), item])
     );
     for (const question of questionDefinitions) {
+        if (!isQuestionActive(question)) {
+            continue;
+        }
+
         const condition = Array.isArray(question.visibleWhen)
             ? question.visibleWhen[0]
             : null;
@@ -473,7 +491,7 @@ const submitProjectAnswers = async (req, res) => {
             : [];
         const questionDefinitions = await db.tpqcQuestions.findAll({
             where: { Id: questionIds },
-            attributes: ["Id", "questionType", "visibleWhen"],
+            attributes: ["Id", "questionType", "visibleWhen", "isActive", "status"],
         });
         const questionDefinitionMap = new Map(
             questionDefinitions.map((question) => [
@@ -483,7 +501,11 @@ const submitProjectAnswers = async (req, res) => {
         );
         const imageFollowUpParentIds = new Set(
             questionDefinitions
-                .filter((question) => question.questionType === "IMAGE")
+                .filter(
+                    (question) =>
+                        isQuestionActive(question) &&
+                        question.questionType === "IMAGE"
+                )
                 .flatMap((question) =>
                     Array.isArray(question.visibleWhen)
                         ? question.visibleWhen
@@ -495,6 +517,48 @@ const submitProjectAnswers = async (req, res) => {
         );
 
         const files = Array.isArray(req.files) ? req.files : [];
+        const requiresUpload = (item) => {
+            const rawAnswer = String(item?.answer ?? "").trim();
+            const answer = rawAnswer.toUpperCase();
+            const questionDefinition = questionDefinitionMap.get(
+                String(item?.questionId)
+            );
+
+            if (
+                questionDefinition &&
+                !isQuestionActive(questionDefinition)
+            ) {
+                return false;
+            }
+
+            const questionType = String(
+                item?.questionType || questionDefinition?.questionType || ""
+            ).toUpperCase();
+
+            if (questionType === "IMAGE") {
+                return !rawAnswer || answer === "FILE" || answer === "__FILE__";
+            }
+
+            return (
+                (answer === "YES" &&
+                    !imageFollowUpParentIds.has(String(item?.questionId))) ||
+                answer === "FILE" ||
+                answer === "__FILE__"
+            );
+        };
+        const expectedFileCount = Array.isArray(answers)
+            ? answers.filter(requiresUpload).length
+            : 0;
+
+        if (files.length !== expectedFileCount) {
+            throw Object.assign(
+                new Error(
+                    `Uploaded file count mismatch: expected ${expectedFileCount}, received ${files.length}`
+                ),
+                { statusCode: 400 }
+            );
+        }
+
         let fileIndex = 0;
 
         if (Array.isArray(answers)) {
@@ -504,54 +568,59 @@ const submitProjectAnswers = async (req, res) => {
                 const questionDefinition = questionDefinitionMap.get(
                     String(item?.questionId)
                 );
+                if (
+                    questionDefinition &&
+                    !isQuestionActive(questionDefinition)
+                ) {
+                    return item;
+                }
+
                 const questionType = String(
                     item?.questionType || questionDefinition?.questionType || ""
                 ).toUpperCase();
 
-                if (
-                    questionType === "IMAGE" &&
-                    rawAnswer.startsWith("/uploads/tpqc/")
-                ) {
-                    const uploadsRoot = path.resolve(
-                        __dirname,
-                        "../../uploads"
-                    );
-                    const resolvedFilePath = path.resolve(
-                        uploadsRoot,
-                        rawAnswer.slice("/uploads/".length)
-                    );
-
-                    if (
-                        !resolvedFilePath.startsWith(`${uploadsRoot}${path.sep}`)
-                    ) {
-                        throw Object.assign(
-                            new Error("Invalid TPQC upload path"),
-                            { statusCode: 400 }
+                if (questionType === "IMAGE" && rawAnswer) {
+                    if (rawAnswer.startsWith("/uploads/tpqc/")) {
+                        const uploadsRoot = path.resolve(
+                            __dirname,
+                            "../../uploads"
                         );
+                        const resolvedFilePath = path.resolve(
+                            uploadsRoot,
+                            rawAnswer.slice("/uploads/".length)
+                        );
+
+                        if (
+                            !resolvedFilePath.startsWith(
+                                `${uploadsRoot}${path.sep}`
+                            )
+                        ) {
+                            throw Object.assign(
+                                new Error("Invalid TPQC upload path"),
+                                { statusCode: 400 }
+                            );
+                        }
+
+                        if (!fs.existsSync(resolvedFilePath)) {
+                            throw Object.assign(
+                                new Error(
+                                    `Uploaded file not found: ${rawAnswer}`
+                                ),
+                                { statusCode: 400 }
+                            );
+                        }
                     }
 
-                    if (!fs.existsSync(resolvedFilePath)) {
-                        throw Object.assign(
-                            new Error(`Uploaded file not found: ${rawAnswer}`),
-                            { statusCode: 400 }
-                        );
+                    if (answer !== "FILE" && answer !== "__FILE__") {
+                        return {
+                            ...item,
+                            answer: rawAnswer,
+                            proof: item.proof ?? { path: rawAnswer },
+                        };
                     }
-
-                    return {
-                        ...item,
-                        answer: rawAnswer,
-                        proof: { path: rawAnswer },
-                    };
                 }
 
-                const requiresMedia =
-                    questionType === "IMAGE" ||
-                    (answer === "YES" &&
-                        !imageFollowUpParentIds.has(String(item?.questionId))) ||
-                    answer === "FILE" ||
-                    answer === "__FILE__";
-
-                if (!requiresMedia) {
+                if (!requiresUpload(item)) {
                     return item;
                 }
 

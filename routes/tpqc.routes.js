@@ -6,6 +6,7 @@ const router = express.Router();
 
 const authMiddleware = require("../middlewares/authMiddleware");
 const tpqcTestUser = require("../middlewares/tpqcTestUser");
+const requireTpqcPermission = require("../middlewares/tpqcPermissionMiddleware");
 
 const adminQuestionnaireController = require(
   "../controllers/tpqc/adminQuestionnaireController"
@@ -23,6 +24,13 @@ const assessmentController = require(
   "../controllers/tpqc/assessmentController"
 );
 const { getTpqcAnswerUpload } = require("../middlewares/uploadFiles");
+
+const TPQC_ADMIN_READ_PERMISSIONS = [
+  "TPQC_QUESTIONNAIRE_CREATE",
+  "TPQC_QUESTIONNAIRE_PUBLISH",
+  "TPQC_QUESTIONNAIRE_DEACTIVATE",
+  "TPQC_QUESTIONNAIRE_MANAGE",
+];
 
 
 // ==========================================================================
@@ -73,31 +81,43 @@ router.get(
 
 router.post(
   "/questionnaires",
+  requireTpqcPermission("TPQC_QUESTIONNAIRE_CREATE"),
   questionnaireController.createQuestionnaire
 );
 
 router.get(
   "/questionnaires",
+  requireTpqcPermission(TPQC_ADMIN_READ_PERMISSIONS),
   questionnaireController.getQuestionnaires
 );
 
 router.get(
+  "/questionnaires/applicable-roles",
+  requireTpqcPermission(TPQC_ADMIN_READ_PERMISSIONS),
+  questionnaireController.getApplicableRoles
+);
+
+router.get(
   "/questionnaires/:id",
+  requireTpqcPermission(TPQC_ADMIN_READ_PERMISSIONS),
   questionnaireController.getQuestionnaire
 );
 
 router.post(
   "/questionnaires/:id/publish",
+  requireTpqcPermission("TPQC_QUESTIONNAIRE_PUBLISH"),
   questionnaireController.publishQuestionnaire
 );
 
 router.post(
   "/questionnaires/:id/deactivate",
+  requireTpqcPermission("TPQC_QUESTIONNAIRE_DEACTIVATE"),
   questionnaireController.deactivateQuestionnaire
 );
 
 router.post(
   "/questionnaires/:id/activate",
+  requireTpqcPermission("TPQC_QUESTIONNAIRE_DEACTIVATE"),
   questionnaireController.activateQuestionnaire
 );
 
@@ -109,6 +129,7 @@ router.post(
 // Update questionnaire
 router.put(
   "/questionnaires/:id",
+  requireTpqcPermission("TPQC_QUESTIONNAIRE_MANAGE"),
   adminQuestionnaireController.updateQuestionnaire
 );
 
@@ -116,6 +137,7 @@ router.put(
 // Delete / deactivate questionnaire
 router.delete(
   "/questionnaires/:id",
+  requireTpqcPermission("TPQC_QUESTIONNAIRE_MANAGE"),
   adminQuestionnaireController.deleteQuestionnaire
 );
 
@@ -123,6 +145,7 @@ router.delete(
 // Clone questionnaire / create new version
 router.post(
   "/questionnaires/:id/clone",
+  requireTpqcPermission("TPQC_QUESTIONNAIRE_CREATE"),
   adminQuestionnaireController.cloneQuestionnaire
 );
 
@@ -134,6 +157,7 @@ router.post(
 // Add heading
 router.post(
   "/questionnaires/:questionnaireId/headings",
+  requireTpqcPermission("TPQC_QUESTIONNAIRE_MANAGE"),
   adminQuestionnaireController.addHeading
 );
 
@@ -141,6 +165,7 @@ router.post(
 // Edit heading
 router.put(
   "/headings/:id",
+  requireTpqcPermission("TPQC_QUESTIONNAIRE_MANAGE"),
   adminQuestionnaireController.updateHeading
 );
 
@@ -148,6 +173,7 @@ router.put(
 // Delete heading
 router.delete(
   "/headings/:id",
+  requireTpqcPermission("TPQC_QUESTIONNAIRE_MANAGE"),
   adminQuestionnaireController.deleteHeading
 );
 
@@ -155,6 +181,7 @@ router.delete(
 // Reorder headings
 router.put(
   "/questionnaires/:questionnaireId/headings/reorder",
+  requireTpqcPermission("TPQC_QUESTIONNAIRE_MANAGE"),
   adminQuestionnaireController.reorderHeadings
 );
 
@@ -166,18 +193,21 @@ router.put(
 // Fetch all questions, including deactivated questions, for admin management
 router.get(
   "/questionnaires/:questionnaireId/questions",
+  requireTpqcPermission(TPQC_ADMIN_READ_PERMISSIONS),
   adminQuestionnaireController.getQuestionnaireQuestions
 );
 
 // Update multiple questions belonging to one questionnaire atomically
 router.post(
   "/questionnaires/:questionnaireId/questions/bulk",
+  requireTpqcPermission("TPQC_QUESTIONNAIRE_MANAGE"),
   adminQuestionnaireController.bulkUpdateQuestions
 );
 
 // Add question
 router.post(
   "/headings/:headingId/questions",
+  requireTpqcPermission("TPQC_QUESTIONNAIRE_MANAGE"),
   adminQuestionnaireController.addQuestion
 );
 
@@ -185,23 +215,27 @@ router.post(
 // Edit question (POST supported for clients that use POST for updates)
 router.post(
   "/questions/:id",
+  requireTpqcPermission("TPQC_QUESTIONNAIRE_MANAGE"),
   adminQuestionnaireController.updateQuestion
 );
 
 // Keep PUT available for existing clients
 router.put(
   "/questions/:id",
+  requireTpqcPermission("TPQC_QUESTIONNAIRE_MANAGE"),
   adminQuestionnaireController.updateQuestion
 );
 
 // Activate / deactivate a question
 router.post(
   "/questions/:id/activate",
+  requireTpqcPermission("TPQC_QUESTIONNAIRE_MANAGE"),
   adminQuestionnaireController.activateQuestion
 );
 
 router.post(
   "/questions/:id/deactivate",
+  requireTpqcPermission("TPQC_QUESTIONNAIRE_MANAGE"),
   adminQuestionnaireController.deactivateQuestion
 );
 
@@ -209,6 +243,7 @@ router.post(
 // Delete question
 router.delete(
   "/questions/:id",
+  requireTpqcPermission("TPQC_QUESTIONNAIRE_MANAGE"),
   adminQuestionnaireController.deleteQuestion
 );
 
@@ -216,6 +251,7 @@ router.delete(
 // Reorder questions
 router.put(
   "/headings/:headingId/questions/reorder",
+  requireTpqcPermission("TPQC_QUESTIONNAIRE_MANAGE"),
   adminQuestionnaireController.reorderQuestions
 );
 
@@ -227,6 +263,7 @@ router.put(
 // Add option
 router.post(
   "/questions/:questionId/options",
+  requireTpqcPermission("TPQC_QUESTIONNAIRE_MANAGE"),
   adminQuestionnaireController.addOption
 );
 
@@ -234,6 +271,7 @@ router.post(
 // Edit option
 router.put(
   "/options/:id",
+  requireTpqcPermission("TPQC_QUESTIONNAIRE_MANAGE"),
   adminQuestionnaireController.updateOption
 );
 
@@ -241,6 +279,7 @@ router.put(
 // Delete option
 router.delete(
   "/options/:id",
+  requireTpqcPermission("TPQC_QUESTIONNAIRE_MANAGE"),
   adminQuestionnaireController.deleteOption
 );
 
@@ -248,6 +287,7 @@ router.delete(
 // Reorder options
 router.put(
   "/questions/:questionId/options/reorder",
+  requireTpqcPermission("TPQC_QUESTIONNAIRE_MANAGE"),
   adminQuestionnaireController.reorderOptions
 );
 

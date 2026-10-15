@@ -343,7 +343,7 @@ const filterQuestionnaireForRole = (
 
     questionnaire,
 
-    applicationRole
+    userContext
 
 ) => {
 
@@ -369,7 +369,7 @@ const filterQuestionnaireForRole = (
 
                         question.applicableRole,
 
-                        applicationRole
+                        userContext
 
                     )
 
@@ -437,7 +437,7 @@ const getProjectQuestionnaire = async (
 
             questionnaire,
 
-            context.applicationRole
+            context
 
         );
 
@@ -930,7 +930,7 @@ const getProjectQuestionsByProjectId = async (
     return formatQuestionsForDeveloperApi(
         filterQuestionnaireForRole(
             questionnaire,
-            context.applicationRole
+            context
         ),
         responses,
         requestBaseUrl
@@ -1009,7 +1009,7 @@ const getProjectQuestions = async (
         formatQuestionsForDeveloperApi(
             filterQuestionnaireForRole(
                 questionnaire,
-                context.applicationRole
+                context
             ),
             [],
             requestBaseUrl
@@ -1594,7 +1594,7 @@ const getAssessmentById = async (
 
     assessment.questionnaire = filterQuestionnaireForRole(
         assessment.questionnaire,
-        context.applicationRole
+        context
     );
 
     return assessment;
@@ -1643,7 +1643,7 @@ const submitProjectAnswers = async (
         where: {
             Id: questionIds.filter(Boolean),
         },
-        attributes: ["Id", "questionType", "visibleWhen"],
+        attributes: ["Id", "questionType", "visibleWhen", "isActive", "status"],
     });
     const answersByQuestionId = new Map(
         normalizedAnswers.map((item) => [
@@ -1653,6 +1653,13 @@ const submitProjectAnswers = async (
     );
 
     for (const question of questionDefinitions) {
+        if (
+            question.isActive === false ||
+            String(question.status || "").toUpperCase() === "INACTIVE"
+        ) {
+            continue;
+        }
+
         const conditions = Array.isArray(question.visibleWhen)
             ? question.visibleWhen
             : [];
@@ -1994,6 +2001,13 @@ const saveResponses = async (
                 );
             }
 
+            if (
+                question.isActive === false ||
+                String(question.status || "").toUpperCase() === "INACTIVE"
+            ) {
+                continue;
+            }
+
 
 
             /*
@@ -2010,7 +2024,7 @@ const saveResponses = async (
 
                     question.applicableRole,
 
-                    applicationRole
+                    context
 
                 )
 
@@ -2554,7 +2568,7 @@ const submitAssessment = async (
 
                         question.applicableRole,
 
-                        applicationRole
+                        context
 
                     )
 
@@ -2592,6 +2606,13 @@ const submitAssessment = async (
 
         for (const question of questions) {
 
+            if (
+                question.isActive === false ||
+                String(question.status || "").toUpperCase() === "INACTIVE"
+            ) {
+                continue;
+            }
+
             if (!question.isMandatory) {
 
                 continue;
@@ -2625,6 +2646,8 @@ const submitAssessment = async (
             switch (question.questionType) {
 
                 case "TEXT":
+
+                case "DATE":
 
                     answered =
 

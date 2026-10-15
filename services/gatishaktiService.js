@@ -16,6 +16,12 @@ const PHOTO_ENTITY_TYPE = "PROJECT_UNIT_IMAGE";
 const UNIT_LIST_WHERE = {
   isDeleted: 0,
   [Op.and]: [
+    {
+      [Op.or]: [
+        { gatishaktifetch: null },
+        { gatishaktifetch: { [Op.ne]: 1 } },
+      ],
+    },
     db.sequelize.literal(`EXISTS (
       SELECT 1
       FROM "attachments" AS a
@@ -422,6 +428,9 @@ const getUnitDataByUnitCode = async (unitCode, { baseUrl } = {}) => {
 };
 
 const getUnitList = async ({ page, size, baseUrl } = {}) => {
+  const hasPagination =
+    (page !== undefined && page !== null && String(page).trim() !== "") ||
+    (size !== undefined && size !== null && String(size).trim() !== "");
   const pageNum = Math.max(1, parseInt(page, 10) || DEFAULT_PAGE);
   const sizeNum = Math.min(
     MAX_SIZE,
@@ -429,7 +438,7 @@ const getUnitList = async ({ page, size, baseUrl } = {}) => {
   );
   const offset = (pageNum - 1) * sizeNum;
 
-  const { rows, count } = await db.projectUnitDetails.findAndCountAll({
+  const queryOptions = {
     where: UNIT_LIST_WHERE,
     attributes: [
       "Id",
@@ -456,11 +465,21 @@ const getUnitList = async ({ page, size, baseUrl } = {}) => {
       ["createdAt", "ASC"],
       ["Id", "ASC"],
     ],
-    limit: sizeNum,
-    offset,
     distinct: true,
     col: "Id",
-  });
+  };
+
+  let rows;
+  let count;
+  if (hasPagination) {
+    ({ rows, count } = await db.projectUnitDetails.findAndCountAll({
+      ...queryOptions,
+      limit: sizeNum,
+      offset,
+    }));
+  } else {
+    rows = await db.projectUnitDetails.findAll(queryOptions);
+  }
 
   const data = await Promise.all(
     rows.map((row) =>
@@ -468,8 +487,46 @@ const getUnitList = async ({ page, size, baseUrl } = {}) => {
     )
   );
 
+  let newRecordsCount = 0;
+  const fetchedAt = new Date();
+  const unitIds = rows.map((row) => row.Id);
+  if (unitIds.length > 0) {
+    const transaction = await db.sequelize.transaction();
+    try {
+      for (let start = 0; start < unitIds.length; start += 1000) {
+        const batch = unitIds.slice(start, start + 1000);
+        const [updatedCount] = await db.projectUnitDetails.update(
+          {
+            gatishaktifetch: 1,
+            datatime: fetchedAt,
+          },
+          {
+            where: {
+              Id: { [Op.in]: batch },
+              [Op.or]: [
+                { gatishaktifetch: null },
+                { gatishaktifetch: { [Op.ne]: 1 } },
+              ],
+            },
+            transaction,
+          }
+        );
+        newRecordsCount += updatedCount;
+      }
+      await transaction.commit();
+    } catch (error) {
+      await transaction.rollback();
+      throw error;
+    }
+  }
+
+  if (!hasPagination) {
+    return { data, newRecordsCount };
+  }
+
   return {
     data,
+    newRecordsCount,
     paginate: {
       page: pageNum,
       size: sizeNum,

@@ -110,12 +110,22 @@ const buildPmjvkUcProjectScope = async (filters = {}, { excludeCgoProjects = fal
   }
 
   if (excludeCgoProjects) {
-    conditions.push(`COALESCE((
-      SELECT MAX(u.organization)
+    // Keep projects whose MAX(unit organization) is null or 'state'. Written as an
+    // uncorrelated NOT IN (computed once) rather than a per-project correlated MAX:
+    // the correlated form made Postgres estimate 1 matching project and re-scan the
+    // joined UC tables once per project (West Bengal: ~50s per query, vs <1.5s).
+    const stateScopeSql = hasFilterValue(filters.stateId)
+      ? `AND u."projectId" IN (SELECT sp."Id" FROM public.projects sp WHERE sp."stateId" = :stateId)`
+      : "";
+    conditions.push(`p."Id" NOT IN (
+      SELECT u."projectId"
       FROM public."projectUnitDetails" u
-      WHERE u."projectId" = p."Id"
+      WHERE u."projectId" IS NOT NULL
         AND (u."isDeleted" IS NULL OR u."isDeleted" = '0')
-    ), 'state') IN ('state', 'State', 'STATE')`);
+        ${stateScopeSql}
+      GROUP BY u."projectId"
+      HAVING MAX(u.organization) NOT IN ('state', 'State', 'STATE')
+    )`);
   }
 
   return {
@@ -125,6 +135,21 @@ const buildPmjvkUcProjectScope = async (filters = {}, { excludeCgoProjects = fal
     hasNarrowingFilters: conditions.length > 0,
   };
 };
+
+/**
+ * Post-SNA UC rows for the given statuses, materialized before joining projects.
+ * Joined directly, Postgres underestimates the scoped project count (often as 1)
+ * and re-scans this ~19k-row table once per project — ~50s for West Bengal.
+ * The slice is small, so materializing it keeps every state well under a second.
+ */
+const postSnaCte = (statusList) => `
+    WITH sna AS MATERIALIZED (
+      SELECT pmjvk_uc_legacy_id,
+             COALESCE(NULLIF(TRIM(new_uc_received), '')::numeric, 0) AS amt
+      FROM public.msdp_submited_uc_certificate_post_sna
+      WHERE status IN (${statusList})
+        AND COALESCE(is_deleted, 0) = 0
+    )`;
 
 const selectAmount = async (sql, replacements) => {
   const [row] = await db.sequelize.query(sql, {
@@ -156,14 +181,13 @@ const getPmjvkUcBucketSums = async (filters = {}, options = {}) => {
       ${whereSql}`;
 
   const underEvalSnaSql = `
-    SELECT COALESCE(SUM(COALESCE(NULLIF(TRIM(sna.new_uc_received), '')::numeric, 0)), 0) AS amt
-    FROM public.msdp_submited_uc_certificate_post_sna sna
+    ${postSnaCte("2")}
+    SELECT COALESCE(SUM(sna.amt), 0) AS amt
+    FROM sna
     JOIN public.projects p ON p."legacyId" = sna.pmjvk_uc_legacy_id
     JOIN public."refStatuses" rs ON rs."Id" = p."refStatusId" AND rs.name = 'APPROVED'
     ${financialJoin}
-    WHERE sna.status = 2
-      AND COALESCE(sna.is_deleted, 0) = 0
-      AND COALESCE(p."isDeleted", 0) = 0
+    WHERE COALESCE(p."isDeleted", 0) = 0
       ${whereSql}`;
 
   const preSnaProjectSql = scope.hasNarrowingFilters
@@ -188,14 +212,13 @@ const getPmjvkUcBucketSums = async (filters = {}, options = {}) => {
       ${preSnaFilterSql}`;
 
   const draftSql = `
-    SELECT COALESCE(SUM(COALESCE(NULLIF(TRIM(sna.new_uc_received), '')::numeric, 0)), 0) AS amt
-    FROM public.msdp_submited_uc_certificate_post_sna sna
+    ${postSnaCte("-1, 5")}
+    SELECT COALESCE(SUM(sna.amt), 0) AS amt
+    FROM sna
     JOIN public.projects p ON p."legacyId" = sna.pmjvk_uc_legacy_id
     JOIN public."refStatuses" rs ON rs."Id" = p."refStatusId" AND rs.name = 'APPROVED'
     ${financialJoin}
-    WHERE sna.status IN (-1, 5)
-      AND COALESCE(sna.is_deleted, 0) = 0
-      AND COALESCE(p."isDeleted", 0) = 0
+    WHERE COALESCE(p."isDeleted", 0) = 0
       ${whereSql}`;
 
   const [approved, underEvalSna, underEvalPreSna, draft] = await Promise.all([
@@ -220,24 +243,90 @@ const getPmjvkUcBucketSums = async (filters = {}, options = {}) => {
 const getPmjvkUcDraftYearwise = async (filters = {}, options = {}) => {
   const { financialJoin, whereSql, replacements } = await buildPmjvkUcProjectScope(filters, options);
   return db.sequelize.query(
-    `SELECT COALESCE(fy.value, 'Unknown') AS year,
-       COALESCE(SUM(COALESCE(NULLIF(TRIM(sna.new_uc_received), '')::numeric, 0)), 0) AS amt
-     FROM public.msdp_submited_uc_certificate_post_sna sna
+    `${postSnaCte("-1, 5")}
+     SELECT COALESCE(fy.value, 'Unknown') AS year,
+       COALESCE(SUM(sna.amt), 0) AS amt
+     FROM sna
      JOIN public.projects p ON p."legacyId" = sna.pmjvk_uc_legacy_id
      JOIN public."refStatuses" rs ON rs."Id" = p."refStatusId" AND rs.name = 'APPROVED'
      LEFT JOIN public."financialYears" fy ON fy."Id" = p."yearApproval"
      ${financialJoin}
-     WHERE sna.status IN (-1, 5)
-       AND COALESCE(sna.is_deleted, 0) = 0
-       AND COALESCE(p."isDeleted", 0) = 0
+     WHERE COALESCE(p."isDeleted", 0) = 0
        ${whereSql}
      GROUP BY COALESCE(fy.value, 'Unknown')`,
     { replacements, type: db.Sequelize.QueryTypes.SELECT }
   );
 };
 
+/**
+ * PMS project Id for a SPARSH bill row aliased "s" in "pfmsData". Some bills were
+ * mapped in FMS (fmsSparshBill) with the project ID in another case, e.g.
+ * "tnhl20220119" for TNHL20220119, so pfmsData.projectId stayed NULL. Falls back to
+ * that FMS mapping (case-insensitive) when it points to exactly one project.
+ */
+const PFMS_RESOLVED_PROJECT_ID_SQL = `COALESCE(s."projectId", (
+    SELECT MIN(rp."Id")
+    FROM pmjvkfms."fmsSparshBill" fb
+    JOIN public.projects rp ON UPPER(rp."projectUniqueId") = UPPER(fb."projectId")
+    WHERE fb."uniqueTxnId" = s.unique_txn_id
+    HAVING COUNT(DISTINCT rp."Id") = 1
+  ))`;
+
+/**
+ * Pending Works inputs per project approval year, from the same sources as the
+ * summary cards: UC Approved = msdp_uc_certificate.total_uc_received (Lakhs, as in
+ * getPmjvkUcBucketSums) and Bill = approved pmjvk_bills + SPARSH pfmsData bills
+ * (raw rupees, as in getCentralBilledAmount). SPARSH bills with no project have no
+ * year, so they are only in the card total, not in any year row.
+ */
+const getPmjvkPendingWorksYearwiseInputs = async (filters = {}, options = {}) => {
+  const { financialJoin, whereSql, replacements } = await buildPmjvkUcProjectScope(filters, options);
+  return db.sequelize.query(
+    `WITH scoped AS MATERIALIZED (
+       SELECT p."Id", p."legacyId", COALESCE(fy.value, 'Unknown') AS year
+       FROM public.projects p
+       JOIN public."refStatuses" rs ON rs."Id" = p."refStatusId" AND rs.name = 'APPROVED'
+       LEFT JOIN public."financialYears" fy ON fy."Id" = p."yearApproval"
+       ${financialJoin}
+       WHERE COALESCE(p."isDeleted", 0) = 0
+         ${whereSql}
+     ),
+     uc AS (
+       SELECT cert.pmjvk_uc_legacy_id AS legacy_id, SUM(COALESCE(cert.total_uc_received, 0)) AS lakh
+       FROM public.msdp_uc_certificate cert
+       WHERE COALESCE(cert.is_deleted, 0) = 0
+       GROUP BY cert.pmjvk_uc_legacy_id
+     ),
+     bills AS (
+       SELECT project_id, SUM(amt) AS rupees
+       FROM (
+         SELECT b.project_id, COALESCE(b.bill_central_share, 0) AS amt
+         FROM public.pmjvk_bills b
+         WHERE b.status::text = '3'
+         UNION ALL
+         SELECT ${PFMS_RESOLVED_PROJECT_ID_SQL}, COALESCE(s.center_share_bill, 0)
+         FROM public."pfmsData" s
+         WHERE s.status::text = '3'
+           AND COALESCE(s.old_approved_status::text, '') <> '3'
+       ) x
+       WHERE project_id IS NOT NULL
+       GROUP BY project_id
+     )
+     SELECT s.year,
+            COALESCE(SUM(uc.lakh), 0) AS uc_lakh,
+            COALESCE(SUM(bills.rupees), 0) AS bill_rupees
+     FROM scoped s
+     LEFT JOIN uc ON uc.legacy_id = s."legacyId"
+     LEFT JOIN bills ON bills.project_id = s."Id"
+     GROUP BY s.year`,
+    { replacements, type: db.Sequelize.QueryTypes.SELECT }
+  );
+};
+
 module.exports = {
+  PFMS_RESOLVED_PROJECT_ID_SQL,
   getPmjvkUcBucketSums,
+  getPmjvkPendingWorksYearwiseInputs,
   getPmjvkUcDraftYearwise,
   buildPmjvkUcProjectScope,
 };

@@ -35,11 +35,14 @@ const getPmjvkQueryFilters = (query) => {
     size,
     isGeotagged,
     isFieldOfficerAssigned,
+    isFunctional,
     organization,
     minApprovalYear,
     maxApprovalYear,
     minFirstImageUploadDate,
     maxFirstImageUploadDate,
+    minFirstVideoUploadDate,
+    maxFirstVideoUploadDate,
   } = query;
 
   // Use isMsdp if provided; otherwise, fallback to isTrue
@@ -63,11 +66,14 @@ const getPmjvkQueryFilters = (query) => {
     size,
     isGeotagged,
     isFieldOfficerAssigned,
+    isFunctional,
     organization,
     minApprovalYear,
     maxApprovalYear,
     minFirstImageUploadDate,
     maxFirstImageUploadDate,
+    minFirstVideoUploadDate,
+    maxFirstVideoUploadDate,
   };
 };
 

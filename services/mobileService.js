@@ -587,12 +587,15 @@ const getFieldOfficerDetails = async (userId) => {
             model: db.attachments,
             as: "attachments",
             where: {
-              entityType: "PROJECT_UNIT_IMAGE",
+              entityType: {
+                [Op.in]: ["PROJECT_UNIT_IMAGE", "PROJECT_UNIT_VIDEO"],
+              },
             },
             required: false,
             attributes: [
               "Id",
               "path",
+              "entityType",
               "createdAt",
               "createdBy",
             ],
@@ -613,7 +616,10 @@ const getFieldOfficerDetails = async (userId) => {
   const projectsWithLastVisit = userProjects.map((up) => {
     const upJson = up.toJSON();
 
-    const attachments = upJson?.unitDetails?.attachments || [];
+    const allAttachments = upJson?.unitDetails?.attachments || [];
+    // Images stay in "attachments" (and drive lastVisitedDate) as before; videos go in "videos"
+    const attachments = allAttachments.filter((a) => a.entityType !== "PROJECT_UNIT_VIDEO");
+    const videos = allAttachments.filter((a) => a.entityType === "PROJECT_UNIT_VIDEO");
 
     const lastVisitedDate =
       attachments.length > 0
@@ -625,13 +631,13 @@ const getFieldOfficerDetails = async (userId) => {
         }, attachments[0].createdAt)
         : "";
 
-    const attachmentsWithUploader = attachments.map(
-      (attachment) => ({
-        ...attachment,
-        uploadedBy:
-          attachment.uploadedBy?.name || null,
-      })
-    );
+    const withUploader = (attachment) => ({
+      ...attachment,
+      uploadedBy:
+        attachment.uploadedBy?.name || null,
+    });
+    const attachmentsWithUploader = attachments.map(withUploader);
+    const videosWithUploader = videos.map(withUploader);
 
     return {
       ...upJson,
@@ -647,6 +653,7 @@ const getFieldOfficerDetails = async (userId) => {
           upJson.unitDetails?.block?.name || null,
 
         attachments: attachmentsWithUploader,
+        videos: videosWithUploader,
       },
     };
   });
@@ -1054,7 +1061,7 @@ const getProjectsByStatus = async (userId, query, protocol, host) => {
             as: "attachments",
             where: {
               entityType: {
-                [Op.in]: ["PROJECT_UNIT_IMAGE"],
+                [Op.in]: ["PROJECT_UNIT_IMAGE","PROJECT_UNIT_VIDEO"],
               },
             },
             required: false,
@@ -1067,7 +1074,8 @@ const getProjectsByStatus = async (userId, query, protocol, host) => {
   });
 
   projects.forEach((userProject) => {
-    const unit = userProject.projectUnitDetail;
+    // Include alias is "unitDetails" (userProjects.belongsTo projectUnitDetails)
+    const unit = userProject.unitDetails;
 
     if (!unit) return;
 
@@ -1077,7 +1085,7 @@ const getProjectsByStatus = async (userId, query, protocol, host) => {
 
     const imageMap = {};
     const audioMap = {};
-    const videoAtt = [];
+    const videoMap = {};
 
     unit.attachments?.forEach((att) => {
       if (!att?.path) return;
@@ -1109,7 +1117,10 @@ const getProjectsByStatus = async (userId, query, protocol, host) => {
       }
 
       if (att.attachmentType === "video") {
-        videoAtt.push(publicUrl);
+        if (!videoMap[date]) {
+          videoMap[date] = [];
+        }
+        videoMap[date].push(publicUrl);
       }
     });
 
@@ -1123,11 +1134,15 @@ const getProjectsByStatus = async (userId, query, protocol, host) => {
       audios: audioMap[date],
     }));
 
+    const videoAtt = Object.keys(videoMap).map((date) => ({
+      date,
+      videos: videoMap[date],
+    }));
+
     unit.setDataValue("imageAtt", imageAtt);
     unit.setDataValue("audioAtt", audioAtt);
     unit.setDataValue("videoAtt", videoAtt);
-
-    delete unit.dataValues.attachments;
+    // Raw attachments are kept: the app read them while imageAtt/videoAtt were never populated
   });
 
   return {
@@ -1802,6 +1817,7 @@ const updateFunctionality = async (req, files, res) => {
       {
         noOfUnitsFunctional: isFunctional ? 1 : 0,
         noOfUnitsCompletedNotFunctional: isFunctional ? 0 : 1,
+        noOfUnitsCompleted : 0
       },
       { transaction }
     );

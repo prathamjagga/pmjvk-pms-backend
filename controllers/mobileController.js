@@ -1,6 +1,7 @@
 const bcrypt = require("bcryptjs");
 const mobileService = require("../services/mobileService");
-const { findUserByDecryptedField } = require("./loginController");
+const jwt = require("jsonwebtoken");
+const { findUserByDecryptedField, seedActivityKey } = require("./loginController");
 const redisService = require("../utils/redisService");
 const {
   resServerError,
@@ -364,7 +365,13 @@ const verifyPin = async (req, res) => {
 
     await redisService.del(attKey);
     const userData = await sanitizeUserForResponse(user);
-    return resFound(res, { message: "PIN verified successfully", user: userData });
+    const token = jwt.sign(
+          { userId: user.Id, phoneNumber, tokenVersion: user.tokenVersion ?? 1, jti: crypto.randomUUID() },
+          process.env.JWT_SECRET,
+          { expiresIn: process.env.JWT_EXPIRES_IN || "8h" }
+        );
+    await seedActivityKey(token);
+    return resFound(res, { message: "PIN verified successfully",token, user: userData });
   } catch (error) {
     console.error(error);
     return resServerError(res, error);

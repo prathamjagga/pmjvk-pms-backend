@@ -1693,7 +1693,11 @@ const runBackfill = async () => {
   const downloadedRows = await db.attachments.findAll({
     where: {
       sourceUrl: { [Op.ne]: null },
-      path: { [Op.notLike]: "http://%" , [Op.notLike]: "https://%" },
+      // (two notLike keys in one object literal would silently keep only the last)
+      [Op.and]: [
+        { path: { [Op.notLike]: "http://%" } },
+        { path: { [Op.notLike]: "https://%" } },
+      ],
     },
     attributes: ["sourceUrl", "path"],
     raw: true,

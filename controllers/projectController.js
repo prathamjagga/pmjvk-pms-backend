@@ -23,6 +23,24 @@ const sendExportResponse = (res, result) => {
   return res.send(result.buffer);
 };
 
+const hasQueryValue = (value) =>
+  value !== undefined && value !== null && String(value).trim() !== "";
+
+/** Export paginates only when the request sends page, size, or limit. */
+const resolveListPagination = (query = {}) => {
+  const followsPagination =
+    hasQueryValue(query.page) ||
+    hasQueryValue(query.size) ||
+    hasQueryValue(query.limit);
+  const page = hasQueryValue(query.page) ? query.page : 1;
+  const limit = hasQueryValue(query.limit)
+    ? query.limit
+    : hasQueryValue(query.size)
+      ? query.size
+      : 100;
+  return { page, limit, followsPagination };
+};
+
 const handleProjectValidationError = (res, error) => {
   if (error.validationErrors) {
     return res.status(400).json({
@@ -90,10 +108,9 @@ const getProjectList = async (req, res) => {
 
 const getProjectListByRole = async (req, res) => {
   try {
+    const listPagination = resolveListPagination(req.query);
     const {
       search = "",
-      page = 1,
-      limit = 100,
       onlyIncludeEligibleAmtProjects = "false",
       stateName,
       stateId,
@@ -142,8 +159,8 @@ const getProjectListByRole = async (req, res) => {
     const actorId = resolveActorId(req);
     const result = await projectService.getProjectListByRole(
       search,
-      page,
-      limit,
+      listPagination.page,
+      listPagination.limit,
       onlyIncludeEligibleAmtProjects,
       stateName,
       stateId,
@@ -187,7 +204,8 @@ const getProjectListByRole = async (req, res) => {
       postSnaPage,
       isGreaterThan150CrProject,
       majorInitiativeTypeIds || majorInitiativeTypesIds,
-      ucPage
+      ucPage,
+      listPagination.followsPagination
     );
     if (result?.isExport) {
       return sendExportResponse(res, result);
@@ -203,10 +221,9 @@ const getProjectListByRole = async (req, res) => {
 
 const getUnitsListByRole = async (req, res) => {
   try {
+    const listPagination = resolveListPagination(req.query);
     const {
       search = "",
-      page = 1,
-      limit = 100,
       onlyIncludeEligibleAmtProjects = "false",
       stateName,
       stateId,
@@ -244,8 +261,8 @@ const getUnitsListByRole = async (req, res) => {
     const actorId = resolveActorId(req);
     const result = await projectService.getUnitsListByRole(
       search,
-      page,
-      limit,
+      listPagination.page,
+      listPagination.limit,
       onlyIncludeEligibleAmtProjects,
       stateName,
       stateId,
@@ -279,7 +296,8 @@ const getUnitsListByRole = async (req, res) => {
       exportFlag,
       exportFormat,
       cgoId,
-      isGeotagged
+      isGeotagged,
+      listPagination.followsPagination
     );
     if (result?.isExport) {
       return sendExportResponse(res, result);

@@ -17,4 +17,11 @@ routes.get(
   proposalController.getStatuses
 );
 
+routes.get(
+  "/state-cgo-summary",
+  authMiddleware,
+  checkPermission("proposals", "view_proposal"),
+  proposalController.ministryStateCgoSummary
+);
+
 module.exports = routes;

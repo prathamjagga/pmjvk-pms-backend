@@ -9,10 +9,13 @@ const {
   CREATOR,
   CREATOR_ROLE_NAMES,
   normalizeStatusName,
+  VIEW_MATRIX,
   getVisibleStatuses,
   getStatusLabelForLevel,
   getAllowedTransitions,
 } = require("../utils/proposalStatus");
+
+const { div, toFixedNumber } = require("../utils/decimalMath");
 
 const { Op } = db.Sequelize;
 
@@ -24,13 +27,31 @@ const SORT_ORDERS = ["ASC", "DESC"];
  * owned by a non-state organisation. ILIKE is case-insensitive, so one
  * NOT ILIKE 'state' covers State / state / STATE.
  */
-const CGO_PROPOSAL_SQL = `("projects"."infrastructureType" ILIKE 'central' AND EXISTS (
+const cgoProposalSql = (alias = "projects") => `("${alias}"."infrastructureType" ILIKE 'central' AND EXISTS (
   SELECT 1 FROM "projectUnitDetails" pud
-  WHERE pud."projectId" = "projects"."Id"
+  WHERE pud."projectId" = "${alias}"."Id"
     AND pud."organization" IS NOT NULL
     AND pud."organization" <> ''
     AND pud."organization" NOT ILIKE 'state'
 ))`;
+
+const CGO_PROPOSAL_SQL = cgoProposalSql();
+
+/**
+ * Ministry State / CGO summary columns, in the order shown on the page.
+ * Approved projects are live projects and are left off this screen.
+ */
+const MINISTRY_SUMMARY_STATUSES = [
+  { key: "submittedToMinistry", status: STATUS.SUBMITTED_TO_MINISTRY },
+  { key: "sentToLineMinistry", status: STATUS.SENT_TO_LINE_MINISTRY },
+  { key: "recommendedForSc", status: STATUS.RECOMMENDED_FOR_SC },
+  { key: "notRecommendedForSc", status: STATUS.NOT_RECOMMENDED_FOR_SC },
+  { key: "recommendedBySc", status: STATUS.RECOMMENDED_BY_SC },
+  { key: "notRecommendedBySc", status: STATUS.NOT_RECOMMENDED_BY_SC },
+  { key: "returnedBySc", status: STATUS.RETURNED_BY_SC },
+  { key: "notRecommendedByEc", status: STATUS.NOT_RECOMMENDED_BY_EC },
+  { key: "returnedByEc", status: STATUS.RETURNED_BY_EC },
+];
 
 const UNIT_BLOCK_NAME_SQL = `(SELECT b."name" FROM "projectUnitDetails" pud
   JOIN "blocks" b ON pud."blockId" = b."Id"
@@ -59,13 +80,21 @@ const UNIT_CREATED_BY_SQL = `(SELECT NULLIF(BTRIM(pud."createdBy"), '')
     AND NULLIF(BTRIM(pud."createdBy"), '') IS NOT NULL
   LIMIT 1)`;
 
+const CREATOR_USER_ID_SQL = `COALESCE(NULLIF(BTRIM("projects"."createdBy"), ''), ${UNIT_CREATED_BY_SQL})`;
+
 const CREATED_BY_NAME_SQL = `(SELECT COALESCE(
     NULLIF(BTRIM(u."name"), ''),
     NULLIF(BTRIM(CONCAT_WS(' ', u."firstName", u."lastName")), ''),
     NULLIF(BTRIM(u."username"), '')
   )
   FROM users u
-  WHERE u."Id" = COALESCE(NULLIF(BTRIM("projects"."createdBy"), ''), ${UNIT_CREATED_BY_SQL})
+  WHERE u."Id" = ${CREATOR_USER_ID_SQL}
+  LIMIT 1)`;
+
+const CREATED_BY_USER_ROLE_SQL = `(SELECT r."name"
+  FROM users u
+  JOIN roles r ON r."Id" = u."roleId"
+  WHERE u."Id" = ${CREATOR_USER_ID_SQL}
   LIMIT 1)`;
 
 const NEVER_MATCH = () => db.sequelize.literal("1 = 0");
@@ -85,6 +114,12 @@ const ROLE_NAME_TO_CREATOR = Object.entries(CREATOR_ROLE_NAMES).reduce(
 const badRequest = (message) => {
   const error = new Error(message);
   error.statusCode = 400;
+  return error;
+};
+
+const forbidden = (message) => {
+  const error = new Error(message);
+  error.statusCode = 403;
   return error;
 };
 
@@ -175,8 +210,29 @@ const loadCreatorRoleIds = async () => {
 const statusIdsFor = (master, statusNames) =>
   statusNames.map((name) => master.idByName.get(name)).filter(Boolean);
 
+/**
+ * projects.createdByRole is empty on migrated rows. The creator's role is then
+ * the role of the user stored in projects.createdBy.
+ */
+const EFFECTIVE_CREATOR_ROLE_SQL = `COALESCE(
+  NULLIF(BTRIM("projects"."createdByRole"), ''),
+  (
+    SELECT u."roleId"
+    FROM users u
+    WHERE u."Id" = NULLIF(BTRIM("projects"."createdBy"), '')
+    LIMIT 1
+  )
+)`;
+
+const roleIdList = (roleIds) => roleIds.map((id) => db.sequelize.escape(id)).join(", ");
+
 const createdByRoleIn = (roleIds) =>
-  roleIds.length > 0 ? { createdByRole: { [Op.in]: roleIds } } : NEVER_MATCH();
+  roleIds.length > 0
+    ? db.sequelize.literal(`(${EFFECTIVE_CREATOR_ROLE_SQL}) IN (${roleIdList(roleIds)})`)
+    : NEVER_MATCH();
+
+const effectiveCreatorRoleUnknown = () =>
+  db.sequelize.literal(`(${EFFECTIVE_CREATOR_ROLE_SQL}) IS NULL`);
 
 /**
  * Who sees what. Every rule fails closed: an actor missing the state /
@@ -186,8 +242,9 @@ const createdByRoleIn = (roleIds) =>
  *  - Line Ministry: proposals sent to it.
  *  - State: non-CGO proposals of its state; drafts only when State-created.
  *  - Implementing Agency: its own non-CGO proposals across its state.
- *  - District: its district's non-CGO proposals raised by district roles
- *    (rows migrated without a creator role count as district-raised).
+ *  - District: its own non-CGO proposals. A State-created proposal in the
+ *    district is view-only once it leaves Draft. Draft stays with its creator.
+ *    A row with no creator role and no createdBy user still counts as district.
  *  - CGO: CGO proposals of its own CGO, narrowed to district / state for
  *    CGO district / state officers.
  */
@@ -234,19 +291,33 @@ const buildScopeConditions = (actor, master, creatorRoleIds) => {
 
     case LEVEL.DISTRICT: {
       if (!actor.districtId) return [NEVER_MATCH()];
-      const districtRoleIds = creatorRoleIds[CREATOR.DISTRICT];
+      const draftId = master.idByName.get(STATUS.DRAFT);
+      const stateViewIds = visibleIds.filter((id) => id !== draftId);
+      const ownOrUnknown = {
+        [Op.and]: [
+          {
+            [Op.or]: [
+              createdByRoleIn(creatorRoleIds[CREATOR.DISTRICT]),
+              effectiveCreatorRoleUnknown(),
+            ],
+          },
+          statusIn(visibleIds),
+        ],
+      };
+      const stateCreatedViewOnly =
+        stateViewIds.length > 0
+          ? {
+              [Op.and]: [
+                createdByRoleIn(creatorRoleIds[CREATOR.STATE]),
+                { refStatusId: { [Op.in]: stateViewIds } },
+              ],
+            }
+          : NEVER_MATCH();
+
       return [
         { districtId: actor.districtId },
         isNotCgoProposal(),
-        {
-          [Op.or]: [
-            ...(districtRoleIds.length > 0
-              ? [{ createdByRole: { [Op.in]: districtRoleIds } }]
-              : []),
-            { createdByRole: null },
-          ],
-        },
-        statusIn(visibleIds),
+        { [Op.or]: [ownOrUnknown, stateCreatedViewOnly] },
       ];
     }
 
@@ -427,6 +498,17 @@ const getSummary = async (where, actor, master) => {
   return summary;
 };
 
+const LEGACY_NULL_PREFIX = "LEGACY_NULL_";
+
+const formatProposalNo = (value) => {
+  const text = value == null ? "" : String(value).trim();
+  if (!text) return null;
+  if (text.startsWith(LEGACY_NULL_PREFIX)) {
+    return text.slice(LEGACY_NULL_PREFIX.length) || null;
+  }
+  return text;
+};
+
 const firstText = (...values) => {
   for (const value of values) {
     const text = value == null ? "" : String(value).trim();
@@ -435,13 +517,24 @@ const firstText = (...values) => {
   return null;
 };
 
+const isStateCreatedRow = (value) => value === true || value === "t" || value === 1;
+
 const toListRow = (project, actor, master) => {
   const plain = project.get({ plain: true });
   const statusName = master.nameById.get(plain.refStatusId) || null;
+  const stateCreated = isStateCreatedRow(plain.isStateCreated);
+  const viewOnly = actor.level === LEVEL.DISTRICT && stateCreated;
+  let allowedActions = viewOnly
+    ? []
+    : getAllowedTransitions(statusName, actor.level).map((transition) => transition.action);
+
+  if (actor.level === LEVEL.STATE && stateCreated) {
+    allowedActions = allowedActions.filter((action) => action !== "RETURN_TO_CREATOR");
+  }
 
   return {
     id: plain.Id,
-      proposalNo: plain.projectUniqueId || null,
+      proposalNo: formatProposalNo(plain.projectUniqueId),
       projectName: firstText(plain.projectName, plain.unitProjectName),
     stateId: plain.stateId || null,
     stateName: plain.state?.name || null,
@@ -458,11 +551,10 @@ const toListRow = (project, actor, master) => {
     isBundled: Boolean(plain.batchId),
     createdDate: formatCreatedDate(plain.createdAt),
     createdAt: plain.createdAt || null,
-      createdByRole: plain.createdByRole || null,
+      createdByRole: plain.createdByUserRole || null,
       createdBy: firstText(plain.createdByName, plain.createdBy, plain.unitCreatedBy),
-    allowedActions: getAllowedTransitions(statusName, actor.level).map(
-      (transition) => transition.action
-    ),
+    viewOnly,
+    allowedActions,
   };
 };
 
@@ -535,7 +627,12 @@ const listProposals = async ({
         [db.sequelize.literal(UNIT_BLOCK_ID_SQL), "unitBlockId"],
         [db.sequelize.literal(UNIT_PROJECT_NAME_SQL), "unitProjectName"],
         [db.sequelize.literal(UNIT_CREATED_BY_SQL), "unitCreatedBy"],
+        [
+          createdByRoleIn(creatorRoleIds[CREATOR.STATE]),
+          "isStateCreated",
+        ],
         [db.sequelize.literal(CREATED_BY_NAME_SQL), "createdByName"],
+        [db.sequelize.literal(CREATED_BY_USER_ROLE_SQL), "createdByUserRole"],
         [db.sequelize.literal(CGO_PROPOSAL_SQL), "isCgoProposal"],
       ],
       where,
@@ -609,7 +706,310 @@ const getProposalStatuses = async (actorId) => {
   return { viewerLevel: actor.level, statuses: options };
 };
 
+const parseIsoDate = (value, label) => {
+  if (value == null || value === "") return null;
+  const text = String(value).trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text) || Number.isNaN(new Date(`${text}T00:00:00Z`).getTime())) {
+    throw badRequest(`Invalid ${label}. Expected YYYY-MM-DD.`);
+  }
+  return text;
+};
+
+const likePattern = (search) => {
+  const term = String(search || "").trim();
+  if (!term) return null;
+  return `%${term.replace(/[\\%_]/g, "\\$&")}%`;
+};
+
+const costAmounts = (lakhs) => ({
+  amountLakhs: toFixedNumber(lakhs || 0, 2),
+  amountCrore: toFixedNumber(div(lakhs || 0, 100), 2),
+});
+
+const statusMeta = (master) =>
+  MINISTRY_SUMMARY_STATUSES.map(({ key, status }) => ({
+    key,
+    status,
+    label: VIEW_MATRIX[LEVEL.MINISTRY][status],
+    statusId: master.idByName.get(status) || null,
+  }));
+
+const statusCells = (row, metas) =>
+  metas.map((meta) => ({
+    key: meta.key,
+    label: meta.label,
+    statusId: meta.statusId,
+    count: Number(row?.[`${meta.key}Count`]) || 0,
+    ...costAmounts(row?.[`${meta.key}Amount`]),
+  }));
+
+const emptyStatusCells = (metas) => statusCells(null, metas);
+
+/**
+ * Date the proposal reached the ministry. Status-log time is authoritative;
+ * createdAt covers proposals that arrived before logs were written.
+ */
+const SUBMITTED_AT_SQL = `COALESCE(
+  (
+    SELECT MIN(l."createdAt")
+    FROM "proposalStatusLogs" l
+    WHERE l."proposalId" = p."Id"
+      AND l."newRefStatusId" = :submittedStatusId
+  ),
+  p."createdAt"
+) AT TIME ZONE 'Asia/Kolkata'`;
+
+const statusAggregateSql = (alias) =>
+  MINISTRY_SUMMARY_STATUSES.map(
+    ({ key }) => `
+      COUNT(*) FILTER (WHERE ${alias}."refStatusId" = :${key}StatusId)::int AS "${key}Count",
+      COALESCE(SUM(${alias}."amountLakhs") FILTER (WHERE ${alias}."refStatusId" = :${key}StatusId), 0)::float8 AS "${key}Amount"`
+  ).join(",");
+
+const buildMinistrySummaryScope = ({ sectorIds, yearIds, submittedDateFrom, submittedDateTo, searchPattern }, metas) => {
+  const replacements = {};
+  const where = [
+    `p."isProposal" = true`,
+    `(p."isDeleted" IS NULL OR p."isDeleted" = 0)`,
+    `p."refStatusId" IN (:statusIds)`,
+  ];
+
+  replacements.statusIds = metas.map((meta) => meta.statusId).filter(Boolean);
+  for (const meta of metas) {
+    replacements[`${meta.key}StatusId`] = meta.statusId || "";
+  }
+
+  if (sectorIds.length > 0) {
+    replacements.sectorIds = sectorIds;
+    where.push(`p."sectorId" IN (:sectorIds)`);
+  }
+  if (yearIds.length > 0) {
+    replacements.yearIds = yearIds;
+    where.push(`p."yearApproval" IN (:yearIds)`);
+  }
+  if (submittedDateFrom || submittedDateTo) {
+    replacements.submittedStatusId = metas.find((meta) => meta.status === STATUS.SUBMITTED_TO_MINISTRY)?.statusId || "";
+  }
+  if (submittedDateFrom) {
+    replacements.submittedDateFrom = submittedDateFrom;
+    where.push(`(${SUBMITTED_AT_SQL})::date >= :submittedDateFrom::date`);
+  }
+  if (submittedDateTo) {
+    replacements.submittedDateTo = submittedDateTo;
+    where.push(`(${SUBMITTED_AT_SQL})::date <= :submittedDateTo::date`);
+  }
+  if (searchPattern) {
+    replacements.searchPattern = searchPattern;
+    where.push(`(
+      st."name" ILIKE :searchPattern ESCAPE '\\'
+      OR cg."name" ILIKE :searchPattern ESCAPE '\\'
+      OR p."projectName" ILIKE :searchPattern ESCAPE '\\'
+      OR p."projectUniqueId" ILIKE :searchPattern ESCAPE '\\'
+      OR EXISTS (
+        SELECT 1 FROM "projectUnitDetails" pud
+        WHERE pud."projectId" = p."Id"
+          AND (pud."isDeleted" = 0 OR pud."isDeleted" IS NULL)
+          AND pud."titleOrProjectName" ILIKE :searchPattern ESCAPE '\\'
+      )
+    )`);
+  }
+
+  const cte = `
+    WITH filtered AS (
+      SELECT
+        p."Id",
+        p."stateId",
+        p."districtId",
+        p."sectorId",
+        p."cgoId",
+        p."refStatusId",
+        ${cgoProposalSql("p")} AS "isCgo",
+        COALESCE(fd."totalProjectCost", 0)::float8 AS "amountLakhs"
+      FROM "projects" p
+      LEFT JOIN "projectFinancialDetails" fd ON fd."projectId" = p."Id"
+      LEFT JOIN "states" st ON st."Id" = p."stateId"
+      LEFT JOIN "cgos" cg ON cg."Id" = p."cgoId"
+      WHERE ${where.join("\n        AND ")}
+    ),
+    scoped AS (
+      SELECT
+        f.*,
+        CASE WHEN f."isCgo" THEN 'CGO' ELSE 'STATE' END AS "rowType",
+        CASE WHEN f."isCgo" THEN f."cgoId" ELSE f."stateId" END AS "entityId"
+      FROM filtered f
+    )
+  `;
+
+  return { cte, replacements };
+};
+
+const emptyMinistrySummary = (metas, page, limit) => ({
+  viewerLevel: LEVEL.MINISTRY,
+  states: 0,
+  cgos: 0,
+  projects: 0,
+  statuses: emptyStatusCells(metas),
+  rows: [],
+  page,
+  limit,
+  total: 0,
+  totalPages: 0,
+  showingFrom: 0,
+  showingTo: 0,
+});
+
+/**
+ * State / CGO proposal summary for the ministry screen.
+ * Cards are the headline counts. Each row is one state or one CGO across
+ * every financial year, unless yearId narrows the set. Coverage counts and
+ * per-status count plus cost sit on that row.
+ * totalProjectCost is stored in ₹ lakh; amountCrore is that figure / 100.
+ */
+const getMinistryStateCgoSummary = async ({
+  actorId,
+  search = "",
+  page = 1,
+  limit = 10,
+  sectorId = null,
+  yearId = null,
+  submittedDateFrom = null,
+  submittedDateTo = null,
+}) => {
+  const pageNum = Math.max(1, parseInt(page, 10) || 1);
+  const limitNum = Math.min(100, Math.max(1, parseInt(limit, 10) || 10));
+
+  const user = await db.users.findByPk(actorId, { attributes: ["Id"] });
+  if (!user) {
+    throw new Error("User not found");
+  }
+
+  const [actor, master] = await Promise.all([resolveActor(actorId), loadStatusMaster()]);
+  if (actor.level !== LEVEL.MINISTRY) {
+    throw forbidden("This summary is available to the Ministry only.");
+  }
+
+  const fromDate = parseIsoDate(submittedDateFrom, "submittedDateFrom");
+  const toDate = parseIsoDate(submittedDateTo, "submittedDateTo");
+  if (fromDate && toDate && fromDate > toDate) {
+    throw badRequest("submittedDateFrom cannot be after submittedDateTo.");
+  }
+
+  const metas = statusMeta(master);
+  const statusIds = metas.map((meta) => meta.statusId).filter(Boolean);
+  if (statusIds.length === 0) {
+    return emptyMinistrySummary(metas, pageNum, limitNum);
+  }
+
+  const { cte, replacements } = buildMinistrySummaryScope(
+    {
+      sectorIds: parseIdList(sectorId),
+      yearIds: parseIdList(yearId),
+      submittedDateFrom: fromDate,
+      submittedDateTo: toDate,
+      searchPattern: likePattern(search),
+    },
+    metas
+  );
+
+  const cardsSql = `
+    ${cte}
+    SELECT
+      COUNT(*)::int AS projects,
+      COUNT(DISTINCT "entityId") FILTER (WHERE "rowType" = 'STATE' AND "entityId" IS NOT NULL)::int AS states,
+      COUNT(DISTINCT "entityId") FILTER (WHERE "rowType" = 'CGO' AND "entityId" IS NOT NULL)::int AS cgos,
+      ${statusAggregateSql("scoped")}
+    FROM scoped
+  `;
+
+  const totalSql = `
+    ${cte}
+    SELECT COUNT(*)::int AS total
+    FROM (
+      SELECT 1
+      FROM scoped
+      GROUP BY "rowType", "entityId"
+    ) groups
+  `;
+
+  const rowsSql = `
+    ${cte},
+    district_counts AS (
+      SELECT "rowType", "entityId", COUNT(DISTINCT "districtId")::int AS districts
+      FROM (
+        SELECT s."rowType", s."entityId", s."districtId"
+        FROM scoped s
+        WHERE s."districtId" IS NOT NULL
+        UNION
+        SELECT s."rowType", s."entityId", pud."districtId"
+        FROM scoped s
+        JOIN "projectUnitDetails" pud ON pud."projectId" = s."Id"
+        WHERE pud."districtId" IS NOT NULL
+          AND (pud."isDeleted" = 0 OR pud."isDeleted" IS NULL)
+      ) districts
+      GROUP BY 1, 2
+    )
+    SELECT
+      s."rowType",
+      s."entityId",
+      COUNT(*)::int AS projects,
+      COUNT(DISTINCT s."sectorId") FILTER (WHERE s."sectorId" IS NOT NULL)::int AS sectors,
+      COALESCE(MAX(dc.districts), 0)::int AS districts,
+      MAX(CASE WHEN s."rowType" = 'CGO' THEN cg."name" ELSE st."name" END) AS name,
+      ${statusAggregateSql("s")}
+    FROM scoped s
+    LEFT JOIN district_counts dc
+      ON dc."rowType" = s."rowType"
+     AND dc."entityId" IS NOT DISTINCT FROM s."entityId"
+    LEFT JOIN "states" st ON s."rowType" = 'STATE' AND st."Id" = s."entityId"
+    LEFT JOIN "cgos" cg ON s."rowType" = 'CGO' AND cg."Id" = s."entityId"
+    GROUP BY s."rowType", s."entityId"
+    ORDER BY projects DESC, name ASC NULLS LAST
+    LIMIT :limit OFFSET :offset
+  `;
+
+  const pageReplacements = {
+    ...replacements,
+    limit: limitNum,
+    offset: (pageNum - 1) * limitNum,
+  };
+
+  const [cardRows, totalRows, rowRows] = await Promise.all([
+    db.sequelize.query(cardsSql, { replacements, type: db.Sequelize.QueryTypes.SELECT }),
+    db.sequelize.query(totalSql, { replacements, type: db.Sequelize.QueryTypes.SELECT }),
+    db.sequelize.query(rowsSql, { replacements: pageReplacements, type: db.Sequelize.QueryTypes.SELECT }),
+  ]);
+
+  const cards = cardRows[0] || {};
+  const total = Number(totalRows[0]?.total) || 0;
+  const showingFrom = total === 0 ? 0 : pageReplacements.offset + 1;
+  const showingTo = Math.min(pageReplacements.offset + rowRows.length, total);
+
+  return {
+    viewerLevel: LEVEL.MINISTRY,
+    states: Number(cards.states) || 0,
+    cgos: Number(cards.cgos) || 0,
+    projects: Number(cards.projects) || 0,
+    statuses: statusCells(cards, metas),
+    rows: rowRows.map((row) => ({
+      type: row.rowType,
+      id: row.entityId || null,
+      name: row.name || null,
+      projects: Number(row.projects) || 0,
+      districts: Number(row.districts) || 0,
+      sectors: Number(row.sectors) || 0,
+      statuses: statusCells(row, metas),
+    })),
+    page: pageNum,
+    limit: limitNum,
+    total,
+    totalPages: total === 0 ? 0 : Math.ceil(total / limitNum),
+    showingFrom,
+    showingTo,
+  };
+};
+
 module.exports = {
   listProposals,
   getProposalStatuses,
+  getMinistryStateCgoSummary,
 };

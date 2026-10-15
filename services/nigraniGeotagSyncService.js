@@ -982,6 +982,12 @@ const runWithConcurrency = async (items, limit, worker) => {
 // Nigrani file already exists under a DIFFERENT unit (left over from the old
 // unitId/positional matching), move that row to the correct unit instead of
 // creating a duplicate.
+// downloadAttachments=true (with syncAttachments): each NEW attachment file is
+// downloaded through the file-server microservice (FILE_SERVER_URL) and its
+// `path` becomes the local /uploads/... path while `sourceUrl` keeps the Nigrani
+// URL (used to skip files that already exist on the next run). Existing rows are
+// never re-downloaded here — rows still holding a remote path are picked up by
+// the attachment backfill.
 const syncRecords = async (
   records,
   {
@@ -991,8 +997,15 @@ const syncRecords = async (
     syncUserProjects = false,
     syncNigraniFlags = false,
     repointMisattachedAttachments = false,
+    downloadAttachments = false,
   } = {}
 ) => {
+  if (downloadAttachments && syncAttachments && !dryRun && !FILE_SERVER_URL) {
+    // Fail before any DB write rather than silently keeping every row remote.
+    throw new Error(
+      "Attachment download is enabled but FILE_SERVER_URL is not set (file-server microservice)."
+    );
+  }
   const stats = createEmptyStats();
   stats.total = records.length;
 
@@ -1254,9 +1267,14 @@ const syncRecords = async (
       unitUpdates.set(targetUnit.Id, updates);
     }
 
+    const targetProjectUniqueId = maps.projectUniqueIdById.get(
+      String(targetUnit.projectId)
+    );
+
     for (const attachment of newAttachments) {
       const timestamp = attachment.createdAt || new Date();
       attachmentRows.push({
+        _projectUniqueId: targetProjectUniqueId, // stripped before insert
         entityId: targetUnit.Id,
         entityType: attachment.entityType,
         attachmentType: attachment.attachmentType,
@@ -1296,39 +1314,6 @@ const syncRecords = async (
   if (dryRun) {
     return stats;
   }
-
-  // Downloading Nigrani media into local storage is intentionally NOT done here
-  // (storage constraints) — rows keep the remote sourceUrl as `path`; the
-  // separate attachment backfill can fetch them later. Old download block kept
-  // below for reference.
-  // // Download each newly-discovered Nigrani photo/audio/video via the file-server
-  // // microservice and store under uploads/{projectUniqueId}/{Image|Audio|Video}/,
-  // // same as mobile app uploads. On failure the row keeps its remote sourceUrl
-  // // as `path` so the reference is never lost — sourceUrl remains authoritative
-  // // for dedup on the next sync run.
-  // const downloadableRows = attachmentRows.filter((row) => row._projectUniqueId);
-  // await runWithConcurrency(
-  //   downloadableRows,
-  //   NIGRANI_SYNC_DOWNLOAD_CONCURRENCY,
-  //   async (row) => {
-  //     const { path: localPath, error: dlErr } = await downloadAndStoreAttachment({
-  //       url: row.sourceUrl,
-  //       projectUniqueId: row._projectUniqueId,
-  //       attachmentType: row.attachmentType,
-  //     });
-  //     if (localPath) {
-  //       row.path = localPath;
-  //       stats.attachmentsDownloaded += 1;
-  //     } else {
-  //       if (dlErr) console.error("[NigraniSync] download failed:", dlErr);
-  //       stats.attachmentsDownloadFailed += 1;
-  //     }
-  //   }
-  // );
-  //
-  // for (const row of attachmentRows) {
-  //   delete row._projectUniqueId;
-  // }
 
   // Apply grouped unit updates with bounded concurrency.
   const groups = Array.from(updateGroups.values());
@@ -1403,6 +1388,48 @@ const syncRecords = async (
     }
   });
 
+  // Download each newly-discovered Nigrani photo/audio/video via the file-server
+  // microservice and store under uploads/{projectUniqueId}/{Image|Audio|Video}/,
+  // same as mobile app uploads (only when downloadAttachments=true). On failure
+  // the row keeps its remote sourceUrl as `path` so the reference is never lost
+  // — sourceUrl remains authoritative for dedup on the next sync run. Runs
+  // after the unit/attachment-meta updates above so a long download phase never
+  // delays them, and just before the rows are inserted (they carry the final path).
+  if (downloadAttachments) {
+    const downloadableRows = attachmentRows.filter((row) => row._projectUniqueId);
+    let downloadDone = 0;
+    await runWithConcurrency(
+      downloadableRows,
+      NIGRANI_SYNC_DOWNLOAD_CONCURRENCY,
+      async (row) => {
+        const { path: localPath, error: dlErr } = await downloadAndStoreAttachment({
+          url: row.sourceUrl,
+          projectUniqueId: row._projectUniqueId,
+          attachmentType: row.attachmentType,
+        });
+        if (localPath) {
+          row.path = localPath;
+          stats.attachmentsDownloaded += 1;
+        } else {
+          if (dlErr) console.error("[NigraniSync] download failed:", dlErr);
+          stats.attachmentsDownloadFailed += 1;
+        }
+        downloadDone += 1;
+        if (downloadDone % 25 === 0 || downloadDone === downloadableRows.length) {
+          syncStatus.progress = {
+            ...syncStatus.progress,
+            downloaded: downloadDone,
+            toDownload: downloadableRows.length,
+          };
+        }
+      }
+    );
+  }
+
+  for (const row of attachmentRows) {
+    delete row._projectUniqueId;
+  }
+
   // Bulk-insert attachments in chunks.
   for (let start = 0; start < attachmentRows.length; start += ATTACHMENT_INSERT_CHUNK) {
     const chunk = attachmentRows.slice(start, start + ATTACHMENT_INSERT_CHUNK);
@@ -1454,15 +1481,45 @@ const syncRecords = async (
   return stats;
 };
 
+const envFlag = (name, fallback) => {
+  const raw = process.env[name];
+  if (raw == null || String(raw).trim() === "") return fallback;
+  return /^(1|true|yes|on)$/i.test(String(raw).trim());
+};
+
+/**
+ * What the sync API / syncNigraniGeotagData run, driven by env so the same code
+ * behaves differently per machine:
+ *   NIGRANI_SYNC_ATTACHMENTS=true   (default) create/patch/re-point attachment rows
+ *   NIGRANI_SYNC_DOWNLOAD=false     (default) set true on a machine with storage +
+ *                                   the file-server microservice to also download files
+ *   NIGRANI_SYNC_FLAGS=false        (default) set true to also set isNigrani/isGeotagged/status
+ *   NIGRANI_SYNC_CREATE_OFFICERS=false, NIGRANI_SYNC_LINK_USERPROJECTS=false (defaults)
+ * lat/lng are always synced.
+ */
+const getDefaultSyncOptions = () => {
+  const syncAttachments = envFlag("NIGRANI_SYNC_ATTACHMENTS", true);
+  return {
+    syncAttachments,
+    repointMisattachedAttachments: syncAttachments,
+    downloadAttachments: syncAttachments && envFlag("NIGRANI_SYNC_DOWNLOAD", false),
+    syncNigraniFlags: envFlag("NIGRANI_SYNC_FLAGS", false),
+    createOfficerUsers: envFlag("NIGRANI_SYNC_CREATE_OFFICERS", false),
+    syncUserProjects: envFlag("NIGRANI_SYNC_LINK_USERPROJECTS", false),
+  };
+};
+
 // `records` lets a caller (e.g. scripts/syncNigraniFromResponse.js) pass an
-// already-fetched response instead of hitting the SOAP source; `syncOptions` is
-// forwarded to syncRecords (the API endpoint passes neither).
+// already-fetched response instead of hitting the SOAP source; `syncOptions`
+// (when given) is forwarded to syncRecords as-is, otherwise the env-driven
+// defaults above apply (the API endpoint passes neither).
 async function executeNigraniGeotagSync({
   dryRun = false,
   onPageFetched,
   records: providedRecords = null,
-  syncOptions = {},
+  syncOptions = null,
 } = {}) {
+  const effectiveSyncOptions = syncOptions || getDefaultSyncOptions();
   const records =
     providedRecords ||
     (await fetchAllRecords({
@@ -1475,7 +1532,7 @@ async function executeNigraniGeotagSync({
         if (onPageFetched) onPageFetched(info);
       },
     }));
-  const stats = await syncRecords(records, { dryRun, ...syncOptions });
+  const stats = await syncRecords(records, { dryRun, ...effectiveSyncOptions });
 
   if (
     !dryRun &&

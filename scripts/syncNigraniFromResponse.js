@@ -1,12 +1,13 @@
 "use strict";
 
 /**
- * Applies a Nigrani SOAP response to the DB — everything the Nigrani sync does,
- * except downloading attachment files.
+ * Applies a Nigrani SOAP response to the DB — everything the Nigrani sync does.
+ * Downloading attachment files is optional (--download).
  *
  *   projectUnitDetails : lat, lng (force-override), isNigrani, isGeotagged,
  *                        nigraniCurrentStatus
- *   attachments        : creates new rows (path = remote Nigrani URL, no download),
+ *   attachments        : creates new rows (path = remote Nigrani URL, or the local
+ *                        /uploads path when --download is given),
  *                        patches createdAt/progress/createdBy/lat/lng on existing
  *                        rows, and MOVES rows that sit under the wrong unit
  *                        (left over from the old unitId matching) to the right one.
@@ -26,6 +27,9 @@
  *   --file <path>        response JSON (default scratch/nigraniRecords.json)
  *   --fetch              fetch a fresh response from the SOAP source and save it to --file first
  *   --dry-run            compute and print stats only, no DB writes
+ *   --download           also download NEW attachment files via the file-server
+ *                        microservice (needs FILE_SERVER_URL; path becomes local
+ *                        /uploads/..., sourceUrl keeps the Nigrani URL)
  *   --skip-attachments   only lat/lng (+ flags)
  *   --skip-flags         do not touch isNigrani/isGeotagged/nigraniCurrentStatus
  *   --create-officers    also create missing Nigrani officer users
@@ -95,6 +99,7 @@ const main = async () => {
   const syncOptions = {
     syncAttachments: withAttachments,
     repointMisattachedAttachments: withAttachments,
+    downloadAttachments: withAttachments && has("--download"),
     syncNigraniFlags: !has("--skip-flags"),
     createOfficerUsers: has("--create-officers"),
     syncUserProjects: has("--link-userprojects"),

@@ -10704,11 +10704,14 @@ const getQprUnits = async (query, actorId) => {
   const { search = "", unitIds, page, limit, projectId } = query;
   const isBrowseMode = !unitIds;
   const isProjectFilter = !!projectId;
+  // Historical drop records may point at units that were later soft-deleted;
+  // callers resolving explicit unitIds can opt in to still see them.
+  const includeDeleted = !!unitIds && String(query.includeDeleted) === "true";
 
   let baseWhere = {
-    [db.Sequelize.Op.and]: [
-      { [db.Sequelize.Op.or]: [{ isDeleted: null }, { isDeleted: 0 }] }
-    ]
+    [db.Sequelize.Op.and]: includeDeleted
+      ? []
+      : [{ [db.Sequelize.Op.or]: [{ isDeleted: null }, { isDeleted: 0 }] }]
   };
 
   if (actorId) {
@@ -10784,7 +10787,7 @@ const getQprUnits = async (query, actorId) => {
       model: db.projects,
       as: "project",
       required: true,
-      attributes: ["projectUniqueId", "projectName", "cgoId", "infrastructureType", "nUnits", "droppedUnitsNumber"],
+      attributes: ["projectUniqueId", "projectName", "cgoId", "infrastructureType", "nUnits", "droppedUnitsNumber", "msdpItemsName"],
       include: [
         {
           model: db.refStatuses,
@@ -10807,7 +10810,7 @@ const getQprUnits = async (query, actorId) => {
         {
           model: db.projectFinancialDetails,
           as: "financialDetails",
-          attributes: ["centralSupport", "stateSupport", "totalProjectCost", "totalCentralUcReceived", "central_share_bill"]
+          attributes: ["centralSupport", "stateSupport", "totalProjectCost", "totalCentralUcReceived", "central_share_bill", "total_central_release"]
         },
         {
           model: db.sharingRatios,
@@ -11027,6 +11030,8 @@ const getQprUnits = async (query, actorId) => {
       workStatus: statusKey,
       isGeotagged: u.isGeotagged > 0,
       ucReceivedLakh: toNumber(centralUcReceived),
+      centralReleaseLakh: toNumber(D(u.project?.financialDetails?.total_central_release)),
+      projectTypeName: u.project?.msdpItemsName || null,
       pqProjectType: u.project?.pqProjectType?.name || null,
       infrastructureType: u.project?.infrastructureType || null,
       unitSanctioned: u.project?.nUnits != null ? Number(u.project.nUnits) : null,

@@ -10,18 +10,35 @@ const { unauthenticatedResponse } = require("../utils/response");
 const getInactivityTtl = () =>
   parseInt(process.env.SESSION_INACTIVITY_MIN || "20", 10) * 60;
 
-// Case VII: check whether the token has been blacklisted (logged out) via Redis.
-// If Redis is disabled via env, skip the check (fail-open — acceptable for dev/no-Redis setups).
-// If Redis is enabled but unavailable, fail-closed for security.
-const isTokenBlacklisted = async (tokenHash) => {
-  if (process.env.REDIS_ENABLED !== "true") return false; // Redis disabled → skip check
-  if (!redisService.isConnected()) return true; // Redis enabled but down → deny to be safe
+// Case VII: check whether this token has been logged out. Logout revokes only the token
+// it was called with (see loginController.logout), in Redis and in the revokedTokens table.
+// Redis is the fast path; when Redis is disabled, down or errors, the DB is checked instead,
+// so revocation works without Redis. Fails closed only if the DB check itself fails.
+const isRevokedInDb = async (tokenHash) => {
   try {
-    const entry = await redisService.get(`blacklist:${tokenHash}`);
-    return !!entry;
-  } catch {
-    return true; // Redis error → fail closed
+    const row = await db.revokedTokens.findOne({
+      where: { tokenHash, expiresAt: { [db.Sequelize.Op.gt]: new Date() } },
+      attributes: ["tokenHash"],
+    });
+    return !!row;
+  } catch (error) {
+    // Table not created yet (migration pending): don't lock every user out over it
+    if (error?.parent?.code === "42P01") {
+      console.error("[AUTH] revokedTokens table missing — run migrations; skipping revocation check");
+      return false;
+    }
+    return true; // neither Redis nor DB could confirm → deny to be safe
   }
+};
+
+const isTokenBlacklisted = async (tokenHash) => {
+  if (process.env.REDIS_ENABLED === "true" && redisService.isConnected()) {
+    try {
+      const entry = await redisService.get(`blacklist:${tokenHash}`);
+      return !!entry;
+    } catch { /* fall through to DB */ }
+  }
+  return isRevokedInDb(tokenHash);
 };
 
 // Password-change session invalidation: reject tokens issued before the most recent
@@ -39,9 +56,9 @@ const isInvalidatedByPasswordChange = async (decoded) => {
   }
 };
 
-// Case II: verify the JWT's tokenVersion matches the current value stored in DB.
-// tokenVersion is incremented on logout, instantly invalidating all previously issued
-// tokens for that user — even those replayed via Bearer header after cookie-based logout.
+// Verify the JWT's tokenVersion matches the current value stored in DB. Incrementing
+// users.tokenVersion invalidates every token issued to that user ("log out of all
+// devices"). Plain logout no longer increments it — it revokes only its own token.
 // Redis is used as a short-lived cache to avoid a DB query on every request.
 const verifyTokenVersion = async (decoded) => {
   if (decoded.tokenVersion == null) return true; // pre-migration token — allow during transition

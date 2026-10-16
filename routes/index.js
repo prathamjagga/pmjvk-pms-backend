@@ -9,6 +9,7 @@ router.dashboard = require("./dashboard");
 router.user = require("./users");
 router.files = require("./files");
 router.administrativeSanction = require("./administrativeSanction");
+router.proposal = require("./proposal");
 router.announcements = require("./announcements");
 router.latestUpdates = require("./latestUpdates");
 router.roles = require("./roles");

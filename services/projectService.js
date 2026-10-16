@@ -1147,12 +1147,12 @@ const searchProjects = async (options = {}) => {
       ...(project.financialDetails
         ? { utilizationPercentage: getUtilizationPercentage(project) }
         : {}),
-      totalSanctioned: ucShare.totalShareAgainstCenter,
-      totalUtilized: ucShare.totalUtilizedAgainstCenter,
-      totalUcAmount: ucShare.totalUcAgainstCenter,
-      totalSanctionedAgainstState: ucShare.totalShareAgainstState,
-      totalUtilizedAgainstState: ucShare.totalUtilizedAgainstState,
-      totalUcAmountAgainstState: ucShare.totalUcAgainstState,
+      totalSanctioned: toNumber(lakhsToRupees(ucShare.totalShareAgainstCenter)),
+      totalUtilized: toNumber(lakhsToRupees(ucShare.totalUtilizedAgainstCenter)),
+      totalUcAmount: toNumber(lakhsToRupees(ucShare.totalUcRemainingAgainstCenter)),
+      totalSanctionedAgainstState: toNumber(lakhsToRupees(ucShare.totalShareAgainstState)),
+      totalUtilizedAgainstState: toNumber(lakhsToRupees(ucShare.totalUtilizedAgainstState)),
+      totalUcAmountAgainstState: toNumber(lakhsToRupees(ucShare.totalUcRemainingAgainstState)),
       totalUcAgainstCenter: ucShare.totalUcAgainstCenter,
       totalUcAgainstState: ucShare.totalUcAgainstState,
       totalBillAmountAgainstCenter: ucShare.totalBillAmountAgainstCenter,
@@ -2748,7 +2748,8 @@ const getProjectListByRole = async (
   postSnaPage = null,
   isGreaterThan150CrProject = null,
   majorInitiativeTypeIds = null,
-  ucPage = null
+  ucPage = null,
+  exportFollowsPagination = false
 ) => {
   const isExport = String(exportFlag).toLowerCase() === "true";
   const shouldOnlySelectIds = isTruthyFlag(onlySelectIds);
@@ -2804,7 +2805,10 @@ const getProjectListByRole = async (
   }
   if (cached) return cached;
   const pageNum = shouldFetchAllMatchingIds ? 1 : Math.max(1, parseInt(page, 10) || 1);
-  const limitNum = isExport ? null : shouldFetchAllMatchingIds ? null : Math.max(1, parseInt(limit, 10) || 100);
+  const limitNum =
+    shouldFetchAllMatchingIds || (isExport && exportFollowsPagination !== true)
+      ? null
+      : Math.max(1, parseInt(limit, 10) || 100);
   const offset = limitNum != null ? (pageNum - 1) * limitNum : null;
   const shouldOnlyIncludeEligible = onlyIncludeEligibleAmtProjects === "true";
   const searchPattern = search ? `%${search.trim()}%` : null;
@@ -3303,13 +3307,18 @@ const getProjectListByRole = async (
       },
     ];
 
-    const exportRows = await projects.findAll({
+    const exportQuery = {
       attributes: exportAttributes,
       where: listWhere,
       include: exportIncludes,
       order: listOrder,
       subQuery: false,
-    });
+    };
+    if (limitNum != null) {
+      exportQuery.limit = limitNum;
+      exportQuery.offset = offset;
+    }
+    const exportRows = await projects.findAll(exportQuery);
     const exportUnitStatsByProjectId = resolvedUcPage
       ? new Map()
       : await getProjectUnitStatsForExportByProjectId(
@@ -3902,7 +3911,8 @@ const getUnitsListByRole = async (
   exportFlag = "false",
   exportFormat = "excel",
   cgoId = null,
-  isGeotagged = null
+  isGeotagged = null,
+  exportFollowsPagination = false
 ) => {
   const isExport = String(exportFlag).toLowerCase() === "true";
   const shouldOnlySelectIds = isTruthyFlag(onlySelectIds);
@@ -3946,9 +3956,8 @@ const getUnitsListByRole = async (
   if (cached) return cached;
 
   const pageNum = shouldFetchAllMatchingIds ? 1 : Math.max(1, parseInt(page, 10) || 1);
-  const limitNum = isExport
-    ? null
-    : shouldFetchAllMatchingIds
+  const limitNum =
+    shouldFetchAllMatchingIds || (isExport && exportFollowsPagination !== true)
       ? null
       : Math.max(1, parseInt(limit, 10) || 100);
   const offset = limitNum != null ? (pageNum - 1) * limitNum : null;
@@ -4242,7 +4251,7 @@ const getUnitsListByRole = async (
   }
 
   if (isExport) {
-    const exportRows = await db.projectUnitDetails.findAll({
+    const exportQuery = {
       attributes: unitAttributes,
       where: unitWhere,
       include: [
@@ -4269,7 +4278,12 @@ const getUnitsListByRole = async (
       order: listOrder,
       distinct: true,
       subQuery: false,
-    });
+    };
+    if (limitNum != null) {
+      exportQuery.limit = limitNum;
+      exportQuery.offset = offset;
+    }
+    const exportRows = await db.projectUnitDetails.findAll(exportQuery);
     const exportPayload = await generateUnitsListByRoleExport(
       buildUnitsListByRoleExportRows(exportRows),
       exportFormat

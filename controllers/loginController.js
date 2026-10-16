@@ -638,21 +638,27 @@ const logout = async (req, res) => {
         const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
         if (ttl > 0) {
           await redisService.set(`blacklist:${tokenHash}`, 1, ttl);
-        }
-        await redisService.del(`session:activity:${tokenHash}`);
 
-        // Case II: increment tokenVersion so ALL previously issued tokens for this user
-        // become invalid instantly — even tokens replayed via Bearer header after cookie logout.
-        // This works without Redis; tokenVersion is the DB-level source of truth.
-        if (decoded.userId) {
+          // Case II: revoke only THIS token, so logging out on one device does not end the
+          // user's other sessions. Stored in the DB as well as Redis so the revocation still
+          // holds (and is still checked) when Redis is disabled, down or flushed — this
+          // also covers a token replayed via Bearer header after cookie logout.
+          // tokenVersion is no longer bumped here; that ended every session of the user.
           try {
-            await db.users.increment("tokenVersion", { where: { Id: decoded.userId } });
-            // Invalidate the per-user tokenVersion Redis cache so the next request re-reads from DB
-            await redisService.del(`user:tv:${decoded.userId}`);
+            await db.revokedTokens.upsert({
+              tokenHash,
+              userId: decoded.userId || null,
+              expiresAt: new Date((now + ttl) * 1000),
+            });
+            // Opportunistic cleanup: revocations are only needed until the token expires
+            await db.revokedTokens.destroy({
+              where: { expiresAt: { [db.Sequelize.Op.lt]: new Date() } },
+            });
           } catch (e) {
-            console.error("[LOGOUT] tokenVersion increment failed:", e.message);
+            console.error("[LOGOUT] token revocation failed:", e.message);
           }
         }
+        await redisService.del(`session:activity:${tokenHash}`);
       }
     }
     // Case I: clear the httpOnly auth cookie on logout

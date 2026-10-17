@@ -2352,8 +2352,10 @@ const getPmjvkLegacyYearwiseUcStatus = async (filters = {}, { excludeCgoProjects
 
     const overall_uc_percentage = toFixedNumber(percent(totalCentralUcReceived, totalCentralSupport));
     const pendingUcCr = toFixedNumber(div(totalCentralUcPending, 100));
-    const statusUnitTotal = add(completed, acc.wip, acc.notStarted, acc.tbd);
-    const statusTableCompletedPercentage = toNumber(percent(completed, statusUnitTotal));
+    // Comp % = Completed / (Completed + WIP + Not Started), rounded to 2 decimals — as on the
+    // legacy portal, which leaves TBD (to-be-dropped) units out of the denominator
+    const statusUnitTotal = add(completed, acc.wip, acc.notStarted);
+    const statusTableCompletedPercentage = toFixedNumber(percent(completed, statusUnitTotal), 2);
     const statusTableUcPercentage = toNumber(
       percent(acc.financialCentralUcReceived, totalCentralSupport)
     );

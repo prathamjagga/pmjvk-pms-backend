@@ -4,7 +4,7 @@ const { Sequelize } = require("sequelize");
 const db = require("../../models");
 const { getPmjvkBaseStatsData, getNigraniBaseStatsData, getStatusAndScale } = require("./baseStats");
 const { getApprovedRefStatusInclude, hasFilterValue, splitNigraniProjectsByOrganization, buildNigraniProjectUnitTotals, getNigraniFinancialScale } = require("./filterUtils");
-const { D, toNumber, add, mul, div, max, rupeesToLakhs, accum, percent, pendingAmount, toTruncatedNumber } = require("../../utils/decimalMath");
+const { D, toNumber, add, mul, div, max, rupeesToLakhs, accum, percent, pendingAmount, toTruncatedNumber, toFixedNumber } = require("../../utils/decimalMath");
 const { getPmjvkLegacyYearwiseUcStatus } = require("./statusCounts");
 const {
   getPmjvkUcBucketSums,
@@ -1871,6 +1871,13 @@ const getPmjvkDashboardSummaryCards = async (filters = {}) => {
     ])
   );
 
+  // UC % = (UC Approved + Bill) / Central Share, from the same inputs as Pending Works, so
+  // in every row UC % and Pending add up to the central share (matches the legacy portal,
+  // which counts bills as utilised). Year rows are truncated to 2 decimals like the legacy
+  // portal (e.g. 99.709 -> 99.70); its Total row is rounded instead (see below).
+  const ucPercentageWithBills = (centralSupportLakh, ucApprovedLakh, billLakh) =>
+    toTruncatedNumber(percent(add(ucApprovedLakh || 0, billLakh || 0), centralSupportLakh || 0), 2);
+
   const currentStatusTable = yearWise.map((y) => ({
     year: y.year,
     completed: y.completed,
@@ -1878,7 +1885,11 @@ const getPmjvkDashboardSummaryCards = async (filters = {}) => {
     wip: y.wip,
     notStarted: y.notStarted,
     tbd: y.tbd,
-    ucPercentage: y.statusTableUcPercentage,
+    ucPercentage: ucPercentageWithBills(
+      y.totalCentralSupport,
+      pendingInputsByYear.get(y.year)?.ucLakh,
+      pendingInputsByYear.get(y.year)?.billLakh
+    ),
     pendingCr: pendingWorksCr(
       y.totalCentralSupport,
       pendingInputsByYear.get(y.year)?.ucLakh,
@@ -1893,11 +1904,16 @@ const getPmjvkDashboardSummaryCards = async (filters = {}) => {
   currentStatusTable.push({
     year: "Total",
     completed: overall.completed,
-    completedPercentage: toNumber(percent(overall.completed, overall.net)),
+    // Same rule as the year rows: TBD units are not in the denominator
+    completedPercentage: toFixedNumber(
+      percent(overall.completed, add(overall.completed, overall.wip, overall.notStarted)),
+      2
+    ),
     wip: overall.wip,
     notStarted: overall.notStarted,
     tbd: overall.tbd,
-    ucPercentage: toTruncatedNumber(percent(approvedPlusBilledCr, centralShareTotalCr), 2),
+    // Same formula on the card totals, rounded (legacy shows 88.37, not the truncated 88.36)
+    ucPercentage: toFixedNumber(percent(approvedPlusBilledCr, centralShareTotalCr), 2),
     // Same formula on the card totals: Total Central Share - (UC Approved + SPARSH Billed)
     pendingCr: toNumber(D(centralShareTotalCr).minus(approvedPlusBilledCr)),
   });

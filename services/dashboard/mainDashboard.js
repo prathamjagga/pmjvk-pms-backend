@@ -1181,17 +1181,23 @@ const fyIdWindowSql = (filters, idColumn, replacements) => {
   )`;
 };
 
-const getCentralShareReleasedLakh = async (filters = {}) => {
-  const APPROVED_REF_STATUS_ID = "2e48cf2e570a4ba";
-  const EXCLUDED_CGO_ALLOCATION_IDS = [236, 294, 295, 296, 297, 298];
-  const replacements = {
-    fyFrom: "2023-24",
-    approvedRefStatusId: APPROVED_REF_STATUS_ID,
-    excludedAllocationIds: EXCLUDED_CGO_ALLOCATION_IDS,
-  };
-
+/**
+ * Scope of Central Share Released and Remitted back to CFI, shared by the PRE SNA SPARSH
+ * card totals and the "NET Central Release Details" modal so both always agree:
+ *   - organization: unit releases of projects whose MAX(unit organization) is that name;
+ *     cgoCentralRelease / cfiReturns of the matching cgos.Id.
+ *   - stateId: that state's state-executed projects only (CGO-executed projects in the
+ *     state are excluded); the state's own cgoCentralRelease rows (cgoId null); cfiReturns
+ *     of the state.
+ *   - isMsdp window: unit releases by the project's approval year, cgoCentralRelease
+ *     (aliased c, joined to financialYears as fy) and cfiReturns (aliased c) by their own year.
+ * Adds its parameters to `replacements`. cfiScopeFilter is null when the organization
+ * has no CGO (nothing to count).
+ */
+const buildCentralReleaseScope = async (filters, replacements) => {
   let unitScopeFilter = "";
   let cgoReleaseScopeFilter = "";
+  let cfiScopeFilter = "";
   if (hasFilterValue(filters.organization)) {
     replacements.organization = String(filters.organization).trim();
     unitScopeFilter = `AND COALESCE((
@@ -1204,8 +1210,10 @@ const getCentralShareReleasedLakh = async (filters = {}) => {
     if (cgoId) {
       replacements.cgoId = cgoId;
       cgoReleaseScopeFilter = `AND c."cgoId" = :cgoId`;
+      cfiScopeFilter = `AND c."cgoId" = :cgoId`;
     } else {
       cgoReleaseScopeFilter = `AND FALSE`;
+      cfiScopeFilter = null;
     }
   } else if (hasFilterValue(filters.stateId)) {
     replacements.stateId = String(filters.stateId).trim();
@@ -1217,10 +1225,27 @@ const getCentralShareReleasedLakh = async (filters = {}) => {
                AND (u."isDeleted" IS NULL OR u."isDeleted" = '0')
            ), 'state') IN ('state', 'State', 'STATE')`;
     cgoReleaseScopeFilter = `AND c."stateId" = :stateId AND c."cgoId" IS NULL`;
+    cfiScopeFilter = `AND c."stateId" = :stateId`;
   }
-  // isMsdp: unit releases by the project's approval year, CGO releases by their own year
+  // isMsdp: unit releases by the project's approval year; CGO releases and CFI refunds by their own year
   unitScopeFilter += `\n           ${fyIdWindowSql(filters, `p."yearApproval"`, replacements)}`;
   cgoReleaseScopeFilter += `\n           ${fyWindowSql(filters, "fy.value", replacements)}`;
+  if (cfiScopeFilter !== null) {
+    cfiScopeFilter += `\n           ${fyIdWindowSql(filters, `c."financialYear"`, replacements)}`;
+  }
+  return { unitScopeFilter, cgoReleaseScopeFilter, cfiScopeFilter };
+};
+
+const getCentralShareReleasedLakh = async (filters = {}) => {
+  const APPROVED_REF_STATUS_ID = "2e48cf2e570a4ba";
+  const EXCLUDED_CGO_ALLOCATION_IDS = [236, 294, 295, 296, 297, 298];
+  const replacements = {
+    fyFrom: "2023-24",
+    approvedRefStatusId: APPROVED_REF_STATUS_ID,
+    excludedAllocationIds: EXCLUDED_CGO_ALLOCATION_IDS,
+  };
+
+  const { unitScopeFilter, cgoReleaseScopeFilter } = await buildCentralReleaseScope(filters, replacements);
 
   const [row] = await db.sequelize.query(
     `SELECT
@@ -1277,31 +1302,27 @@ const getNetCentralReleaseYearwiseDetails = async (filters = {}) => {
     approvedRefStatusId: APPROVED_REF_STATUS_ID,
     excludedAllocationIds: EXCLUDED_CGO_ALLOCATION_IDS,
   };
-  const unitStateFilter = hasFilterValue(filters.stateId) ? `AND p."stateId" = :stateId` : "";
-  const cgoStateFilter = hasFilterValue(filters.stateId) ? `AND c."stateId" = :stateId AND c."cgoId" IS NULL` : "";
-  const cfiStateFilter = hasFilterValue(filters.stateId) ? `AND c."stateId" = :stateId` : "";
-  if (hasFilterValue(filters.stateId)) {
-    replacements.stateId = String(filters.stateId).trim();
-  }
-  // isMsdp window on each query's own fy.value (project approval year / release year / refund year)
-  const yearWindow = fyWindowSql(filters, "fy.value", replacements);
+  // Same scope as the card totals (getCentralShareReleasedLakh / getCfiReturnsSum), incl. the
+  // isMsdp window: for a state that excludes CGO-executed projects, so the modal total matches the card.
+  const { unitScopeFilter, cgoReleaseScopeFilter, cfiScopeFilter } =
+    await buildCentralReleaseScope(filters, replacements);
 
   const [unitRows, cgoRows, cfiRows] = await Promise.all([
+    // LEFT JOIN + 'Unknown': a project with no approval year still counts in the card total
     db.sequelize.query(
-      `SELECT fy.value AS year,
+      `SELECT COALESCE(fy.value, 'Unknown') AS year,
          COALESCE(SUM(
            COALESCE(pud."centralRel1", 0) + COALESCE(pud."centralRel2", 0) + COALESCE(pud."centralRel3", 0)
          ), 0) AS lakh
        FROM "projectUnitDetails" pud
        JOIN "projects" p ON p."legacyId" = pud."pmjvkUcLegacyId"
-       JOIN "financialYears" fy ON fy."Id" = p."yearApproval"
+       LEFT JOIN "financialYears" fy ON fy."Id" = p."yearApproval"
        WHERE COALESCE(pud."isDeleted", 0) = 0
          AND COALESCE(p."isDeleted", 0) = 0
          AND p."refStatusId" = :approvedRefStatusId
          AND pud."pmjvkUcLegacyId" IS NOT NULL
-         ${unitStateFilter}
-         ${yearWindow}
-       GROUP BY fy.value`,
+         ${unitScopeFilter}
+       GROUP BY COALESCE(fy.value, 'Unknown')`,
       { replacements, type: db.Sequelize.QueryTypes.SELECT }
     ),
     db.sequelize.query(
@@ -1312,21 +1333,21 @@ const getNetCentralReleaseYearwiseDetails = async (filters = {}) => {
          AND c.amount IS NOT NULL
          AND c.msdp_fund_allocation_id IS NOT NULL
          AND c.msdp_fund_allocation_id NOT IN (:excludedAllocationIds)
-         ${cgoStateFilter}
-         ${yearWindow}
+         ${cgoReleaseScopeFilter}
        GROUP BY fy.value`,
       { replacements, type: db.Sequelize.QueryTypes.SELECT }
     ),
-    db.sequelize.query(
-      `SELECT fy.value AS year, COALESCE(SUM(c.amount), 0) AS lakh
-       FROM public."cfiReturns" c
-       JOIN "financialYears" fy ON fy."Id" = c."financialYear"
-       WHERE c."legacyId" IS NOT NULL
-         ${cfiStateFilter}
-         ${yearWindow}
-       GROUP BY fy.value`,
-      { replacements, type: db.Sequelize.QueryTypes.SELECT }
-    ),
+    cfiScopeFilter === null
+      ? Promise.resolve([])
+      : db.sequelize.query(
+          `SELECT COALESCE(fy.value, 'Unknown') AS year, COALESCE(SUM(c.amount), 0) AS lakh
+           FROM public."cfiReturns" c
+           LEFT JOIN "financialYears" fy ON fy."Id" = c."financialYear"
+           WHERE c."legacyId" IS NOT NULL
+             ${cfiScopeFilter}
+           GROUP BY COALESCE(fy.value, 'Unknown')`,
+          { replacements, type: db.Sequelize.QueryTypes.SELECT }
+        ),
   ]);
 
   const byYear = new Map();
@@ -1425,23 +1446,14 @@ const getMsdpStateFundReleaseSum = async (filters = {}) => {
  */
 const getCfiReturnsSum = async (filters = {}) => {
   const replacements = {};
-  let scopeFilter = "";
-  if (hasFilterValue(filters.organization)) {
-    const cgoId = await resolveCgoIdByOrganization(filters.organization);
-    if (!cgoId) return 0;
-    replacements.cgoId = cgoId;
-    scopeFilter = `AND "cgoId" = :cgoId`;
-  } else if (hasFilterValue(filters.stateId)) {
-    replacements.stateId = String(filters.stateId).trim();
-    scopeFilter = `AND "stateId" = :stateId`;
-  }
+  const { cfiScopeFilter } = await buildCentralReleaseScope(filters, replacements);
+  if (cfiScopeFilter === null) return 0;
 
   const [row] = await db.sequelize.query(
-    `SELECT COALESCE(SUM(amount), 0) AS remitted_lakh
-     FROM public."cfiReturns"
-     WHERE "legacyId" IS NOT NULL
-       ${scopeFilter}
-       ${fyIdWindowSql(filters, `"cfiReturns"."financialYear"`, replacements)}`,
+    `SELECT COALESCE(SUM(c.amount), 0) AS remitted_lakh
+     FROM public."cfiReturns" c
+     WHERE c."legacyId" IS NOT NULL
+       ${cfiScopeFilter}`,
     { replacements, type: db.Sequelize.QueryTypes.SELECT }
   );
 

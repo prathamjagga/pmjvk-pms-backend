@@ -596,6 +596,7 @@ const listProposals = async ({
   const where = {
     isProposal: true,
     [Op.and]: [
+      { [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }] },
       ...buildScopeConditions(actor, master, creatorRoleIds),
       ...buildFilterConditions(
         { search, stateId, districtId, blockId, cgoId, statusId, createdBy, createdByRole, year, yearId },

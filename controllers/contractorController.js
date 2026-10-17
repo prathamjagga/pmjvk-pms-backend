@@ -27,10 +27,14 @@ const createContractor = async (req, res) => {
       accountHolderName,
       ifscCode,
       bankName,
+      stateId,
     } = req.body;
 
     if (!contractorName || !accountNumber || !ifscCode) {
       return resReqError(res, "contractorName, accountNumber and ifscCode are required");
+    }
+    if (!stateId) {
+      return resReqError(res, "stateId is required: a contractor belongs to one State");
     }
 
     const contractor = await contractorService.createContractor({
@@ -47,6 +51,7 @@ const createContractor = async (req, res) => {
       accountHolderName,
       ifscCode,
       bankName,
+      stateId,
       createdBy: actorId,
       updatedBy: actorId,
     });
@@ -69,14 +74,15 @@ const createContractor = async (req, res) => {
     return resDocCreated(res, contractor);
   } catch (error) {
     console.error(error);
+    if (error.status === 400) return resReqError(res, error.message);
     return resServerError(res, error);
   }
 };
 
 const getAllContractors = async (req, res) => {
   try {
-    const { page, limit, search } = req.query;
-    const result = await contractorService.getAllContractors({ page, limit, search });
+    const { page, limit, search, stateId } = req.query;
+    const result = await contractorService.getAllContractors({ page, limit, search, stateId });
     return resFound(res, result);
   } catch (error) {
     console.error(error);
@@ -119,6 +125,7 @@ const updateContractor = async (req, res) => {
   } catch (error) {
     console.error(error);
     if (error.message === "Contractor not found") return resNotFound(res, error.message);
+    if (error.status === 400) return resReqError(res, error.message);
     return resServerError(res, error);
   }
 };

@@ -33,6 +33,7 @@ module.exports = (sequelize, DataTypes) => {
       accountHolderName: { type: DataTypes.STRING(200), allowNull: true },
       ifscCode: { type: DataTypes.STRING(20), allowNull: false },
       bankName: { type: DataTypes.STRING(200), allowNull: true },
+      stateId: { type: DataTypes.STRING(15), allowNull: true },
       status: { type: DataTypes.STRING(20), defaultValue: "Active", allowNull: false },
       createdBy: { type: DataTypes.STRING(15), allowNull: true },
       updatedBy: { type: DataTypes.STRING(15), allowNull: true },

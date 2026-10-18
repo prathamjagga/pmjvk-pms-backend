@@ -236,7 +236,7 @@ const getProjectQuestionnaire = async (
 
         const result =
             await assessmentService.getProjectQuestionnaire(
-                req.params.projectId,
+                req.params.unitId || req.params.projectId,
                 userId
             );
 
@@ -423,7 +423,7 @@ const getProjectQuestionsByProjectId = async (
 
         const result =
             await assessmentService.getProjectQuestionsByProjectId(
-                req.params.projectId,
+                req.params.unitId || req.params.projectId,
                 userId,
                 getRequestBaseUrl(req)
             );
@@ -473,9 +473,13 @@ const saveDeveloperQuestionnaire = async (
 const submitProjectAnswers = async (req, res) => {
     try {
         const userId = getUserId(req);
-        let answers = req.body.answers;
+        let answers = req.body.answers ?? req.body["answers[]"];
 
-        if (typeof answers === "string") {
+        for (
+            let parseDepth = 0;
+            typeof answers === "string" && parseDepth < 3;
+            parseDepth += 1
+        ) {
             try {
                 answers = JSON.parse(answers);
             } catch {
@@ -484,6 +488,50 @@ const submitProjectAnswers = async (req, res) => {
                     message: "answers must be valid JSON",
                 });
             }
+        }
+
+        if (
+            answers &&
+            !Array.isArray(answers) &&
+            typeof answers === "object"
+        ) {
+            const indexedKeys = Object.keys(answers);
+            if (indexedKeys.every((key) => /^\d+$/.test(key))) {
+                answers = indexedKeys
+                    .sort((left, right) => Number(left) - Number(right))
+                    .map((key) => answers[key]);
+            } else if (answers.questionId) {
+                answers = [answers];
+            }
+        }
+
+        if (Array.isArray(answers)) {
+            try {
+                answers = answers.map((item) => {
+                    let parsedItem = item;
+                    for (
+                        let parseDepth = 0;
+                        typeof parsedItem === "string" && parseDepth < 3;
+                        parseDepth += 1
+                    ) {
+                        parsedItem = JSON.parse(parsedItem);
+                    }
+                    return parsedItem;
+                });
+            } catch {
+                return errorResponse(res, {
+                    statusCode: 400,
+                    message: "Each answers form-data entry must be valid JSON",
+                });
+            }
+        }
+
+        if (!Array.isArray(answers)) {
+            return errorResponse(res, {
+                statusCode: 400,
+                message:
+                    "answers must be a JSON array in one form-data text field, or indexed answers[0], answers[1] fields",
+            });
         }
 
         const questionIds = Array.isArray(answers)
@@ -665,6 +713,9 @@ const submitProjectAnswers = async (req, res) => {
             await assessmentService.submitProjectAnswers(
                 {
                     ...req.body,
+                    ...(req.params.unitId
+                        ? { unitId: req.params.unitId }
+                        : {}),
                     answers,
                 },
                 userId

@@ -11,6 +11,11 @@ module.exports = (sequelize, DataTypes) => {
                 as: "project",
             });
 
+            tpqcAssessments.belongsTo(models.projectUnitDetails, {
+                foreignKey: "unitId",
+                as: "unit",
+            });
+
             tpqcAssessments.belongsTo(models.tpqcQuestionnaires, {
                 foreignKey: "questionnaireId",
                 as: "questionnaire",
@@ -39,6 +44,11 @@ module.exports = (sequelize, DataTypes) => {
             projectId: {
                 type: DataTypes.STRING(15),
                 allowNull: false,
+            },
+
+            unitId: {
+                type: DataTypes.STRING(15),
+                allowNull: true,
             },
 
             questionnaireId: {

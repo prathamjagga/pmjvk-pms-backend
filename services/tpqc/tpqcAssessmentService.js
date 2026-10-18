@@ -41,21 +41,23 @@ const {
 const assertProjectAccess = async (
     userId,
     projectId,
-    transaction = null
+    transaction = null,
+    unitId = null
 ) => {
 
-    const unitDetails = await db.projectUnitDetails.findAll({
-        where: {
-            projectId,
-        },
-        attributes: ["Id"],
-        transaction,
-    });
+    const unitDetails = unitId
+        ? []
+        : await db.projectUnitDetails.findAll({
+            where: {
+                projectId,
+            },
+            attributes: ["Id"],
+            transaction,
+        });
 
-    const assignedProjectIds = [
-        projectId,
-        ...unitDetails.map((unit) => unit.Id),
-    ];
+    const assignedProjectIds = unitId
+        ? [unitId, projectId]
+        : [projectId, ...unitDetails.map((unit) => unit.Id)];
 
     const assignment = await db.userProjects.findOne({
         where: {
@@ -154,6 +156,11 @@ const findProject = async (
 
     }
 
+    if (!project) {
+        const unit = await findProjectUnit(projectIdentifier, transaction);
+        project = unit?.project || null;
+    }
+
 
 
     if (!project) {
@@ -166,6 +173,55 @@ const findProject = async (
 
     return project;
 
+};
+
+const findProjectUnit = async (
+    unitIdentifier,
+    transaction = null
+) => {
+    if (!unitIdentifier) {
+        return null;
+    }
+
+    let unit = await db.projectUnitDetails.findByPk(unitIdentifier, {
+        transaction,
+    });
+
+    if (!unit) {
+        unit = await db.projectUnitDetails.findOne({
+            where: { unitId: unitIdentifier },
+            transaction,
+        });
+    }
+
+    if (!unit) {
+        return null;
+    }
+
+    const project = await db.projects.findByPk(unit.projectId, {
+        transaction,
+    });
+
+    if (!project) {
+        throw createError("Parent project for unit was not found", 404);
+    }
+
+    return { unit, project };
+};
+
+const resolveProjectTarget = async (
+    identifier,
+    transaction = null
+) => {
+    const unitTarget = await findProjectUnit(identifier, transaction);
+    if (unitTarget) {
+        return unitTarget;
+    }
+
+    return {
+        project: await findProject(identifier, transaction),
+        unit: null,
+    };
 };
 
 
@@ -184,29 +240,15 @@ const getPublishedQuestionnaireForProject = async (
         projectMapping?.archetypeId ||
         projectMapping?.projectSubTypeId;
 
-    const matchPatterns = [
-        {
-            sectorId,
-            ...(projectTypeId ? { projectTypeId } : {}),
-            ...(archetypeId ? { archetypeId } : {}),
-        },
-        {
-            sectorId,
-            ...(projectTypeId ? { projectTypeId } : {}),
-        },
-        {
-            sectorId,
-            ...(archetypeId ? { archetypeId } : {}),
-        },
-        { sectorId },
-    ].filter((pattern) =>
-        Object.values(pattern).every((value) => value !== undefined && value !== null)
-    );
+    if (!sectorId || !projectTypeId) {
+        throw createError(
+            "Project is missing sectorId or projectTypeId mapping",
+            400
+        );
+    }
 
-    let questionnaire = null;
-
-    for (const where of matchPatterns) {
-        questionnaire = await db.tpqcQuestionnaires.findOne({
+    const findPublishedQuestionnaire = (where) =>
+        db.tpqcQuestionnaires.findOne({
             where: {
                 ...where,
                 status: "PUBLISHED",
@@ -215,117 +257,60 @@ const getPublishedQuestionnaireForProject = async (
                 ["version", "DESC"],
                 ["publishedAt", "DESC"],
             ],
-
-
-
             include: [
-
                 {
-
                     model: db.sectors,
-
                     as: "sector",
-
                     attributes: ["Id", "name", "label"],
-
                 },
-
-
-
                 {
-
                     model: db.projectTypes,
-
                     as: "projectType",
-
                     attributes: ["Id", "name", "label"],
-
                 },
-
-
-
                 {
-
                     model: db.projectSubTypes,
-
                     as: "archetype",
-
                     attributes: ["Id", "name", "label"],
-
                 },
-
-
-
                 {
-
                     model: db.tpqcMainHeadings,
-
                     as: "headings",
-
                     where: {
-
                         isActive: true,
-
                     },
-
                     required: false,
-
                     include: [
-
                         {
-
                             model: db.tpqcQuestions,
-
                             as: "questions",
-
                             where: {
-
                                 isActive: true,
-
                                 status: "ACTIVE",
-
                             },
-
                             required: false,
-
                             include: [
-
                                 {
-
                                     model: db.tpqcQuestionOptions,
-
                                     as: "options",
-
                                     where: {
-
                                         isActive: true,
-
                                     },
-
                                     required: false,
-
                                 },
-
                             ],
-
                         },
-
                     ],
-
                 },
-
             ],
-
-
-
             transaction,
-
         });
 
-        if (questionnaire) {
-            break;
-        }
-    }
+    const questionnaire = await findPublishedQuestionnaire({
+        sectorId,
+        projectTypeId,
+        archetypeId: archetypeId || null,
+    });
 
     if (!questionnaire) {
         throw createError(
@@ -409,9 +394,7 @@ const getProjectQuestionnaire = async (
 
     const context = await getCurrentUserContext(userId);
 
-
-
-    const project = await findProject(projectIdentifier);
+    const { project, unit } = await resolveProjectTarget(projectIdentifier);
 
 
 
@@ -419,7 +402,9 @@ const getProjectQuestionnaire = async (
 
         userId,
 
-        project.Id
+        project.Id,
+        null,
+        unit?.Id || null
 
     );
 
@@ -460,6 +445,8 @@ const getProjectQuestionnaire = async (
             projectSubTypeId: project.projectSubTypeId,
 
             unitCost: project.unit_cost,
+
+            unitId: unit?.Id || null,
 
         },
 
@@ -600,29 +587,21 @@ const getMyProjects = async (userId) => {
 
 
 
-        projects: Array.from(
-            assignments.reduce((projectMap, assignment) => {
-                const project =
-                    assignment.unitDetails?.project ||
-                    assignment.projects;
-                const projectId = project?.Id || assignment.projectId;
-
-                if (!projectMap.has(projectId)) {
-                    projectMap.set(projectId, {
-                        project,
-                        assignment,
-                    });
-                }
-
-                return projectMap;
-            }, new Map()).values()
-        ).map(({ project, assignment }) => {
-
-
+        projects: assignments.map((assignment) => {
+            const project =
+                assignment.unitDetails?.project ||
+                assignment.projects;
+            const unit = assignment.unitDetails || null;
 
             return {
 
                 projectId: project?.Id || assignment.projectId,
+
+                unitId: unit?.Id || null,
+
+                unitCode: unit?.unitCode || unit?.unitId || null,
+
+                unitName: unit?.titleOrProjectName || null,
 
                 projectUniqueId: project?.projectUniqueId || null,
 
@@ -900,15 +879,16 @@ const getProjectQuestionsByProjectId = async (
     requestBaseUrl
 ) => {
     const context = await getCurrentUserContext(userId);
-    const project = await findProject(projectIdentifier);
+    const { project, unit } = await resolveProjectTarget(projectIdentifier);
 
-    await assertProjectAccess(userId, project.Id);
+    await assertProjectAccess(userId, project.Id, null, unit?.Id || null);
 
     const mapping = getProjectQuestionMapping(project);
     const questionnaire = await getPublishedQuestionnaireForProject(mapping);
     const latestSubmittedAssessment = await db.tpqcAssessments.findOne({
         where: {
             projectId: project.Id,
+            unitId: unit?.Id || null,
             questionnaireId: questionnaire.Id,
             userId,
             status: "SUBMITTED",
@@ -1025,14 +1005,16 @@ const saveDeveloperQuestionnaire = async (
 
     const {
         projectId,
+        unitId,
         assetId,
         assessment,
     } = payload || {};
 
 
-    if (!projectId) {
+    const projectIdentifier = unitId || projectId;
+    if (!projectIdentifier) {
         throw createError(
-            "projectId is required"
+            "unitId is required"
         );
     }
 
@@ -1044,15 +1026,15 @@ const saveDeveloperQuestionnaire = async (
     }
 
 
-    const project =
-        await findProject(
-            projectId
-        );
+    const { project, unit } =
+        await resolveProjectTarget(projectIdentifier);
 
 
     await assertProjectAccess(
         userId,
-        project.Id
+        project.Id,
+        null,
+        unit?.Id || null
     );
 
 
@@ -1066,6 +1048,7 @@ const saveDeveloperQuestionnaire = async (
         await db.tpqcAssessments.findOne({
             where: {
                 projectId: project.Id,
+                unitId: unit?.Id || null,
                 questionnaireId:
                     questionnaire.Id,
                 userId,
@@ -1093,6 +1076,9 @@ const saveDeveloperQuestionnaire = async (
 
                 projectId:
                     project.Id,
+
+                unitId:
+                    unit?.Id || null,
 
                 questionnaireId:
                     questionnaire.Id,
@@ -1160,6 +1146,9 @@ const saveDeveloperQuestionnaire = async (
         projectId:
             project.Id,
 
+        unitId:
+            unit?.Id || null,
+
         assetId:
             assetId ?? null,
 
@@ -1199,6 +1188,7 @@ const createAssessment = async (
         const {
 
             projectId,
+            unitId,
 
             questionnaireId,
 
@@ -1210,9 +1200,10 @@ const createAssessment = async (
 
 
 
-        if (!projectId) {
+        const projectIdentifier = unitId || projectId;
+        if (!projectIdentifier) {
 
-            throw createError("projectId is required");
+            throw createError("unitId is required");
 
         }
 
@@ -1230,9 +1221,9 @@ const createAssessment = async (
 
 
 
-        const project = await findProject(
+        const { project, unit } = await resolveProjectTarget(
 
-            projectId,
+            projectIdentifier,
 
             transaction
 
@@ -1245,8 +1236,8 @@ const createAssessment = async (
             userId,
 
             project.Id,
-
-            transaction
+            transaction,
+            unit?.Id || null
 
         );
 
@@ -1276,42 +1267,16 @@ const createAssessment = async (
 
 
 
-        if (questionnaireId) {
+        questionnaire = await getPublishedQuestionnaireForProject(
+            project,
+            transaction
+        );
 
-            questionnaire =
-
-                await db.tpqcQuestionnaires.findOne({
-
-                    where: {
-
-                        Id: questionnaireId,
-
-                        sectorId: project.sectorId,
-
-                        projectTypeId: project.projectTypeId,
-
-                        archetypeId: project.projectSubTypeId,
-
-                        status: "PUBLISHED",
-
-                    },
-
-                    transaction,
-
-                });
-
-        } else {
-
-            questionnaire =
-
-                await getPublishedQuestionnaireForProject(
-
-                    project,
-
-                    transaction
-
-                );
-
+        if (
+            questionnaireId &&
+            String(questionnaire.Id) !== String(questionnaireId)
+        ) {
+            questionnaire = null;
         }
 
 
@@ -1355,7 +1320,7 @@ const createAssessment = async (
                 where: {
 
                     projectId: project.Id,
-
+                    unitId: unit?.Id || null,
                     questionnaireId: questionnaire.Id,
 
                     userId,
@@ -1419,7 +1384,7 @@ const createAssessment = async (
                     Id: generateId(),
 
                     projectId: project.Id,
-
+                    unitId: unit?.Id || null,
                     questionnaireId: questionnaire.Id,
 
                     userId,
@@ -1519,10 +1484,16 @@ const getAssessmentById = async (
                 include: [
 
                     {
-
                         model: db.projects,
 
                         as: "project",
+
+                    },
+
+                    {
+                        model: db.projectUnitDetails,
+
+                        as: "unit",
 
                     },
 
@@ -1606,6 +1577,7 @@ const submitProjectAnswers = async (
 ) => {
     const {
         projectId,
+        unitId,
         assessmentDate,
         answers,
         assessment,
@@ -1614,8 +1586,9 @@ const submitProjectAnswers = async (
 
     const submittedAnswers = answers || assessment || responses;
 
-    if (!projectId) {
-        throw createError("projectId is required");
+    const projectIdentifier = unitId || projectId;
+    if (!projectIdentifier) {
+        throw createError("unitId is required");
     }
 
     if (!Array.isArray(submittedAnswers)) {
@@ -1708,7 +1681,9 @@ const submitProjectAnswers = async (
 
     const draft = await createAssessment(
         {
-            projectId,
+            ...(unitId
+                ? { unitId }
+                : { projectId }),
             assessmentDate:
                 assessmentDate ||
                 new Date().toISOString().slice(0, 10),
@@ -2869,7 +2844,6 @@ const listMyAssessments = async (
         include: [
 
             {
-
                 model: db.projects,
 
                 as: "project",
@@ -2892,6 +2866,11 @@ const listMyAssessments = async (
 
                 ],
 
+            },
+
+            {
+                model: db.projectUnitDetails,
+                as: "unit",
             },
 
 

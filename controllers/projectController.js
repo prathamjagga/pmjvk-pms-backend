@@ -560,6 +560,7 @@ const getProjectFinancialInfo = async (req, res) => {
       : 0;
 
     // Extra fields
+    const stateId = project.stateId || project.district?.stateId || project.district?.state?.Id || null;
     const stateName = project.district?.state?.name || null;
     const districtName = project.district?.name || null;
     const yearOfApproval = project.approvalFinancialYear?.value || null;
@@ -579,6 +580,7 @@ const getProjectFinancialInfo = async (req, res) => {
     }
 
     const data = {
+      stateId,
       stateShare: stateShareRs,
       centralShare: centralShareRs,
       totalCost: totalCostRs,

@@ -2442,7 +2442,7 @@ const getProjectList = async (
     {
       model: db.districts,
       as: "district",
-      attributes: ["name"],
+      attributes: ["name", "stateId"],
       required: !!stateName,
       include: [
         {
@@ -3070,7 +3070,7 @@ const getProjectListByRole = async (
     {
       model: db.districts,
       as: "district",
-      attributes: ["name"],
+      attributes: ["name", "stateId"],
       required: !!stateName,
       include: [
         {

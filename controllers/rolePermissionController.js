@@ -248,6 +248,9 @@ const updateRole = async (req, res) => {
         return resDocUpdated(res, result);
     } catch (error) {
         console.error(error);
+        if (error.statusCode === 403) {
+            return res.status(403).json({ status: "error", message: error.message });
+        }
         return res.status(500).json({ status: "error", message: error.message || "Server Error", error: error });
     }
 };

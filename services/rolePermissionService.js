@@ -425,6 +425,10 @@ const updateRole = async (roleId, data) => {
         throw new Error("Role not found");
     }
 
+    if (role.isDefault) {
+        throw makeForbiddenError("Default roles can't be edited");
+    }
+
     return await role.update({
         name: data.name || role.name,
         label: data.label || data.name || role.label || role.name,

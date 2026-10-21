@@ -9537,6 +9537,11 @@ const resolveUnitWorkStatusKey = (unit, project = null) => {
   if (Number(unit.droppedUnit || 0) > 0) return "Dropped";
   if (completed > 0) return "Completed";
   if (wip > 0) return "WIP";
+  // A to-be-dropped unit has its own status: count it as Not Started, as the QPR drop
+  // module does. Without this it fell through to the project-level fallback below and
+  // was labelled "Completed" whenever the project had any completed units
+  // (e.g. BRED20120087 showed 248 completed instead of 247).
+  if (Number(unit.noOfUnitsTobedropped || 0) > 0) return "NotStarted";
 
   const nigraniStatus = (unit.nigraniCurrentStatus || "").toLowerCase();
   if (nigraniStatus === "completed") return "Completed";
@@ -10246,13 +10251,29 @@ const buildProjectUnitAttachmentUsersPayload = async (projectId, options = {}) =
     project.status = resolveOverallUnitStatus(project, units);
   }
 
+  const grouped = groupUnitsByWorkStatus(units, project);
+
+  // With every unit loaded, an infra project's live counts are the bucket sizes (one row =
+  // one unit). The stored project columns can be stale (e.g. BRED20120087 stores
+  // unitsCompleted = 1 against 247 completed units), and the project page computes its
+  // completion % from them, so return counts that agree with the unit lists.
+  const liveCounts =
+    isInfraLike && parseIncludeAllUnits(options.includeAllUnits)
+      ? {
+          unitsCompleted: grouped.Completed.Units.length,
+          workInProgressUnits: grouped.WIP.Units.length,
+          unitsNotStarted: grouped.NotStarted.Units.length,
+        }
+      : {};
+
   return {
     project: {
       ...project,
+      ...liveCounts,
       sharingRatio,
       effectiveUnits,
     },
-    ...groupUnitsByWorkStatus(units, project),
+    ...grouped,
   };
 };
 

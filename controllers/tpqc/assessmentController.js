@@ -380,6 +380,23 @@ const getMyAssessments = async (
     }
 };
 
+const getUnitAssessmentResponses = async (req, res) => {
+    try {
+        const result =
+            await assessmentService.getUnitAssessmentResponses(
+                req.params.unitId
+            );
+
+        return successResponse(
+            res,
+            result,
+            "Unit assessment responses fetched successfully"
+        );
+    } catch (error) {
+        return errorResponse(res, error);
+    }
+};
+
 const getProjectQuestions = async (
     req,
     res
@@ -745,4 +762,5 @@ module.exports = {
     saveResponses,
     submitAssessment,
     getMyAssessments,
+    getUnitAssessmentResponses,
 };

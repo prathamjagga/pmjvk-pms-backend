@@ -2904,6 +2904,169 @@ const listMyAssessments = async (
     });
 
 };
+const getUnitAssessmentResponses = async (unitIdentifier) => {
+    const { unit, project } = await resolveProjectTarget(unitIdentifier);
+
+    if (!unit) {
+        throw createError("Unit not found", 404);
+    }
+
+    const assessments = await db.tpqcAssessments.findAll({
+        where: {
+            unitId: unit.Id,
+            status: "SUBMITTED",
+        },
+        attributes: [
+            "Id",
+            "questionnaireId",
+            "userId",
+            "role",
+            "assessmentDate",
+            "submittedAt",
+            "createdAt",
+        ],
+        include: [
+            {
+                model: db.users,
+                as: "user",
+                attributes: ["Id", "name", "firstName", "lastName", "roleId"],
+                include: [
+                    {
+                        model: db.roles,
+                        as: "role",
+                        attributes: ["Id", "name", "label"],
+                    },
+                ],
+            },
+            {
+                model: db.tpqcQuestionnaires,
+                as: "questionnaire",
+                attributes: ["Id", "questionnaireName", "version"],
+            },
+            {
+                model: db.tpqcAssessmentResponses,
+                as: "responses",
+                attributes: [
+                    "Id",
+                    "questionId",
+                    "responseText",
+                    "responseInteger",
+                    "responseBoolean",
+                    "selectedOptionId",
+                    "noReason",
+                    "proof",
+                ],
+                include: [
+                    {
+                        model: db.tpqcQuestions,
+                        as: "question",
+                        attributes: [
+                            "Id",
+                            "questionText",
+                            "questionType",
+                            "isMandatory",
+                            "displayOrder",
+                        ],
+                        include: [
+                            {
+                                model: db.tpqcMainHeadings,
+                                as: "heading",
+                                attributes: ["Id", "headingName", "displayOrder"],
+                            },
+                        ],
+                    },
+                    {
+                        model: db.tpqcQuestionOptions,
+                        as: "selectedOption",
+                        attributes: ["Id", "optionValue"],
+                    },
+                ],
+            },
+        ],
+        order: [
+            ["submittedAt", "DESC"],
+            ["createdAt", "DESC"],
+        ],
+    });
+
+    return {
+        unit: {
+            unitId: unit.Id,
+            unitCode: unit.unitCode || unit.unitId || null,
+            unitName: unit.titleOrProjectName || null,
+            projectId: project.Id,
+            projectUniqueId: project.projectUniqueId,
+            projectName: project.projectName,
+        },
+        submissions: assessments.map((assessment) => ({
+            assessmentId: assessment.Id,
+            assessmentDate: assessment.assessmentDate,
+            submittedAt: assessment.submittedAt,
+            submittedBy: {
+                userId: assessment.user?.Id || assessment.userId,
+                name:
+                    assessment.user?.name ||
+                    [
+                        assessment.user?.firstName,
+                        assessment.user?.lastName,
+                    ]
+                        .filter(Boolean)
+                        .join(" ") ||
+                    null,
+                roleId: assessment.user?.roleId || null,
+                roleName: assessment.user?.role?.name || null,
+                roleLabel: assessment.user?.role?.label || null,
+            },
+            questionnaire: assessment.questionnaire
+                ? {
+                    questionnaireId: assessment.questionnaire.Id,
+                    questionnaireName:
+                        assessment.questionnaire.questionnaireName,
+                    version: assessment.questionnaire.version,
+                }
+                : null,
+            responses: (assessment.responses || [])
+                .map((response) => {
+                    const question = response.question;
+                    let answer = response.responseText;
+
+                    if (response.responseInteger !== null) {
+                        answer = response.responseInteger;
+                    } else if (response.responseBoolean !== null) {
+                        answer = response.responseBoolean ? "YES" : "NO";
+                    } else if (response.selectedOption) {
+                        answer = response.selectedOption.optionValue;
+                    }
+
+                    return {
+                        questionId: response.questionId,
+                        questionText: question?.questionText || null,
+                        questionType: question?.questionType || null,
+                        isMandatory: question?.isMandatory ?? null,
+                        displayOrder: question?.displayOrder ?? null,
+                        heading: question?.heading
+                            ? {
+                                headingId: question.heading.Id,
+                                headingName: question.heading.headingName,
+                                displayOrder: question.heading.displayOrder,
+                            }
+                            : null,
+                        answer,
+                        selectedOptionId: response.selectedOptionId,
+                        noReason: response.noReason,
+                        proof: response.proof,
+                    };
+                })
+                .sort(
+                    (left, right) =>
+                        (left.heading?.displayOrder ?? 0) -
+                            (right.heading?.displayOrder ?? 0) ||
+                        (left.displayOrder ?? 0) - (right.displayOrder ?? 0)
+                ),
+        })),
+    };
+};
+
 
 
 
@@ -2932,5 +3095,7 @@ module.exports = {
     submitAssessment,
 
     listMyAssessments,
+
+    getUnitAssessmentResponses,
 
 };

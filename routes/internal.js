@@ -435,6 +435,7 @@ router.put("/projects/updateUc", verifyServiceKey, async (req, res) => {
  * Bulk-updates a boolean flag on projects.
  * Body: [{ projectId, [flagField] }, ...]
  * projectId may be projects.Id or projects.projectUniqueId.
+ * Unmatched projectIds are skipped; returns success with updatedCount 0 if none resolve.
  */
 const bulkUpdateProjectBooleanFlag = async (
   req,
@@ -492,20 +493,14 @@ const bulkUpdateProjectBooleanFlag = async (
       }
     }
 
-    const missingInputs = inputIds.filter((id) => !idByInput.has(id));
-    if (missingInputs.length) {
-      return res.status(404).json({
-        status: "error",
-        statusMessage: `Project(s) not found: ${missingInputs.join(", ")}`,
-      });
-    }
-
     // Last write would clobber Id vs projectUniqueId aliases in one payload
     // (SPARSH sends both; uniqueId often has no bill row so it was false).
     // OR is correct: a project is active if any alias says active.
+    // Unmatched projectIds are skipped.
     const statusByProjectId = new Map();
     for (const item of normalized) {
       const resolvedId = idByInput.get(item.projectId);
+      if (!resolvedId) continue;
       statusByProjectId.set(
         resolvedId,
         Boolean(statusByProjectId.get(resolvedId)) || Boolean(item.flagValue)
@@ -513,6 +508,16 @@ const bulkUpdateProjectBooleanFlag = async (
     }
 
     const resolvedEntries = [...statusByProjectId.entries()];
+    if (resolvedEntries.length === 0) {
+      return res.status(200).json({
+        status: "success",
+        data: {
+          updatedCount: 0,
+          projects: [],
+        },
+      });
+    }
+
     const caseFragments = [];
     const replacements = {};
     const resolvedIds = [];

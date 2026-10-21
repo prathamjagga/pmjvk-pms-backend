@@ -10257,6 +10257,7 @@ const buildProjectUnitAttachmentUsersPayload = async (projectId, options = {}) =
 };
 
 const searchProjectUnitAttachmentUsers = async ({
+  Id,
   search,
   projectUniqueId,
   projectName,
@@ -10264,6 +10265,14 @@ const searchProjectUnitAttachmentUsers = async ({
   unitCode,
   includeAllUnits,
 } = {}) => {
+  const trimmedId = typeof Id === "string" ? Id.trim() : Id;
+  if (trimmedId) {
+    return buildProjectUnitAttachmentUsersPayload(trimmedId, {
+      unitCode,
+      includeAllUnits,
+    });
+  }
+
   const resolved = await resolveProjectIdsForAttachmentUsersSearch({
     search,
     projectUniqueId,

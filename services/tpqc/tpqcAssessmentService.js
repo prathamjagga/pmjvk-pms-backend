@@ -2966,6 +2966,7 @@ const getUnitAssessmentResponses = async (unitIdentifier) => {
                             "questionType",
                             "isMandatory",
                             "displayOrder",
+                            "visibleWhen",
                         ],
                         include: [
                             {
@@ -2998,34 +2999,57 @@ const getUnitAssessmentResponses = async (unitIdentifier) => {
             projectUniqueId: project.projectUniqueId,
             projectName: project.projectName,
         },
-        submissions: assessments.map((assessment) => ({
-            assessmentId: assessment.Id,
-            assessmentDate: assessment.assessmentDate,
-            submittedAt: assessment.submittedAt,
-            submittedBy: {
-                userId: assessment.user?.Id || assessment.userId,
-                name:
-                    assessment.user?.name ||
-                    [
-                        assessment.user?.firstName,
-                        assessment.user?.lastName,
-                    ]
-                        .filter(Boolean)
-                        .join(" ") ||
-                    null,
-                roleId: assessment.user?.roleId || null,
-                roleName: assessment.user?.role?.name || null,
-                roleLabel: assessment.user?.role?.label || null,
-            },
-            questionnaire: assessment.questionnaire
-                ? {
-                    questionnaireId: assessment.questionnaire.Id,
-                    questionnaireName:
-                        assessment.questionnaire.questionnaireName,
-                    version: assessment.questionnaire.version,
-                }
-                : null,
-            responses: (assessment.responses || [])
+        submissions: assessments.map((assessment) => {
+            const responses = assessment.responses || [];
+            const imageProofParentQuestionIds = new Set(
+                responses
+                    .filter(
+                        (response) =>
+                            response.question?.questionType === "IMAGE" &&
+                            response.proof
+                    )
+                    .flatMap((response) =>
+                        (Array.isArray(response.question?.visibleWhen)
+                            ? response.question.visibleWhen
+                            : []
+                        )
+                            .filter(
+                                (condition) =>
+                                    String(condition?.value).toUpperCase() ===
+                                    "YES"
+                            )
+                            .map((condition) => String(condition.key))
+                    )
+            );
+
+            return {
+                assessmentId: assessment.Id,
+                assessmentDate: assessment.assessmentDate,
+                submittedAt: assessment.submittedAt,
+                submittedBy: {
+                    userId: assessment.user?.Id || assessment.userId,
+                    name:
+                        assessment.user?.name ||
+                        [
+                            assessment.user?.firstName,
+                            assessment.user?.lastName,
+                        ]
+                            .filter(Boolean)
+                            .join(" ") ||
+                        null,
+                    roleId: assessment.user?.roleId || null,
+                    roleName: assessment.user?.role?.name || null,
+                    roleLabel: assessment.user?.role?.label || null,
+                },
+                questionnaire: assessment.questionnaire
+                    ? {
+                        questionnaireId: assessment.questionnaire.Id,
+                        questionnaireName:
+                            assessment.questionnaire.questionnaireName,
+                        version: assessment.questionnaire.version,
+                    }
+                    : null,
+                responses: responses
                 .map((response) => {
                     const question = response.question;
                     let answer = response.responseText;
@@ -3054,7 +3078,11 @@ const getUnitAssessmentResponses = async (unitIdentifier) => {
                         answer,
                         selectedOptionId: response.selectedOptionId,
                         noReason: response.noReason,
-                        proof: response.proof,
+                        ...(imageProofParentQuestionIds.has(
+                            String(response.questionId)
+                        )
+                            ? {}
+                            : { proof: response.proof }),
                     };
                 })
                 .sort(
@@ -3063,7 +3091,8 @@ const getUnitAssessmentResponses = async (unitIdentifier) => {
                             (right.heading?.displayOrder ?? 0) ||
                         (left.displayOrder ?? 0) - (right.displayOrder ?? 0)
                 ),
-        })),
+            };
+        }),
     };
 };
 

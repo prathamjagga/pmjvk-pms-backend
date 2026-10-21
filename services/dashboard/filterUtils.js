@@ -396,7 +396,17 @@ const getNigraniFinancialScale = (p, projectUnitTotals) => {
   return div(nigUnits, projectTotal);
 };
 
+/**
+ * cgoCentralRelease rows (by msdp_fund_allocation_id) left out of Central Share Released,
+ * matching the legacy portal. 294–298 used to be listed too: they were duplicate entries of
+ * the 2026-27 releases 286–291 (sanction 13/49/2021-MsDP-MoMA, 05/06/2026). The 19/10/2026
+ * migration no longer has 286–291, so 294–298 are now the only copy and must be counted
+ * (excluding them under-counted Central Share Released by ₹100.50 Cr).
+ */
+const EXCLUDED_CGO_ALLOCATION_IDS = [236];
+
 module.exports = {
+  EXCLUDED_CGO_ALLOCATION_IDS,
   hasFilterValue,
   parseIsMsdp,
   parseIsNigrani,

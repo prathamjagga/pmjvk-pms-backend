@@ -3,7 +3,7 @@
 const { Sequelize } = require("sequelize");
 const db = require("../../models");
 const { getPmjvkBaseStatsData, getNigraniBaseStatsData, getStatusAndScale } = require("./baseStats");
-const { getApprovedRefStatusInclude, hasFilterValue, splitNigraniProjectsByOrganization, buildNigraniProjectUnitTotals, getNigraniFinancialScale } = require("./filterUtils");
+const { EXCLUDED_CGO_ALLOCATION_IDS, getApprovedRefStatusInclude, hasFilterValue, splitNigraniProjectsByOrganization, buildNigraniProjectUnitTotals, getNigraniFinancialScale } = require("./filterUtils");
 const { D, toNumber, add, mul, div, max, rupeesToLakhs, accum, percent, pendingAmount, toTruncatedNumber, toFixedNumber } = require("../../utils/decimalMath");
 const { getPmjvkLegacyYearwiseUcStatus } = require("./statusCounts");
 const {
@@ -1141,8 +1141,8 @@ const resolveCgoIdByOrganization = async (organization) => {
  *      projects.refStatusId = APPROVED ('2e48cf2e570a4ba').
  *   B) msdp_fund_allocation (no longer exists standalone — migrated into
  *      cgoCentralRelease), summed via msdp_fund_allocation_id IS NOT NULL,
- *      financialYear >= 2023-24, excluding known bad/duplicate source rows
- *      (msdp_fund_allocation_id IN (236, 294, 295, 296, 297, 298)).
+ *      financialYear >= 2023-24, excluding the allocation ids in
+ *      EXCLUDED_CGO_ALLOCATION_IDS (filterUtils).
  * Verified exact match against a real target value (16,582.82cr).
  * stateId keeps state-executed projects only (MAX unit organization is blank
  * or state), and adds that state's own cgoCentralRelease rows (cgoId is null).
@@ -1238,7 +1238,6 @@ const buildCentralReleaseScope = async (filters, replacements) => {
 
 const getCentralShareReleasedLakh = async (filters = {}) => {
   const APPROVED_REF_STATUS_ID = "2e48cf2e570a4ba";
-  const EXCLUDED_CGO_ALLOCATION_IDS = [236, 294, 295, 296, 297, 298];
   const replacements = {
     fyFrom: "2023-24",
     approvedRefStatusId: APPROVED_REF_STATUS_ID,
@@ -1296,7 +1295,6 @@ const getCentralShareReleasedSum = async (filters = {}) =>
  */
 const getNetCentralReleaseYearwiseDetails = async (filters = {}) => {
   const APPROVED_REF_STATUS_ID = "2e48cf2e570a4ba";
-  const EXCLUDED_CGO_ALLOCATION_IDS = [236, 294, 295, 296, 297, 298];
   const replacements = {
     cgoFyFrom: "2023-24",
     approvedRefStatusId: APPROVED_REF_STATUS_ID,

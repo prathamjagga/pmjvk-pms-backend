@@ -330,6 +330,12 @@ router.get(
   assessmentController.getProjectQuestionsByProjectId
 );
 
+router.get(
+  "/units/:unitId/responses",
+  requireTpqcPermission(TPQC_ADMIN_READ_PERMISSIONS),
+  assessmentController.getUnitAssessmentResponses
+);
+
 
 // ==========================================================================
 // ASSESSMENT

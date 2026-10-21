@@ -8410,6 +8410,22 @@ const getProjectDynamicFields = async (
 }
 
 
+/** Per-unit shares = projectFinancialDetails fields ÷ effectiveUnits.
+ *  Division via decimal.js; returned as a decimal string (no rounding, no
+ *  binary float noise from Number). */
+const buildDerivedShareValuesFromFinancials = (financialDetails, effectiveUnits) => {
+  const perEffectiveUnitShare = (value) => {
+    if (value == null || value === "") return null;
+    return div(value, effectiveUnits).toString();
+  };
+  const fin = financialDetails || {};
+  return {
+    centralShare: perEffectiveUnitShare(fin.centralSupport),
+    stateShare: perEffectiveUnitShare(fin.stateSupport),
+    topupShare: perEffectiveUnitShare(fin.topupShare),
+  };
+};
+
 const getProjectById = async (projectId) => {
   if (!projectId) return null;
 
@@ -8566,6 +8582,24 @@ const getProjectById = async (projectId) => {
         plainResult,
         plainResult.unitDetails || []
       );
+    }
+
+    // Same effectiveUnits / derivedShareValues as /unit-attachments.
+    // Computed after cache load so values stay live vs financial/drop changes.
+    const ucShareSummary = await getUcShareSummariesByProjectId([canonicalId]);
+    const effectiveUnits = ucShareSummary.get(canonicalId)?.effectiveUnits ?? 0;
+    plainResult.effectiveUnits = effectiveUnits;
+    const derivedShareValues = buildDerivedShareValuesFromFinancials(
+      plainResult.financialDetails,
+      effectiveUnits
+    );
+    if (plainResult.unitDetails?.length) {
+      for (const unit of plainResult.unitDetails) {
+        unit.derivedShareValues = derivedShareValues;
+      }
+    }
+    if (plainResult.matchedUnit) {
+      plainResult.matchedUnit.derivedShareValues = derivedShareValues;
     }
   }
 
@@ -9903,6 +9937,13 @@ const buildProjectUnitAttachmentUsersPayload = async (projectId, options = {}) =
   const ucShareSummary = await getUcShareSummariesByProjectId([projectId]);
   const effectiveUnits = ucShareSummary.get(projectId)?.effectiveUnits ?? 0;
 
+  // Computed before any infra display overwrite so numerators stay the stored
+  // projectFinancialDetails values.
+  const derivedShareValues = buildDerivedShareValuesFromFinancials(
+    plainProject.financialDetails,
+    effectiveUnits
+  );
+
   // Infra: replace the stale project-level financialDetails totals with the
   // sum of actual per-unit cost/share fields across the currently non-dropped
   // units, so the "Overall Cost Details" card matches the live unit data
@@ -10130,6 +10171,7 @@ const buildProjectUnitAttachmentUsersPayload = async (projectId, options = {}) =
 
     units.push({
       ...plainUnit,
+      derivedShareValues,
       attachments,
       assignedUsers: buildAssignedUsersFromOfficers(
         hierarchicalOfficers,
@@ -11500,6 +11542,8 @@ const getQprProjectStats = async (query = {}, actorId) => {
        p."hasActiveQprDrops",
        p."hasActiveSparshBills",
        pfd."centralSupport",
+       pfd."stateSupport",
+       pfd."topupShare",
        pfd."totalProjectCost",
        pfd."totalCentralUcReceived",
        pfd."central_share_bill",
@@ -11557,7 +11601,8 @@ const getQprProjectStats = async (query = {}, actorId) => {
               p."hasActivePostSnaUc", p."hasActiveUcReconciliation",
               p."hasActiveTenderReconciliation", p."hasActiveQprDrops",
               p."hasActiveSparshBills",
-              pfd."centralSupport", pfd."totalProjectCost",
+              pfd."centralSupport", pfd."stateSupport", pfd."topupShare",
+              pfd."totalProjectCost",
               pfd."totalCentralUcReceived", pfd."central_share_bill"
      ${havingClause}
      ORDER BY p."projectUniqueId" ASC
@@ -11623,6 +11668,18 @@ const getQprProjectStats = async (query = {}, actorId) => {
     } else {
       maxDroppable = notStarted;
     }
+    // Same formula as unit-attachments / get project: max(0, nUnits − Σ droppedUnit)
+    // over non-deleted units (already enforced by baseFilter).
+    const effectiveUnits = toNumber(max(0, sub(D(row.nUnits ?? 0), D(row.sumDroppedUnit ?? 0))));
+    const derivedShareValuesForUnit = buildDerivedShareValuesFromFinancials(
+      {
+        centralSupport: row.centralSupport,
+        stateSupport: row.stateSupport,
+        topupShare: row.topupShare,
+      },
+      effectiveUnits
+    );
+
     return {
       projectId: row.projectId,
       projectCode: row.projectCode || "N/A",
@@ -11630,6 +11687,8 @@ const getQprProjectStats = async (query = {}, actorId) => {
       pqProjectType: row.pqProjectType || null,
       infrastructureType: row.infrastructureType || null,
       unitSanctioned: row.nUnits != null ? Number(row.nUnits) : null,
+      effectiveUnits,
+      derivedShareValuesForUnit,
       sumNoOfUnitsCompleted: row.sumNoOfUnitsCompleted || 0,
       sumNoOfUnitsWorkInProgress: row.sumNoOfUnitsWorkInProgress || 0,
       sumNoOfUnitsNotStarted: row.sumNoOfUnitsNotStarted || 0,

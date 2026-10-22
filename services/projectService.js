@@ -593,10 +593,12 @@ const toExportUnitCostRupees = (unitCost) => {
 
 const buildProjectListByRoleExportRows = (
   rows,
-  unitStatsByProjectId = new Map()
+  unitStatsByProjectId = new Map(),
+  ucShareByProjectId = new Map()
 ) =>
   rows.map((project, index) => {
     const fin = project.financialDetails;
+    const ucShare = ucShareByProjectId.get(project.Id) || {};
     const totalUnits = toNumber(project.nUnits);
     const unitStats = unitStatsByProjectId.get(project.Id) || {
       totalDroppedUnits: 0,
@@ -619,9 +621,19 @@ const buildProjectListByRoleExportRows = (
       )
     );
     const centralShare = toExportRupeesFromLakhs(fin?.centralSupport);
-    const totalCentralUcReceived = toExportRupeesFromLakhs(fin?.totalCentralUcReceived);
-    const totalCentralBilledAmount = toNumber(fin?.central_share_bill);
-    const totalUtilization = toNumber(add(totalCentralUcReceived, totalCentralBilledAmount));
+    // Same sources as list-by-role JSON (getUcShareSummariesByProjectId):
+    // totalUcAgainstCenter (cert UC) + totalBillAmountAgainstCenter (live
+    // pmjvk + SPARSH bills). Both are in lakhs on the JSON summary; Excel
+    // money columns are rupees, so both are converted with ×100000.
+    const totalCentralUcReceived = toExportRupeesFromLakhs(
+      ucShare.totalUcAgainstCenter
+    );
+    const totalCentralBilledAmount = toExportRupeesFromLakhs(
+      ucShare.totalBillAmountAgainstCenter
+    );
+    const totalUtilization = toNumber(
+      add(totalCentralUcReceived, totalCentralBilledAmount)
+    );
     const utilizationPending = toNumber(sub(centralShare, totalUtilization));
     // Same Completed/WIP/Not Started rules as list-by-role physical-status filters
     // (completed/WIP unit sums only — no expensive attachment EXISTS scan).
@@ -3451,14 +3463,18 @@ const getProjectListByRole = async (
       exportQuery.offset = offset;
     }
     const exportRows = await projects.findAll(exportQuery);
-    const exportUnitStatsByProjectId = resolvedUcPage
-      ? new Map()
-      : await getProjectUnitStatsForExportByProjectId(
-          exportRows.map((project) => project.Id)
-        );
+    const exportProjectIds = exportRows.map((project) => project.Id);
+    const [exportUnitStatsByProjectId, exportUcShareByProjectId] =
+      await Promise.all([
+        resolvedUcPage
+          ? Promise.resolve(new Map())
+          : getProjectUnitStatsForExportByProjectId(exportProjectIds),
+        getUcShareSummariesByProjectId(exportProjectIds),
+      ]);
     const projectExportRows = buildProjectListByRoleExportRows(
       exportRows,
-      exportUnitStatsByProjectId
+      exportUnitStatsByProjectId,
+      exportUcShareByProjectId
     );
     // UC-page export keeps project-only columns; SNA state/CGO footer is for full export.
     const snaSummaryRows = resolvedUcPage
@@ -10112,22 +10128,25 @@ const buildProjectUnitAttachmentUsersPayload = async (projectId, options = {}) =
     const hasDroppedUnit = allUnitRows.some((u) => u.droppedUnit === 1);
 
     if (hasDroppedUnit) {
-      let totalCost = 0;
-      let totalCentral = 0;
-      let totalState = 0;
+      let totalCost = D(0);
+      let totalCentral = D(0);
+      let totalState = D(0);
       for (const u of allUnitRows) {
         if (u.droppedUnit === 1) continue;
-        const centralShare = parseFloat(u.centralShare) || 0;
-        const stateShare = parseFloat(u.stateShare) || 0;
-        const unitCost = parseFloat(u.unitCost) || (centralShare + stateShare);
-        totalCost += unitCost;
-        totalCentral += centralShare;
-        totalState += stateShare;
+        const centralShare = D(u.centralShare);
+        const stateShare = D(u.stateShare);
+        const unitCost = u.unitCost != null && u.unitCost !== ""
+          ? D(u.unitCost)
+          : add(centralShare, stateShare);
+        totalCost = add(totalCost, unitCost);
+        totalCentral = add(totalCentral, centralShare);
+        totalState = add(totalState, stateShare);
       }
 
-      plainProject.financialDetails.totalProjectCost = Number(totalCost.toFixed(2));
-      plainProject.financialDetails.centralSupport = Number(totalCentral.toFixed(2));
-      plainProject.financialDetails.stateSupport = Number(totalState.toFixed(2));
+      // No rounding — exact decimal sums (same as stored unit shares).
+      plainProject.financialDetails.totalProjectCost = toNumber(totalCost);
+      plainProject.financialDetails.centralSupport = toNumber(totalCentral);
+      plainProject.financialDetails.stateSupport = toNumber(totalState);
     }
   }
 

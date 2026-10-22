@@ -31,6 +31,7 @@ const PROJECT_LIST_BY_ROLE_COLUMNS = [
   { header: "Total Central UC Received", key: "totalCentralUcReceived", width: 24, pdfWidth: 80 },
   { header: "Total Central Expenditure", key: "totalCentralExpenditure", width: 24, pdfWidth: 80 },
   { header: "Total Central Billed Amount", key: "totalCentralBilledAmount", width: 26, pdfWidth: 85 },
+  { header: "Total Return to CFI", key: "totalReturnToCfi", width: 22, pdfWidth: 75 },
   { header: "Project Physical Status", key: "projectPhysicalStatus", width: 22, pdfWidth: 75 },
 ];
 

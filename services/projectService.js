@@ -675,11 +675,143 @@ const buildProjectListByRoleExportRows = (
       totalCentralUcReceived,
       totalCentralExpenditure: toExportRupeesFromLakhs(fin?.total_central_expenditure),
       totalCentralBilledAmount,
+      // Project-level CFI return is not stored on projects; filled on SNA summary rows.
+      totalReturnToCfi: 0,
       totalUtilization,
       utilizationPending,
       projectPhysicalStatus,
     };
   });
+
+const emptySnaReleaseExportRow = (sno, stateOrCgoName, totalCentralRelease, totalReturnToCfi) => ({
+  sno,
+  projectId: "",
+  stateName: stateOrCgoName || "",
+  districtName: "",
+  blockName: "",
+  ecNumber: "",
+  sharingRatio: "",
+  approvalYear: "",
+  ecMeetingDate: "",
+  asDate: "",
+  projectName: "SNA Release",
+  sectorName: "",
+  pqProjectType: "",
+  projectType: "",
+  projectSubType: "",
+  totalCost: 0,
+  unitCost: 0,
+  centralShare: 0,
+  stateShare: 0,
+  totalCentralRelease: toNumber(totalCentralRelease),
+  totalStateRelease: 0,
+  numberOfUnits: 0,
+  unitsCompleted: 0,
+  unitsDropped: 0,
+  workInProgressUnits: 0,
+  unitsToBeDropped: 0,
+  unitsNotStarted: 0,
+  totalCentralUcReceived: 0,
+  totalCentralExpenditure: 0,
+  totalCentralBilledAmount: 0,
+  totalReturnToCfi: toNumber(totalReturnToCfi),
+  totalUtilization: 0,
+  utilizationPending: 0,
+  projectPhysicalStatus: "",
+});
+
+/**
+ * Aggregate cgoCentralRelease + cfiReturns by state / CGO for export footer rows.
+ * Amounts in those tables are stored in lakhs (same as finance-admin exports).
+ * approvalYear on list-by-role is the financialYears.Id — reused as financialYear filter.
+ */
+const buildSnaReleaseSummaryExportRows = async ({
+  financialYearId = null,
+  stateId = null,
+  cgoIds = [],
+  hideCgoProjects = false,
+  hideNonCgoProjects = false,
+  startSno = 1,
+} = {}) => {
+  const where = {};
+  if (financialYearId) {
+    where.financialYear = financialYearId;
+  }
+
+  if (Array.isArray(cgoIds) && cgoIds.length > 0) {
+    where.cgoId = { [Op.in]: cgoIds };
+  } else if (hideNonCgoProjects === true) {
+    where.cgoId = { [Op.ne]: null };
+  } else if (hideCgoProjects === true) {
+    where.cgoId = null;
+    if (stateId) where.stateId = stateId;
+  } else if (stateId) {
+    where.stateId = stateId;
+  }
+
+  const include = [
+    { model: db.states, as: "state", attributes: ["name"], required: false },
+    { model: db.cgos, as: "cgo", attributes: ["name"], required: false },
+  ];
+
+  const [releaseRows, cfiRows] = await Promise.all([
+    db.cgoCentralRelease.findAll({
+      attributes: ["stateId", "cgoId", "amount"],
+      where,
+      include,
+    }),
+    db.cfiReturns.findAll({
+      attributes: ["stateId", "cgoId", "amount"],
+      where,
+      include,
+    }),
+  ]);
+
+  const byEntity = new Map();
+  const upsert = (row, amountField) => {
+    const cgoIdVal = row.cgoId || null;
+    const stateIdVal = row.stateId || null;
+    // Prefer CGO when present (matches finance-admin State/CGO display).
+    const isCgo = Boolean(cgoIdVal);
+    const key = isCgo ? `cgo:${cgoIdVal}` : stateIdVal ? `state:${stateIdVal}` : null;
+    if (!key) return;
+
+    const name = row.cgo?.name || row.state?.name || "";
+    const existing = byEntity.get(key) || {
+      key,
+      isCgo,
+      name,
+      totalCentralReleaseLakhs: D(0),
+      totalReturnToCfiLakhs: D(0),
+    };
+    if (name) existing.name = name;
+    existing[amountField] = add(existing[amountField], row.amount);
+    byEntity.set(key, existing);
+  };
+
+  for (const row of releaseRows) {
+    upsert(row, "totalCentralReleaseLakhs");
+  }
+  for (const row of cfiRows) {
+    upsert(row, "totalReturnToCfiLakhs");
+  }
+
+  const entities = [...byEntity.values()].sort((a, b) => {
+    if (a.isCgo !== b.isCgo) return a.isCgo ? 1 : -1;
+    return String(a.name || "").localeCompare(String(b.name || ""), undefined, {
+      sensitivity: "base",
+    });
+  });
+
+  return entities.map((entity, index) =>
+    emptySnaReleaseExportRow(
+      startSno + index,
+      entity.name,
+      lakhsToRupees(entity.totalCentralReleaseLakhs),
+      lakhsToRupees(entity.totalReturnToCfiLakhs)
+    )
+  );
+};
 
 const buildUnitsListByRoleExportRows = (rows) =>
   rows.map((row, index) => {
@@ -3339,12 +3471,24 @@ const getProjectListByRole = async (
           : getProjectUnitStatsForExportByProjectId(exportProjectIds),
         getUcShareSummariesByProjectId(exportProjectIds),
       ]);
+    const projectExportRows = buildProjectListByRoleExportRows(
+      exportRows,
+      exportUnitStatsByProjectId,
+      exportUcShareByProjectId
+    );
+    // UC-page export keeps project-only columns; SNA state/CGO footer is for full export.
+    const snaSummaryRows = resolvedUcPage
+      ? []
+      : await buildSnaReleaseSummaryExportRows({
+          financialYearId: approvalYear || null,
+          stateId: stateId || null,
+          cgoIds: resolvedCgoIds,
+          hideCgoProjects: resolvedHideCgoProjects === true,
+          hideNonCgoProjects: resolvedHideNonCgoProjects === true,
+          startSno: projectExportRows.length + 1,
+        });
     const exportPayload = await generateProjectListByRoleExport(
-      buildProjectListByRoleExportRows(
-        exportRows,
-        exportUnitStatsByProjectId,
-        exportUcShareByProjectId
-      ),
+      [...projectExportRows, ...snaSummaryRows],
       exportFormat,
       { ucPage: resolvedUcPage }
     );

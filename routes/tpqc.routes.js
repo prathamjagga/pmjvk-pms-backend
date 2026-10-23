@@ -316,8 +316,24 @@ router.get(
 );
 
 router.get(
+  "/units/:unitId/questionnaire",
+  assessmentController.getProjectQuestionnaire
+);
+
+router.get(
   "/projects/:projectId/questions",
   assessmentController.getProjectQuestionsByProjectId
+);
+
+router.get(
+  "/units/:unitId/questions",
+  assessmentController.getProjectQuestionsByProjectId
+);
+
+router.get(
+  "/units/:unitId/responses",
+  requireTpqcPermission(TPQC_ADMIN_READ_PERMISSIONS),
+  assessmentController.getUnitAssessmentResponses
 );
 
 
@@ -346,6 +362,19 @@ router.post(
     req.body = {
       ...req.body,
       projectId: req.params.projectId,
+    };
+    next();
+  },
+  assessmentController.submitProjectAnswers
+);
+
+router.post(
+  "/units/:unitId/submit",
+  getTpqcAnswerUpload(),
+  (req, res, next) => {
+    req.body = {
+      ...req.body,
+      unitId: req.params.unitId,
     };
     next();
   },

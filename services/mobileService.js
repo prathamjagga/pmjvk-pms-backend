@@ -22,7 +22,7 @@ const getDashboardData = async (req, userId, res) => {
   const baseUrl = `${req.protocol}://${req.get("host")}`;
 
   const totalAssigned = await db.userProjects.count({
-    where: { userId },
+    where: { userId, isActive:true },
   });
   const totalAssignedProposals = await db.userProjects.count({
     where: { userId },
@@ -46,27 +46,27 @@ const getDashboardData = async (req, userId, res) => {
   });
 
   const inProgress = await db.userProjects.count({
-    where: { userId, status: "In Progress" },
+    where: { userId, status: "In Progress",isActive:true },
   });
 
   const notStarted = await db.userProjects.count({
-    where: { userId, status: "Not Started" },
+    where: { userId, status: "Not Started",isActive:true },
   });
 
   const totalCompleted = await db.userProjects.count({
-    where: { userId, status: "Completed" },
+    where: { userId, status: "Completed",isActive:true },
   });
 
   const totalFunctional = await db.userProjects.count({
-    where: { userId, status: "Completed", isFunctional: true },
+    where: { userId, status: "Completed", isFunctional: true,isActive:true },
   });
 
   const totalNonFunctional = await db.userProjects.count({
-    where: { userId, status: "Completed", isFunctional: false },
+    where: { userId, status: "Completed", isFunctional: false,isActive:true },
   });
 
   const geoTagged = await db.userProjects.count({
-    where: { userId },
+    where: { userId,isActive:true },
     include: [
       {
         model: db.projectUnitDetails,
@@ -82,7 +82,7 @@ const getDashboardData = async (req, userId, res) => {
   });
 
   const nonGeoTagged = await db.userProjects.count({
-    where: { userId },
+    where: { userId,isActive:true },
     include: [
       {
         model: db.projectUnitDetails,
@@ -111,6 +111,7 @@ const getDashboardData = async (req, userId, res) => {
   ) visits
     ON visits."projectUnitDetailsId" = up."projectId"
   WHERE up."userId" = :userId
+  AND up."isActive" = true
     AND (
       visits."lastVisit" IS NULL
       OR visits."lastVisit" < NOW() - INTERVAL '3 months'
@@ -261,29 +262,29 @@ const getStateDashboardData = async (req, userId, res) => {
   const baseUrl = `${req.protocol}://${req.get("host")}`;
 
   const totalAssigned = await db.userProjects.count({
-    where: { userId },
+    where: { userId,isActive:true },
   });
 
   const inProgress = await db.userProjects.count({
-    where: { userId, status: "In Progress" },
+    where: { userId, status: "In Progress",isActive:true },
   });
 
   const notStarted = await db.userProjects.count({
-    where: { userId, status: "Not Started" },
+    where: { userId, status: "Not Started",isActive:true },
   });
 
   const totalCompleted = await db.userProjects.count({
-    where: { userId, status: "Completed" },
+    where: { userId, status: "Completed",isActive:true },
   });
   const totalFunctional = await db.userProjects.count({
-    where: { userId, status: "Completed", isFunctional: true },
+    where: { userId, status: "Completed", isFunctional: true,isActive:true },
   });
 
   const totalNonFunctional = await db.userProjects.count({
-    where: { userId, status: "Completed", isFunctional: false },
+    where: { userId, status: "Completed", isFunctional: false,isActive:true },
   });
   const geoTagged = await db.userProjects.count({
-    where: { userId },
+    where: { userId,isActive:true },
     include: [
       {
         model: db.projectUnitDetails,
@@ -299,7 +300,7 @@ const getStateDashboardData = async (req, userId, res) => {
   });
 
   const nonGeoTagged = await db.userProjects.count({
-    where: { userId },
+    where: { userId,isActive:true },
     include: [
       {
         model: db.projectUnitDetails,
@@ -775,6 +776,7 @@ const exportAssignedProjects = async (userId, res) => {
       const rows = await db.userProjects.findAll({
         where: {
           userId: userId,
+          isActive:true
         },
 
         attributes: [
@@ -1038,7 +1040,10 @@ const getProjectsByStatus = async (userId, query, protocol, host) => {
   }
 
   const projects = await db.userProjects.findAll({
-    where: userProjectWhere,
+    where: {
+      ...userProjectWhere,
+      isActive: true,
+    },
     include: [
       {
         model: db.projectUnitDetails,
@@ -1884,6 +1889,7 @@ const projectsNotVisited = async (userId) => {
   ) visits
       ON visits."projectUnitDetailsId" = up."projectId"
   WHERE up."userId" = :userId
+  AND up."isActive" = true
     AND (
         visits."lastVisit" IS NULL
         OR visits."lastVisit" < NOW() - INTERVAL '3 months'

@@ -177,148 +177,158 @@ const getRolePermissions = async (roleId) => {
  * Update permissions for a specific role (Bulk update).
  */
 const updateRolePermissions = async (roleId, data, actorId) => {
-
-    // Validate input
     if (!roleId || roleId.toString().trim() === "") {
         throw new Error("Invalid roleId provided");
     }
 
-    const role = await roles.findByPk(roleId);
-    if (!role) {
-        throw new Error(`Role not found for roleId: ${roleId}`);
-    }
-    await assertCanEditRolePermissions(actorId, roleId);
+    const transaction = await sequelize.transaction();
 
-    const targetPermissions = [];
-    const resolvedModuleIds = new Set();
-    const modulesBeingUpdated = [];
+    try {
+        const role = await roles.findByPk(roleId, {
+            transaction,
+            lock: transaction.LOCK.UPDATE,
+        });
+        if (!role) {
+            throw new Error(`Role not found for roleId: ${roleId}`);
+        }
+        await assertCanEditRolePermissions(actorId, roleId);
 
-    // Step 1: Pre-resolve all modules and their permissions from input
-    for (const item of data) {
-        let mod = await appModules.findByPk(item.moduleId);
-        if (!mod) {
-            mod = await appModules.findOne({
-                where: {
-                    [Op.or]: [
-                        { slug: item.moduleId },
-                        { name: item.moduleId },
-                    ],
-                },
+        const targetPermissions = [];
+        const resolvedModuleIds = new Set();
+        const modulesBeingUpdated = [];
+
+        for (const item of data) {
+            let mod = await appModules.findByPk(item.moduleId, {
+                transaction,
             });
-        }
-        if (!mod) {
-            throw new Error(`Module ID ${item.moduleId} not found in database`);
-        }
+            if (!mod) {
+                mod = await appModules.findOne({
+                    where: {
+                        [Op.or]: [
+                            { slug: item.moduleId },
+                            { name: item.moduleId },
+                        ],
+                    },
+                    transaction,
+                });
+            }
+            if (!mod) {
+                throw new Error(`Module ID ${item.moduleId} not found in database`);
+            }
 
-        const actualModuleId = mod.Id;
-        resolvedModuleIds.add(actualModuleId);
+            const actualModuleId = mod.Id;
+            resolvedModuleIds.add(actualModuleId);
 
-        const moduleSummary = {
-            module: mod.name,
-            moduleId: mod.Id,
-            permissions: []
-        };
+            const moduleSummary = {
+                module: mod.name,
+                moduleId: mod.Id,
+                permissions: [],
+            };
 
-        if (item.screenAccess) {
-            if (item.permissionIds && item.permissionIds.length > 0) {
-                for (const permId of item.permissionIds) {
-                    let perm = await appPermissions.findOne({
-                        where: {
-                            moduleId: actualModuleId,
-                            [Op.or]: [
-                                { Id: permId },
-                                { slug: permId },
-                                { name: permId },
-                            ],
+            if (item.screenAccess) {
+                if (item.permissionIds && item.permissionIds.length > 0) {
+                    for (const permId of item.permissionIds) {
+                        let perm = await appPermissions.findOne({
+                            where: {
+                                moduleId: actualModuleId,
+                                [Op.or]: [
+                                    { Id: permId },
+                                    { slug: permId },
+                                    { name: permId },
+                                ],
+                            },
+                            transaction,
+                        });
+
+                        if (!perm) {
+                            throw new Error(`Permission ID ${permId} not found or doesn't belong to module ${mod.name}`);
                         }
-                    });
 
-                    if (!perm) {
-                        throw new Error(`Permission ID ${permId} not found or doesn't belong to module ${mod.name}`);
+                        targetPermissions.push({
+                            roleId,
+                            moduleId: actualModuleId,
+                            permissionId: perm.Id,
+                        });
+                        moduleSummary.permissions.push(perm.name);
                     }
-
+                } else {
                     targetPermissions.push({
                         roleId,
                         moduleId: actualModuleId,
-                        permissionId: perm.Id,
-                        permissionName: perm.name // helper for summary
+                        permissionId: null,
                     });
-                    moduleSummary.permissions.push(perm.name);
                 }
-            } else {
-                // Screen-only access
-                targetPermissions.push({
-                    roleId,
-                    moduleId: actualModuleId,
-                    permissionId: null
+                modulesBeingUpdated.push(moduleSummary);
+            }
+        }
+
+        const finalModuleIdsArray = Array.from(resolvedModuleIds);
+
+        const existingPermissions = await rolePermissions.findAll({
+            where: {
+                roleId,
+                moduleId: finalModuleIdsArray,
+            },
+            transaction,
+        });
+
+        const toAdd = [];
+        const toRemoveIds = [];
+
+        for (const target of targetPermissions) {
+            const alreadyExists = existingPermissions.find(exist =>
+                exist.moduleId === target.moduleId &&
+                exist.permissionId === target.permissionId
+            );
+
+            if (!alreadyExists) {
+                toAdd.push({
+                    Id: utils.genrateUUI(),
+                    roleId: target.roleId,
+                    moduleId: target.moduleId,
+                    permissionId: target.permissionId,
                 });
             }
-            modulesBeingUpdated.push(moduleSummary);
         }
-    }
 
-    const finalModuleIdsArray = Array.from(resolvedModuleIds);
+        for (const exist of existingPermissions) {
+            const stillShouldExist = targetPermissions.find(target =>
+                target.moduleId === exist.moduleId &&
+                target.permissionId === exist.permissionId
+            );
 
-    // Step 2: Fetch existing permissions for these modules
-    const existingPermissions = await rolePermissions.findAll({
-        where: {
-            roleId,
-            moduleId: finalModuleIdsArray
+            if (!stillShouldExist) {
+                toRemoveIds.push(exist.Id);
+            }
         }
-    });
 
-    // Step 3: Compare and find what to Add and what to Remove
-    const toAdd = [];
-    const toRemoveIds = [];
-
-    // Find permissions to add
-    for (const target of targetPermissions) {
-        const alreadyExists = existingPermissions.find(exist =>
-            exist.moduleId === target.moduleId &&
-            exist.permissionId === target.permissionId
-        );
-
-        if (!alreadyExists) {
-            toAdd.push({
-                Id: utils.genrateUUI(),
-                roleId: target.roleId,
-                moduleId: target.moduleId,
-                permissionId: target.permissionId
+        if (toRemoveIds.length > 0) {
+            await rolePermissions.destroy({
+                where: { Id: toRemoveIds },
+                transaction,
             });
         }
-    }
 
-    // Find permissions to remove
-    for (const exist of existingPermissions) {
-        const stillShouldExist = targetPermissions.find(target =>
-            target.moduleId === exist.moduleId &&
-            target.permissionId === exist.permissionId
-        );
-
-        if (!stillShouldExist) {
-            toRemoveIds.push(exist.Id);
+        if (toAdd.length > 0) {
+            await rolePermissions.bulkCreate(toAdd, { transaction });
         }
-    }
 
-    // Step 4: Apply changes
-    if (toRemoveIds.length > 0) {
-        await rolePermissions.destroy({ where: { Id: toRemoveIds } });
-    }
+        await transaction.commit();
 
-    if (toAdd.length > 0) {
-        await rolePermissions.bulkCreate(toAdd);
+        return {
+            message: "Role permissions updated successfully",
+            recordCount: targetPermissions.length,
+            changes: {
+                added: toAdd.length,
+                removed: toRemoveIds.length,
+                unchanged: targetPermissions.length - toAdd.length,
+            },
+            updatedPermissions: modulesBeingUpdated,
+        };
+    } catch (error) {
+        await transaction.rollback();
+        throw error;
     }
-
-    return {
-        message: "Role permissions updated successfully",
-        recordCount: targetPermissions.length,
-        changes: {
-            added: toAdd.length,
-            removed: toRemoveIds.length,
-            unchanged: targetPermissions.length - toAdd.length
-        },
-        updatedPermissions: modulesBeingUpdated
-    };
 };
 
 /**
@@ -423,6 +433,10 @@ const updateRole = async (roleId, data) => {
     const role = await roles.findByPk(roleId);
     if (!role) {
         throw new Error("Role not found");
+    }
+
+    if (role.isDefault) {
+        throw makeForbiddenError("Default roles can't be edited");
     }
 
     return await role.update({

@@ -3,7 +3,7 @@
 const { filter } = require("pdfkit");
 const db = require("../../models");
 const { getPmjvkBaseStatsData, getNigraniBaseStatsData, getStatusAndScale } = require("./baseStats");
-const { hasFilterValue, nigraniGeotaggedUnitWhere, nigraniSourcedUnitWhere, isNigraniStateOrganization, splitNigraniProjectsByOrganization, buildNigraniProjectUnitTotals, getNigraniFinancialScale } = require("./filterUtils");
+const { EXCLUDED_CGO_ALLOCATION_IDS, hasFilterValue, nigraniGeotaggedUnitWhere, nigraniSourcedUnitWhere, isNigraniStateOrganization, splitNigraniProjectsByOrganization, buildNigraniProjectUnitTotals, getNigraniFinancialScale } = require("./filterUtils");
 const { D, toNumber, add, div, rupeesToLakhs, accum, percent, pendingAmount, toFixedNumber, toTruncatedNumber } = require("../../utils/decimalMath");
 const { getPmjvkUcBucketSums, buildPmjvkUcProjectScope } = require("./ucBucketSums");
 
@@ -885,7 +885,6 @@ const createEmptyStateAcc = (stateName, stateId) => ({
  * and is not "state".
  */
 const getCentralShareReleasedByState = async (stateId) => {
-  const EXCLUDED_CGO_ALLOCATION_IDS = [236, 294, 295, 296, 297, 298];
   const replacements = {
     approvedRefStatusId: "2e48cf2e570a4ba",
     fyFrom: "2023-24",
@@ -2352,10 +2351,15 @@ const getPmjvkLegacyYearwiseUcStatus = async (filters = {}, { excludeCgoProjects
 
     const overall_uc_percentage = toFixedNumber(percent(totalCentralUcReceived, totalCentralSupport));
     const pendingUcCr = toFixedNumber(div(totalCentralUcPending, 100));
-    // Comp % = Completed / (Completed + WIP + Not Started), rounded to 2 decimals — as on the
-    // legacy portal, which leaves TBD (to-be-dropped) units out of the denominator
+    // Comp % = Completed / (Completed + WIP + Not Started) — as on the legacy portal, which leaves
+    // TBD (to-be-dropped) units out of the denominator. The legacy portal truncates this to 2
+    // decimals in the all-India view (98.408 -> 98.40) but rounds it in a state view
+    // (99.989 -> 99.99), so do the same.
     const statusUnitTotal = add(completed, acc.wip, acc.notStarted);
-    const statusTableCompletedPercentage = toFixedNumber(percent(completed, statusUnitTotal), 2);
+    const compPctExact = percent(completed, statusUnitTotal);
+    const statusTableCompletedPercentage = hasFilterValue(filters.stateId)
+      ? toFixedNumber(compPctExact, 2)
+      : toTruncatedNumber(compPctExact, 2);
     const statusTableUcPercentage = toNumber(
       percent(acc.financialCentralUcReceived, totalCentralSupport)
     );

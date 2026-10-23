@@ -593,10 +593,12 @@ const toExportUnitCostRupees = (unitCost) => {
 
 const buildProjectListByRoleExportRows = (
   rows,
-  unitStatsByProjectId = new Map()
+  unitStatsByProjectId = new Map(),
+  ucShareByProjectId = new Map()
 ) =>
   rows.map((project, index) => {
     const fin = project.financialDetails;
+    const ucShare = ucShareByProjectId.get(project.Id) || {};
     const totalUnits = toNumber(project.nUnits);
     const unitStats = unitStatsByProjectId.get(project.Id) || {
       totalDroppedUnits: 0,
@@ -619,9 +621,19 @@ const buildProjectListByRoleExportRows = (
       )
     );
     const centralShare = toExportRupeesFromLakhs(fin?.centralSupport);
-    const totalCentralUcReceived = toExportRupeesFromLakhs(fin?.totalCentralUcReceived);
-    const totalCentralBilledAmount = toNumber(fin?.central_share_bill);
-    const totalUtilization = toNumber(add(totalCentralUcReceived, totalCentralBilledAmount));
+    // Same sources as list-by-role JSON (getUcShareSummariesByProjectId):
+    // totalUcAgainstCenter (cert UC) + totalBillAmountAgainstCenter (live
+    // pmjvk + SPARSH bills). Both are in lakhs on the JSON summary; Excel
+    // money columns are rupees, so both are converted with ×100000.
+    const totalCentralUcReceived = toExportRupeesFromLakhs(
+      ucShare.totalUcAgainstCenter
+    );
+    const totalCentralBilledAmount = toExportRupeesFromLakhs(
+      ucShare.totalBillAmountAgainstCenter
+    );
+    const totalUtilization = toNumber(
+      add(totalCentralUcReceived, totalCentralBilledAmount)
+    );
     const utilizationPending = toNumber(sub(centralShare, totalUtilization));
     // Same Completed/WIP/Not Started rules as list-by-role physical-status filters
     // (completed/WIP unit sums only — no expensive attachment EXISTS scan).
@@ -663,11 +675,143 @@ const buildProjectListByRoleExportRows = (
       totalCentralUcReceived,
       totalCentralExpenditure: toExportRupeesFromLakhs(fin?.total_central_expenditure),
       totalCentralBilledAmount,
+      // Project-level CFI return is not stored on projects; filled on SNA summary rows.
+      totalReturnToCfi: 0,
       totalUtilization,
       utilizationPending,
       projectPhysicalStatus,
     };
   });
+
+const emptySnaReleaseExportRow = (sno, stateOrCgoName, totalCentralRelease, totalReturnToCfi) => ({
+  sno,
+  projectId: "",
+  stateName: stateOrCgoName || "",
+  districtName: "",
+  blockName: "",
+  ecNumber: "",
+  sharingRatio: "",
+  approvalYear: "",
+  ecMeetingDate: "",
+  asDate: "",
+  projectName: "SNA Release",
+  sectorName: "",
+  pqProjectType: "",
+  projectType: "",
+  projectSubType: "",
+  totalCost: 0,
+  unitCost: 0,
+  centralShare: 0,
+  stateShare: 0,
+  totalCentralRelease: toNumber(totalCentralRelease),
+  totalStateRelease: 0,
+  numberOfUnits: 0,
+  unitsCompleted: 0,
+  unitsDropped: 0,
+  workInProgressUnits: 0,
+  unitsToBeDropped: 0,
+  unitsNotStarted: 0,
+  totalCentralUcReceived: 0,
+  totalCentralExpenditure: 0,
+  totalCentralBilledAmount: 0,
+  totalReturnToCfi: toNumber(totalReturnToCfi),
+  totalUtilization: 0,
+  utilizationPending: 0,
+  projectPhysicalStatus: "",
+});
+
+/**
+ * Aggregate cgoCentralRelease + cfiReturns by state / CGO for export footer rows.
+ * Amounts in those tables are stored in lakhs (same as finance-admin exports).
+ * approvalYear on list-by-role is the financialYears.Id — reused as financialYear filter.
+ */
+const buildSnaReleaseSummaryExportRows = async ({
+  financialYearId = null,
+  stateId = null,
+  cgoIds = [],
+  hideCgoProjects = false,
+  hideNonCgoProjects = false,
+  startSno = 1,
+} = {}) => {
+  const where = {};
+  if (financialYearId) {
+    where.financialYear = financialYearId;
+  }
+
+  if (Array.isArray(cgoIds) && cgoIds.length > 0) {
+    where.cgoId = { [Op.in]: cgoIds };
+  } else if (hideNonCgoProjects === true) {
+    where.cgoId = { [Op.ne]: null };
+  } else if (hideCgoProjects === true) {
+    where.cgoId = null;
+    if (stateId) where.stateId = stateId;
+  } else if (stateId) {
+    where.stateId = stateId;
+  }
+
+  const include = [
+    { model: db.states, as: "state", attributes: ["name"], required: false },
+    { model: db.cgos, as: "cgo", attributes: ["name"], required: false },
+  ];
+
+  const [releaseRows, cfiRows] = await Promise.all([
+    db.cgoCentralRelease.findAll({
+      attributes: ["stateId", "cgoId", "amount"],
+      where,
+      include,
+    }),
+    db.cfiReturns.findAll({
+      attributes: ["stateId", "cgoId", "amount"],
+      where,
+      include,
+    }),
+  ]);
+
+  const byEntity = new Map();
+  const upsert = (row, amountField) => {
+    const cgoIdVal = row.cgoId || null;
+    const stateIdVal = row.stateId || null;
+    // Prefer CGO when present (matches finance-admin State/CGO display).
+    const isCgo = Boolean(cgoIdVal);
+    const key = isCgo ? `cgo:${cgoIdVal}` : stateIdVal ? `state:${stateIdVal}` : null;
+    if (!key) return;
+
+    const name = row.cgo?.name || row.state?.name || "";
+    const existing = byEntity.get(key) || {
+      key,
+      isCgo,
+      name,
+      totalCentralReleaseLakhs: D(0),
+      totalReturnToCfiLakhs: D(0),
+    };
+    if (name) existing.name = name;
+    existing[amountField] = add(existing[amountField], row.amount);
+    byEntity.set(key, existing);
+  };
+
+  for (const row of releaseRows) {
+    upsert(row, "totalCentralReleaseLakhs");
+  }
+  for (const row of cfiRows) {
+    upsert(row, "totalReturnToCfiLakhs");
+  }
+
+  const entities = [...byEntity.values()].sort((a, b) => {
+    if (a.isCgo !== b.isCgo) return a.isCgo ? 1 : -1;
+    return String(a.name || "").localeCompare(String(b.name || ""), undefined, {
+      sensitivity: "base",
+    });
+  });
+
+  return entities.map((entity, index) =>
+    emptySnaReleaseExportRow(
+      startSno + index,
+      entity.name,
+      lakhsToRupees(entity.totalCentralReleaseLakhs),
+      lakhsToRupees(entity.totalReturnToCfiLakhs)
+    )
+  );
+};
 
 const buildUnitsListByRoleExportRows = (rows) =>
   rows.map((row, index) => {
@@ -2442,7 +2586,7 @@ const getProjectList = async (
     {
       model: db.districts,
       as: "district",
-      attributes: ["name"],
+      attributes: ["name", "stateId"],
       required: !!stateName,
       include: [
         {
@@ -3070,7 +3214,7 @@ const getProjectListByRole = async (
     {
       model: db.districts,
       as: "district",
-      attributes: ["name"],
+      attributes: ["name", "stateId"],
       required: !!stateName,
       include: [
         {
@@ -3319,13 +3463,32 @@ const getProjectListByRole = async (
       exportQuery.offset = offset;
     }
     const exportRows = await projects.findAll(exportQuery);
-    const exportUnitStatsByProjectId = resolvedUcPage
-      ? new Map()
-      : await getProjectUnitStatsForExportByProjectId(
-          exportRows.map((project) => project.Id)
-        );
+    const exportProjectIds = exportRows.map((project) => project.Id);
+    const [exportUnitStatsByProjectId, exportUcShareByProjectId] =
+      await Promise.all([
+        resolvedUcPage
+          ? Promise.resolve(new Map())
+          : getProjectUnitStatsForExportByProjectId(exportProjectIds),
+        getUcShareSummariesByProjectId(exportProjectIds),
+      ]);
+    const projectExportRows = buildProjectListByRoleExportRows(
+      exportRows,
+      exportUnitStatsByProjectId,
+      exportUcShareByProjectId
+    );
+    // UC-page export keeps project-only columns; SNA state/CGO footer is for full export.
+    const snaSummaryRows = resolvedUcPage
+      ? []
+      : await buildSnaReleaseSummaryExportRows({
+          financialYearId: approvalYear || null,
+          stateId: stateId || null,
+          cgoIds: resolvedCgoIds,
+          hideCgoProjects: resolvedHideCgoProjects === true,
+          hideNonCgoProjects: resolvedHideNonCgoProjects === true,
+          startSno: projectExportRows.length + 1,
+        });
     const exportPayload = await generateProjectListByRoleExport(
-      buildProjectListByRoleExportRows(exportRows, exportUnitStatsByProjectId),
+      [...projectExportRows, ...snaSummaryRows],
       exportFormat,
       { ucPage: resolvedUcPage }
     );
@@ -8410,6 +8573,22 @@ const getProjectDynamicFields = async (
 }
 
 
+/** Per-unit shares = projectFinancialDetails fields ÷ effectiveUnits.
+ *  Division via decimal.js; returned as a decimal string (no rounding, no
+ *  binary float noise from Number). */
+const buildDerivedShareValuesFromFinancials = (financialDetails, effectiveUnits) => {
+  const perEffectiveUnitShare = (value) => {
+    if (value == null || value === "") return null;
+    return div(value, effectiveUnits).toString();
+  };
+  const fin = financialDetails || {};
+  return {
+    centralShare: perEffectiveUnitShare(fin.centralSupport),
+    stateShare: perEffectiveUnitShare(fin.stateSupport),
+    topupShare: perEffectiveUnitShare(fin.topupShare),
+  };
+};
+
 const getProjectById = async (projectId) => {
   if (!projectId) return null;
 
@@ -8566,6 +8745,24 @@ const getProjectById = async (projectId) => {
         plainResult,
         plainResult.unitDetails || []
       );
+    }
+
+    // Same effectiveUnits / derivedShareValues as /unit-attachments.
+    // Computed after cache load so values stay live vs financial/drop changes.
+    const ucShareSummary = await getUcShareSummariesByProjectId([canonicalId]);
+    const effectiveUnits = ucShareSummary.get(canonicalId)?.effectiveUnits ?? 0;
+    plainResult.effectiveUnits = effectiveUnits;
+    const derivedShareValues = buildDerivedShareValuesFromFinancials(
+      plainResult.financialDetails,
+      effectiveUnits
+    );
+    if (plainResult.unitDetails?.length) {
+      for (const unit of plainResult.unitDetails) {
+        unit.derivedShareValues = derivedShareValues;
+      }
+    }
+    if (plainResult.matchedUnit) {
+      plainResult.matchedUnit.derivedShareValues = derivedShareValues;
     }
   }
 
@@ -9537,6 +9734,11 @@ const resolveUnitWorkStatusKey = (unit, project = null) => {
   if (Number(unit.droppedUnit || 0) > 0) return "Dropped";
   if (completed > 0) return "Completed";
   if (wip > 0) return "WIP";
+  // A to-be-dropped unit has its own status: count it as Not Started, as the QPR drop
+  // module does. Without this it fell through to the project-level fallback below and
+  // was labelled "Completed" whenever the project had any completed units
+  // (e.g. BRED20120087 showed 248 completed instead of 247).
+  if (Number(unit.noOfUnitsTobedropped || 0) > 0) return "NotStarted";
 
   const nigraniStatus = (unit.nigraniCurrentStatus || "").toLowerCase();
   if (nigraniStatus === "completed") return "Completed";
@@ -9898,6 +10100,13 @@ const buildProjectUnitAttachmentUsersPayload = async (projectId, options = {}) =
   const ucShareSummary = await getUcShareSummariesByProjectId([projectId]);
   const effectiveUnits = ucShareSummary.get(projectId)?.effectiveUnits ?? 0;
 
+  // Computed before any infra display overwrite so numerators stay the stored
+  // projectFinancialDetails values.
+  const derivedShareValues = buildDerivedShareValuesFromFinancials(
+    plainProject.financialDetails,
+    effectiveUnits
+  );
+
   // Infra: replace the stale project-level financialDetails totals with the
   // sum of actual per-unit cost/share fields across the currently non-dropped
   // units, so the "Overall Cost Details" card matches the live unit data
@@ -9919,22 +10128,25 @@ const buildProjectUnitAttachmentUsersPayload = async (projectId, options = {}) =
     const hasDroppedUnit = allUnitRows.some((u) => u.droppedUnit === 1);
 
     if (hasDroppedUnit) {
-      let totalCost = 0;
-      let totalCentral = 0;
-      let totalState = 0;
+      let totalCost = D(0);
+      let totalCentral = D(0);
+      let totalState = D(0);
       for (const u of allUnitRows) {
         if (u.droppedUnit === 1) continue;
-        const centralShare = parseFloat(u.centralShare) || 0;
-        const stateShare = parseFloat(u.stateShare) || 0;
-        const unitCost = parseFloat(u.unitCost) || (centralShare + stateShare);
-        totalCost += unitCost;
-        totalCentral += centralShare;
-        totalState += stateShare;
+        const centralShare = D(u.centralShare);
+        const stateShare = D(u.stateShare);
+        const unitCost = u.unitCost != null && u.unitCost !== ""
+          ? D(u.unitCost)
+          : add(centralShare, stateShare);
+        totalCost = add(totalCost, unitCost);
+        totalCentral = add(totalCentral, centralShare);
+        totalState = add(totalState, stateShare);
       }
 
-      plainProject.financialDetails.totalProjectCost = Number(totalCost.toFixed(2));
-      plainProject.financialDetails.centralSupport = Number(totalCentral.toFixed(2));
-      plainProject.financialDetails.stateSupport = Number(totalState.toFixed(2));
+      // No rounding — exact decimal sums (same as stored unit shares).
+      plainProject.financialDetails.totalProjectCost = toNumber(totalCost);
+      plainProject.financialDetails.centralSupport = toNumber(totalCentral);
+      plainProject.financialDetails.stateSupport = toNumber(totalState);
     }
   }
 
@@ -10125,6 +10337,7 @@ const buildProjectUnitAttachmentUsersPayload = async (projectId, options = {}) =
 
     units.push({
       ...plainUnit,
+      derivedShareValues,
       attachments,
       assignedUsers: buildAssignedUsersFromOfficers(
         hierarchicalOfficers,
@@ -10246,17 +10459,34 @@ const buildProjectUnitAttachmentUsersPayload = async (projectId, options = {}) =
     project.status = resolveOverallUnitStatus(project, units);
   }
 
+  const grouped = groupUnitsByWorkStatus(units, project);
+
+  // With every unit loaded, an infra project's live counts are the bucket sizes (one row =
+  // one unit). The stored project columns can be stale (e.g. BRED20120087 stores
+  // unitsCompleted = 1 against 247 completed units), and the project page computes its
+  // completion % from them, so return counts that agree with the unit lists.
+  const liveCounts =
+    isInfraLike && parseIncludeAllUnits(options.includeAllUnits)
+      ? {
+          unitsCompleted: grouped.Completed.Units.length,
+          workInProgressUnits: grouped.WIP.Units.length,
+          unitsNotStarted: grouped.NotStarted.Units.length,
+        }
+      : {};
+
   return {
     project: {
       ...project,
+      ...liveCounts,
       sharingRatio,
       effectiveUnits,
     },
-    ...groupUnitsByWorkStatus(units, project),
+    ...grouped,
   };
 };
 
 const searchProjectUnitAttachmentUsers = async ({
+  Id,
   search,
   projectUniqueId,
   projectName,
@@ -10264,6 +10494,14 @@ const searchProjectUnitAttachmentUsers = async ({
   unitCode,
   includeAllUnits,
 } = {}) => {
+  const trimmedId = typeof Id === "string" ? Id.trim() : Id;
+  if (trimmedId) {
+    return buildProjectUnitAttachmentUsersPayload(trimmedId, {
+      unitCode,
+      includeAllUnits,
+    });
+  }
+
   const resolved = await resolveProjectIdsForAttachmentUsersSearch({
     search,
     projectUniqueId,
@@ -11470,6 +11708,8 @@ const getQprProjectStats = async (query = {}, actorId) => {
        p."hasActiveQprDrops",
        p."hasActiveSparshBills",
        pfd."centralSupport",
+       pfd."stateSupport",
+       pfd."topupShare",
        pfd."totalProjectCost",
        pfd."totalCentralUcReceived",
        pfd."central_share_bill",
@@ -11527,7 +11767,8 @@ const getQprProjectStats = async (query = {}, actorId) => {
               p."hasActivePostSnaUc", p."hasActiveUcReconciliation",
               p."hasActiveTenderReconciliation", p."hasActiveQprDrops",
               p."hasActiveSparshBills",
-              pfd."centralSupport", pfd."totalProjectCost",
+              pfd."centralSupport", pfd."stateSupport", pfd."topupShare",
+              pfd."totalProjectCost",
               pfd."totalCentralUcReceived", pfd."central_share_bill"
      ${havingClause}
      ORDER BY p."projectUniqueId" ASC
@@ -11593,6 +11834,18 @@ const getQprProjectStats = async (query = {}, actorId) => {
     } else {
       maxDroppable = notStarted;
     }
+    // Same formula as unit-attachments / get project: max(0, nUnits − Σ droppedUnit)
+    // over non-deleted units (already enforced by baseFilter).
+    const effectiveUnits = toNumber(max(0, sub(D(row.nUnits ?? 0), D(row.sumDroppedUnit ?? 0))));
+    const derivedShareValuesForUnit = buildDerivedShareValuesFromFinancials(
+      {
+        centralSupport: row.centralSupport,
+        stateSupport: row.stateSupport,
+        topupShare: row.topupShare,
+      },
+      effectiveUnits
+    );
+
     return {
       projectId: row.projectId,
       projectCode: row.projectCode || "N/A",
@@ -11600,6 +11853,8 @@ const getQprProjectStats = async (query = {}, actorId) => {
       pqProjectType: row.pqProjectType || null,
       infrastructureType: row.infrastructureType || null,
       unitSanctioned: row.nUnits != null ? Number(row.nUnits) : null,
+      effectiveUnits,
+      derivedShareValuesForUnit,
       sumNoOfUnitsCompleted: row.sumNoOfUnitsCompleted || 0,
       sumNoOfUnitsWorkInProgress: row.sumNoOfUnitsWorkInProgress || 0,
       sumNoOfUnitsNotStarted: row.sumNoOfUnitsNotStarted || 0,

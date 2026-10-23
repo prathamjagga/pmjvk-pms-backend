@@ -111,6 +111,7 @@ const getDashboardData = async (req, userId, res) => {
   ) visits
     ON visits."projectUnitDetailsId" = up."projectId"
   WHERE up."userId" = :userId
+  AND up."isActive" = true
     AND (
       visits."lastVisit" IS NULL
       OR visits."lastVisit" < NOW() - INTERVAL '3 months'

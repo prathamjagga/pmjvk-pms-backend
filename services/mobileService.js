@@ -776,6 +776,7 @@ const exportAssignedProjects = async (userId, res) => {
       const rows = await db.userProjects.findAll({
         where: {
           userId: userId,
+          isActive:true
         },
 
         attributes: [
@@ -1039,7 +1040,10 @@ const getProjectsByStatus = async (userId, query, protocol, host) => {
   }
 
   const projects = await db.userProjects.findAll({
-    where: userProjectWhere,
+    where: {
+      userProjectWhere,
+      isActive:true
+    },
     include: [
       {
         model: db.projectUnitDetails,
@@ -1885,6 +1889,7 @@ const projectsNotVisited = async (userId) => {
   ) visits
       ON visits."projectUnitDetailsId" = up."projectId"
   WHERE up."userId" = :userId
+  AND up."isActive" = true
     AND (
         visits."lastVisit" IS NULL
         OR visits."lastVisit" < NOW() - INTERVAL '3 months'

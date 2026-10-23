@@ -1041,8 +1041,8 @@ const getProjectsByStatus = async (userId, query, protocol, host) => {
 
   const projects = await db.userProjects.findAll({
     where: {
-      userProjectWhere,
-      isActive:true
+      ...userProjectWhere,
+      isActive: true,
     },
     include: [
       {

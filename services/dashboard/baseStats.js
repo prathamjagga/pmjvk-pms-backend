@@ -226,7 +226,31 @@ const getPmjvkBaseStatsData = async (filters = {}, options = {}) => {
   return pending;
 };
 
+// Nigrani dashboards fire several APIs per page load that all run this full-table query,
+// each in its own transaction holding a pool connection for its whole run. Share one
+// in-flight run (and reuse its result for a few seconds) between identical requests,
+// as getPmjvkBaseStatsData does, so concurrent users don't exhaust the pool.
+const nigraniBaseStatsInflight = new Map();
+
 const getNigraniBaseStatsData = async (filters = {}, options = {}) => {
+  const cacheKey = stableStringify({ f: filters, o: options });
+
+  const existing = nigraniBaseStatsInflight.get(cacheKey);
+  if (existing) return existing;
+
+  const pending = loadNigraniBaseStatsData(filters, options).finally(() => {
+    setTimeout(() => {
+      if (nigraniBaseStatsInflight.get(cacheKey) === pending) {
+        nigraniBaseStatsInflight.delete(cacheKey);
+      }
+    }, PMJVK_BASE_STATS_INFLIGHT_TTL_MS);
+  });
+
+  nigraniBaseStatsInflight.set(cacheKey, pending);
+  return pending;
+};
+
+const loadNigraniBaseStatsData = async (filters = {}, options = {}) => {
   // districtId/blockId apply on unitDetails for Nigrani (units may differ from project geo).
   // minCost/maxCost are PMJVK-only (non-Nigrani) project-cost filters — never apply here.
   const projectFilters = { ...filters };

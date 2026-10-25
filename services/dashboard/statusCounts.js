@@ -3,7 +3,7 @@
 const { filter } = require("pdfkit");
 const db = require("../../models");
 const { getPmjvkBaseStatsData, getNigraniBaseStatsData, getStatusAndScale } = require("./baseStats");
-const { EXCLUDED_CGO_ALLOCATION_IDS, hasFilterValue, nigraniGeotaggedUnitWhere, nigraniSourcedUnitWhere, isNigraniStateOrganization, splitNigraniProjectsByOrganization, buildNigraniProjectUnitTotals, getNigraniFinancialScale } = require("./filterUtils");
+const { EXCLUDED_CGO_ALLOCATION_IDS, STATE_EXECUTED_PROJECT_SQL, hasFilterValue, nigraniGeotaggedUnitWhere, nigraniSourcedUnitWhere, isNigraniStateOrganization, splitNigraniProjectsByOrganization, buildNigraniProjectUnitTotals, getNigraniFinancialScale } = require("./filterUtils");
 const { D, toNumber, add, div, rupeesToLakhs, accum, percent, pendingAmount, toFixedNumber, toTruncatedNumber } = require("../../utils/decimalMath");
 const { getPmjvkUcBucketSums, buildPmjvkUcProjectScope } = require("./ucBucketSums");
 
@@ -907,12 +907,7 @@ const getCentralShareReleasedByState = async (stateId) => {
          AND COALESCE(p."isDeleted", 0) = 0
          AND p."refStatusId" = :approvedRefStatusId
          AND pud."pmjvkUcLegacyId" IS NOT NULL
-         AND COALESCE((
-           SELECT MAX(u.organization)
-           FROM "projectUnitDetails" u
-           WHERE u."projectId" = p."Id"
-             AND (u."isDeleted" IS NULL OR u."isDeleted" = '0')
-         ), 'state') IN ('state', 'State', 'STATE')
+         AND ${STATE_EXECUTED_PROJECT_SQL}
          ${unitStateFilter}
        GROUP BY p."stateId"`,
       { replacements, type: db.Sequelize.QueryTypes.SELECT }

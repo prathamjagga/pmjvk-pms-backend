@@ -13,7 +13,12 @@ const getInactivityTtl = () =>
 // Case VII: check whether this token has been logged out. Logout revokes only the token
 // it was called with (see loginController.logout), in Redis and in the revokedTokens table.
 // Redis is the fast path; when Redis is disabled, down or errors, the DB is checked instead,
-// so revocation works without Redis. Fails closed only if the DB check itself fails.
+// so revocation works without Redis. If the DB check itself fails the request is still
+// refused, but as a 503 (AuthCheckUnavailableError), not "revoked": a 401 makes the web app
+// end the session and call logout, which then really revokes the token, so a slow or busy
+// database used to log users out.
+class AuthCheckUnavailableError extends Error {}
+
 const isRevokedInDb = async (tokenHash) => {
   try {
     const row = await db.revokedTokens.findOne({
@@ -27,7 +32,8 @@ const isRevokedInDb = async (tokenHash) => {
       console.error("[AUTH] revokedTokens table missing — run migrations; skipping revocation check");
       return false;
     }
-    return true; // neither Redis nor DB could confirm → deny to be safe
+    // Neither Redis nor DB could confirm: deny to be safe, without ending the session
+    throw new AuthCheckUnavailableError(error?.message || "revocation check failed");
   }
 };
 
@@ -224,10 +230,16 @@ const authMiddleware = async (req, res, next) => {
     req.user = decoded;
     next();
   } catch (error) {
-    if (error.name !== "TokenExpiredError" && error.name !== "JsonWebTokenError") {
-      console.error("authMiddleware unexpected error:", error);
+    if (error.name === "TokenExpiredError" || error.name === "JsonWebTokenError") {
+      return unauthenticatedResponse(res, "Invalid or expired token");
     }
-    return unauthenticatedResponse(res, "Invalid or expired token");
+    // Anything else (DB/Redis timeouts, pool exhausted, ...) says nothing about the token.
+    // Refuse with 503 so the client retries instead of treating the session as ended.
+    console.error("authMiddleware unexpected error:", error);
+    return res.status(503).json({
+      statusCode: "503",
+      statusMessage: "Service temporarily unavailable. Please try again.",
+    });
   }
 };
 

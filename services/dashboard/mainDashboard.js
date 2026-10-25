@@ -3,7 +3,7 @@
 const { Sequelize } = require("sequelize");
 const db = require("../../models");
 const { getPmjvkBaseStatsData, getNigraniBaseStatsData, getStatusAndScale } = require("./baseStats");
-const { EXCLUDED_CGO_ALLOCATION_IDS, getApprovedRefStatusInclude, hasFilterValue, splitNigraniProjectsByOrganization, buildNigraniProjectUnitTotals, getNigraniFinancialScale } = require("./filterUtils");
+const { EXCLUDED_CGO_ALLOCATION_IDS, PROJECT_OF_ORGANIZATION_SQL, STATE_EXECUTED_PROJECT_SQL, getApprovedRefStatusInclude, hasFilterValue, splitNigraniProjectsByOrganization, buildNigraniProjectUnitTotals, getNigraniFinancialScale } = require("./filterUtils");
 const { D, toNumber, add, mul, div, max, rupeesToLakhs, accum, percent, pendingAmount, toTruncatedNumber, toFixedNumber } = require("../../utils/decimalMath");
 const { getPmjvkLegacyYearwiseUcStatus } = require("./statusCounts");
 const {
@@ -1200,12 +1200,7 @@ const buildCentralReleaseScope = async (filters, replacements) => {
   let cfiScopeFilter = "";
   if (hasFilterValue(filters.organization)) {
     replacements.organization = String(filters.organization).trim();
-    unitScopeFilter = `AND COALESCE((
-             SELECT MAX(u.organization)
-             FROM "projectUnitDetails" u
-             WHERE u."projectId" = p."Id"
-               AND (u."isDeleted" IS NULL OR u."isDeleted" = '0')
-           ), '') = :organization`;
+    unitScopeFilter = `AND ${PROJECT_OF_ORGANIZATION_SQL}`;
     const cgoId = await resolveCgoIdByOrganization(filters.organization);
     if (cgoId) {
       replacements.cgoId = cgoId;
@@ -1218,12 +1213,7 @@ const buildCentralReleaseScope = async (filters, replacements) => {
   } else if (hasFilterValue(filters.stateId)) {
     replacements.stateId = String(filters.stateId).trim();
     unitScopeFilter = `AND p."stateId" = :stateId
-           AND COALESCE((
-             SELECT MAX(u.organization)
-             FROM "projectUnitDetails" u
-             WHERE u."projectId" = p."Id"
-               AND (u."isDeleted" IS NULL OR u."isDeleted" = '0')
-           ), 'state') IN ('state', 'State', 'STATE')`;
+           AND ${STATE_EXECUTED_PROJECT_SQL}`;
     cgoReleaseScopeFilter = `AND c."stateId" = :stateId AND c."cgoId" IS NULL`;
     cfiScopeFilter = `AND c."stateId" = :stateId`;
   }

@@ -405,8 +405,34 @@ const getNigraniFinancialScale = (p, projectUnitTotals) => {
  */
 const EXCLUDED_CGO_ALLOCATION_IDS = [236];
 
+// A project is state-executed when its units' organization is unset or "state" (any case
+// variant); otherwise it is CGO-executed. Written as an uncorrelated NOT IN over one grouped
+// scan of projectUnitDetails: the correlated form (SELECT MAX(u.organization) ... WHERE
+// u."projectId" = p."Id") ran once per joined unit row and took minutes on production.
+// Expects the projects table aliased as p.
+const STATE_EXECUTED_PROJECT_SQL = `p."Id" NOT IN (
+  SELECT u."projectId"
+  FROM public."projectUnitDetails" u
+  WHERE u."projectId" IS NOT NULL
+    AND (u."isDeleted" IS NULL OR u."isDeleted" = '0')
+  GROUP BY u."projectId"
+  HAVING MAX(u.organization) NOT IN ('state', 'State', 'STATE')
+)`;
+
+// Projects whose units' organization is :organization (same MAX rule as above).
+const PROJECT_OF_ORGANIZATION_SQL = `p."Id" IN (
+  SELECT u."projectId"
+  FROM public."projectUnitDetails" u
+  WHERE u."projectId" IS NOT NULL
+    AND (u."isDeleted" IS NULL OR u."isDeleted" = '0')
+  GROUP BY u."projectId"
+  HAVING MAX(u.organization) = :organization
+)`;
+
 module.exports = {
   EXCLUDED_CGO_ALLOCATION_IDS,
+  STATE_EXECUTED_PROJECT_SQL,
+  PROJECT_OF_ORGANIZATION_SQL,
   hasFilterValue,
   parseIsMsdp,
   parseIsNigrani,

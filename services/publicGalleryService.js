@@ -5,8 +5,11 @@ const PER_STATE = 5;
 const MAX_ITEMS = 50;
 
 
-const BASE_URL =
-  process.env.APP_BASE_URL || `http://localhost:${process.env.PORT || 3000}`;
+// Absolute media links only when APP_BASE_URL is set. Otherwise links stay relative
+// ("/uploads/..."), so the browser resolves them against the site it is on
+// (https://pmjvk.minorityaffairs.gov.in, the dev server, ...) — the old fallback,
+// http://localhost:3000, sent every visitor to their own machine.
+const BASE_URL = (process.env.APP_BASE_URL || "").replace(/\/+$/, "");
 
 // Locally the downloaded media files are not on disk, so serve each item from its
 // original remote URL (attachments.sourceUrl) instead of the local path

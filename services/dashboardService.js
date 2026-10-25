@@ -65,6 +65,12 @@ const getCacheKey = (prefix, params = {}) => {
   return `pms:dashboard:${prefix}:${sortedParams}`;
 };
 
+// Cache misses being computed right now, by cache key. When the cache is cold (deploy,
+// Redis restart or down, new filter combination), every user opening the dashboard would
+// otherwise run the same heavy queries in parallel and exhaust the DB pool, so other APIs
+// time out (SequelizeConnectionAcquireTimeoutError). Identical requests share one run.
+const cacheMissInflight = new Map();
+
 const withCaching = (fn, name, ttl = 86400) => {
   return async (...args) => {
     const params = args[0] || {};
@@ -72,9 +78,20 @@ const withCaching = (fn, name, ttl = 86400) => {
     const cached = await redisService.get(cacheKey);
     if (cached) return cached;
 
-    const result = await fn(...args);
-    await redisService.set(cacheKey, result, ttl);
-    return result;
+    const existing = cacheMissInflight.get(cacheKey);
+    if (existing) return existing;
+
+    const pending = (async () => {
+      const result = await fn(...args);
+      await redisService.set(cacheKey, result, ttl);
+      return result;
+    })();
+    cacheMissInflight.set(cacheKey, pending);
+    try {
+      return await pending;
+    } finally {
+      cacheMissInflight.delete(cacheKey);
+    }
   };
 };
 

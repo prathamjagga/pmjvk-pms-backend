@@ -54,11 +54,17 @@ const VALID_PMJVK_STATUSES = [
   "Overdue",
 ];
 
+// Empty filters are left out of the key, so the same data gets the same key whichever
+// fields the caller's filter object happens to list (the controllers send ~25 fields,
+// the startup cache warm-up sends 10 — with every key included they never matched).
 const getCacheKey = (prefix, params = {}) => {
-  if (!params || Object.keys(params).length === 0) {
+  const keys = Object.keys(params || {}).filter(
+    (key) => params[key] !== undefined && params[key] !== null && String(params[key]).trim() !== ""
+  );
+  if (keys.length === 0) {
     return `pms:dashboard:${prefix}:all`;
   }
-  const sortedParams = Object.keys(params)
+  const sortedParams = keys
     .sort()
     .map(key => `${key}:${params[key] ?? ""}`)
     .join(":");

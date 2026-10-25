@@ -263,14 +263,21 @@ const getPmjvkUcDraftYearwise = async (filters = {}, options = {}) => {
  * mapped in FMS (fmsSparshBill) with the project ID in another case, e.g.
  * "tnhl20220119" for TNHL20220119, so pfmsData.projectId stayed NULL. Falls back to
  * that FMS mapping (case-insensitive) when it points to exactly one project.
+ *
+ * Needs PFMS_RESOLVED_JOIN_SQL right after `FROM public."pfmsData" s`. The mapping is
+ * built once per query as one grouped join; as a correlated subquery it ran per
+ * pfmsData row, each a full scan of projects (no index can serve UPPER(...) = UPPER(...)),
+ * which made the state dashboard summary take minutes on production.
  */
-const PFMS_RESOLVED_PROJECT_ID_SQL = `COALESCE(s."projectId", (
-    SELECT MIN(rp."Id")
+const PFMS_RESOLVED_JOIN_SQL = `LEFT JOIN (
+    SELECT fb."uniqueTxnId" AS unique_txn_id, MIN(rp."Id") AS project_id
     FROM pmjvkfms."fmsSparshBill" fb
     JOIN public.projects rp ON UPPER(rp."projectUniqueId") = UPPER(fb."projectId")
-    WHERE fb."uniqueTxnId" = s.unique_txn_id
+    GROUP BY fb."uniqueTxnId"
     HAVING COUNT(DISTINCT rp."Id") = 1
-  ))`;
+  ) pfms_fms ON s."projectId" IS NULL AND pfms_fms.unique_txn_id = s.unique_txn_id`;
+
+const PFMS_RESOLVED_PROJECT_ID_SQL = `COALESCE(s."projectId", pfms_fms.project_id)`;
 
 /**
  * Pending Works inputs per project approval year, from the same sources as the
@@ -306,6 +313,7 @@ const getPmjvkPendingWorksYearwiseInputs = async (filters = {}, options = {}) =>
          UNION ALL
          SELECT ${PFMS_RESOLVED_PROJECT_ID_SQL}, COALESCE(s.center_share_bill, 0)
          FROM public."pfmsData" s
+         ${PFMS_RESOLVED_JOIN_SQL}
          WHERE s.status::text = '3'
            AND COALESCE(s.old_approved_status::text, '') <> '3'
        ) x
@@ -324,6 +332,7 @@ const getPmjvkPendingWorksYearwiseInputs = async (filters = {}, options = {}) =>
 };
 
 module.exports = {
+  PFMS_RESOLVED_JOIN_SQL,
   PFMS_RESOLVED_PROJECT_ID_SQL,
   getPmjvkUcBucketSums,
   getPmjvkPendingWorksYearwiseInputs,

@@ -318,20 +318,14 @@ app.listen(PORT, HOST, () => {
       `Dev admin UI: http://${HOST === "0.0.0.0" ? "localhost" : HOST}:${PORT}/dev-admin`
     );
   }
-  warmDashboardCache().catch(err =>
-    console.warn("Cache warm-up failed:", err.message)
-  );
+  // One shared runner (never two at once): at startup, every 25 min, and right after
+  // each dashboard cache refresh (see utils/cacheInvalidation.js).
+  const { setDashboardWarmer, runDashboardWarmer } = require("./utils/cacheInvalidation");
+  setDashboardWarmer(warmDashboardCache);
+  runDashboardWarmer();
 
   const WARM_INTERVAL_MS = 25 * 60 * 1000;
-  let warmRunning = false;
-  setInterval(async () => {
-    if (warmRunning) return;
-    warmRunning = true;
-    await warmDashboardCache().catch(err =>
-      console.warn("Periodic cache warm-up failed:", err.message)
-    );
-    warmRunning = false;
-  }, WARM_INTERVAL_MS);
+  setInterval(runDashboardWarmer, WARM_INTERVAL_MS);
 });
 
 function makeWarmFilters(isMsdp) {
@@ -358,6 +352,12 @@ async function warmDashboardCache() {
   ].filter(Boolean);
 
   const tasks = isMsdpValues.flatMap(isMsdp => fns.map(fn => ({ fn, isMsdp })));
+  // Dashboard summary cards: also without isMsdp (the PMJVK dashboard page sends none).
+  if (svc.getPmjvkDashboardSummary) {
+    for (const isMsdp of [...isMsdpValues, undefined]) {
+      tasks.push({ fn: svc.getPmjvkDashboardSummary, isMsdp });
+    }
+  }
   console.log(`Cache warm-up starting... (${tasks.length} tasks, sequential)`);
   const start = Date.now();
 

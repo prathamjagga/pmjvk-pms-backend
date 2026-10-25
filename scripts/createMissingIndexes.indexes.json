@@ -1,0 +1,1142 @@
+[
+  {
+    "schema": "pmjvkfms",
+    "table": "fmsAttachments",
+    "name": "idx_attachments_entity_id_type",
+    "def": "CREATE INDEX idx_attachments_entity_id_type ON pmjvkfms.\"fmsAttachments\" USING btree (\"entityId\", \"entityType\")"
+  },
+  {
+    "schema": "pmjvkfms",
+    "table": "fmsAuditLogs",
+    "name": "fms_audit_logs_created_at",
+    "def": "CREATE INDEX fms_audit_logs_created_at ON pmjvkfms.\"fmsAuditLogs\" USING btree (\"createdAt\")"
+  },
+  {
+    "schema": "pmjvkfms",
+    "table": "fmsAuditLogs",
+    "name": "fms_audit_logs_entity_type_id",
+    "def": "CREATE INDEX fms_audit_logs_entity_type_id ON pmjvkfms.\"fmsAuditLogs\" USING btree (\"entityType\", \"entityId\")"
+  },
+  {
+    "schema": "pmjvkfms",
+    "table": "fmsHeadDeductions",
+    "name": "idx_fms_head_deductions_state_id",
+    "def": "CREATE INDEX idx_fms_head_deductions_state_id ON pmjvkfms.\"fmsHeadDeductions\" USING btree (\"stateId\")"
+  },
+  {
+    "schema": "pmjvkfms",
+    "table": "fmsIfmisMasterSyncs",
+    "name": "fms_ifmis_sync_state_type",
+    "def": "CREATE INDEX fms_ifmis_sync_state_type ON pmjvkfms.\"fmsIfmisMasterSyncs\" USING btree (\"stateId\", \"masterType\", \"startedAt\")"
+  },
+  {
+    "schema": "pmjvkfms",
+    "table": "fmsIfmisMasters",
+    "name": "fms_ifmis_master_state_type",
+    "def": "CREATE INDEX fms_ifmis_master_state_type ON pmjvkfms.\"fmsIfmisMasters\" USING btree (\"stateId\", \"masterType\", \"recordStatus\")"
+  },
+  {
+    "schema": "pmjvkfms",
+    "table": "fmsIfmisPayments",
+    "name": "fms_ifmis_submission_status",
+    "def": "CREATE INDEX fms_ifmis_submission_status ON pmjvkfms.\"fmsIfmisPayments\" USING btree (\"submissionStatus\")"
+  },
+  {
+    "schema": "pmjvkfms",
+    "table": "fmsIfmisPayments",
+    "name": "fms_ifmis_unique_txn_id",
+    "def": "CREATE INDEX fms_ifmis_unique_txn_id ON pmjvkfms.\"fmsIfmisPayments\" USING btree (\"uniqueTxnId\")"
+  },
+  {
+    "schema": "pmjvkfms",
+    "table": "fmsIfmisPayments",
+    "name": "fms_ifmis_voucher_id",
+    "def": "CREATE INDEX fms_ifmis_voucher_id ON pmjvkfms.\"fmsIfmisPayments\" USING btree (\"voucherId\")"
+  },
+  {
+    "schema": "pmjvkfms",
+    "table": "fmsIfmisPublications",
+    "name": "fms_ifmis_pub_state_status",
+    "def": "CREATE INDEX fms_ifmis_pub_state_status ON pmjvkfms.\"fmsIfmisPublications\" USING btree (\"stateId\", status)"
+  },
+  {
+    "schema": "pmjvkfms",
+    "table": "fmsPostSnaUc",
+    "name": "fms_post_sna_uc_cgo_id",
+    "def": "CREATE INDEX fms_post_sna_uc_cgo_id ON pmjvkfms.\"fmsPostSnaUc\" USING btree (\"cgoId\")"
+  },
+  {
+    "schema": "pmjvkfms",
+    "table": "fmsPostSnaUc",
+    "name": "fms_post_sna_uc_created_at",
+    "def": "CREATE INDEX fms_post_sna_uc_created_at ON pmjvkfms.\"fmsPostSnaUc\" USING btree (\"createdAt\")"
+  },
+  {
+    "schema": "pmjvkfms",
+    "table": "fmsPostSnaUc",
+    "name": "fms_post_sna_uc_fy_id",
+    "def": "CREATE INDEX fms_post_sna_uc_fy_id ON pmjvkfms.\"fmsPostSnaUc\" USING btree (\"financialYearId\")"
+  },
+  {
+    "schema": "pmjvkfms",
+    "table": "fmsPostSnaUc",
+    "name": "fms_post_sna_uc_legacy_rand_number",
+    "def": "CREATE INDEX fms_post_sna_uc_legacy_rand_number ON pmjvkfms.\"fmsPostSnaUc\" USING btree (\"legacyRandNumber\")"
+  },
+  {
+    "schema": "pmjvkfms",
+    "table": "fmsPostSnaUc",
+    "name": "fms_post_sna_uc_state_id",
+    "def": "CREATE INDEX fms_post_sna_uc_state_id ON pmjvkfms.\"fmsPostSnaUc\" USING btree (\"stateId\")"
+  },
+  {
+    "schema": "pmjvkfms",
+    "table": "fmsPostSnaUc",
+    "name": "fms_post_sna_uc_status",
+    "def": "CREATE INDEX fms_post_sna_uc_status ON pmjvkfms.\"fmsPostSnaUc\" USING btree (status)"
+  },
+  {
+    "schema": "pmjvkfms",
+    "table": "fmsPostSnaUcDetails",
+    "name": "fms_post_sna_uc_details_master_id",
+    "def": "CREATE INDEX fms_post_sna_uc_details_master_id ON pmjvkfms.\"fmsPostSnaUcDetails\" USING btree (\"ucMasterId\")"
+  },
+  {
+    "schema": "pmjvkfms",
+    "table": "fmsPostSnaUcDetails",
+    "name": "fms_post_sna_uc_details_project_id",
+    "def": "CREATE INDEX fms_post_sna_uc_details_project_id ON pmjvkfms.\"fmsPostSnaUcDetails\" USING btree (\"projectId\")"
+  },
+  {
+    "schema": "pmjvkfms",
+    "table": "fmsQprUnitDrops",
+    "name": "fms_qpr_unit_drops_status",
+    "def": "CREATE INDEX fms_qpr_unit_drops_status ON pmjvkfms.\"fmsQprUnitDrops\" USING btree (\"dropStatus\")"
+  },
+  {
+    "schema": "pmjvkfms",
+    "table": "fmsQprUnitDrops",
+    "name": "fms_qpr_unit_drops_unit_id",
+    "def": "CREATE INDEX fms_qpr_unit_drops_unit_id ON pmjvkfms.\"fmsQprUnitDrops\" USING btree (\"unitId\")"
+  },
+  {
+    "schema": "pmjvkfms",
+    "table": "fmsSparshBill",
+    "name": "fms_sparsh_bill_project_id_idx",
+    "def": "CREATE INDEX fms_sparsh_bill_project_id_idx ON pmjvkfms.\"fmsSparshBill\" USING btree (\"projectId\")"
+  },
+  {
+    "schema": "pmjvkfms",
+    "table": "fmsSparshBill",
+    "name": "fms_sparsh_bill_project_id_status_3_idx",
+    "def": "CREATE INDEX fms_sparsh_bill_project_id_status_3_idx ON pmjvkfms.\"fmsSparshBill\" USING btree (\"projectId\") WHERE (status = 3)"
+  },
+  {
+    "schema": "pmjvkfms",
+    "table": "fmsSparshBill",
+    "name": "idx_sparsh_bill_bill_status",
+    "def": "CREATE INDEX idx_sparsh_bill_bill_status ON pmjvkfms.\"fmsSparshBill\" USING btree (\"billStatus\")"
+  },
+  {
+    "schema": "pmjvkfms",
+    "table": "fmsSparshBill",
+    "name": "idx_sparsh_bill_payment_file_name",
+    "def": "CREATE INDEX idx_sparsh_bill_payment_file_name ON pmjvkfms.\"fmsSparshBill\" USING btree (\"paymentFileName\")"
+  },
+  {
+    "schema": "pmjvkfms",
+    "table": "fmsSparshBill",
+    "name": "idx_sparsh_bill_project_id",
+    "def": "CREATE INDEX idx_sparsh_bill_project_id ON pmjvkfms.\"fmsSparshBill\" USING btree (\"projectId\")"
+  },
+  {
+    "schema": "pmjvkfms",
+    "table": "fmsSparshBill",
+    "name": "idx_sparsh_bill_state_status_date",
+    "def": "CREATE INDEX idx_sparsh_bill_state_status_date ON pmjvkfms.\"fmsSparshBill\" USING btree (\"stateId\", \"billStatus\", \"billDatePfms\")"
+  },
+  {
+    "schema": "pmjvkfms",
+    "table": "fmsSparshBill",
+    "name": "idx_sparsh_bill_unique_txn_id",
+    "def": "CREATE INDEX idx_sparsh_bill_unique_txn_id ON pmjvkfms.\"fmsSparshBill\" USING btree (\"uniqueTxnId\")"
+  },
+  {
+    "schema": "pmjvkfms",
+    "table": "fmsSparshData",
+    "name": "fmsSparshData_unique_txn_id_idx",
+    "def": "CREATE INDEX \"fmsSparshData_unique_txn_id_idx\" ON pmjvkfms.\"fmsSparshData\" USING btree (unique_txn_id)"
+  },
+  {
+    "schema": "pmjvkfms",
+    "table": "fmsSparshData",
+    "name": "fms_sparsh_data_bill_date_pfms",
+    "def": "CREATE INDEX fms_sparsh_data_bill_date_pfms ON pmjvkfms.\"fmsSparshData\" USING btree (bill_date_pfms)"
+  },
+  {
+    "schema": "pmjvkfms",
+    "table": "fmsSparshData",
+    "name": "fms_sparsh_data_created_at",
+    "def": "CREATE INDEX fms_sparsh_data_created_at ON pmjvkfms.\"fmsSparshData\" USING btree (\"createdAt\")"
+  },
+  {
+    "schema": "pmjvkfms",
+    "table": "fmsSparshData",
+    "name": "fms_sparsh_data_district_name",
+    "def": "CREATE INDEX fms_sparsh_data_district_name ON pmjvkfms.\"fmsSparshData\" USING btree (\"districtName\")"
+  },
+  {
+    "schema": "pmjvkfms",
+    "table": "fmsSparshData",
+    "name": "fms_sparsh_data_payment_file_name",
+    "def": "CREATE INDEX fms_sparsh_data_payment_file_name ON pmjvkfms.\"fmsSparshData\" USING btree (payment_file_name)"
+  },
+  {
+    "schema": "pmjvkfms",
+    "table": "fmsSparshData",
+    "name": "fms_sparsh_data_state_id",
+    "def": "CREATE INDEX fms_sparsh_data_state_id ON pmjvkfms.\"fmsSparshData\" USING btree (\"stateId\")"
+  },
+  {
+    "schema": "pmjvkfms",
+    "table": "fmsSparshData",
+    "name": "idx_sparsh_data_state_name_lower",
+    "def": "CREATE INDEX idx_sparsh_data_state_name_lower ON pmjvkfms.\"fmsSparshData\" USING btree (lower((\"stateName\")::text))"
+  },
+  {
+    "schema": "pmjvkfms",
+    "table": "fmsSparshPaoLetters",
+    "name": "fms_sparsh_pao_letters_file_serial_year_file_serial_no",
+    "def": "CREATE INDEX fms_sparsh_pao_letters_file_serial_year_file_serial_no ON pmjvkfms.\"fmsSparshPaoLetters\" USING btree (\"fileSerialYear\", \"fileSerialNo\")"
+  },
+  {
+    "schema": "pmjvkfms",
+    "table": "fmsSparshPaoLetters",
+    "name": "fms_sparsh_pao_letters_payment_file_name",
+    "def": "CREATE INDEX fms_sparsh_pao_letters_payment_file_name ON pmjvkfms.\"fmsSparshPaoLetters\" USING btree (\"paymentFileName\")"
+  },
+  {
+    "schema": "pmjvkfms",
+    "table": "fmsSparshSummary",
+    "name": "fms_sparsh_summary_created_at",
+    "def": "CREATE INDEX fms_sparsh_summary_created_at ON pmjvkfms.\"fmsSparshSummary\" USING btree (\"createdAt\")"
+  },
+  {
+    "schema": "pmjvkfms",
+    "table": "fmsTenderReconciliation",
+    "name": "fms_tender_recon_cgo_id",
+    "def": "CREATE INDEX fms_tender_recon_cgo_id ON pmjvkfms.\"fmsTenderReconciliation\" USING btree (\"cgoId\")"
+  },
+  {
+    "schema": "pmjvkfms",
+    "table": "fmsTenderReconciliation",
+    "name": "fms_tender_recon_created_at",
+    "def": "CREATE INDEX fms_tender_recon_created_at ON pmjvkfms.\"fmsTenderReconciliation\" USING btree (\"createdAt\")"
+  },
+  {
+    "schema": "pmjvkfms",
+    "table": "fmsTenderReconciliation",
+    "name": "fms_tender_recon_project_id",
+    "def": "CREATE INDEX fms_tender_recon_project_id ON pmjvkfms.\"fmsTenderReconciliation\" USING btree (\"projectId\")"
+  },
+  {
+    "schema": "pmjvkfms",
+    "table": "fmsTenderReconciliation",
+    "name": "fms_tender_recon_state_id",
+    "def": "CREATE INDEX fms_tender_recon_state_id ON pmjvkfms.\"fmsTenderReconciliation\" USING btree (\"stateId\")"
+  },
+  {
+    "schema": "pmjvkfms",
+    "table": "fmsTenderReconciliation",
+    "name": "fms_tender_recon_status",
+    "def": "CREATE INDEX fms_tender_recon_status ON pmjvkfms.\"fmsTenderReconciliation\" USING btree (status)"
+  },
+  {
+    "schema": "pmjvkfms",
+    "table": "fmsTenderReconciliation",
+    "name": "idx_tender_reconciliation_project_id",
+    "def": "CREATE INDEX idx_tender_reconciliation_project_id ON pmjvkfms.\"fmsTenderReconciliation\" USING btree (\"projectId\")"
+  },
+  {
+    "schema": "pmjvkfms",
+    "table": "fmsTenderReconciliation",
+    "name": "idx_tender_reconciliation_status",
+    "def": "CREATE INDEX idx_tender_reconciliation_status ON pmjvkfms.\"fmsTenderReconciliation\" USING btree (status)"
+  },
+  {
+    "schema": "pmjvkfms",
+    "table": "fmsVoucherApprovals",
+    "name": "fms_voucher_approvals_level",
+    "def": "CREATE INDEX fms_voucher_approvals_level ON pmjvkfms.\"fmsVoucherApprovals\" USING btree (level)"
+  },
+  {
+    "schema": "pmjvkfms",
+    "table": "fmsVoucherApprovals",
+    "name": "fms_voucher_approvals_status",
+    "def": "CREATE INDEX fms_voucher_approvals_status ON pmjvkfms.\"fmsVoucherApprovals\" USING btree (status)"
+  },
+  {
+    "schema": "pmjvkfms",
+    "table": "fmsVoucherApprovals",
+    "name": "fms_voucher_approvals_voucher_id",
+    "def": "CREATE INDEX fms_voucher_approvals_voucher_id ON pmjvkfms.\"fmsVoucherApprovals\" USING btree (\"voucherId\")"
+  },
+  {
+    "schema": "pmjvkfms",
+    "table": "fmsVoucherDeductions",
+    "name": "idx_voucher_deductions_voucher_id",
+    "def": "CREATE INDEX idx_voucher_deductions_voucher_id ON pmjvkfms.\"fmsVoucherDeductions\" USING btree (\"voucherId\")"
+  },
+  {
+    "schema": "pmjvkfms",
+    "table": "fmsVoucherQueryLogs",
+    "name": "fms_voucher_query_logs_status",
+    "def": "CREATE INDEX fms_voucher_query_logs_status ON pmjvkfms.\"fmsVoucherQueryLogs\" USING btree (status)"
+  },
+  {
+    "schema": "pmjvkfms",
+    "table": "fmsVoucherQueryLogs",
+    "name": "fms_voucher_query_logs_voucher_id",
+    "def": "CREATE INDEX fms_voucher_query_logs_voucher_id ON pmjvkfms.\"fmsVoucherQueryLogs\" USING btree (\"voucherId\")"
+  },
+  {
+    "schema": "pmjvkfms",
+    "table": "fmsVoucherQueryMessages",
+    "name": "idx_voucher_query_messages_query_id",
+    "def": "CREATE INDEX idx_voucher_query_messages_query_id ON pmjvkfms.\"fmsVoucherQueryMessages\" USING btree (\"queryUniqueId\")"
+  },
+  {
+    "schema": "pmjvkfms",
+    "table": "fmsVoucherQueryMessages",
+    "name": "idx_voucher_query_messages_voucher_id",
+    "def": "CREATE INDEX idx_voucher_query_messages_voucher_id ON pmjvkfms.\"fmsVoucherQueryMessages\" USING btree (\"voucherId\")"
+  },
+  {
+    "schema": "pmjvkfms",
+    "table": "fmsVouchers",
+    "name": "fms_vouchers_created_at",
+    "def": "CREATE INDEX fms_vouchers_created_at ON pmjvkfms.\"fmsVouchers\" USING btree (\"createdAt\")"
+  },
+  {
+    "schema": "pmjvkfms",
+    "table": "fmsVouchers",
+    "name": "fms_vouchers_created_by",
+    "def": "CREATE INDEX fms_vouchers_created_by ON pmjvkfms.\"fmsVouchers\" USING btree (\"createdBy\")"
+  },
+  {
+    "schema": "pmjvkfms",
+    "table": "fmsVouchers",
+    "name": "fms_vouchers_project_id",
+    "def": "CREATE INDEX fms_vouchers_project_id ON pmjvkfms.\"fmsVouchers\" USING btree (\"projectId\")"
+  },
+  {
+    "schema": "pmjvkfms",
+    "table": "fmsVouchers",
+    "name": "fms_vouchers_status",
+    "def": "CREATE INDEX fms_vouchers_status ON pmjvkfms.\"fmsVouchers\" USING btree (status)"
+  },
+  {
+    "schema": "pmjvkfms",
+    "table": "fmsVouchers",
+    "name": "idx_vouchers_current_stage",
+    "def": "CREATE INDEX idx_vouchers_current_stage ON pmjvkfms.\"fmsVouchers\" USING btree (\"currentStage\")"
+  },
+  {
+    "schema": "pmjvkfms",
+    "table": "fmsVouchers",
+    "name": "idx_vouchers_status_created_by",
+    "def": "CREATE INDEX idx_vouchers_status_created_by ON pmjvkfms.\"fmsVouchers\" USING btree (status, \"createdBy\")"
+  },
+  {
+    "schema": "public",
+    "table": "aiChats",
+    "name": "aiChats_exchangeId_idx",
+    "def": "CREATE INDEX \"aiChats_exchangeId_idx\" ON public.\"aiChats\" USING btree (\"exchangeId\")"
+  },
+  {
+    "schema": "public",
+    "table": "aiChats",
+    "name": "aiChats_sessionId_createdAt_idx",
+    "def": "CREATE INDEX \"aiChats_sessionId_createdAt_idx\" ON public.\"aiChats\" USING btree (\"sessionId\", \"createdAt\")"
+  },
+  {
+    "schema": "public",
+    "table": "aiChats",
+    "name": "aiChats_sessionId_exchangeId_idx",
+    "def": "CREATE INDEX \"aiChats_sessionId_exchangeId_idx\" ON public.\"aiChats\" USING btree (\"sessionId\", \"exchangeId\")"
+  },
+  {
+    "schema": "public",
+    "table": "aiChats",
+    "name": "aiChats_userId_createdAt_idx",
+    "def": "CREATE INDEX \"aiChats_userId_createdAt_idx\" ON public.\"aiChats\" USING btree (\"userId\", \"createdAt\")"
+  },
+  {
+    "schema": "public",
+    "table": "attachments",
+    "name": "attachments_entity_idx",
+    "def": "CREATE INDEX attachments_entity_idx ON public.attachments USING btree (\"entityId\", \"entityType\")"
+  },
+  {
+    "schema": "public",
+    "table": "attachments",
+    "name": "attachments_image_entity_created_at",
+    "def": "CREATE INDEX attachments_image_entity_created_at ON public.attachments USING btree (\"entityId\", \"createdAt\") WHERE ((\"attachmentType\")::text = 'image'::text)"
+  },
+  {
+    "schema": "public",
+    "table": "auditLogs",
+    "name": "audit_logs_action",
+    "def": "CREATE INDEX audit_logs_action ON public.\"auditLogs\" USING btree (action)"
+  },
+  {
+    "schema": "public",
+    "table": "auditLogs",
+    "name": "audit_logs_created_at",
+    "def": "CREATE INDEX audit_logs_created_at ON public.\"auditLogs\" USING btree (\"createdAt\")"
+  },
+  {
+    "schema": "public",
+    "table": "auditLogs",
+    "name": "audit_logs_user_id",
+    "def": "CREATE INDEX audit_logs_user_id ON public.\"auditLogs\" USING btree (\"userId\")"
+  },
+  {
+    "schema": "public",
+    "table": "blocks",
+    "name": "blocks_district_id_idx",
+    "def": "CREATE INDEX blocks_district_id_idx ON public.blocks USING btree (\"districtId\")"
+  },
+  {
+    "schema": "public",
+    "table": "blocks",
+    "name": "blocks_is_aspirational_block_idx",
+    "def": "CREATE INDEX blocks_is_aspirational_block_idx ON public.blocks USING btree (\"isAspirationalBlock\")"
+  },
+  {
+    "schema": "public",
+    "table": "chat_project_finance",
+    "name": "chat_project_finance_era_is_state",
+    "def": "CREATE INDEX chat_project_finance_era_is_state ON public.chat_project_finance USING btree (scheme_era, is_state)"
+  },
+  {
+    "schema": "public",
+    "table": "chat_project_finance",
+    "name": "chat_project_finance_era_is_ut",
+    "def": "CREATE INDEX chat_project_finance_era_is_ut ON public.chat_project_finance USING btree (scheme_era, is_ut)"
+  },
+  {
+    "schema": "public",
+    "table": "chat_project_finance",
+    "name": "chat_project_finance_era_state",
+    "def": "CREATE INDEX chat_project_finance_era_state ON public.chat_project_finance USING btree (scheme_era, state_name)"
+  },
+  {
+    "schema": "public",
+    "table": "chat_project_finance",
+    "name": "chat_project_finance_is_state",
+    "def": "CREATE INDEX chat_project_finance_is_state ON public.chat_project_finance USING btree (is_state)"
+  },
+  {
+    "schema": "public",
+    "table": "chat_project_finance",
+    "name": "chat_project_finance_is_ut",
+    "def": "CREATE INDEX chat_project_finance_is_ut ON public.chat_project_finance USING btree (is_ut)"
+  },
+  {
+    "schema": "public",
+    "table": "chat_project_finance",
+    "name": "chat_project_finance_sector",
+    "def": "CREATE INDEX chat_project_finance_sector ON public.chat_project_finance USING btree (sector_name)"
+  },
+  {
+    "schema": "public",
+    "table": "chat_project_finance",
+    "name": "chat_project_finance_state",
+    "def": "CREATE INDEX chat_project_finance_state ON public.chat_project_finance USING btree (state_name)"
+  },
+  {
+    "schema": "public",
+    "table": "chat_project_finance",
+    "name": "chat_project_finance_state_exec",
+    "def": "CREATE INDEX chat_project_finance_state_exec ON public.chat_project_finance USING btree (state_name, is_state_executed)"
+  },
+  {
+    "schema": "public",
+    "table": "chat_project_progress",
+    "name": "chat_project_progress_name",
+    "def": "CREATE INDEX chat_project_progress_name ON public.chat_project_progress USING btree (project_name)"
+  },
+  {
+    "schema": "public",
+    "table": "chat_projects",
+    "name": "chat_projects_cgo",
+    "def": "CREATE INDEX chat_projects_cgo ON public.chat_projects USING btree (is_cgo)"
+  },
+  {
+    "schema": "public",
+    "table": "chat_projects",
+    "name": "chat_projects_era_state",
+    "def": "CREATE INDEX chat_projects_era_state ON public.chat_projects USING btree (scheme_era, state_name)"
+  },
+  {
+    "schema": "public",
+    "table": "chat_projects",
+    "name": "chat_projects_is_state",
+    "def": "CREATE INDEX chat_projects_is_state ON public.chat_projects USING btree (is_state)"
+  },
+  {
+    "schema": "public",
+    "table": "chat_projects",
+    "name": "chat_projects_is_ut",
+    "def": "CREATE INDEX chat_projects_is_ut ON public.chat_projects USING btree (is_ut)"
+  },
+  {
+    "schema": "public",
+    "table": "chat_projects",
+    "name": "chat_projects_pmjvk_state",
+    "def": "CREATE INDEX chat_projects_pmjvk_state ON public.chat_projects USING btree (is_pmjvk, state_name)"
+  },
+  {
+    "schema": "public",
+    "table": "chat_projects",
+    "name": "chat_projects_pms_eligible",
+    "def": "CREATE INDEX chat_projects_pms_eligible ON public.chat_projects USING btree (is_pms_dashboard_eligible, scheme_era)"
+  },
+  {
+    "schema": "public",
+    "table": "chat_projects",
+    "name": "chat_projects_sector",
+    "def": "CREATE INDEX chat_projects_sector ON public.chat_projects USING btree (sector_name)"
+  },
+  {
+    "schema": "public",
+    "table": "chat_projects",
+    "name": "chat_projects_state_complete",
+    "def": "CREATE INDEX chat_projects_state_complete ON public.chat_projects USING btree (state_name, is_project_complete)"
+  },
+  {
+    "schema": "public",
+    "table": "chat_projects",
+    "name": "chat_projects_state_exec",
+    "def": "CREATE INDEX chat_projects_state_exec ON public.chat_projects USING btree (state_name, is_state_executed)"
+  },
+  {
+    "schema": "public",
+    "table": "chat_state_performance",
+    "name": "chat_state_performance_is_state",
+    "def": "CREATE INDEX chat_state_performance_is_state ON public.chat_state_performance USING btree (is_state)"
+  },
+  {
+    "schema": "public",
+    "table": "chat_state_performance",
+    "name": "chat_state_performance_is_ut",
+    "def": "CREATE INDEX chat_state_performance_is_ut ON public.chat_state_performance USING btree (is_ut)"
+  },
+  {
+    "schema": "public",
+    "table": "chat_states",
+    "name": "chat_states_is_state",
+    "def": "CREATE INDEX chat_states_is_state ON public.chat_states USING btree (is_state)"
+  },
+  {
+    "schema": "public",
+    "table": "chat_states",
+    "name": "chat_states_name",
+    "def": "CREATE INDEX chat_states_name ON public.chat_states USING btree (state_name)"
+  },
+  {
+    "schema": "public",
+    "table": "chat_uc_summary",
+    "name": "chat_uc_summary_state",
+    "def": "CREATE INDEX chat_uc_summary_state ON public.chat_uc_summary USING btree (state_name)"
+  },
+  {
+    "schema": "public",
+    "table": "chat_unit_physical_progress",
+    "name": "chat_unit_physical_progress_nigrani",
+    "def": "CREATE INDEX chat_unit_physical_progress_nigrani ON public.chat_unit_physical_progress USING btree (project_unique_id, has_nigrani_status)"
+  },
+  {
+    "schema": "public",
+    "table": "chat_unit_physical_progress",
+    "name": "chat_unit_physical_progress_project",
+    "def": "CREATE INDEX chat_unit_physical_progress_project ON public.chat_unit_physical_progress USING btree (project_unique_id)"
+  },
+  {
+    "schema": "public",
+    "table": "contractors",
+    "name": "contractors_state_id",
+    "def": "CREATE INDEX contractors_state_id ON public.contractors USING btree (\"stateId\")"
+  },
+  {
+    "schema": "public",
+    "table": "districts",
+    "name": "districts_state_id_idx",
+    "def": "CREATE INDEX districts_state_id_idx ON public.districts USING btree (\"stateId\")"
+  },
+  {
+    "schema": "public",
+    "table": "geotaggingEligibilityAssignmentLogs",
+    "name": "geotagging_eligibility_assignment_logs_action",
+    "def": "CREATE INDEX geotagging_eligibility_assignment_logs_action ON public.\"geotaggingEligibilityAssignmentLogs\" USING btree (action)"
+  },
+  {
+    "schema": "public",
+    "table": "geotaggingEligibilityAssignmentLogs",
+    "name": "geotagging_eligibility_assignment_logs_actor_id",
+    "def": "CREATE INDEX geotagging_eligibility_assignment_logs_actor_id ON public.\"geotaggingEligibilityAssignmentLogs\" USING btree (\"actorId\")"
+  },
+  {
+    "schema": "public",
+    "table": "geotaggingEligibilityAssignmentLogs",
+    "name": "geotagging_eligibility_assignment_logs_created_at",
+    "def": "CREATE INDEX geotagging_eligibility_assignment_logs_created_at ON public.\"geotaggingEligibilityAssignmentLogs\" USING btree (\"createdAt\")"
+  },
+  {
+    "schema": "public",
+    "table": "ifmsAuditLogs",
+    "name": "ifms_audit_actor_idx",
+    "def": "CREATE INDEX ifms_audit_actor_idx ON public.\"ifmsAuditLogs\" USING btree (\"actorId\")"
+  },
+  {
+    "schema": "public",
+    "table": "ifmsAuditLogs",
+    "name": "ifms_audit_entity_idx",
+    "def": "CREATE INDEX ifms_audit_entity_idx ON public.\"ifmsAuditLogs\" USING btree (\"entityType\", \"entityId\")"
+  },
+  {
+    "schema": "public",
+    "table": "msdp_submited_uc_certificate_post_sna",
+    "name": "idx_msdp_uc_legacy_id",
+    "def": "CREATE INDEX idx_msdp_uc_legacy_id ON public.msdp_submited_uc_certificate_post_sna USING btree (pmjvk_uc_legacy_id) WHERE (is_deleted = 0)"
+  },
+  {
+    "schema": "public",
+    "table": "msdp_uc_certificate",
+    "name": "msdp_uc_certificate_active_legacy_id_idx",
+    "def": "CREATE INDEX msdp_uc_certificate_active_legacy_id_idx ON public.msdp_uc_certificate USING btree (pmjvk_uc_legacy_id) WHERE (is_deleted = 0)"
+  },
+  {
+    "schema": "public",
+    "table": "msdp_uc_certificate",
+    "name": "msdp_uc_certificate_pmjvk_legacy_id_id_idx",
+    "def": "CREATE INDEX msdp_uc_certificate_pmjvk_legacy_id_id_idx ON public.msdp_uc_certificate USING btree (pmjvk_uc_legacy_id, id)"
+  },
+  {
+    "schema": "public",
+    "table": "pfmsData",
+    "name": "pfms_data_project_id_idx",
+    "def": "CREATE INDEX pfms_data_project_id_idx ON public.\"pfmsData\" USING btree (\"projectId\")"
+  },
+  {
+    "schema": "public",
+    "table": "pfmsData",
+    "name": "pfms_data_unique_txn_id",
+    "def": "CREATE INDEX pfms_data_unique_txn_id ON public.\"pfmsData\" USING btree (unique_txn_id)"
+  },
+  {
+    "schema": "public",
+    "table": "projectFinancialDetails",
+    "name": "idx_pfd_project",
+    "def": "CREATE INDEX idx_pfd_project ON public.\"projectFinancialDetails\" USING btree (\"projectId\")"
+  },
+  {
+    "schema": "public",
+    "table": "projectFinancialDetails",
+    "name": "project_financial_details_project_id",
+    "def": "CREATE INDEX project_financial_details_project_id ON public.\"projectFinancialDetails\" USING btree (\"projectId\")"
+  },
+  {
+    "schema": "public",
+    "table": "projectSubTypes",
+    "name": "project_sub_types_project_type_id_idx",
+    "def": "CREATE INDEX project_sub_types_project_type_id_idx ON public.\"projectSubTypes\" USING btree (\"projectTypeId\")"
+  },
+  {
+    "schema": "public",
+    "table": "projectTypes",
+    "name": "project_types_sector_id_idx",
+    "def": "CREATE INDEX project_types_sector_id_idx ON public.\"projectTypes\" USING btree (\"sectorId\")"
+  },
+  {
+    "schema": "public",
+    "table": "projectUnitDetails",
+    "name": "idx_pud_nigrani_active",
+    "def": "CREATE INDEX idx_pud_nigrani_active ON public.\"projectUnitDetails\" USING btree (\"projectId\") WHERE ((\"isNigrani\" = 1) AND (\"droppedUnit\" = 0) AND ((\"isDeleted\" IS NULL) OR (\"isDeleted\" = '0'::smallint)))"
+  },
+  {
+    "schema": "public",
+    "table": "projectUnitDetails",
+    "name": "idx_pud_pmjvk_uc_legacy_id",
+    "def": "CREATE INDEX idx_pud_pmjvk_uc_legacy_id ON public.\"projectUnitDetails\" USING btree (\"pmjvkUcLegacyId\") WHERE (COALESCE((\"isDeleted\")::integer, 0) = 0)"
+  },
+  {
+    "schema": "public",
+    "table": "projectUnitDetails",
+    "name": "idx_pud_project_alive",
+    "def": "CREATE INDEX idx_pud_project_alive ON public.\"projectUnitDetails\" USING btree (\"projectId\") WHERE (COALESCE((\"isDeleted\")::integer, 0) = 0)"
+  },
+  {
+    "schema": "public",
+    "table": "projectUnitDetails",
+    "name": "idx_pud_project_alive_not_dropped",
+    "def": "CREATE INDEX idx_pud_project_alive_not_dropped ON public.\"projectUnitDetails\" USING btree (\"projectId\") WHERE ((COALESCE((\"isDeleted\")::integer, 0) = 0) AND (COALESCE(\"droppedUnit\", 0) = 0))"
+  },
+  {
+    "schema": "public",
+    "table": "projectUnitDetails",
+    "name": "idx_pud_project_nigrani",
+    "def": "CREATE INDEX idx_pud_project_nigrani ON public.\"projectUnitDetails\" USING btree (\"projectId\") WHERE ((\"isNigrani\" = 1) AND ((\"isDeleted\" IS NULL) OR (\"isDeleted\" = 0)))"
+  },
+  {
+    "schema": "public",
+    "table": "projectUnitDetails",
+    "name": "ix_pud_project_unit",
+    "def": "CREATE INDEX ix_pud_project_unit ON public.\"projectUnitDetails\" USING btree (\"projectId\", \"unitCode\")"
+  },
+  {
+    "schema": "public",
+    "table": "projectUnitDetails",
+    "name": "project_unit_details_active_block_id_idx",
+    "def": "CREATE INDEX project_unit_details_active_block_id_idx ON public.\"projectUnitDetails\" USING btree (\"blockId\") WHERE ((COALESCE((\"isDeleted\")::integer, 0) <> 1) AND (\"blockId\" IS NOT NULL))"
+  },
+  {
+    "schema": "public",
+    "table": "projectUnitDetails",
+    "name": "project_unit_details_active_created_at_idx",
+    "def": "CREATE INDEX project_unit_details_active_created_at_idx ON public.\"projectUnitDetails\" USING btree (\"createdAt\" DESC) WHERE (COALESCE((\"isDeleted\")::integer, 0) <> 1)"
+  },
+  {
+    "schema": "public",
+    "table": "projectUnitDetails",
+    "name": "project_unit_details_active_district_id_idx",
+    "def": "CREATE INDEX project_unit_details_active_district_id_idx ON public.\"projectUnitDetails\" USING btree (\"districtId\") WHERE (COALESCE((\"isDeleted\")::integer, 0) <> 1)"
+  },
+  {
+    "schema": "public",
+    "table": "projectUnitDetails",
+    "name": "project_unit_details_active_project_id_id_idx",
+    "def": "CREATE INDEX project_unit_details_active_project_id_id_idx ON public.\"projectUnitDetails\" USING btree (\"projectId\", \"Id\") WHERE (COALESCE((\"isDeleted\")::integer, 0) <> 1)"
+  },
+  {
+    "schema": "public",
+    "table": "projectUnitDetails",
+    "name": "project_unit_details_active_state_id_idx",
+    "def": "CREATE INDEX project_unit_details_active_state_id_idx ON public.\"projectUnitDetails\" USING btree (\"stateId\") WHERE (COALESCE((\"isDeleted\")::integer, 0) <> 1)"
+  },
+  {
+    "schema": "public",
+    "table": "projectUnitDetails",
+    "name": "project_unit_details_block_id",
+    "def": "CREATE INDEX project_unit_details_block_id ON public.\"projectUnitDetails\" USING btree (\"blockId\")"
+  },
+  {
+    "schema": "public",
+    "table": "projectUnitDetails",
+    "name": "project_unit_details_district_id",
+    "def": "CREATE INDEX project_unit_details_district_id ON public.\"projectUnitDetails\" USING btree (\"districtId\")"
+  },
+  {
+    "schema": "public",
+    "table": "projectUnitDetails",
+    "name": "project_unit_details_project_id",
+    "def": "CREATE INDEX project_unit_details_project_id ON public.\"projectUnitDetails\" USING btree (\"projectId\")"
+  },
+  {
+    "schema": "public",
+    "table": "projectUnitDetails",
+    "name": "project_unit_details_state_id",
+    "def": "CREATE INDEX project_unit_details_state_id ON public.\"projectUnitDetails\" USING btree (\"stateId\")"
+  },
+  {
+    "schema": "public",
+    "table": "projects",
+    "name": "idx_projects_approved_year",
+    "def": "CREATE INDEX idx_projects_approved_year ON public.projects USING btree (\"refStatusId\", \"yearApproval\") WHERE (COALESCE((\"isDeleted\")::integer, 0) = 0)"
+  },
+  {
+    "schema": "public",
+    "table": "projects",
+    "name": "idx_projects_district_name",
+    "def": "CREATE INDEX idx_projects_district_name ON public.projects USING btree (\"districtName\")"
+  },
+  {
+    "schema": "public",
+    "table": "projects",
+    "name": "idx_projects_district_refstatus",
+    "def": "CREATE INDEX idx_projects_district_refstatus ON public.projects USING btree (\"districtId\", \"refStatusId\") WHERE ((\"isDeleted\" IS NULL) OR (\"isDeleted\" = 0))"
+  },
+  {
+    "schema": "public",
+    "table": "projects",
+    "name": "idx_projects_ec_date",
+    "def": "CREATE INDEX idx_projects_ec_date ON public.projects USING btree (ec_meeting_date)"
+  },
+  {
+    "schema": "public",
+    "table": "projects",
+    "name": "idx_projects_is_deleted",
+    "def": "CREATE INDEX idx_projects_is_deleted ON public.projects USING btree (\"isDeleted\")"
+  },
+  {
+    "schema": "public",
+    "table": "projects",
+    "name": "idx_projects_refstatus_alive",
+    "def": "CREATE INDEX idx_projects_refstatus_alive ON public.projects USING btree (\"refStatusId\") WHERE (COALESCE((\"isDeleted\")::integer, 0) = 0)"
+  },
+  {
+    "schema": "public",
+    "table": "projects",
+    "name": "idx_projects_state_district_active",
+    "def": "CREATE INDEX idx_projects_state_district_active ON public.projects USING btree (\"stateName\", \"districtName\") WHERE (\"isDeleted\" = 0)"
+  },
+  {
+    "schema": "public",
+    "table": "projects",
+    "name": "idx_projects_state_name",
+    "def": "CREATE INDEX idx_projects_state_name ON public.projects USING btree (\"stateName\")"
+  },
+  {
+    "schema": "public",
+    "table": "projects",
+    "name": "idx_projects_state_refstatus",
+    "def": "CREATE INDEX idx_projects_state_refstatus ON public.projects USING btree (\"stateId\", \"refStatusId\") WHERE ((\"isDeleted\" IS NULL) OR (\"isDeleted\" = 0))"
+  },
+  {
+    "schema": "public",
+    "table": "projects",
+    "name": "idx_projects_units_completed",
+    "def": "CREATE INDEX idx_projects_units_completed ON public.projects USING btree (\"unitsCompleted\")"
+  },
+  {
+    "schema": "public",
+    "table": "projects",
+    "name": "ix_projects_legacy",
+    "def": "CREATE INDEX ix_projects_legacy ON public.projects USING btree (\"legacyId\")"
+  },
+  {
+    "schema": "public",
+    "table": "projects",
+    "name": "ix_projects_uid",
+    "def": "CREATE INDEX ix_projects_uid ON public.projects USING btree (\"projectUniqueId\")"
+  },
+  {
+    "schema": "public",
+    "table": "projects",
+    "name": "projects_block_id_idx",
+    "def": "CREATE INDEX projects_block_id_idx ON public.projects USING btree (\"blockId\")"
+  },
+  {
+    "schema": "public",
+    "table": "projects",
+    "name": "projects_created_at",
+    "def": "CREATE INDEX projects_created_at ON public.projects USING btree (\"createdAt\")"
+  },
+  {
+    "schema": "public",
+    "table": "projects",
+    "name": "projects_district_id",
+    "def": "CREATE INDEX projects_district_id ON public.projects USING btree (\"districtId\")"
+  },
+  {
+    "schema": "public",
+    "table": "projects",
+    "name": "projects_legacy_id_idx",
+    "def": "CREATE INDEX projects_legacy_id_idx ON public.projects USING btree (\"legacyId\")"
+  },
+  {
+    "schema": "public",
+    "table": "projects",
+    "name": "projects_pq_project_type_id_idx",
+    "def": "CREATE INDEX projects_pq_project_type_id_idx ON public.projects USING btree (\"pqProjectTypeId\")"
+  },
+  {
+    "schema": "public",
+    "table": "projects",
+    "name": "projects_project_type_id_idx",
+    "def": "CREATE INDEX projects_project_type_id_idx ON public.projects USING btree (\"projectTypeId\")"
+  },
+  {
+    "schema": "public",
+    "table": "projects",
+    "name": "projects_ref_status_id",
+    "def": "CREATE INDEX projects_ref_status_id ON public.projects USING btree (\"refStatusId\")"
+  },
+  {
+    "schema": "public",
+    "table": "projects",
+    "name": "projects_scheme_id",
+    "def": "CREATE INDEX projects_scheme_id ON public.projects USING btree (\"projectSchemeId\")"
+  },
+  {
+    "schema": "public",
+    "table": "projects",
+    "name": "projects_sector_id_idx",
+    "def": "CREATE INDEX projects_sector_id_idx ON public.projects USING btree (\"sectorId\")"
+  },
+  {
+    "schema": "public",
+    "table": "projects",
+    "name": "projects_state_id",
+    "def": "CREATE INDEX projects_state_id ON public.projects USING btree (\"stateId\")"
+  },
+  {
+    "schema": "public",
+    "table": "projects",
+    "name": "projects_status",
+    "def": "CREATE INDEX projects_status ON public.projects USING btree (status)"
+  },
+  {
+    "schema": "public",
+    "table": "projects",
+    "name": "projects_year_approval_idx",
+    "def": "CREATE INDEX projects_year_approval_idx ON public.projects USING btree (\"yearApproval\")"
+  },
+  {
+    "schema": "public",
+    "table": "proposalStatusLogs",
+    "name": "proposal_status_logs_proposal_id",
+    "def": "CREATE INDEX proposal_status_logs_proposal_id ON public.\"proposalStatusLogs\" USING btree (\"proposalId\")"
+  },
+  {
+    "schema": "public",
+    "table": "refStatuses",
+    "name": "idx_refstatuses_name",
+    "def": "CREATE INDEX idx_refstatuses_name ON public.\"refStatuses\" USING btree (name)"
+  },
+  {
+    "schema": "public",
+    "table": "revokedTokens",
+    "name": "revoked_tokens_expires_at",
+    "def": "CREATE INDEX revoked_tokens_expires_at ON public.\"revokedTokens\" USING btree (\"expiresAt\")"
+  },
+  {
+    "schema": "public",
+    "table": "roles",
+    "name": "idx_roles_name",
+    "def": "CREATE INDEX idx_roles_name ON public.roles USING btree (name)"
+  },
+  {
+    "schema": "public",
+    "table": "tpqc_assessment_responses",
+    "name": "idxTpqcAssessmentResponsesProjectId",
+    "def": "CREATE INDEX \"idxTpqcAssessmentResponsesProjectId\" ON public.tpqc_assessment_responses USING btree (\"projectId\")"
+  },
+  {
+    "schema": "public",
+    "table": "tpqc_assessment_responses",
+    "name": "idx_tpqc_response_assessment",
+    "def": "CREATE INDEX idx_tpqc_response_assessment ON public.tpqc_assessment_responses USING btree (\"assessmentId\")"
+  },
+  {
+    "schema": "public",
+    "table": "tpqc_assessment_responses",
+    "name": "idx_tpqc_response_question",
+    "def": "CREATE INDEX idx_tpqc_response_question ON public.tpqc_assessment_responses USING btree (\"questionId\")"
+  },
+  {
+    "schema": "public",
+    "table": "tpqc_assessments",
+    "name": "idx_tpqc_assessment_lookup",
+    "def": "CREATE INDEX idx_tpqc_assessment_lookup ON public.tpqc_assessments USING btree (\"projectId\", \"userId\", \"questionnaireId\")"
+  },
+  {
+    "schema": "public",
+    "table": "tpqc_assessments",
+    "name": "idx_tpqc_assessment_project",
+    "def": "CREATE INDEX idx_tpqc_assessment_project ON public.tpqc_assessments USING btree (\"projectId\")"
+  },
+  {
+    "schema": "public",
+    "table": "tpqc_assessments",
+    "name": "idx_tpqc_assessment_questionnaire",
+    "def": "CREATE INDEX idx_tpqc_assessment_questionnaire ON public.tpqc_assessments USING btree (\"questionnaireId\")"
+  },
+  {
+    "schema": "public",
+    "table": "tpqc_assessments",
+    "name": "idx_tpqc_assessment_user",
+    "def": "CREATE INDEX idx_tpqc_assessment_user ON public.tpqc_assessments USING btree (\"userId\")"
+  },
+  {
+    "schema": "public",
+    "table": "tpqc_assessments",
+    "name": "idx_tpqc_assessment_user_status",
+    "def": "CREATE INDEX idx_tpqc_assessment_user_status ON public.tpqc_assessments USING btree (\"userId\", status)"
+  },
+  {
+    "schema": "public",
+    "table": "tpqc_assessments",
+    "name": "idx_tpqc_assessments_unit_id",
+    "def": "CREATE INDEX idx_tpqc_assessments_unit_id ON public.tpqc_assessments USING btree (\"unitId\")"
+  },
+  {
+    "schema": "public",
+    "table": "tpqc_audit_logs",
+    "name": "idx_tpqc_audit_action",
+    "def": "CREATE INDEX idx_tpqc_audit_action ON public.tpqc_audit_logs USING btree (action)"
+  },
+  {
+    "schema": "public",
+    "table": "tpqc_audit_logs",
+    "name": "idx_tpqc_audit_entity",
+    "def": "CREATE INDEX idx_tpqc_audit_entity ON public.tpqc_audit_logs USING btree (\"entityType\", \"entityId\")"
+  },
+  {
+    "schema": "public",
+    "table": "tpqc_audit_logs",
+    "name": "idx_tpqc_audit_user",
+    "def": "CREATE INDEX idx_tpqc_audit_user ON public.tpqc_audit_logs USING btree (\"userId\")"
+  },
+  {
+    "schema": "public",
+    "table": "tpqc_main_headings",
+    "name": "idx_tpqc_heading_order",
+    "def": "CREATE INDEX idx_tpqc_heading_order ON public.tpqc_main_headings USING btree (\"questionnaireId\", \"displayOrder\")"
+  },
+  {
+    "schema": "public",
+    "table": "tpqc_main_headings",
+    "name": "idx_tpqc_heading_questionnaire",
+    "def": "CREATE INDEX idx_tpqc_heading_questionnaire ON public.tpqc_main_headings USING btree (\"questionnaireId\")"
+  },
+  {
+    "schema": "public",
+    "table": "tpqc_project_allocations",
+    "name": "idxTpqcProjectAllocationsProjectId",
+    "def": "CREATE INDEX \"idxTpqcProjectAllocationsProjectId\" ON public.tpqc_project_allocations USING btree (\"projectId\")"
+  },
+  {
+    "schema": "public",
+    "table": "tpqc_project_allocations",
+    "name": "idxTpqcProjectAllocationsUserId",
+    "def": "CREATE INDEX \"idxTpqcProjectAllocationsUserId\" ON public.tpqc_project_allocations USING btree (\"userId\")"
+  },
+  {
+    "schema": "public",
+    "table": "tpqc_question_options",
+    "name": "idx_tpqc_option_order",
+    "def": "CREATE INDEX idx_tpqc_option_order ON public.tpqc_question_options USING btree (\"questionId\", \"displayOrder\")"
+  },
+  {
+    "schema": "public",
+    "table": "tpqc_question_options",
+    "name": "idx_tpqc_option_question",
+    "def": "CREATE INDEX idx_tpqc_option_question ON public.tpqc_question_options USING btree (\"questionId\")"
+  },
+  {
+    "schema": "public",
+    "table": "tpqc_questionnaires",
+    "name": "idx_tpqc_questionnaire_created_by",
+    "def": "CREATE INDEX idx_tpqc_questionnaire_created_by ON public.tpqc_questionnaires USING btree (\"createdBy\")"
+  },
+  {
+    "schema": "public",
+    "table": "tpqc_questionnaires",
+    "name": "idx_tpqc_questionnaire_mapping",
+    "def": "CREATE INDEX idx_tpqc_questionnaire_mapping ON public.tpqc_questionnaires USING btree (\"sectorId\", \"projectTypeId\", \"archetypeId\", status)"
+  },
+  {
+    "schema": "public",
+    "table": "tpqc_questions",
+    "name": "idx_tpqc_question_heading",
+    "def": "CREATE INDEX idx_tpqc_question_heading ON public.tpqc_questions USING btree (\"headingId\")"
+  },
+  {
+    "schema": "public",
+    "table": "tpqc_questions",
+    "name": "idx_tpqc_question_order",
+    "def": "CREATE INDEX idx_tpqc_question_order ON public.tpqc_questions USING btree (\"headingId\", \"displayOrder\")"
+  },
+  {
+    "schema": "public",
+    "table": "tpqc_questions",
+    "name": "idx_tpqc_question_role",
+    "def": "CREATE INDEX idx_tpqc_question_role ON public.tpqc_questions USING btree (\"applicableRole\")"
+  },
+  {
+    "schema": "public",
+    "table": "userProjects",
+    "name": "idx_user_projects_user_active",
+    "def": "CREATE INDEX idx_user_projects_user_active ON public.\"userProjects\" USING btree (\"userId\", \"isActive\")"
+  },
+  {
+    "schema": "public",
+    "table": "userProjects",
+    "name": "idx_userprojects_project_active",
+    "def": "CREATE INDEX idx_userprojects_project_active ON public.\"userProjects\" USING btree (\"projectId\", \"isActive\")"
+  },
+  {
+    "schema": "public",
+    "table": "userProjects",
+    "name": "idx_userprojects_user_active",
+    "def": "CREATE INDEX idx_userprojects_user_active ON public.\"userProjects\" USING btree (\"userId\", \"isActive\")"
+  },
+  {
+    "schema": "public",
+    "table": "users",
+    "name": "idx_users_created_at",
+    "def": "CREATE INDEX idx_users_created_at ON public.users USING btree (\"createdAt\" DESC)"
+  },
+  {
+    "schema": "public",
+    "table": "users",
+    "name": "idx_users_district",
+    "def": "CREATE INDEX idx_users_district ON public.users USING btree (\"districtId\")"
+  },
+  {
+    "schema": "public",
+    "table": "users",
+    "name": "idx_users_district_id",
+    "def": "CREATE INDEX idx_users_district_id ON public.users USING btree (\"districtId\")"
+  },
+  {
+    "schema": "public",
+    "table": "users",
+    "name": "idx_users_is_active",
+    "def": "CREATE INDEX idx_users_is_active ON public.users USING btree (\"isActive\")"
+  },
+  {
+    "schema": "public",
+    "table": "users",
+    "name": "idx_users_role",
+    "def": "CREATE INDEX idx_users_role ON public.users USING btree (\"roleId\")"
+  },
+  {
+    "schema": "public",
+    "table": "users",
+    "name": "idx_users_role_active",
+    "def": "CREATE INDEX idx_users_role_active ON public.users USING btree (\"roleId\", \"isActive\")"
+  },
+  {
+    "schema": "public",
+    "table": "users",
+    "name": "idx_users_role_district_active",
+    "def": "CREATE INDEX idx_users_role_district_active ON public.users USING btree (\"roleId\", \"districtId\", \"isActive\")"
+  },
+  {
+    "schema": "public",
+    "table": "users",
+    "name": "idx_users_role_id",
+    "def": "CREATE INDEX idx_users_role_id ON public.users USING btree (\"roleId\")"
+  },
+  {
+    "schema": "public",
+    "table": "users",
+    "name": "idx_users_role_state_active",
+    "def": "CREATE INDEX idx_users_role_state_active ON public.users USING btree (\"roleId\", \"stateId\", \"isActive\")"
+  },
+  {
+    "schema": "public",
+    "table": "users",
+    "name": "idx_users_state",
+    "def": "CREATE INDEX idx_users_state ON public.users USING btree (\"stateId\")"
+  },
+  {
+    "schema": "public",
+    "table": "users",
+    "name": "idx_users_state_id",
+    "def": "CREATE INDEX idx_users_state_id ON public.users USING btree (\"stateId\")"
+  }
+]

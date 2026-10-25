@@ -22,9 +22,22 @@ const pool = {
 
 // Server-side limits so one slow query or forgotten transaction can't hold a pool
 // connection indefinitely (that exhausted the pool: SequelizeConnectionAcquireTimeoutError).
-const pgTimeouts = {
-  statement_timeout: envInt("DB_STATEMENT_TIMEOUT_MS", 180000),
-  idle_in_transaction_session_timeout: envInt("DB_IDLE_IN_TX_TIMEOUT_MS", 60000),
+// Set with SET after connecting, not as startup parameters in dialectOptions: the
+// production connection pooler rejects those ("unsupported startup parameter:
+// statement_timeout") and every connection fails.
+const statementTimeoutMs = envInt("DB_STATEMENT_TIMEOUT_MS", 180000);
+const idleInTxTimeoutMs = envInt("DB_IDLE_IN_TX_TIMEOUT_MS", 60000);
+const hooks = {
+  afterConnect: async (connection) => {
+    try {
+      await connection.query(
+        `SET statement_timeout = ${statementTimeoutMs}; SET idle_in_transaction_session_timeout = ${idleInTxTimeoutMs}`
+      );
+    } catch (err) {
+      // Never block the connection over these limits.
+      console.warn("Could not set DB session timeouts:", err.message);
+    }
+  },
 };
 
 module.exports = {
@@ -42,10 +55,10 @@ module.exports = {
     logging: isQueryLoggingDisabled ? false : console.log,
     timezone: "+05:30",
     dialectOptions: {
-      ...pgTimeouts,
       timezone: "+05:30",
     },
     pool,
+    hooks,
   },
   development: {
     username: process.env.DBUSERNAME
@@ -62,11 +75,11 @@ module.exports = {
     ssl: true,
     timezone: "+05:30",
     dialectOptions: {
-      ...pgTimeouts,
       bigNumberStrings: true,
       timezone: "+05:30",
     },
     pool,
+    hooks,
   },
   qa: {
     username: process.env.DBUSERNAME
@@ -83,11 +96,11 @@ module.exports = {
     ssl: true,
     timezone: "+05:30",
     dialectOptions: {
-      ...pgTimeouts,
       bigNumberStrings: true,
       timezone: "+05:30",
     },
     pool,
+    hooks,
   },
   production: {
     username: process.env.DBUSERNAME
@@ -103,9 +116,9 @@ module.exports = {
     logging: isQueryLoggingDisabled ? false : console.log,
     ssl: true,
     dialectOptions: {
-      ...pgTimeouts,
       bigNumberStrings: true,
     },
     pool,
+    hooks,
   },
 };

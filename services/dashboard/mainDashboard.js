@@ -11,6 +11,7 @@ const {
   getPmjvkUcDraftYearwise,
   getPmjvkPendingWorksYearwiseInputs,
   buildPmjvkUcProjectScope,
+  PFMS_RESOLVED_JOIN_SQL,
   PFMS_RESOLVED_PROJECT_ID_SQL,
 } = require("./ucBucketSums");
 
@@ -1489,6 +1490,7 @@ const getCentralBilledAmount = async (filters = {}) => {
        (
          SELECT COALESCE(SUM(COALESCE(s.center_share_bill, 0)), 0)
          FROM public."pfmsData" s
+         ${PFMS_RESOLVED_JOIN_SQL}
          WHERE s.status::text = '3'
            AND COALESCE(s.old_approved_status::text, '') <> '3'
            AND (

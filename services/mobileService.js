@@ -220,8 +220,14 @@ const getDashboardData = async (req, userId, res) => {
       rawOfficers.map((officer) => decryptUserFieldsForResponse(officer.toJSON()))
     );
   }
+  // FILE_FETCH_URL is not set on every deployment (production crashed here with
+  // "Cannot read properties of undefined (reading 'replace')"), so fall back to
+  // APP_BASE_URL, then to the host this request came in on — the app needs a full URL.
+  const fileBaseUrl = String(
+    FILE_FETCH_URL || process.env.APP_BASE_URL || `${req.protocol}://${req.get("host")}`
+  ).replace(/\/+$/, "");
   const profilePath = userData?.profilePath
-  ? `${FILE_FETCH_URL.replace(/\/+$/, "")}/${userData.profilePath.replace(/^\/+/, "")}`
+  ? `${fileBaseUrl}/${String(userData.profilePath).replace(/^\/+/, "")}`
   : null;
 
   const user = await decryptUserFieldsForResponse({

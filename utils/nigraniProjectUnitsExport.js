@@ -1,4 +1,7 @@
+const { once } = require("events");
+const ExcelJS = require("exceljs");
 const { generateTabularExport } = require("./tabularExport");
+const { getExportFileMeta } = require("./exportFormat");
 
 const NIGRANI_PROJECT_UNITS_COLUMNS = [
   { header: "Unit ID", key: "unitId", width: 22 },
@@ -71,6 +74,39 @@ async function generateNigraniDashboardUnitsExport({ unitsList = [], cgoUnitsLis
   });
 }
 
+/**
+ * Streams the Nigrani units Excel straight to the HTTP response. forEachBatch(onBatch)
+ * feeds units a batch at a time (see forEachNigraniExportUnitBatch); each row is written
+ * and released as it comes, so memory stays flat however many units there are —
+ * building the whole workbook in memory ran the backend out of heap.
+ */
+async function streamNigraniDashboardUnitsExport(res, forEachBatch) {
+  const dateStamp = new Date().toISOString().slice(0, 10);
+  const meta = getExportFileMeta("excel", `nigrani-project-units-${dateStamp}`);
+  res.setHeader("Content-Type", meta.contentType);
+  res.setHeader("Content-Disposition", `attachment; filename="${meta.fileName}"`);
+
+  const workbook = new ExcelJS.stream.xlsx.WorkbookWriter({
+    stream: res,
+    useStyles: false,
+    useSharedStrings: false,
+  });
+  const sheet = workbook.addWorksheet("Units");
+  sheet.columns = NIGRANI_PROJECT_UNITS_COLUMNS.map(({ header, key, width }) => ({ header, key, width }));
+
+  await forEachBatch(async (units, { isCgo }) => {
+    for (const unit of units) {
+      sheet.addRow(toExportRow(unit, isCgo ? unit?.project?.cgo?.name ?? "" : "State")).commit();
+    }
+    // Let a slow download catch up instead of buffering the file in memory
+    if (res.writableNeedDrain) await once(res, "drain");
+  });
+
+  sheet.commit();
+  await workbook.commit();
+}
+
 module.exports = {
   generateNigraniDashboardUnitsExport,
+  streamNigraniDashboardUnitsExport,
 };

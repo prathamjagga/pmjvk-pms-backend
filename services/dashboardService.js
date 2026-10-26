@@ -29,6 +29,7 @@ const {
   getNigraniLegacyDashboardSectorWise,
   getPmjvkLegacyDashboardProjectUnitsPaginated,
   getNigraniLegacyDashboardProjectUnitsPaginated,
+  forEachNigraniExportUnitBatch,
   getPmjvkYearwiseStatusProjects,
   getPmjvkProjectStatusUnits,
   getPmjvkLegacyStatewiseStatusCounts,
@@ -235,6 +236,7 @@ const getPmjvkDashboardProjectUnitsPaginatedCached = withCaching(
 );
 
 module.exports = {
+  forEachNigraniExportUnitBatch,
   getDashboard: withCaching(getDashboard, "getDashboard"),
   getFinancialSummary: withCaching(getFinancialSummary, "getFinancialSummary"),
   getProjectTypeStateSummary: withCaching(getProjectTypeStateSummary, "getProjectTypeStateSummary"),

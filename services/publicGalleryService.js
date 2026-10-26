@@ -5,6 +5,8 @@ const MEDIA_TYPES = ["image", "video"];
 const EXCLUDED_HOST = "103.39.134.234";
 const PER_STATE = 5;
 const MAX_ITEMS = 50;
+// Candidates considered per state = PER_STATE x this, so missing media can be replaced
+const CANDIDATES_PER_PICK = 4;
 
 
 // Absolute media links only when APP_BASE_URL is set. Otherwise links stay relative
@@ -18,32 +20,69 @@ const BASE_URL = (process.env.APP_BASE_URL || "").replace(/\/+$/, "");
 const USE_SOURCE_URL = process.env.NODE_ENV === "local";
 
 // Some attachment rows point at files that were never copied to the server, which showed
-// up as broken images on the home page. Only items whose file is on disk are returned.
-// The files live under the same folder app.js serves /uploads from (override: UPLOADS_DIR).
-// If that folder isn't there at all (e.g. media served from another volume), the check is
-// skipped instead of emptying the gallery.
+// up as broken images on the home page. Only items whose media is really there are returned.
+//
+// In production /uploads is served by a separate uploads service, not from this pod's disk,
+// so the check asks the same URL the browser will load (HEAD <base><path>), with base =
+// MEDIA_CHECK_BASE_URL or APP_BASE_URL. With neither set it looks on this server's disk
+// (UPLOADS_DIR, default the folder app.js serves /uploads from).
+// Only a definite "not there" (404/410, or no such file) drops an item: timeouts and
+// network errors keep it, and if nothing at all is found the check is assumed broken and
+// the gallery is returned unfiltered — it must never go empty because of this check.
+const MEDIA_CHECK_BASE_URL = (process.env.MEDIA_CHECK_BASE_URL || BASE_URL).replace(/\/+$/, "");
 const UPLOADS_ROOT = process.env.UPLOADS_DIR || nodePath.join(__dirname, "..", "uploads");
-let uploadsRootAvailable = null;
+const MEDIA_CHECK_TIMEOUT_MS = 4000;
+const MEDIA_CHECK_CACHE_MS = 6 * 60 * 60 * 1000;
+const MEDIA_CHECK_CONCURRENCY = 16;
+const mediaCheckCache = new Map(); // path -> { exists, at }
 
-const mediaFileExists = async (filePath) => {
-  if (!filePath || filePath.startsWith("http")) return true; // remote URL: can't check here
-  if (uploadsRootAvailable === null) {
-    uploadsRootAvailable = fs.existsSync(UPLOADS_ROOT);
-    if (!uploadsRootAvailable) {
-      console.warn(`[gallery] ${UPLOADS_ROOT} not found; not checking that media files exist`);
-    }
+const checkMediaOverHttp = async (filePath) => {
+  try {
+    const res = await fetch(`${MEDIA_CHECK_BASE_URL}${filePath}`, {
+      method: "HEAD",
+      signal: AbortSignal.timeout(MEDIA_CHECK_TIMEOUT_MS),
+    });
+    return !(res.status === 404 || res.status === 410);
+  } catch {
+    return true; // can't tell: keep it
   }
-  if (!uploadsRootAvailable) return true;
+};
+
+const checkMediaOnDisk = async (filePath) => {
   // "/uploads/pms/X/Image/a.jpg" -> <UPLOADS_ROOT>/pms/X/Image/a.jpg
-  const relative = filePath.replace(/^\/?uploads\//, "");
-  const resolved = nodePath.resolve(UPLOADS_ROOT, relative);
+  const resolved = nodePath.resolve(UPLOADS_ROOT, filePath.replace(/^\/?uploads\//, ""));
   if (!resolved.startsWith(nodePath.resolve(UPLOADS_ROOT) + nodePath.sep)) return false;
   try {
     await fs.promises.access(resolved, fs.constants.R_OK);
     return true;
-  } catch {
-    return false;
+  } catch (err) {
+    return err.code !== "ENOENT";
   }
+};
+
+const mediaExists = async (filePath) => {
+  if (!filePath || filePath.startsWith("http")) return true; // remote URL: can't check here
+  const cached = mediaCheckCache.get(filePath);
+  if (cached && Date.now() - cached.at < MEDIA_CHECK_CACHE_MS) return cached.exists;
+  const exists = MEDIA_CHECK_BASE_URL
+    ? await checkMediaOverHttp(filePath)
+    : await checkMediaOnDisk(filePath);
+  mediaCheckCache.set(filePath, { exists, at: Date.now() });
+  return exists;
+};
+
+// Runs fn over items with at most `limit` in flight; resolves to results in input order.
+const mapWithConcurrency = async (items, limit, fn) => {
+  const results = new Array(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      results[i] = await fn(items[i]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
 };
 
 function buildImageUrl(path, sourceUrl) {
@@ -260,13 +299,12 @@ const getPublicGallery = async () => {
 
     const { stateId } = unit;
     if (!byState.has(stateId)) byState.set(stateId, []);
-    // Only the newest PER_STATE are used, so stop checking a state once it has enough;
-    // a missing file is skipped and the next-newest one takes its place.
-    if (byState.get(stateId).length >= PER_STATE) continue;
-    if (!USE_SOURCE_URL && !(await mediaFileExists(att.path))) continue;
+    // Keep a few spares per state, so items whose media is missing can be replaced
+    if (byState.get(stateId).length >= PER_STATE * CANDIDATES_PER_PICK) continue;
     const mediaUrl = USE_SOURCE_URL ? buildImageUrl(att.path, att.sourceUrl) : buildImageUrl(att.path);
     // Same item shape as the earlier image-only gallery; videos add videoUrl (imageUrl null)
     byState.get(stateId).push({
+      _path: att.path,
       id: att.Id,
       imageUrl: isVideo ? null : mediaUrl,
       ...(isVideo ? { videoUrl: mediaUrl } : {}),
@@ -280,13 +318,28 @@ const getPublicGallery = async () => {
     });
   }
 
-  // Pick the most recent per state → shuffle → cap the total
-  const candidates = [];
-  for (const items of byState.values()) {
-    candidates.push(...items);
+  // Check every candidate's media in parallel (results are cached), then take the newest
+  // PER_STATE per state whose media exists → shuffle → cap the total
+  const all = [...byState.values()].flat();
+  const exists = USE_SOURCE_URL
+    ? all.map(() => true)
+    : await mapWithConcurrency(all, MEDIA_CHECK_CONCURRENCY, (item) => mediaExists(item._path));
+  const found = new Set(all.filter((_, i) => exists[i]));
+  // Not a single file found means the check itself is wrong for this setup (wrong base
+  // URL or folder) — show the gallery unfiltered rather than an empty one
+  const useCheck = found.size > 0 || all.length === 0;
+  if (!useCheck) {
+    console.warn("[gallery] none of the gallery media was found; returning it unchecked");
   }
 
-  return shuffle(candidates).slice(0, MAX_ITEMS);
+  const candidates = [];
+  for (const items of byState.values()) {
+    candidates.push(...items.filter((item) => !useCheck || found.has(item)).slice(0, PER_STATE));
+  }
+
+  return shuffle(candidates)
+    .slice(0, MAX_ITEMS)
+    .map(({ _path, ...item }) => item);
 };
 
 module.exports = { getPublicGallery };

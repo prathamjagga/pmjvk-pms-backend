@@ -19,6 +19,9 @@ const initRedis = async () => {
 
   redisClient = createClient({
     url,
+    // Keep the connection alive: idle connections were being closed ("Socket closed
+    // unexpectedly"), dropping the cache and session checks until it reconnected.
+    pingInterval: 30000,
     socket: {
       reconnectStrategy: (retries) => {
         // Retry indefinitely with exponential backoff, capped at 5 seconds.

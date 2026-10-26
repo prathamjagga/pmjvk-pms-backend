@@ -724,6 +724,7 @@ const emptySnaReleaseExportRow = (sno, stateOrCgoName, totalCentralRelease, tota
  * Aggregate cgoCentralRelease + cfiReturns by state / CGO for export footer rows.
  * Amounts in those tables are stored in lakhs (same as finance-admin exports).
  * approvalYear on list-by-role is the financialYears.Id — reused as financialYear filter.
+ * Total Central Release from cgoCentralRelease always limited to FY value >= 2023-24.
  */
 const buildSnaReleaseSummaryExportRows = async ({
   financialYearId = null,
@@ -754,11 +755,23 @@ const buildSnaReleaseSummaryExportRows = async ({
     { model: db.cgos, as: "cgo", attributes: ["name"], required: false },
   ];
 
+  // Total Central Release (cgoCentralRelease): only FY >= 2023-24 for state/CGO footer rows.
+  const releaseInclude = [
+    ...include,
+    {
+      model: db.financialYears,
+      as: "financialYearDetails",
+      attributes: [],
+      required: true,
+      where: { value: { [Op.gte]: "2023-24" } },
+    },
+  ];
+
   const [releaseRows, cfiRows] = await Promise.all([
     db.cgoCentralRelease.findAll({
       attributes: ["stateId", "cgoId", "amount"],
       where,
-      include,
+      include: releaseInclude,
     }),
     db.cfiReturns.findAll({
       attributes: ["stateId", "cgoId", "amount"],

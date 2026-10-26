@@ -1,3 +1,5 @@
+const fs = require("fs");
+const nodePath = require("path");
 const db = require("../models");
 const MEDIA_TYPES = ["image", "video"];
 const EXCLUDED_HOST = "103.39.134.234";
@@ -14,6 +16,35 @@ const BASE_URL = (process.env.APP_BASE_URL || "").replace(/\/+$/, "");
 // Locally the downloaded media files are not on disk, so serve each item from its
 // original remote URL (attachments.sourceUrl) instead of the local path
 const USE_SOURCE_URL = process.env.NODE_ENV === "local";
+
+// Some attachment rows point at files that were never copied to the server, which showed
+// up as broken images on the home page. Only items whose file is on disk are returned.
+// The files live under the same folder app.js serves /uploads from (override: UPLOADS_DIR).
+// If that folder isn't there at all (e.g. media served from another volume), the check is
+// skipped instead of emptying the gallery.
+const UPLOADS_ROOT = process.env.UPLOADS_DIR || nodePath.join(__dirname, "..", "uploads");
+let uploadsRootAvailable = null;
+
+const mediaFileExists = async (filePath) => {
+  if (!filePath || filePath.startsWith("http")) return true; // remote URL: can't check here
+  if (uploadsRootAvailable === null) {
+    uploadsRootAvailable = fs.existsSync(UPLOADS_ROOT);
+    if (!uploadsRootAvailable) {
+      console.warn(`[gallery] ${UPLOADS_ROOT} not found; not checking that media files exist`);
+    }
+  }
+  if (!uploadsRootAvailable) return true;
+  // "/uploads/pms/X/Image/a.jpg" -> <UPLOADS_ROOT>/pms/X/Image/a.jpg
+  const relative = filePath.replace(/^\/?uploads\//, "");
+  const resolved = nodePath.resolve(UPLOADS_ROOT, relative);
+  if (!resolved.startsWith(nodePath.resolve(UPLOADS_ROOT) + nodePath.sep)) return false;
+  try {
+    await fs.promises.access(resolved, fs.constants.R_OK);
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 function buildImageUrl(path, sourceUrl) {
   if (sourceUrl) return sourceUrl;
@@ -229,6 +260,10 @@ const getPublicGallery = async () => {
 
     const { stateId } = unit;
     if (!byState.has(stateId)) byState.set(stateId, []);
+    // Only the newest PER_STATE are used, so stop checking a state once it has enough;
+    // a missing file is skipped and the next-newest one takes its place.
+    if (byState.get(stateId).length >= PER_STATE) continue;
+    if (!USE_SOURCE_URL && !(await mediaFileExists(att.path))) continue;
     const mediaUrl = USE_SOURCE_URL ? buildImageUrl(att.path, att.sourceUrl) : buildImageUrl(att.path);
     // Same item shape as the earlier image-only gallery; videos add videoUrl (imageUrl null)
     byState.get(stateId).push({
@@ -248,7 +283,7 @@ const getPublicGallery = async () => {
   // Pick the most recent per state → shuffle → cap the total
   const candidates = [];
   for (const items of byState.values()) {
-    candidates.push(...items.slice(0, PER_STATE));
+    candidates.push(...items);
   }
 
   return shuffle(candidates).slice(0, MAX_ITEMS);

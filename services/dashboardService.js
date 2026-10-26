@@ -262,7 +262,7 @@ module.exports = {
   getPmjvkStatewiseGeotaggedBreakdown: withCaching(getPmjvkStatewiseGeotaggedBreakdown, "getPmjvkStatewiseGeotaggedBreakdown"),
   getPmjvkStateDistrictBlockwiseGeotaggedBreakdown: withCaching(
     getPmjvkStateDistrictBlockwiseGeotaggedBreakdown,
-    "getPmjvkStateDistrictBlockwiseGeotaggedBreakdown"
+    "getPmjvkStateDistrictBlockwiseGeotaggedBreakdown:v2"
   ),
   getPmjvkDistrictwiseGeotaggedBreakdown: withCaching(getPmjvkDistrictwiseGeotaggedBreakdown, "getPmjvkDistrictwiseGeotaggedBreakdown"),
   getPmjvkYearwiseUcStatus: withCaching(getPmjvkYearwiseUcStatus, "getPmjvkYearwiseUcStatus"),

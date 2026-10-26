@@ -2112,7 +2112,11 @@ const aggregateNigraniStateDistrictBlockGeotaggedBreakdown = (
     );
     accumulateNigraniGeotagRow(stateNode, p);
 
-    const resolvedDistrict = resolveEntityById(p.districtId, districtById);
+    // Some units have a block but no district; take the district from the block, so they
+    // sit under it (e.g. ARARIA → KURSAKANTA) instead of under an "Unknown" district
+    const resolvedDistrict =
+      resolveEntityById(p.districtId, districtById) ||
+      resolveEntityById(blockById?.get(p.blockId)?.districtId, districtById);
     const districtKey = resolvedDistrict?.id || "__unknown__";
     const districtNode = ensureChild(
       stateNode.children,
@@ -2205,7 +2209,7 @@ const getNigraniLegacyStateDistrictBlockwiseGeotaggedBreakdown = async (
       raw: true,
     }),
     db.blocks.findAll({
-      attributes: ["Id", "name"],
+      attributes: ["Id", "name", "districtId"],
       raw: true,
     }),
   ]);

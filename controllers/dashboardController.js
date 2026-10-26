@@ -5,7 +5,7 @@ const {
   parseNigraniNestedExcelMode,
   buildNigraniNestedGeotaggedExcel,
 } = require("../utils/nigraniGeotaggedNestedExport");
-const { generateNigraniDashboardUnitsExport } = require("../utils/nigraniProjectUnitsExport");
+const { streamNigraniDashboardUnitsExport } = require("../utils/nigraniProjectUnitsExport");
 const { parseIsNigrani } = require("../services/dashboard/filterUtils");
 
 const sendExportResponse = (res, result) => {
@@ -149,17 +149,22 @@ const getPmjvkDashboardProjectUnitsPaginated = async (req, res) => {
     const filters = getPmjvkQueryFilters(req.query);
     const isExport = String(req.query.export || "").toLowerCase() === "true";
     if (isExport && parseIsNigrani(filters.isNigrani) === true) {
-      const data = await dashboardService.getPmjvkDashboardProjectUnitsPaginated({
-        ...filters,
-        export: "true",
-      });
-      const payload = await generateNigraniDashboardUnitsExport(data);
-      return sendExportResponse(res, payload);
+      // Streamed in batches: building the whole file in memory ran the pod out of heap
+      await streamNigraniDashboardUnitsExport(res, (onBatch) =>
+        dashboardService.forEachNigraniExportUnitBatch({ ...filters, export: "true" }, onBatch)
+      );
+      return undefined;
     }
     const data =
       await dashboardService.getPmjvkDashboardProjectUnitsPaginated(filters);
     return resFound(res, data);
   } catch (error) {
+    if (res.headersSent) {
+      // Failed part-way through a streamed export: the file can't be turned into an error
+      // response any more, so cut the connection and the download shows as failed
+      console.error("Nigrani units export failed mid-stream:", error);
+      return res.destroy(error);
+    }
     if (error.statusCode === 400) {
       return resReqError(res, error.message);
     }

@@ -3393,14 +3393,9 @@ const fetchNigraniUnitsPage = async ({
   };
 };
 
-const getNigraniLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
-  const isExport = String(filters.export).toLowerCase() === "true";
-  const page = Math.max(1, parseInt(filters.page, 10) || 1);
-  const size = isExport
-    ? null
-    : Math.min(100000, Math.max(1, parseInt(filters.size, 10) || 1000));
-  const offset = isExport ? null : (page - 1) * size;
-
+// Unit filters shared by the paginated Nigrani units list and its Excel export.
+// Returns null when no project matches.
+const buildNigraniUnitsScope = async (filters = {}) => {
   // Fetch all base stats matching standard filters for Nigrani
   const projects = await getNigraniBaseStatsData(filters);
 
@@ -3435,14 +3430,7 @@ const getNigraniLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
     projectMap[p.Id] = p;
   }
 
-  if (matchingProjectIds.length === 0) {
-    return {
-      unitsList: [],
-      pagination: emptyUnitsPagination(page, size),
-      cgoUnitsList: [],
-      cgoUnitsPagination: emptyUnitsPagination(page, size),
-    };
-  }
+  if (matchingProjectIds.length === 0) return null;
 
   const baseUnitWhereConditions = [
     { isDeleted: 0 },
@@ -3505,6 +3493,28 @@ const getNigraniLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
     db.sequelize.literal(NIGRANI_CGO_ORG_SQL),
   ];
 
+  return { projectMap, stateWhere, cgoWhere };
+};
+
+const getNigraniLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
+  const isExport = String(filters.export).toLowerCase() === "true";
+  const page = Math.max(1, parseInt(filters.page, 10) || 1);
+  const size = isExport
+    ? null
+    : Math.min(100000, Math.max(1, parseInt(filters.size, 10) || 1000));
+  const offset = isExport ? null : (page - 1) * size;
+
+  const scope = await buildNigraniUnitsScope(filters);
+  if (!scope) {
+    return {
+      unitsList: [],
+      pagination: emptyUnitsPagination(page, size),
+      cgoUnitsList: [],
+      cgoUnitsPagination: emptyUnitsPagination(page, size),
+    };
+  }
+  const { projectMap, stateWhere, cgoWhere } = scope;
+
   const [stateResult, cgoResult] = await Promise.all([
     fetchNigraniUnitsPage({
       unitWhereConditions: stateWhere,
@@ -3528,6 +3538,59 @@ const getNigraniLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
     cgoUnitsList: cgoResult.unitsList,
     cgoUnitsPagination: cgoResult.pagination,
   };
+};
+
+const NIGRANI_EXPORT_BATCH_SIZE = 2000;
+
+// Excel export of the Nigrani units list, in batches: loading every unit at once (with all
+// columns and every attachment row joined in) ran the backend out of memory ("JavaScript
+// heap out of memory"). Each batch has only what the export needs and is handed to
+// onBatch(units, { isCgo }) before the next is read. State units come first, then CGO units,
+// newest first like the on-screen list.
+const forEachNigraniExportUnitBatch = async (filters, onBatch) => {
+  const scope = await buildNigraniUnitsScope(filters);
+  if (!scope) return;
+  const { projectMap, stateWhere, cgoWhere } = scope;
+
+  for (const [where, isCgo] of [[stateWhere, false], [cgoWhere, true]]) {
+    for (let offset = 0; ; offset += NIGRANI_EXPORT_BATCH_SIZE) {
+      const rows = await db.projectUnitDetails.findAll({
+        attributes: [
+          "Id", "projectId", "unitCode", "unitId", "titleOrProjectName", "unitCost",
+          "lat", "lng", "isGeotagged", "nigraniCurrentStatus", "droppedUnit", "createdAt",
+          ...nigraniUnitMediaAttributes,
+        ],
+        where: { [db.Sequelize.Op.and]: where },
+        include: [
+          { model: db.blocks, as: "block", attributes: ["name"], required: false },
+          { model: db.districts, as: "district", attributes: ["name"], required: false },
+          { model: db.states, as: "state", attributes: ["name"], required: false },
+          {
+            model: db.projects,
+            as: "project",
+            required: false,
+            attributes: ["Id", "projectName"],
+            include: [
+              { model: db.sectors, as: "sector", attributes: ["name"], required: false },
+              { model: db.projectTypes, as: "projectType", attributes: ["name"], required: false },
+              { model: db.cgos, as: "cgo", attributes: ["name"], required: false },
+              { model: db.financialYears, as: "approvalFinancialYear", attributes: ["value"], required: false },
+            ],
+          },
+        ],
+        // Id breaks createdAt ties, so batches never overlap or skip units
+        order: [["createdAt", "DESC"], ["Id", "ASC"]],
+        limit: NIGRANI_EXPORT_BATCH_SIZE,
+        offset,
+      });
+      if (!rows.length) break;
+      await onBatch(
+        rows.map((row) => mapNigraniUnitGeoRow(row, projectMap[row.projectId] || {})),
+        { isCgo }
+      );
+      if (rows.length < NIGRANI_EXPORT_BATCH_SIZE) break;
+    }
+  }
 };
 
 const getPmjvkStatewiseAspirationalBlockCounts = async () => {
@@ -3798,6 +3861,7 @@ module.exports = {
   getNigraniLegacyDashboardSectorWise,
   getPmjvkLegacyDashboardProjectUnitsPaginated,
   getNigraniLegacyDashboardProjectUnitsPaginated,
+  forEachNigraniExportUnitBatch,
   getPmjvkLegacyStatewiseStatusCounts,
   getNigraniLegacyStatewiseStatusCounts,
   getPmjvkLegacyDistrictwiseStatusCounts,

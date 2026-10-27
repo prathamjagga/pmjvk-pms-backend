@@ -1,0 +1,537 @@
+"use strict";
+
+const db = require("../../models");
+const { QueryTypes, col, fn } = require("sequelize");
+
+const RECENT_ACTIVITY_LIMIT = 8;
+const DASHBOARD_PAGE_SIZE = 20;
+
+const parsePage = (page) => {
+    if (page === undefined || page === null || page === "") {
+        return null;
+    }
+
+    const parsedPage = Number(page);
+    if (!Number.isSafeInteger(parsedPage) || parsedPage < 1) {
+        const error = new Error("page must be a positive integer");
+        error.statusCode = 400;
+        throw error;
+    }
+
+    return parsedPage;
+};
+
+const paginate = (items, page) => {
+    const totalItems = items.length;
+    const totalPages = Math.ceil(totalItems / DASHBOARD_PAGE_SIZE);
+
+    if (page === null) {
+        return {
+            items,
+            pagination: {
+                page: null,
+                pageSize: null,
+                totalItems,
+                totalPages: totalItems > 0 ? 1 : 0,
+                hasNextPage: false,
+                hasPreviousPage: false,
+            },
+        };
+    }
+
+    const startIndex = (page - 1) * DASHBOARD_PAGE_SIZE;
+
+    return {
+        items: items.slice(startIndex, startIndex + DASHBOARD_PAGE_SIZE),
+        pagination: {
+            page,
+            pageSize: DASHBOARD_PAGE_SIZE,
+            totalItems,
+            totalPages,
+            hasNextPage: page < totalPages,
+            hasPreviousPage: page > 1 && totalPages > 0,
+        },
+    };
+};
+
+const getStatusBucket = (status) => {
+    const normalizedStatus = String(status || "").toUpperCase();
+
+    if (normalizedStatus === "PUBLISHED") {
+        return "published";
+    }
+    if (normalizedStatus === "DRAFT") {
+        return "draft";
+    }
+    if (["INACTIVE", "DEACTIVATED"].includes(normalizedStatus)) {
+        return "deactivated";
+    }
+    return "other";
+};
+
+const createQuestionnaireCounts = () => ({
+    total: 0,
+    published: 0,
+    draft: 0,
+    deactivated: 0,
+    other: 0,
+});
+
+const getQuestionnaireMetrics = async (sectorId) => {
+    const rows = await db.tpqcQuestionnaires.findAll({
+        attributes: [
+            "sectorId",
+            "projectTypeId",
+            "archetypeId",
+            "status",
+            [fn("COUNT", col("Id")), "count"],
+        ],
+        where: sectorId ? { sectorId } : {},
+        group: ["sectorId", "projectTypeId", "archetypeId", "status"],
+        raw: true,
+    });
+
+    const [sectors, projectTypes, archetypes] = await Promise.all([
+        db.sectors.findAll({
+            attributes: ["Id", "name", "label"],
+            raw: true,
+        }),
+        db.projectTypes.findAll({
+            attributes: ["Id", "name", "label"],
+            raw: true,
+        }),
+        db.projectSubTypes.findAll({
+            attributes: ["Id", "name", "label"],
+            raw: true,
+        }),
+    ]);
+
+    const labelById = (items) =>
+        new Map(
+            items.map((item) => [
+                String(item.Id),
+                item.label || item.name || "Unspecified",
+            ])
+        );
+
+    const labelMaps = {
+        sector: labelById(sectors),
+        projectType: labelById(projectTypes),
+        archetype: labelById(archetypes),
+    };
+    const questionnaireCounts = createQuestionnaireCounts();
+    const breakdown = {
+        sector: new Map(),
+        archetype: new Map(),
+        projectType: new Map(),
+    };
+
+    for (const row of rows) {
+        const count = Number(row.count);
+        const bucket = getStatusBucket(row.status);
+        questionnaireCounts.total += count;
+        questionnaireCounts[bucket] += count;
+
+        for (const [dimension, id] of [
+            ["sector", row.sectorId],
+            ["archetype", row.archetypeId],
+            ["projectType", row.projectTypeId],
+        ]) {
+            const label = id
+                ? labelMaps[dimension].get(String(id)) || "Unspecified"
+                : "Unspecified";
+            const key = id ? String(id) : `label:${label}`;
+
+            if (!breakdown[dimension].has(key)) {
+                breakdown[dimension].set(key, {
+                    id: id || null,
+                    label,
+                    ...createQuestionnaireCounts(),
+                });
+            }
+
+            const group = breakdown[dimension].get(key);
+            group.total += count;
+            group[bucket] += count;
+        }
+    }
+
+    const sortedBreakdown = Object.fromEntries(
+        Object.entries(breakdown).map(([dimension, groups]) => [
+            dimension,
+            [...groups.values()].sort((left, right) =>
+                left.label.localeCompare(right.label)
+            ),
+        ])
+    );
+
+    return {
+        counts: questionnaireCounts,
+        sectors,
+        breakdown: {
+            sector: sortedBreakdown.sector,
+            archetype: sortedBreakdown.archetype,
+            projectType: sortedBreakdown.projectType,
+        },
+    };
+};
+
+const getAssignmentGroups = ({ sectorId, assignedTo }) => {
+    const query = `
+        WITH assignment_status AS (
+            SELECT
+                allocation."Id" AS allocation_id,
+                allocation."role" AS role,
+                allocation."userId" AS user_id,
+                allocation."projectId" AS project_id,
+                district."Id" AS district_id,
+                district."name" AS district_name,
+                COALESCE(
+                    NULLIF(TRIM(assignee."name"), ''),
+                    NULLIF(TRIM(CONCAT_WS(' ', assignee."firstName", assignee."lastName")), ''),
+                    assignee."username"
+                ) AS assignee_name,
+                CASE
+                    WHEN COUNT(assessment."Id") = 0 THEN 'PENDING'
+                    WHEN BOOL_AND(UPPER(COALESCE(assessment."status", '')) = 'SUBMITTED')
+                        THEN 'SUBMITTED'
+                    ELSE 'IN_PROGRESS'
+                END AS progress_status
+            FROM "tpqc_project_allocations" AS allocation
+            INNER JOIN "projects" AS project
+                ON project."Id" = allocation."projectId"
+            LEFT JOIN "districts" AS district
+                ON district."Id" = project."districtId"
+            LEFT JOIN "users" AS assignee
+                ON assignee."Id" = allocation."userId"
+            LEFT JOIN "tpqc_assessments" AS assessment
+                ON assessment."projectId" = allocation."projectId"
+                AND assessment."userId" = allocation."userId"
+            WHERE allocation."isActive" = TRUE
+                AND allocation."status" = 'ASSIGNED'
+                AND (:sectorId IS NULL OR project."sectorId" = :sectorId)
+                AND (:assignedTo IS NULL OR allocation."userId" = :assignedTo)
+            GROUP BY
+                allocation."Id",
+                allocation."role",
+                allocation."userId",
+                allocation."projectId",
+                district."Id",
+                district."name",
+                assignee."name",
+                assignee."firstName",
+                assignee."lastName",
+                assignee."username"
+        )
+        SELECT
+            'role' AS dimension,
+            COALESCE(role, 'Unspecified') AS label,
+            NULL::text AS id,
+            COUNT(*)::integer AS assigned,
+            COUNT(*) FILTER (WHERE progress_status = 'SUBMITTED')::integer AS submitted,
+            COUNT(*) FILTER (WHERE progress_status = 'IN_PROGRESS')::integer AS "inProgress",
+            COUNT(*) FILTER (WHERE progress_status = 'PENDING')::integer AS pending
+        FROM assignment_status
+        GROUP BY role
+        UNION ALL
+        SELECT
+            'district' AS dimension,
+            COALESCE(district_name, 'Unspecified') AS label,
+            district_id AS id,
+            COUNT(*)::integer AS assigned,
+            COUNT(*) FILTER (WHERE progress_status = 'SUBMITTED')::integer AS submitted,
+            COUNT(*) FILTER (WHERE progress_status = 'IN_PROGRESS')::integer AS "inProgress",
+            COUNT(*) FILTER (WHERE progress_status = 'PENDING')::integer AS pending
+        FROM assignment_status
+        GROUP BY district_id, district_name
+        UNION ALL
+        SELECT
+            'fieldOfficer' AS dimension,
+            COALESCE(assignee_name, 'Unspecified') AS label,
+            user_id AS id,
+            COUNT(*)::integer AS assigned,
+            COUNT(*) FILTER (WHERE progress_status = 'SUBMITTED')::integer AS submitted,
+            COUNT(*) FILTER (WHERE progress_status = 'IN_PROGRESS')::integer AS "inProgress",
+            COUNT(*) FILTER (WHERE progress_status = 'PENDING')::integer AS pending
+        FROM assignment_status
+        GROUP BY user_id, assignee_name
+    `;
+
+    return db.sequelize.query(query, {
+        replacements: {
+            sectorId,
+            assignedTo,
+        },
+        type: QueryTypes.SELECT,
+    });
+};
+
+const getAssignedUserOptions = (sectorId) =>
+    db.sequelize.query(
+        `
+            SELECT DISTINCT
+                assignee."Id" AS id,
+                COALESCE(
+                    NULLIF(TRIM(assignee."name"), ''),
+                    NULLIF(TRIM(CONCAT_WS(' ', assignee."firstName", assignee."lastName")), ''),
+                    assignee."username"
+                ) AS name
+            FROM "tpqc_project_allocations" AS allocation
+            INNER JOIN "projects" AS project
+                ON project."Id" = allocation."projectId"
+            INNER JOIN "users" AS assignee
+                ON assignee."Id" = allocation."userId"
+            WHERE allocation."isActive" = TRUE
+                AND allocation."status" = 'ASSIGNED'
+                AND (:sectorId IS NULL OR project."sectorId" = :sectorId)
+            ORDER BY name
+        `,
+        {
+            replacements: { sectorId },
+            type: QueryTypes.SELECT,
+        }
+    );
+
+const getRecentActivity = async (sectorId) => {
+    const actionLabels = {
+        CREATE_QUESTIONNAIRE: "Questionnaire created",
+        PUBLISH_QUESTIONNAIRE: "Questionnaire published",
+        UPDATE_QUESTIONNAIRE: "Questionnaire updated",
+        DEACTIVATE_QUESTIONNAIRE: "Questionnaire deactivated",
+        ACTIVATE_QUESTIONNAIRE: "Questionnaire activated",
+        CLONE_QUESTIONNAIRE: "Questionnaire cloned",
+    };
+    const logs = await db.sequelize.query(
+        `
+            SELECT
+                audit."action" AS action,
+                questionnaire."Id" AS "questionnaireId",
+                questionnaire."questionnaireName" AS "questionnaireName",
+                COALESCE(sector."label", sector."name") AS sector,
+                COALESCE(
+                    NULLIF(TRIM(assignee."name"), ''),
+                    NULLIF(TRIM(CONCAT_WS(' ', assignee."firstName", assignee."lastName")), '')
+                ) AS actor,
+                audit."createdAt" AS "createdAt"
+            FROM "tpqc_audit_logs" AS audit
+            INNER JOIN "tpqc_questionnaires" AS questionnaire
+                ON questionnaire."Id" = audit."entityId"
+            LEFT JOIN "sectors" AS sector
+                ON sector."Id" = questionnaire."sectorId"
+            LEFT JOIN "users" AS assignee
+                ON assignee."Id" = audit."userId"
+            WHERE audit."entityType" = 'tpqc_questionnaires'
+                AND audit."action" IN (:actions)
+                AND (:sectorId IS NULL OR questionnaire."sectorId" = :sectorId)
+            ORDER BY audit."createdAt" DESC
+            LIMIT ${RECENT_ACTIVITY_LIMIT}
+        `,
+        {
+            replacements: {
+                actions: Object.keys(actionLabels),
+                sectorId,
+            },
+            type: QueryTypes.SELECT,
+        }
+    );
+
+    return logs.map((log) => ({
+        ...log,
+        label: actionLabels[log.action],
+    }));
+};
+
+const getInUseQuestionnaireCount = (sectorId, assignedTo) =>
+    db.sequelize
+        .query(
+            `
+                SELECT COUNT(DISTINCT questionnaire."Id")::integer AS count
+                FROM "tpqc_questionnaires" AS questionnaire
+                WHERE questionnaire."status" = 'PUBLISHED'
+                    AND (:sectorId IS NULL OR questionnaire."sectorId" = :sectorId)
+                    AND NOT EXISTS (
+                        SELECT 1
+                        FROM "tpqc_questionnaires" AS newer
+                        WHERE newer."status" = 'PUBLISHED'
+                            AND newer."sectorId" = questionnaire."sectorId"
+                            AND newer."projectTypeId" = questionnaire."projectTypeId"
+                            AND newer."archetypeId" IS NOT DISTINCT FROM questionnaire."archetypeId"
+                            AND (
+                                newer."version" > questionnaire."version"
+                                OR (
+                                    newer."version" = questionnaire."version"
+                                    AND COALESCE(newer."publishedAt", '-infinity'::timestamp)
+                                        > COALESCE(questionnaire."publishedAt", '-infinity'::timestamp)
+                                )
+                            )
+                    )
+                    AND EXISTS (
+                        SELECT 1
+                        FROM "tpqc_project_allocations" AS allocation
+                        INNER JOIN "projects" AS project
+                            ON project."Id" = allocation."projectId"
+                        WHERE allocation."isActive" = TRUE
+                            AND allocation."status" = 'ASSIGNED'
+                            AND (:assignedTo IS NULL OR allocation."userId" = :assignedTo)
+                            AND project."sectorId" = questionnaire."sectorId"
+                            AND project."projectTypeId" = questionnaire."projectTypeId"
+                            AND project."projectSubTypeId" IS NOT DISTINCT FROM questionnaire."archetypeId"
+                    )
+            `,
+            {
+                replacements: {
+                    sectorId,
+                    assignedTo,
+                },
+                type: QueryTypes.SELECT,
+            }
+        )
+        .then(([row]) => Number(row?.count || 0));
+
+const getDisplayGroups = (rows, dimension) =>
+    rows
+        .filter((row) => row.dimension === dimension)
+        .map((row) => ({
+            id: row.id || null,
+            label: row.label,
+            assigned: Number(row.assigned),
+            submitted: Number(row.submitted),
+            inProgress: Number(row.inProgress),
+            pending: Number(row.pending),
+        }))
+        .sort((left, right) => left.label.localeCompare(right.label));
+
+const getDashboard = async ({ sectorId, assignedTo, page } = {}) => {
+    const currentPage = parsePage(page);
+    const normalizedSectorId =
+        sectorId && String(sectorId).toLowerCase() !== "all"
+            ? String(sectorId)
+            : null;
+    const normalizedAssignedTo =
+        assignedTo && String(assignedTo).toLowerCase() !== "all"
+            ? String(assignedTo)
+            : null;
+
+    const [
+        questionnaireMetrics,
+        assignmentRows,
+        assignedUserOptions,
+        recentActivity,
+        inUseQuestionnaireCount,
+    ] =
+        await Promise.all([
+            getQuestionnaireMetrics(normalizedSectorId),
+            getAssignmentGroups({
+                sectorId: normalizedSectorId,
+                assignedTo: normalizedAssignedTo,
+            }),
+            getAssignedUserOptions(normalizedSectorId),
+            getRecentActivity(normalizedSectorId),
+            getInUseQuestionnaireCount(
+                normalizedSectorId,
+                normalizedAssignedTo
+            ),
+        ]);
+
+    const roleGroups = getDisplayGroups(assignmentRows, "role");
+    const districtGroups = getDisplayGroups(assignmentRows, "district");
+    const fieldOfficerGroups = getDisplayGroups(
+        assignmentRows,
+        "fieldOfficer"
+    );
+    const assignmentProgress = roleGroups.reduce(
+        (progress, group) => {
+            progress.assigned += group.assigned;
+            progress.submitted += group.submitted;
+            progress.inProgress += group.inProgress;
+            progress.pending += group.pending;
+            return progress;
+        },
+        {
+            assigned: 0,
+            submitted: 0,
+            inProgress: 0,
+            pending: 0,
+            completionPercent: 0,
+        }
+    );
+
+    if (assignmentProgress.assigned > 0) {
+        assignmentProgress.completionPercent = Math.round(
+            (assignmentProgress.submitted / assignmentProgress.assigned) * 100
+        );
+    }
+
+    const assignedUsers = assignedUserOptions
+        .map((user) => ({
+            id: user.id,
+            name: user.name || "Unspecified",
+        }))
+        .sort((left, right) => left.name.localeCompare(right.name));
+
+    const pagedBreakdown = {};
+    const pagedAssignmentStatus = {};
+    const pagination = {
+        page: currentPage,
+        pageSize: currentPage === null ? null : DASHBOARD_PAGE_SIZE,
+        paginated: currentPage !== null,
+        questionnaireBreakdown: {},
+        assignmentStatus: {},
+        filters: {},
+    };
+
+    for (const [dimension, items] of Object.entries(
+        questionnaireMetrics.breakdown
+    )) {
+        const result = paginate(items, currentPage);
+        pagedBreakdown[dimension] = result.items;
+        pagination.questionnaireBreakdown[dimension] = result.pagination;
+    }
+
+    for (const [dimension, items] of Object.entries({
+        role: roleGroups,
+        district: districtGroups,
+        fieldOfficer: fieldOfficerGroups,
+    })) {
+        const result = paginate(items, currentPage);
+        pagedAssignmentStatus[dimension] = result.items;
+        pagination.assignmentStatus[dimension] = result.pagination;
+    }
+
+    const pagedAssignedUsers = paginate(assignedUsers, currentPage);
+    pagination.filters.assignedUsers = pagedAssignedUsers.pagination;
+
+    return {
+        filters: {
+            sectorId: normalizedSectorId,
+            assignedTo: normalizedAssignedTo,
+            sectors: questionnaireMetrics.sectors
+                .map((sector) => ({
+                    id: sector.Id,
+                    name: sector.label || sector.name,
+                }))
+                .sort((left, right) => left.name.localeCompare(right.name)),
+            assignedUsers: pagedAssignedUsers.items,
+        },
+        summary: {
+            ...questionnaireMetrics.counts,
+            assignedProjects: assignmentProgress.assigned,
+            submitted: assignmentProgress.submitted,
+            inProgress: assignmentProgress.inProgress,
+            pending: assignmentProgress.pending,
+        },
+        questionnaireBreakdown: pagedBreakdown,
+        publishedAndAssigned: {
+            published: questionnaireMetrics.counts.published,
+            inUse: inUseQuestionnaireCount,
+        },
+        assignmentProgress,
+        assignmentStatus: pagedAssignmentStatus,
+        recentActivity,
+        pagination,
+    };
+};
+
+module.exports = {
+    getDashboard,
+};

@@ -8607,6 +8607,34 @@ const buildDerivedShareValuesFromFinancials = (financialDetails, effectiveUnits)
   };
 };
 
+/**
+ * Non-infra projects keep one unit row whose droppedUnit counts all dropped units. The
+ * stored projectFinancialDetails already exclude the drops migrated from the old portal
+ * (projects.unitDropped), but not drops approved since, so those are deducted here:
+ * cost - unitCost x (droppedUnit total - projects.unitDropped), with central/state support
+ * reduced in proportion. Projects without new drops get their stored values unchanged.
+ * Values in lakhs; unitCost is normalised like elsewhere (< 10000 = lakhs, else rupees).
+ */
+const applyNonInfraNewDrops = (financials, { unitCost, droppedTotal, legacyDropped }) => {
+  const newDrops = sub(D(droppedTotal || 0), D(legacyDropped || 0));
+  let unitCostLakh = D(unitCost || 0);
+  if (!lt(unitCostLakh, 10000)) unitCostLakh = rupeesToLakhs(unitCostLakh);
+  const total = D(financials?.totalProjectCost || 0);
+  if (!gt(newDrops, 0) || !gt(unitCostLakh, 0) || !gt(total, 0)) return financials;
+
+  const deduction = mul(unitCostLakh, newDrops);
+  const scaled = (value) => {
+    if (value == null || value === "") return value;
+    return toNumber(max(0, sub(D(value), mul(deduction, div(D(value), total)))));
+  };
+  return {
+    ...financials,
+    totalProjectCost: toNumber(max(0, sub(total, deduction))),
+    centralSupport: scaled(financials.centralSupport),
+    stateSupport: scaled(financials.stateSupport),
+  };
+};
+
 const getProjectById = async (projectId) => {
   if (!projectId) return null;
 
@@ -10120,10 +10148,29 @@ const buildProjectUnitAttachmentUsersPayload = async (projectId, options = {}) =
 
   // Computed before any infra display overwrite so numerators stay the stored
   // projectFinancialDetails values.
-  const derivedShareValues = buildDerivedShareValuesFromFinancials(
+  let derivedShareValues = buildDerivedShareValuesFromFinancials(
     plainProject.financialDetails,
     effectiveUnits
   );
+
+  // Non-infra: deduct drops approved since migration from the stored totals (see
+  // applyNonInfraNewDrops). Per-unit shares follow, so they stay cost / active units.
+  if (plainProject.infrastructureType === "non-infra" && plainProject.financialDetails) {
+    const nonInfraUnits = await db.projectUnitDetails.findAll({
+      where: { projectId, [Op.or]: [{ isDeleted: 0 }, { isDeleted: null }] },
+      attributes: ["unitCost", "droppedUnit"],
+      raw: true,
+    });
+    const adjusted = applyNonInfraNewDrops(plainProject.financialDetails, {
+      unitCost: nonInfraUnits.find((u) => u.unitCost != null && u.unitCost !== "")?.unitCost,
+      droppedTotal: nonInfraUnits.reduce((s, u) => s + (Number(u.droppedUnit) || 0), 0),
+      legacyDropped: plainProject.unitDropped,
+    });
+    if (adjusted !== plainProject.financialDetails) {
+      Object.assign(plainProject.financialDetails, adjusted);
+      derivedShareValues = buildDerivedShareValuesFromFinancials(plainProject.financialDetails, effectiveUnits);
+    }
+  }
 
   // Infra: replace the stale project-level financialDetails totals with the
   // sum of actual per-unit cost/share fields across the currently non-dropped
@@ -11043,7 +11090,7 @@ const getQprUnits = async (query, actorId) => {
       model: db.projects,
       as: "project",
       required: true,
-      attributes: ["projectUniqueId", "projectName", "cgoId", "infrastructureType", "nUnits", "droppedUnitsNumber", "msdpItemsName"],
+      attributes: ["projectUniqueId", "projectName", "cgoId", "infrastructureType", "nUnits", "droppedUnitsNumber", "unitDropped", "msdpItemsName"],
       include: [
         {
           model: db.refStatuses,
@@ -11202,8 +11249,21 @@ const getQprUnits = async (query, actorId) => {
       unitCostValue = lakhsToRupees(unitCostValue);
     }
 
-    // Live totals for infra/central projects with a dropped unit; stored otherwise
-    const fin = effectiveFinancialByProjectId.get(u.projectId) || u.project?.financialDetails;
+    // Live totals for infra/central projects with a dropped unit; non-infra: stored totals
+    // less drops approved since migration (applyNonInfraNewDrops); stored otherwise
+    const storedFin = u.project?.financialDetails;
+    const fin = effectiveFinancialByProjectId.get(u.projectId) || (
+      u.project?.infrastructureType === "non-infra" && storedFin
+        ? applyNonInfraNewDrops(
+            {
+              totalProjectCost: storedFin.totalProjectCost,
+              centralSupport: storedFin.centralSupport,
+              stateSupport: storedFin.stateSupport,
+            },
+            { unitCost: u.unitCost, droppedTotal: u.droppedUnit, legacyDropped: u.project.unitDropped }
+          )
+        : storedFin
+    );
 
     const centralSupport = D(fin?.centralSupport);
     const stateSupport = D(fin?.stateSupport);
@@ -11776,6 +11836,10 @@ const getQprProjectStats = async (query = {}, actorId) => {
        -- Live cost of the units still active (same rule as the project detail API,
        -- getProjectUnitAttachmentUsersByUniqueId): used for infra/central projects with a dropped unit
        BOOL_OR(pu."droppedUnit" = 1)                                                           AS "hasDroppedUnit",
+       -- Non-infra: drops migrated from the old portal (already out of the stored cost) and
+       -- the unit cost, to deduct only drops approved since (see applyNonInfraNewDrops)
+       MAX(COALESCE(p."unitDropped", 0)::numeric)                                              AS "legacyDropped",
+       MAX(pu."unitCost"::numeric)                                                             AS "unitCostMax",
        SUM(CASE WHEN pu."droppedUnit" IS DISTINCT FROM 1 THEN COALESCE(pu."unitCost"::numeric,
            COALESCE(pu."centralShare"::numeric, 0) + COALESCE(pu."stateShare"::numeric, 0)) END) AS "liveTotalCost",
        SUM(CASE WHEN pu."droppedUnit" IS DISTINCT FROM 1
@@ -11816,8 +11880,15 @@ const getQprProjectStats = async (query = {}, actorId) => {
     const useLiveCost =
       (row.infrastructureType === "infra" || row.infrastructureType === "central") &&
       Boolean(row.hasDroppedUnit);
-    const originalCs = D(useLiveCost ? row.liveCentralSupport : row.centralSupport);
-    const originalTotalCost = D(useLiveCost ? row.liveTotalCost : row.totalProjectCost);
+    // Non-infra: stored totals minus drops approved since migration
+    const storedFin = row.infrastructureType === "non-infra"
+      ? applyNonInfraNewDrops(
+          { totalProjectCost: row.totalProjectCost, centralSupport: row.centralSupport, stateSupport: row.stateSupport, topupShare: row.topupShare },
+          { unitCost: row.unitCostMax, droppedTotal: row.sumDroppedUnit, legacyDropped: row.legacyDropped }
+        )
+      : row;
+    const originalCs = D(useLiveCost ? row.liveCentralSupport : storedFin.centralSupport);
+    const originalTotalCost = D(useLiveCost ? row.liveTotalCost : storedFin.totalProjectCost);
     const grandTotal = D(row.grandTotal);
     const nonDropped = D(row.total);
 
@@ -11872,10 +11943,11 @@ const getQprProjectStats = async (query = {}, actorId) => {
     // Same formula as unit-attachments / get project: max(0, nUnits − Σ droppedUnit)
     // over non-deleted units (already enforced by baseFilter).
     const effectiveUnits = toNumber(max(0, sub(D(row.nUnits ?? 0), D(row.sumDroppedUnit ?? 0))));
+    // Same numerators as the project detail API: stored values (non-infra: less new drops)
     const derivedShareValuesForUnit = buildDerivedShareValuesFromFinancials(
       {
-        centralSupport: row.centralSupport,
-        stateSupport: row.stateSupport,
+        centralSupport: storedFin.centralSupport,
+        stateSupport: storedFin.stateSupport,
         topupShare: row.topupShare,
       },
       effectiveUnits

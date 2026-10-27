@@ -3546,25 +3546,53 @@ const getNigraniLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
 
 const NIGRANI_EXPORT_BATCH_SIZE = 2000;
 
+// First image / video upload dates for a batch of units in one grouped query — as per-row
+// subqueries (nigraniUnitMediaAttributes) they searched attachments four times per unit.
+// Same definitions as FIRST_IMAGE_UPLOAD_AT_SQL / FIRST_VIDEO_UPLOAD_AT_SQL.
+const loadNigraniExportMedia = async (unitIds) => {
+  const rows = await db.sequelize.query(
+    `SELECT a."entityId" AS "unitId",
+            MIN(a."createdAt") FILTER (WHERE a."attachmentType" = 'image') AS "firstImage",
+            MIN(a."createdAt") FILTER (WHERE a."attachmentType" = 'video') AS "firstVideo",
+            BOOL_OR(a."attachmentType" = 'video') AS "hasVideo"
+     FROM attachments a
+     WHERE a."entityId" IN (:unitIds)
+       AND a."attachmentType" IN ('image', 'video')
+     GROUP BY a."entityId"`,
+    { replacements: { unitIds }, type: db.Sequelize.QueryTypes.SELECT }
+  );
+  return new Map(rows.map((r) => [r.unitId, r]));
+};
+
 // Excel export of the Nigrani units list, in batches: loading every unit at once (with all
 // columns and every attachment row joined in) ran the backend out of memory ("JavaScript
 // heap out of memory"). Each batch has only what the export needs and is handed to
 // onBatch(units, { isCgo }) before the next is read. State units come first, then CGO units,
 // newest first like the on-screen list.
+// Batches continue from the last unit read (keyset) rather than by OFFSET, which re-read
+// every earlier unit and made each batch slower than the one before.
 const forEachNigraniExportUnitBatch = async (filters, onBatch) => {
   const scope = await buildNigraniUnitsScope(filters);
   if (!scope) return;
   const { projectMap, stateWhere, cgoWhere } = scope;
 
   for (const [where, isCgo] of [[stateWhere, false], [cgoWhere, true]]) {
-    for (let offset = 0; ; offset += NIGRANI_EXPORT_BATCH_SIZE) {
+    let lastId = null;
+    for (;;) {
+      // Compared in SQL against the stored row, so createdAt keeps its full precision
+      const after = lastId
+        ? [db.sequelize.literal(
+            `("projectUnitDetails"."createdAt", "projectUnitDetails"."Id") < (
+               SELECT c."createdAt", c."Id" FROM "projectUnitDetails" c
+               WHERE c."Id" = ${db.sequelize.escape(lastId)})`
+          )]
+        : [];
       const rows = await db.projectUnitDetails.findAll({
         attributes: [
           "Id", "projectId", "unitCode", "unitId", "titleOrProjectName", "unitCost",
           "lat", "lng", "isGeotagged", "nigraniCurrentStatus", "droppedUnit", "createdAt",
-          ...nigraniUnitMediaAttributes,
         ],
-        where: { [db.Sequelize.Op.and]: where },
+        where: { [db.Sequelize.Op.and]: [...where, ...after] },
         include: [
           { model: db.blocks, as: "block", attributes: ["name"], required: false },
           { model: db.districts, as: "district", attributes: ["name"], required: false },
@@ -3582,17 +3610,27 @@ const forEachNigraniExportUnitBatch = async (filters, onBatch) => {
             ],
           },
         ],
-        // Id breaks createdAt ties, so batches never overlap or skip units
-        order: [["createdAt", "DESC"], ["Id", "ASC"]],
+        // Newest first; Id breaks createdAt ties so the keyset never skips or repeats a unit
+        order: [["createdAt", "DESC"], ["Id", "DESC"]],
         limit: NIGRANI_EXPORT_BATCH_SIZE,
-        offset,
       });
       if (!rows.length) break;
+
+      const media = await loadNigraniExportMedia(rows.map((row) => row.Id));
+      for (const row of rows) {
+        const m = media.get(row.Id);
+        row.setDataValue("firstImageUploadDate", m?.firstImage ?? null);
+        row.setDataValue("firstVideoUploadDate", m?.firstVideo ?? null);
+        // Only its presence is read (isFunctional = the unit has a video); paths aren't exported
+        row.setDataValue("firstVideoPath", m?.hasVideo ? "video" : null);
+      }
+
       await onBatch(
         rows.map((row) => mapNigraniUnitGeoRow(row, projectMap[row.projectId] || {})),
         { isCgo }
       );
       if (rows.length < NIGRANI_EXPORT_BATCH_SIZE) break;
+      lastId = rows[rows.length - 1].Id;
     }
   }
 };

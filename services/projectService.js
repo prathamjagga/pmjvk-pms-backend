@@ -277,23 +277,24 @@ const getUcShareSummariesByProjectId = async (projectIds = []) => {
 
   const aggregatesById = await fetchUcAggregatesForProjects(rows);
 
-  const unitRows = await db.projectUnitDetails.findAll({
-    attributes: ["projectId", "droppedUnit"],
+  // Summed in the database, one row per project: loading every unit row to add them up here
+  // meant ~400k objects for a full export and ran the backend out of memory.
+  const droppedRows = await db.projectUnitDetails.findAll({
+    attributes: [
+      "projectId",
+      [db.sequelize.fn("SUM", db.sequelize.fn("COALESCE", db.sequelize.col("droppedUnit"), 0)), "droppedUnits"],
+    ],
     where: {
       projectId: { [Op.in]: ids },
       [Op.or]: [{ isDeleted: 0 }, { isDeleted: null }],
-    //   [Op.and]: [
-    //   { [Op.or]: [{ droppedUnit: 0 }, { droppedUnit: null }] },
-    // ],
     },
+    group: ["projectId"],
+    raw: true,
   });
 
   const droppedByProjectId = new Map();
-  for (const unit of unitRows) {
-    droppedByProjectId.set(
-      unit.projectId,
-      (droppedByProjectId.get(unit.projectId) || 0) + (Number(unit.droppedUnit) || 0)
-    );
+  for (const row of droppedRows) {
+    droppedByProjectId.set(row.projectId, Number(row.droppedUnits) || 0);
   }
 
   for (const project of rows) {
@@ -3470,6 +3471,10 @@ const getProjectListByRole = async (
       include: exportIncludes,
       order: listOrder,
       subQuery: false,
+      // Plain rows: the export only reads values, and ~20k full model instances (with their
+      // includes) were a large part of the memory that crashed the pod on a full export
+      raw: true,
+      nest: true,
     };
     if (limitNum != null) {
       exportQuery.limit = limitNum;

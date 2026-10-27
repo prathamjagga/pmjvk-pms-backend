@@ -78,6 +78,14 @@ const findUserByDecryptedField = async (fieldName, targetValue) => {
     }
 
     if (decryptedVal === targetValue) return u;
+    // Emails are case-insensitive
+    if (
+      fieldName === "email" &&
+      typeof decryptedVal === "string" &&
+      decryptedVal.trim().toLowerCase() === String(targetValue).trim().toLowerCase()
+    ) {
+      return u;
+    }
   }
   return null;
 };
@@ -382,6 +390,10 @@ const webLogin = async (req, res) => {
     let user = null;
     if (username) {
       user = await findUserByDecryptedField("username", username);
+      // Legacy users may not remember their username — allow the email id in the same field.
+      if (!user && username.includes("@")) {
+        user = await findUserByDecryptedField("email", username);
+      }
     } else if (phoneNumber) {
       user = await findUserByDecryptedField("phoneNumber", phoneNumber);
     }

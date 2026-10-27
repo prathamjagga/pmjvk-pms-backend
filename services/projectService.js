@@ -623,18 +623,12 @@ const buildProjectListByRoleExportRows = (
       )
     );
     const centralShare = toExportRupeesFromLakhs(fin?.centralSupport);
-    // Cert UC from list-by-role's summary (lakhs → rupees). Billed is the stored
-    // central_share_bill (already rupees): the migrated old-portal figure that FMS
-    // adjusts on every PAO approval/reversal. Summing only Closed bills missed
-    // legacy bills the old portal counted (e.g. ones later returned by state), while
-    // bills loaded after migration may be missing from the stored figure, so the
-    // larger of the two is used.
-    const totalCentralUcReceived = toExportRupeesFromLakhs(
-      ucShare.totalUcAgainstCenter
-    );
-    const totalCentralBilledAmount = toNumber(
-      max(D(fin?.central_share_bill), lakhsToRupees(ucShare.totalBillAmountAgainstCenter))
-    );
+    // Same stored columns the project detail screen shows: totalCentralUcReceived
+    // (lakhs → rupees) and central_share_bill (already rupees) — the migrated
+    // old-portal figure that FMS adjusts on every PAO approval/reversal. Summing only
+    // Closed bills missed legacy bills the old portal counted.
+    const totalCentralUcReceived = toExportRupeesFromLakhs(fin?.totalCentralUcReceived);
+    const totalCentralBilledAmount = toNumber(D(fin?.central_share_bill));
     const totalUtilization = toNumber(
       add(totalCentralUcReceived, totalCentralBilledAmount)
     );
@@ -655,8 +649,9 @@ const buildProjectListByRoleExportRows = (
     return {
       sno: index + 1,
       projectId: project.projectUniqueId || project.Id,
-      stateName: project.district?.state?.name || project.stateName || "",
-      districtName: project.district?.name || project.districtName || "",
+      stateName: project.cgo?.name || project.district?.state?.name || project.stateName || "",
+      districtName:
+        project.block?.district?.name || project.district?.name || project.districtName || "",
       blockName: project.blockTownName || "",
       ecNumber: project.ec_number || project.ecNumber || "",
       sharingRatio: formatProjectSharingRatio(project.sharingRatio) || "",
@@ -2394,6 +2389,27 @@ const getLegacyCentralExpenditureByProjectId = async (projects) => {
   return result;
 };
 
+// Projects with no projectName take the first unit's title, the same fallback the
+// project detail API applies (applyProjectDisplayFallbacks). Mutates the rows.
+const fillBlankProjectNamesFromFirstUnit = async (projects) => {
+  const blank = projects.filter((p) => !String(p.projectName || "").trim());
+  if (!blank.length) return;
+
+  const rows = await db.sequelize.query(
+    `SELECT DISTINCT ON (u."projectId") u."projectId", u."titleOrProjectName" AS title
+     FROM "projectUnitDetails" u
+     WHERE u."projectId" IN (:ids)
+       AND (u."isDeleted" IS NULL OR u."isDeleted" = 0)
+       AND NULLIF(TRIM(u."titleOrProjectName"), '') IS NOT NULL
+     ORDER BY u."projectId", u."createdAt", u."Id"`,
+    { replacements: { ids: blank.map((p) => p.Id) }, type: db.Sequelize.QueryTypes.SELECT }
+  );
+  const titleById = new Map(rows.map((row) => [row.projectId, row.title]));
+  for (const p of blank) {
+    if (titleById.has(p.Id)) p.projectName = titleById.get(p.Id);
+  }
+};
+
 const PROJECT_UNIT_ASSIGN_FILTERS = {
   ALL: "ALL",
   DISTRICT_OFFICER_UNASSIGNED: "DISTRICT_OFFICER_UNASSIGNED",
@@ -3429,6 +3445,28 @@ const getProjectListByRole = async (
       "asDate",
     ];
     const exportIncludes = [
+      // CGO name (shown as State / UT for CGO projects) and the block's district
+      // (newer districts carved out of the project's district), as on the old portal.
+      {
+        model: db.cgos,
+        as: "cgo",
+        attributes: ["name"],
+        required: false,
+      },
+      {
+        model: db.blocks,
+        as: "block",
+        attributes: ["Id"],
+        required: false,
+        include: [
+          {
+            model: db.districts,
+            as: "district",
+            attributes: ["name"],
+            required: false,
+          },
+        ],
+      },
       {
         model: db.districts,
         as: "district",
@@ -3536,6 +3574,7 @@ const getProjectListByRole = async (
         resolvedUcPage
           ? Promise.resolve(new Map())
           : getLegacyCentralExpenditureByProjectId(exportRows),
+        fillBlankProjectNamesFromFirstUnit(exportRows),
       ]);
     const projectExportRows = buildProjectListByRoleExportRows(
       exportRows,

@@ -595,7 +595,8 @@ const toExportUnitCostRupees = (unitCost) => {
 const buildProjectListByRoleExportRows = (
   rows,
   unitStatsByProjectId = new Map(),
-  ucShareByProjectId = new Map()
+  ucShareByProjectId = new Map(),
+  legacyExpenditureByProjectId = new Map()
 ) =>
   rows.map((project, index) => {
     const fin = project.financialDetails;
@@ -622,28 +623,34 @@ const buildProjectListByRoleExportRows = (
       )
     );
     const centralShare = toExportRupeesFromLakhs(fin?.centralSupport);
-    // Same sources as list-by-role JSON (getUcShareSummariesByProjectId):
-    // totalUcAgainstCenter (cert UC) + totalBillAmountAgainstCenter (live
-    // pmjvk + SPARSH bills). Both are in lakhs on the JSON summary; Excel
-    // money columns are rupees, so both are converted with ×100000.
+    // Cert UC from list-by-role's summary (lakhs → rupees). Billed is the stored
+    // central_share_bill (already rupees): the migrated old-portal figure that FMS
+    // adjusts on every PAO approval/reversal. Summing only Closed bills missed
+    // legacy bills the old portal counted (e.g. ones later returned by state), while
+    // bills loaded after migration may be missing from the stored figure, so the
+    // larger of the two is used.
     const totalCentralUcReceived = toExportRupeesFromLakhs(
       ucShare.totalUcAgainstCenter
     );
-    const totalCentralBilledAmount = toExportRupeesFromLakhs(
-      ucShare.totalBillAmountAgainstCenter
+    const totalCentralBilledAmount = toNumber(
+      max(D(fin?.central_share_bill), lakhsToRupees(ucShare.totalBillAmountAgainstCenter))
     );
     const totalUtilization = toNumber(
       add(totalCentralUcReceived, totalCentralBilledAmount)
     );
     const utilizationPending = toNumber(sub(centralShare, totalUtilization));
     // Same Completed/WIP/Not Started rules as list-by-role physical-status filters
-    // (completed/WIP unit sums only — no expensive attachment EXISTS scan).
+    // (completed/WIP unit sums only — no expensive attachment EXISTS scan). A project
+    // with every unit dropped is "Dropped", as on the old portal.
     const projectPhysicalStatus =
-      totalEffectiveUnits > 0 && totalCompletedUnits >= totalEffectiveUnits
-        ? "Completed"
-        : totalWipUnits > 0
-          ? "Work In Progress"
-          : "Not Started";
+      totalUnits > 0 && totalEffectiveUnits === 0
+        ? "Dropped"
+        : totalEffectiveUnits > 0 && totalCompletedUnits >= totalEffectiveUnits
+          ? "Completed"
+          : totalWipUnits > 0
+            ? "Work In Progress"
+            : "Not Started";
+    const legacyExpenditureLakh = legacyExpenditureByProjectId.get(project.Id);
 
     return {
       sno: index + 1,
@@ -662,7 +669,9 @@ const buildProjectListByRoleExportRows = (
       projectType: project.projectType?.name || "",
       projectSubType: project.projectSubType?.name || "",
       totalCost: toExportRupeesFromLakhs(fin?.totalProjectCost),
-      unitCost: toExportUnitCostRupees(project.unit_cost),
+      unitCost: unitStats.maxUnitCostLakh != null
+        ? toExportRupeesFromLakhs(unitStats.maxUnitCostLakh)
+        : toExportUnitCostRupees(project.unit_cost),
       centralShare,
       stateShare: toExportRupeesFromLakhs(fin?.stateSupport),
       totalCentralRelease: toExportRupeesFromLakhs(fin?.total_central_release),
@@ -674,7 +683,9 @@ const buildProjectListByRoleExportRows = (
       unitsToBeDropped: totalToBeDroppedUnits,
       unitsNotStarted,
       totalCentralUcReceived,
-      totalCentralExpenditure: toExportRupeesFromLakhs(fin?.total_central_expenditure),
+      totalCentralExpenditure: toExportRupeesFromLakhs(
+        legacyExpenditureLakh ?? fin?.total_central_expenditure
+      ),
       totalCentralBilledAmount,
       // Project-level CFI return is not stored on projects; filled on SNA summary rows.
       totalReturnToCfi: 0,
@@ -2317,6 +2328,8 @@ const getProjectUnitStatsForExportByProjectId = async (projectIds) => {
       ],
       [db.sequelize.fn("SUM", db.sequelize.col("noOfUnitsWorkInProgress")), "totalWipUnits"],
       [db.sequelize.fn("SUM", db.sequelize.col("noOfUnitsTobedropped")), "totalToBeDroppedUnits"],
+      // Unit cost (lakhs) as the old portal exported it; projects.unit_cost is unreliable.
+      [db.sequelize.fn("MAX", db.sequelize.cast(db.sequelize.col("unitCost"), "NUMERIC")), "maxUnitCostLakh"],
     ],
     where: {
       projectId: { [Op.in]: projectIds },
@@ -2345,9 +2358,40 @@ const getProjectUnitStatsForExportByProjectId = async (projectIds) => {
     stats.totalCompletedUnits = Number(row.totalCompletedUnits || 0);
     stats.totalWipUnits = Number(row.totalWipUnits || 0);
     stats.totalToBeDroppedUnits = Number(row.totalToBeDroppedUnits || 0);
+    stats.maxUnitCostLakh = row.maxUnitCostLakh;
   }
 
   return statsByProjectId;
+};
+
+// Central expenditure (lakhs) recorded on the legacy UC certificates, keyed by projects.Id.
+// This is what the old portal exported; projectFinancialDetails.total_central_expenditure
+// is a sum of unit-level expenditure and is often a fraction of it. A legacy project with
+// no certificate has 0 (as on the old portal); only projects without a legacyId fall
+// back to the stored column.
+const getLegacyCentralExpenditureByProjectId = async (projects) => {
+  const idByLegacyId = new Map();
+  const result = new Map();
+  for (const p of projects) {
+    if (p.legacyId == null) continue;
+    idByLegacyId.set(String(p.legacyId), p.Id);
+    result.set(p.Id, 0);
+  }
+  if (!idByLegacyId.size) return result;
+
+  const rows = await db.sequelize.query(
+    `SELECT pmjvk_uc_legacy_id::text AS "legacyId",
+            SUM(CAST(COALESCE(total_expenditure, 0) AS NUMERIC)) AS "expenditureLakh"
+     FROM msdp_uc_certificate
+     WHERE pmjvk_uc_legacy_id::text IN (:legacyIds)
+     GROUP BY pmjvk_uc_legacy_id`,
+    { replacements: { legacyIds: [...idByLegacyId.keys()] }, type: db.Sequelize.QueryTypes.SELECT }
+  );
+  for (const row of rows) {
+    const projectId = idByLegacyId.get(row.legacyId);
+    if (projectId) result.set(projectId, row.expenditureLakh);
+  }
+  return result;
 };
 
 const PROJECT_UNIT_ASSIGN_FILTERS = {
@@ -3372,6 +3416,7 @@ const getProjectListByRole = async (
     const exportAttributes = [
       "Id",
       "projectUniqueId",
+      "legacyId",
       "projectName",
       "nUnits",
       "unit_cost",
@@ -3482,17 +3527,21 @@ const getProjectListByRole = async (
     }
     const exportRows = await projects.findAll(exportQuery);
     const exportProjectIds = exportRows.map((project) => project.Id);
-    const [exportUnitStatsByProjectId, exportUcShareByProjectId] =
+    const [exportUnitStatsByProjectId, exportUcShareByProjectId, exportLegacyExpenditureByProjectId] =
       await Promise.all([
         resolvedUcPage
           ? Promise.resolve(new Map())
           : getProjectUnitStatsForExportByProjectId(exportProjectIds),
         getUcShareSummariesByProjectId(exportProjectIds),
+        resolvedUcPage
+          ? Promise.resolve(new Map())
+          : getLegacyCentralExpenditureByProjectId(exportRows),
       ]);
     const projectExportRows = buildProjectListByRoleExportRows(
       exportRows,
       exportUnitStatsByProjectId,
-      exportUcShareByProjectId
+      exportUcShareByProjectId,
+      exportLegacyExpenditureByProjectId
     );
     // UC-page export keeps project-only columns; SNA state/CGO footer is for full export.
     const snaSummaryRows = resolvedUcPage

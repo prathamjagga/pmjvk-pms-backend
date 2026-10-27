@@ -23,6 +23,9 @@ const masterDataController = require(
 const assessmentController = require(
   "../controllers/tpqc/assessmentController"
 );
+const dashboardController = require(
+  "../controllers/tpqc/dashboardController"
+);
 const { getTpqcAnswerUpload } = require("../middlewares/uploadFiles");
 
 const TPQC_ADMIN_READ_PERMISSIONS = [
@@ -78,6 +81,12 @@ router.get(
 // ==========================================================================
 // ADMIN - QUESTIONNAIRE
 // ==========================================================================
+
+router.get(
+  "/dashboard",
+  requireTpqcPermission(TPQC_ADMIN_READ_PERMISSIONS),
+  dashboardController.getDashboard
+);
 
 router.post(
   "/questionnaires",

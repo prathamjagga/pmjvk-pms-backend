@@ -104,18 +104,17 @@ pipeline {
                                 set -eu
 
                                 docker build --no-cache \
-                                --build-arg http_proxy=http://192.0.2.12:8080 \
-                                --build-arg https_proxy=http://192.0.2.12:8080 \
-                                --build-arg no_proxy=localhost,127.0.0.1,10.212.201.6 \
                                 --build-arg HTTP_PROXY=http://192.0.2.12:8080 \
                                 --build-arg HTTPS_PROXY=http://192.0.2.12:8080 \
-                                --build-arg NO_PROXY=localhost,127.0.0.1,10.212.201.6 \
-                                --tag "$FULL_IMAGE" \
-                                .
+                                --build-arg http_proxy=http://192.0.2.12:8080 \
+                                --build-arg https_proxy=http://192.0.2.12:8080 \
+                                --build-arg NO_PROXY=localhost,127.0.0.1,10.212.201.154,10.212.201.6 \
+                                --build-arg no_proxy=localhost,127.0.0.1,10.212.201.154,10.212.201.6 \
+                                --tag "$FULL_IMAGE" .
 
                                 docker push "$FULL_IMAGE"
                             '''
-                        } finally {
+                                                    } finally {
                             sh 'docker logout "$HARBOR_REGISTRY" || true'
                         }
                     }

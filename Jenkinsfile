@@ -75,9 +75,7 @@ pipeline {
 
         
         stage('Build and Push') {
-            when {
-                expression { params.BUILD_AND_PUSH }
-            }
+           
 
             steps {
                 script {
@@ -127,11 +125,7 @@ pipeline {
 
 
         stage('Deploy to Kubernetes') {
-            when {
-                expression {
-                    params.DEPLOY_TO_PRODUCTION == true
-                }
-            }
+        
 
             steps {
                 withCredentials([

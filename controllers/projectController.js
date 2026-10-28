@@ -1,3 +1,4 @@
+const crypto = require("crypto");
 const projectService = require("../services/projectService");
 const db = require("../models");
 const redisService = require("../utils/redisService");
@@ -106,6 +107,56 @@ const getProjectList = async (req, res) => {
   }
 };
 
+// A full list-by-role export takes several seconds and a lot of memory, and users often
+// click again while it runs. Identical requests share one run, and the file is kept in
+// Redis for a few minutes. The key sits under pms:project:listbyrole:*, so any project
+// change that clears the list cache clears these too.
+const LIST_BY_ROLE_EXPORT_TTL_SECONDS = 300;
+const listByRoleExportsInFlight = new Map();
+
+const getListByRoleExportCacheKey = (query, actorId) => {
+  const params = Object.keys(query)
+    .filter((key) => key !== "bypassCache")
+    .sort()
+    .map((key) => [key, query[key]]);
+  const hash = crypto.createHash("sha1").update(JSON.stringify(params)).digest("hex");
+  return `pms:project:listbyrole:export:${actorId || ""}:${hash}`;
+};
+
+const getCachedListByRoleExport = async (query, actorId, runExport) => {
+  const cacheKey = getListByRoleExportCacheKey(query, actorId);
+  const useCache = String(query.bypassCache).toLowerCase() !== "true";
+
+  if (useCache) {
+    const cached = await redisService.get(cacheKey);
+    if (cached?.buffer) {
+      return { ...cached, buffer: Buffer.from(cached.buffer, "base64") };
+    }
+  }
+
+  if (listByRoleExportsInFlight.has(cacheKey)) {
+    return listByRoleExportsInFlight.get(cacheKey);
+  }
+
+  const pending = (async () => {
+    const result = await runExport();
+    if (result?.isExport) {
+      await redisService.set(
+        cacheKey,
+        { ...result, buffer: result.buffer.toString("base64") },
+        LIST_BY_ROLE_EXPORT_TTL_SECONDS
+      );
+    }
+    return result;
+  })();
+  listByRoleExportsInFlight.set(cacheKey, pending);
+  try {
+    return await pending;
+  } finally {
+    listByRoleExportsInFlight.delete(cacheKey);
+  }
+};
+
 const getProjectListByRole = async (req, res) => {
   try {
     const listPagination = resolveListPagination(req.query);
@@ -157,7 +208,7 @@ const getProjectListByRole = async (req, res) => {
     } = req.query;
     const roleBasedListing = "true";
     const actorId = resolveActorId(req);
-    const result = await projectService.getProjectListByRole(
+    const runListByRole = () => projectService.getProjectListByRole(
       search,
       listPagination.page,
       listPagination.limit,
@@ -207,6 +258,9 @@ const getProjectListByRole = async (req, res) => {
       ucPage,
       listPagination.followsPagination
     );
+    const result = String(exportFlag).toLowerCase() === "true"
+      ? await getCachedListByRoleExport(req.query, actorId, runListByRole)
+      : await runListByRole();
     if (result?.isExport) {
       return sendExportResponse(res, result);
     }

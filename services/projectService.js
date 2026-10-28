@@ -592,6 +592,13 @@ const toExportUnitCostRupees = (unitCost) => {
   return toNumber(lt(value, 10000) ? lakhsToRupees(value) : value);
 };
 
+// projectUnitDetails.unitCost is in lakhs for migrated units (up to ~33,000) but in rupees
+// for some units created in the new portal; no unit costs 1,00,000 lakh.
+const toExportUnitDetailCostRupees = (unitCost) => {
+  const value = D(unitCost);
+  return toNumber(lt(value, 100000) ? lakhsToRupees(value) : value);
+};
+
 const buildProjectListByRoleExportRows = (
   rows,
   unitStatsByProjectId = new Map(),
@@ -664,8 +671,8 @@ const buildProjectListByRoleExportRows = (
       projectType: project.projectType?.name || "",
       projectSubType: project.projectSubType?.name || "",
       totalCost: toExportRupeesFromLakhs(fin?.totalProjectCost),
-      unitCost: unitStats.maxUnitCostLakh != null
-        ? toExportRupeesFromLakhs(unitStats.maxUnitCostLakh)
+      unitCost: unitStats.maxUnitCost != null
+        ? toExportUnitDetailCostRupees(unitStats.maxUnitCost)
         : toExportUnitCostRupees(project.unit_cost),
       centralShare,
       stateShare: toExportRupeesFromLakhs(fin?.stateSupport),
@@ -2323,8 +2330,8 @@ const getProjectUnitStatsForExportByProjectId = async (projectIds) => {
       ],
       [db.sequelize.fn("SUM", db.sequelize.col("noOfUnitsWorkInProgress")), "totalWipUnits"],
       [db.sequelize.fn("SUM", db.sequelize.col("noOfUnitsTobedropped")), "totalToBeDroppedUnits"],
-      // Unit cost (lakhs) as the old portal exported it; projects.unit_cost is unreliable.
-      [db.sequelize.fn("MAX", db.sequelize.cast(db.sequelize.col("unitCost"), "NUMERIC")), "maxUnitCostLakh"],
+      // Unit cost as the old portal exported it; projects.unit_cost is unreliable.
+      [db.sequelize.fn("MAX", db.sequelize.cast(db.sequelize.col("unitCost"), "NUMERIC")), "maxUnitCost"],
     ],
     where: {
       projectId: { [Op.in]: projectIds },
@@ -2353,7 +2360,7 @@ const getProjectUnitStatsForExportByProjectId = async (projectIds) => {
     stats.totalCompletedUnits = Number(row.totalCompletedUnits || 0);
     stats.totalWipUnits = Number(row.totalWipUnits || 0);
     stats.totalToBeDroppedUnits = Number(row.totalToBeDroppedUnits || 0);
-    stats.maxUnitCostLakh = row.maxUnitCostLakh;
+    stats.maxUnitCost = row.maxUnitCost;
   }
 
   return statsByProjectId;

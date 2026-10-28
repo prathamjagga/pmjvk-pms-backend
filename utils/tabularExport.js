@@ -1,3 +1,4 @@
+const { PassThrough } = require("stream");
 const ExcelJS = require("exceljs");
 const { Parser } = require("json2csv");
 const { getExportFileMeta } = require("./exportFormat");
@@ -11,17 +12,28 @@ const formatCellValue = (value) => {
   return value;
 };
 
-const serializeRows = (rows, columns) =>
-  rows.map((row) => {
-    const serialized = {};
-    for (const column of columns) {
-      serialized[column.key] = formatCellValue(row[column.key]);
-    }
-    return serialized;
+const serializeRow = (row, columns) => {
+  const serialized = {};
+  for (const column of columns) {
+    serialized[column.key] = formatCellValue(row[column.key]);
+  }
+  return serialized;
+};
+
+const serializeRows = (rows, columns) => rows.map((row) => serializeRow(row, columns));
+
+// Streaming writer: each row is written and released as it is added. The in-memory
+// Workbook kept every cell object until writeBuffer(), ~750 MB for a 20k-row export.
+async function generateExcelBuffer(rows, columns, sheetName) {
+  const stream = new PassThrough();
+  const chunks = [];
+  stream.on("data", (chunk) => chunks.push(chunk));
+  const ended = new Promise((resolve, reject) => {
+    stream.on("end", resolve);
+    stream.on("error", reject);
   });
 
-async function generateExcelBuffer(rows, columns, sheetName) {
-  const workbook = new ExcelJS.Workbook();
+  const workbook = new ExcelJS.stream.xlsx.WorkbookWriter({ stream, useSharedStrings: true });
   const worksheet = workbook.addWorksheet(sheetName);
   worksheet.columns = columns.map((column) => ({
     header: column.header,
@@ -29,8 +41,13 @@ async function generateExcelBuffer(rows, columns, sheetName) {
     width: column.width || 20,
   }));
 
-  serializeRows(rows, columns).forEach((row) => worksheet.addRow(row));
-  return workbook.xlsx.writeBuffer();
+  for (const row of rows) {
+    worksheet.addRow(serializeRow(row, columns)).commit();
+  }
+  worksheet.commit();
+  await workbook.commit();
+  await ended;
+  return Buffer.concat(chunks);
 }
 
 function generateCsvBuffer(rows, columns) {

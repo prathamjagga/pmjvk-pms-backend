@@ -1,7 +1,7 @@
 "use strict";
 
 const db = require("../../models");
-const { QueryTypes, col, fn } = require("sequelize");
+const { Op, QueryTypes, col, fn } = require("sequelize");
 
 const RECENT_ACTIVITY_LIMIT = 8;
 const DASHBOARD_PAGE_SIZE = 20;
@@ -77,7 +77,22 @@ const createQuestionnaireCounts = () => ({
     other: 0,
 });
 
-const getQuestionnaireMetrics = async (sectorId) => {
+const getQuestionnaireMetrics = async ({
+    sectorId,
+    projectTypeId,
+    archetypeId,
+}) => {
+    const questionnaireWhere = {};
+    if (sectorId) {
+        questionnaireWhere.sectorId = sectorId;
+    }
+    if (projectTypeId) {
+        questionnaireWhere.projectTypeId = projectTypeId;
+    }
+    if (archetypeId) {
+        questionnaireWhere.archetypeId = archetypeId;
+    }
+
     const rows = await db.tpqcQuestionnaires.findAll({
         attributes: [
             "sectorId",
@@ -86,7 +101,7 @@ const getQuestionnaireMetrics = async (sectorId) => {
             "status",
             [fn("COUNT", col("Id")), "count"],
         ],
-        where: sectorId ? { sectorId } : {},
+        where: questionnaireWhere,
         group: ["sectorId", "projectTypeId", "archetypeId", "status"],
         raw: true,
     });
@@ -97,10 +112,26 @@ const getQuestionnaireMetrics = async (sectorId) => {
             raw: true,
         }),
         db.projectTypes.findAll({
+            where: sectorId ? { sectorId } : {},
             attributes: ["Id", "name", "label"],
             raw: true,
         }),
         db.projectSubTypes.findAll({
+            where: projectTypeId
+                ? { projectTypeId }
+                : sectorId
+                    ? {
+                        projectTypeId: {
+                            [Op.in]: (
+                                await db.projectTypes.findAll({
+                                    where: { sectorId },
+                                    attributes: ["Id"],
+                                    raw: true,
+                                })
+                            ).map((projectType) => projectType.Id),
+                        },
+                    }
+                    : {},
             attributes: ["Id", "name", "label"],
             raw: true,
         }),
@@ -168,6 +199,8 @@ const getQuestionnaireMetrics = async (sectorId) => {
     return {
         counts: questionnaireCounts,
         sectors,
+        projectTypes,
+        archetypes,
         breakdown: {
             sector: sortedBreakdown.sector,
             archetype: sortedBreakdown.archetype,
@@ -176,7 +209,7 @@ const getQuestionnaireMetrics = async (sectorId) => {
     };
 };
 
-const getAssignmentGroups = ({ sectorId, assignedTo }) => {
+const getAssignmentGroups = ({ sectorId, projectTypeId, archetypeId }) => {
     const query = `
         WITH assignment_status AS (
             SELECT
@@ -210,7 +243,8 @@ const getAssignmentGroups = ({ sectorId, assignedTo }) => {
             WHERE allocation."isActive" = TRUE
                 AND allocation."status" = 'ASSIGNED'
                 AND (:sectorId IS NULL OR project."sectorId" = :sectorId)
-                AND (:assignedTo IS NULL OR allocation."userId" = :assignedTo)
+                AND (:projectTypeId IS NULL OR project."projectTypeId" = :projectTypeId)
+                AND (:archetypeId IS NULL OR project."projectSubTypeId" = :archetypeId)
             GROUP BY
                 allocation."Id",
                 allocation."role",
@@ -260,39 +294,18 @@ const getAssignmentGroups = ({ sectorId, assignedTo }) => {
     return db.sequelize.query(query, {
         replacements: {
             sectorId,
-            assignedTo,
+            projectTypeId,
+            archetypeId,
         },
         type: QueryTypes.SELECT,
     });
 };
 
-const getAssignedUserOptions = (sectorId) =>
-    db.sequelize.query(
-        `
-            SELECT DISTINCT
-                assignee."Id" AS id,
-                COALESCE(
-                    NULLIF(TRIM(assignee."name"), ''),
-                    NULLIF(TRIM(CONCAT_WS(' ', assignee."firstName", assignee."lastName")), ''),
-                    assignee."username"
-                ) AS name
-            FROM "tpqc_project_allocations" AS allocation
-            INNER JOIN "projects" AS project
-                ON project."Id" = allocation."projectId"
-            INNER JOIN "users" AS assignee
-                ON assignee."Id" = allocation."userId"
-            WHERE allocation."isActive" = TRUE
-                AND allocation."status" = 'ASSIGNED'
-                AND (:sectorId IS NULL OR project."sectorId" = :sectorId)
-            ORDER BY name
-        `,
-        {
-            replacements: { sectorId },
-            type: QueryTypes.SELECT,
-        }
-    );
-
-const getRecentActivity = async (sectorId) => {
+const getRecentActivity = async ({
+    sectorId,
+    projectTypeId,
+    archetypeId,
+}) => {
     const actionLabels = {
         CREATE_QUESTIONNAIRE: "Questionnaire created",
         PUBLISH_QUESTIONNAIRE: "Questionnaire published",
@@ -323,6 +336,8 @@ const getRecentActivity = async (sectorId) => {
             WHERE audit."entityType" = 'tpqc_questionnaires'
                 AND audit."action" IN (:actions)
                 AND (:sectorId IS NULL OR questionnaire."sectorId" = :sectorId)
+                AND (:projectTypeId IS NULL OR questionnaire."projectTypeId" = :projectTypeId)
+                AND (:archetypeId IS NULL OR questionnaire."archetypeId" = :archetypeId)
             ORDER BY audit."createdAt" DESC
             LIMIT ${RECENT_ACTIVITY_LIMIT}
         `,
@@ -330,6 +345,8 @@ const getRecentActivity = async (sectorId) => {
             replacements: {
                 actions: Object.keys(actionLabels),
                 sectorId,
+                projectTypeId,
+                archetypeId,
             },
             type: QueryTypes.SELECT,
         }
@@ -341,7 +358,11 @@ const getRecentActivity = async (sectorId) => {
     }));
 };
 
-const getInUseQuestionnaireCount = (sectorId, assignedTo) =>
+const getInUseQuestionnaireCount = ({
+    sectorId,
+    projectTypeId,
+    archetypeId,
+}) =>
     db.sequelize
         .query(
             `
@@ -349,6 +370,8 @@ const getInUseQuestionnaireCount = (sectorId, assignedTo) =>
                 FROM "tpqc_questionnaires" AS questionnaire
                 WHERE questionnaire."status" = 'PUBLISHED'
                     AND (:sectorId IS NULL OR questionnaire."sectorId" = :sectorId)
+                    AND (:projectTypeId IS NULL OR questionnaire."projectTypeId" = :projectTypeId)
+                    AND (:archetypeId IS NULL OR questionnaire."archetypeId" = :archetypeId)
                     AND NOT EXISTS (
                         SELECT 1
                         FROM "tpqc_questionnaires" AS newer
@@ -372,7 +395,6 @@ const getInUseQuestionnaireCount = (sectorId, assignedTo) =>
                             ON project."Id" = allocation."projectId"
                         WHERE allocation."isActive" = TRUE
                             AND allocation."status" = 'ASSIGNED'
-                            AND (:assignedTo IS NULL OR allocation."userId" = :assignedTo)
                             AND project."sectorId" = questionnaire."sectorId"
                             AND project."projectTypeId" = questionnaire."projectTypeId"
                             AND project."projectSubTypeId" IS NOT DISTINCT FROM questionnaire."archetypeId"
@@ -381,7 +403,8 @@ const getInUseQuestionnaireCount = (sectorId, assignedTo) =>
             {
                 replacements: {
                     sectorId,
-                    assignedTo,
+                    projectTypeId,
+                    archetypeId,
                 },
                 type: QueryTypes.SELECT,
             }
@@ -401,36 +424,53 @@ const getDisplayGroups = (rows, dimension) =>
         }))
         .sort((left, right) => left.label.localeCompare(right.label));
 
-const getDashboard = async ({ sectorId, assignedTo, page } = {}) => {
+const getDashboard = async ({
+    sectorId,
+    projectTypeId,
+    archetypeId,
+    page,
+} = {}) => {
     const currentPage = parsePage(page);
     const normalizedSectorId =
         sectorId && String(sectorId).toLowerCase() !== "all"
             ? String(sectorId)
             : null;
-    const normalizedAssignedTo =
-        assignedTo && String(assignedTo).toLowerCase() !== "all"
-            ? String(assignedTo)
+    const normalizedProjectTypeId =
+        projectTypeId && String(projectTypeId).toLowerCase() !== "all"
+            ? String(projectTypeId)
+            : null;
+    const normalizedArchetypeId =
+        archetypeId && String(archetypeId).toLowerCase() !== "all"
+            ? String(archetypeId)
             : null;
 
     const [
         questionnaireMetrics,
         assignmentRows,
-        assignedUserOptions,
         recentActivity,
         inUseQuestionnaireCount,
     ] =
         await Promise.all([
-            getQuestionnaireMetrics(normalizedSectorId),
+            getQuestionnaireMetrics({
+                sectorId: normalizedSectorId,
+                projectTypeId: normalizedProjectTypeId,
+                archetypeId: normalizedArchetypeId,
+            }),
             getAssignmentGroups({
                 sectorId: normalizedSectorId,
-                assignedTo: normalizedAssignedTo,
+                projectTypeId: normalizedProjectTypeId,
+                archetypeId: normalizedArchetypeId,
             }),
-            getAssignedUserOptions(normalizedSectorId),
-            getRecentActivity(normalizedSectorId),
-            getInUseQuestionnaireCount(
-                normalizedSectorId,
-                normalizedAssignedTo
-            ),
+            getRecentActivity({
+                sectorId: normalizedSectorId,
+                projectTypeId: normalizedProjectTypeId,
+                archetypeId: normalizedArchetypeId,
+            }),
+            getInUseQuestionnaireCount({
+                sectorId: normalizedSectorId,
+                projectTypeId: normalizedProjectTypeId,
+                archetypeId: normalizedArchetypeId,
+            }),
         ]);
 
     const roleGroups = getDisplayGroups(assignmentRows, "role");
@@ -462,13 +502,6 @@ const getDashboard = async ({ sectorId, assignedTo, page } = {}) => {
         );
     }
 
-    const assignedUsers = assignedUserOptions
-        .map((user) => ({
-            id: user.id,
-            name: user.name || "Unspecified",
-        }))
-        .sort((left, right) => left.name.localeCompare(right.name));
-
     const pagedBreakdown = {};
     const pagedAssignmentStatus = {};
     const pagination = {
@@ -477,7 +510,6 @@ const getDashboard = async ({ sectorId, assignedTo, page } = {}) => {
         paginated: currentPage !== null,
         questionnaireBreakdown: {},
         assignmentStatus: {},
-        filters: {},
     };
 
     for (const [dimension, items] of Object.entries(
@@ -498,20 +530,29 @@ const getDashboard = async ({ sectorId, assignedTo, page } = {}) => {
         pagination.assignmentStatus[dimension] = result.pagination;
     }
 
-    const pagedAssignedUsers = paginate(assignedUsers, currentPage);
-    pagination.filters.assignedUsers = pagedAssignedUsers.pagination;
-
     return {
         filters: {
             sectorId: normalizedSectorId,
-            assignedTo: normalizedAssignedTo,
+            projectTypeId: normalizedProjectTypeId,
+            archetypeId: normalizedArchetypeId,
             sectors: questionnaireMetrics.sectors
                 .map((sector) => ({
                     id: sector.Id,
                     name: sector.label || sector.name,
                 }))
                 .sort((left, right) => left.name.localeCompare(right.name)),
-            assignedUsers: pagedAssignedUsers.items,
+            projectTypes: questionnaireMetrics.projectTypes
+                .map((projectType) => ({
+                    id: projectType.Id,
+                    name: projectType.label || projectType.name,
+                }))
+                .sort((left, right) => left.name.localeCompare(right.name)),
+            archetypes: questionnaireMetrics.archetypes
+                .map((archetype) => ({
+                    id: archetype.Id,
+                    name: archetype.label || archetype.name,
+                }))
+                .sort((left, right) => left.name.localeCompare(right.name)),
         },
         summary: {
             ...questionnaireMetrics.counts,

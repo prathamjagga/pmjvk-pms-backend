@@ -12,7 +12,8 @@ permissions.
 | Parameter | Description |
 | --- | --- |
 | `sectorId` | Optional sector ID. Use `All` or omit it for all sectors. Filters questionnaires and assigned projects. |
-| `assignedTo` | Optional assigned user's ID. Use `All` or omit it for all assignees. Filters project assignment metrics; questionnaire totals remain sector-scoped. |
+| `projectTypeId` | Optional project type ID. Use `All` or omit it for all project types. Filters questionnaires and assignment metrics. |
+| `archetypeId` | Optional archetype ID. Use `All` or omit it for all archetypes. Filters questionnaires and assignment metrics. |
 | `page` | Optional positive, 1-based page number. When provided, each paginated list returns at most 20 items. Omit it to return all items at once. |
 
 ### Response
@@ -40,15 +41,18 @@ publication, update, activation, deactivation, or clone events. Each item
 includes the event label, questionnaire and sector names, actor when available,
 and event timestamp.
 
-`data.filters` returns the selected filter values and available sector and
-assignee options. Questionnaire metrics are filtered by `sectorId`; project
-assignment metrics are filtered by both `sectorId` and `assignedTo`.
+`data.filters` returns the selected `sectorId`, `projectTypeId`, and
+`archetypeId`, along with available sector, project type, and archetype options.
+Project type options are scoped by the selected sector; archetype options are
+scoped by the selected project type (or by the selected sector when no project
+type has been selected). Questionnaire and assignment metrics use the selected
+filters. The former `assignedTo` filter has been removed.
 
 The `questionnaireBreakdown` lists (`sector`, `archetype`, `projectType`),
-`assignmentStatus` lists (`role`, `district`, `fieldOfficer`), and
-`filters.assignedUsers` list share the requested `page`. When `page` is provided,
-each list is limited to 20 entries and `data.pagination.paginated` is `true`.
-When omitted, each list returns all matching entries and `paginated` is `false`.
+and `assignmentStatus` lists (`role`, `district`, `fieldOfficer`) share the
+requested `page`. When `page` is provided, each list is limited to 20 entries
+and `data.pagination.paginated` is `true`. When omitted, each list returns all
+matching entries and `paginated` is `false`.
 `data.pagination` contains per-list `totalItems`, `totalPages`, and navigation
 flags. Summary and assignment progress values are computed across all matching
 records, not only the current page. Recent activity remains limited to the
@@ -63,7 +67,7 @@ explicitly limited to 8 rows.
 
 ### Example
 
-`GET /api/v1/pms/tpqc/dashboard?sectorId=<sector-id>&assignedTo=<user-id>`
+`GET /api/v1/pms/tpqc/dashboard?sectorId=<sector-id>&projectTypeId=<project-type-id>&archetypeId=<archetype-id>`
 
 For a 20-item page, add `&page=1`.
 
@@ -74,9 +78,11 @@ For a 20-item page, add `&page=1`.
   "data": {
     "filters": {
       "sectorId": "<sector-id>",
-      "assignedTo": "<user-id>",
       "sectors": [{ "id": "<sector-id>", "name": "Education" }],
-      "assignedUsers": [{ "id": "<user-id>", "name": "Assignee Name" }]
+      "projectTypeId": "<project-type-id>",
+      "projectTypes": [{ "id": "<project-type-id>", "name": "School" }],
+      "archetypeId": "<archetype-id>",
+      "archetypes": [{ "id": "<archetype-id>", "name": "School Building" }]
     },
     "summary": {
       "total": 21,
@@ -159,16 +165,6 @@ For a 20-item page, add `&page=1`.
           "hasPreviousPage": false
         },
         "fieldOfficer": {
-          "page": null,
-          "pageSize": null,
-          "totalItems": 0,
-          "totalPages": 0,
-          "hasNextPage": false,
-          "hasPreviousPage": false
-        }
-      },
-      "filters": {
-        "assignedUsers": {
           "page": null,
           "pageSize": null,
           "totalItems": 0,

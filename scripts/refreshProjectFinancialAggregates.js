@@ -50,13 +50,20 @@ msdp_first AS (
     muc.total_uc_pending
   FROM msdp_uc_certificate muc
   ORDER BY muc.pmjvk_uc_legacy_id, muc.id ASC
+),
+msdp_uc_totals AS (
+  SELECT
+    muc.pmjvk_uc_legacy_id,
+    SUM(CAST(muc.total_uc_received AS NUMERIC)) AS total_uc_received
+  FROM msdp_uc_certificate muc
+  GROUP BY muc.pmjvk_uc_legacy_id
 )
 UPDATE "projectFinancialDetails" pfd
 SET
   "total_central_release" = COALESCE(ut.total_central_release, 0),
   "total_state_release" = COALESCE(ut.total_state_release, 0),
   "total_central_expenditure" = COALESCE(ut.total_central_expenditure, 0),
-  "totalCentralUcReceived" = COALESCE(muc.total_uc_received, 0),
+  "totalCentralUcReceived" = COALESCE(mut.total_uc_received, 0),
   "totalStateUcReceived" = COALESCE(muc.total_uc_received_state, 0),
   "total_uc_pending" = COALESCE(muc.total_uc_pending, 0),
   "total_billed_amount" = COALESCE(pt.total_billed_amount, 0),
@@ -65,6 +72,7 @@ FROM projects p
 LEFT JOIN unit_totals ut ON ut."projectId" = p."Id"
 LEFT JOIN pfms_totals pt ON pt."projectId" = p."projectUniqueId"
 LEFT JOIN msdp_first muc ON muc.pmjvk_uc_legacy_id = p."legacyId"
+LEFT JOIN msdp_uc_totals mut ON mut.pmjvk_uc_legacy_id = p."legacyId"
 WHERE p."Id" = pfd."projectId"
 `;
 

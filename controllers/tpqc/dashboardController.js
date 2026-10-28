@@ -10,7 +10,8 @@ const getDashboard = async (req, res) => {
     try {
         const result = await dashboardService.getDashboard({
             sectorId: req.query.sectorId,
-            assignedTo: req.query.assignedTo,
+            projectTypeId: req.query.projectTypeId,
+            archetypeId: req.query.archetypeId,
             page: req.query.page,
         });
 

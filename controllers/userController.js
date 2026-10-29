@@ -357,6 +357,30 @@ const changePassword = async (req, res) => {
   }
 };
 
+// username/email may be stored plain or JWE-encrypted ("eyJ..."), so a plain WHERE misses
+// encrypted duplicates. Decrypts each and compares trimmed + case-insensitive.
+const isFieldTakenByOther = async (fieldName, targetValue, excludeUserId) => {
+  const target = targetValue.trim().toLowerCase();
+  const allUsers = await db.users.findAll({ attributes: ["Id", fieldName] });
+
+  for (const u of allUsers) {
+    if (u.Id === excludeUserId || !u[fieldName]) continue;
+    let value = u[fieldName];
+    if (value.startsWith("eyJ")) {
+      try {
+        value = await decryptStringWithPrivateKey(
+          value,
+          process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
+        );
+      } catch {
+        continue;
+      }
+    }
+    if (typeof value === "string" && value.trim().toLowerCase() === target) return true;
+  }
+  return false;
+};
+
 // First-time profile completion for migrated legacy users.
 // Called immediately after OTP login when requiresProfileCompletion === true.
 // Sets firstName, lastName, username, and a new bcrypt password, then invalidates
@@ -421,16 +445,12 @@ const completeProfile = async (req, res) => {
 
     if (!email?.trim()) return resReqError(res, "Email is required");
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return resReqError(res, "Please enter a valid email address");
-    const existingEmail = await db.users.findOne({ where: { email: email.trim() } });
-    if (existingEmail && existingEmail.Id !== userId) {
+    if (await isFieldTakenByOther("email", email, userId)) {
       return resReqError(res, "This email is already registered with another account");
     }
 
-    // Username uniqueness check (excluding self)
-    const existing = await db.users.findOne({
-      where: { username: username.trim() },
-    });
-    if (existing && existing.Id !== userId) {
+    // Username uniqueness check (excluding self), covering encrypted usernames too
+    if (await isFieldTakenByOther("username", username, userId)) {
       return resReqError(res, "Username already taken, please choose another");
     }
 
@@ -454,6 +474,11 @@ const completeProfile = async (req, res) => {
     };
 
     await user.update(updatePayload);
+
+    // authMiddleware caches the incomplete flag for 5 min — drop it so the new session isn't 403'd
+    if (redisService.isConnected()) {
+      try { await redisService.del(`user:profileIncomplete:${userId}`); } catch { /* ignore */ }
+    }
 
     // Invalidate the current session — user must re-login with new credentials
     const authHeader = req.headers["authorization"];

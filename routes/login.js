@@ -14,6 +14,8 @@ routes.get("/nonce", loginController.getLoginNonce);
 routes.post("/login", otpRequestIpLimiter, loginController.login);
 routes.post("/webLogin", webLoginLimiter, loginController.webLogin);
 routes.post("/verifyOtp", loginController.verifyOtp);
+// Integration login: username/email + password → Bearer token in body (no captcha)
+routes.post("/token", webLoginLimiter, loginController.apiToken);
 routes.post("/generateCaptcha", loginController.generateCaptcha);
 routes.post("/forgotPassword", loginController.forgotPassword);
 routes.post("/verifyForgotPasswordOtp", loginController.verifyForgotPasswordOtp);

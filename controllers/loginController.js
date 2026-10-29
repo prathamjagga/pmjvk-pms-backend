@@ -971,7 +971,83 @@ const getMe = async (req, res) => {
   }
 };
 
+// Max failed password attempts per identifier before lockout (API token login)
+const API_TOKEN_MAX_ATTEMPTS = 5;
+const API_TOKEN_LOCKOUT_SEC = 30 * 60;
+
+// Integration login for external systems: username/email + password → JWT in body.
+// No captcha/OTP, so it is protected by IP rate limit + per-identifier lockout.
+const apiToken = async (req, res) => {
+  try {
+    const { username, password } = req.body;
+    if (!username || !password) return resReqError(res, "Username/email and password are required");
+
+    const identifier = String(username).trim().toLowerCase();
+    const lockKey = `apitoken:lock:${identifier}`;
+    const attKey = `apitoken:att:${identifier}`;
+    if (await redisService.get(lockKey)) {
+      return res.status(429).json({
+        statusCode: "429",
+        statusMessage: "Account temporarily locked due to too many failed attempts. Please try again after 30 minutes.",
+        error: "Account locked",
+      });
+    }
+
+    let user = await findUserByDecryptedField("username", String(username).trim());
+    if (!user && identifier.includes("@")) {
+      user = await findUserByDecryptedField("email", String(username).trim());
+    }
+
+    let valid = false;
+    if (user && user.isActive !== false && user.passwordHash?.startsWith("$2")) {
+      valid = await bcrypt.compare(String(password), user.passwordHash);
+    } else {
+      // CWE-203: equalize response time for unknown users
+      await bcrypt.compare(String(password), WEBLOGIN_TIMING_DUMMY_HASH).catch(() => {});
+    }
+
+    if (!valid) {
+      const attempts = await redisService.incrWithExpiry(attKey, API_TOKEN_LOCKOUT_SEC);
+      auditLog("API_TOKEN_FAIL", { userId: user?.Id, ip: req.ip, meta: { attempted: identifier } });
+      if (attempts !== null && attempts >= API_TOKEN_MAX_ATTEMPTS) {
+        await redisService.set(lockKey, 1, API_TOKEN_LOCKOUT_SEC);
+        return resReqError(res, "Too many failed attempts. Account locked for 30 minutes.");
+      }
+      return resReqError(res, "Invalid username/email or password");
+    }
+
+    await redisService.del(attKey);
+
+    let phoneNumber = null;
+    if (user.phoneNumber) {
+      try {
+        const rawPhone = String(user.phoneNumber);
+        phoneNumber = rawPhone.startsWith("eyJ")
+          ? await decryptStringWithPrivateKey(rawPhone, process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY)
+          : rawPhone;
+      } catch {
+        phoneNumber = null;
+      }
+    }
+
+    const expiresIn = process.env.JWT_EXPIRES_IN || "8h";
+    const token = jwt.sign(
+      { userId: user.Id, phoneNumber, tokenVersion: user.tokenVersion ?? 1, jti: crypto.randomUUID() },
+      process.env.JWT_SECRET,
+      { expiresIn }
+    );
+    await seedActivityKey(token);
+
+    auditLog("API_TOKEN_SUCCESS", { userId: user.Id, ip: req.ip });
+    return resFound(res, { message: "Token generated successfully", token, tokenType: "Bearer", expiresIn });
+  } catch (error) {
+    console.error(error);
+    return resServerError(res, error);
+  }
+};
+
 module.exports = {
+  apiToken,
   login,
   verifyOtp,
   webLogin,

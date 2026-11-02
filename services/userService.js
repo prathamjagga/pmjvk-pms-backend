@@ -15,6 +15,8 @@ const {
 const USER_MANAGEMENT_COUNT_PERMISSIONS = ["view_users", "create_user", "edit_user"];
 const NOT_DELETED = { isDeleted: 0 };
 const ADMIN_ONLY_ROLE_NAME = "Admin";
+const ENCRYPTED_SEARCH_FIELDS = ["username", "email", "phoneNumber"];
+const PLAIN_SEARCH_FIELDS = ["name", "firstName", "lastName", "nodelOfficerName"];
 const FIELD_OFFICER_ROLE_NAME = "Field Officer";
 const DISTRICT_OFFICER_ROLE_NAME = "District Officer";
 const STATE_OFFICER_ROLE_NAME = "State Officer";
@@ -781,27 +783,54 @@ class UserService {
       },
     });
 
-    const privateKey = process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY;
+    const decrypt = createDecryptMemo();
 
     for (const user of users) {
       if (excludeUserId && user.Id === excludeUserId) continue;
 
-      const stored = user[fieldName];
-      if (!stored) continue;
-
-      let plain = stored;
-      if (typeof stored === "string" && stored.startsWith("eyJ")) {
-        try {
-          plain = await decryptStringWithPrivateKey(stored, privateKey);
-        } catch {
-          continue;
-        }
-      }
-
+      const plain = await decrypt(user[fieldName]);
       if (normalize(plain) === normalized) return user;
     }
 
     return null;
+  }
+
+  /**
+   * Match search against plaintext name fields and decrypted username/email/phone.
+   * Scoped by baseWhere (role/state/district/etc.) so we don't scan the full table.
+   */
+  async findUserIdsMatchingSearch(baseWhere, searchTerm) {
+    const needle = String(searchTerm || "").trim().toLowerCase();
+    if (!needle) return null;
+
+    const candidates = await db.users.findAll({
+      attributes: ["Id", ...PLAIN_SEARCH_FIELDS, ...ENCRYPTED_SEARCH_FIELDS],
+      where: baseWhere,
+    });
+
+    const decrypt = createDecryptMemo();
+    const matchedIds = [];
+
+    for (const user of candidates) {
+      const plainHit = PLAIN_SEARCH_FIELDS.some((field) => {
+        const value = user[field];
+        return value && String(value).toLowerCase().includes(needle);
+      });
+      if (plainHit) {
+        matchedIds.push(user.Id);
+        continue;
+      }
+
+      for (const field of ENCRYPTED_SEARCH_FIELDS) {
+        const plain = await decrypt(user[field]);
+        if (plain && String(plain).toLowerCase().includes(needle)) {
+          matchedIds.push(user.Id);
+          break;
+        }
+      }
+    }
+
+    return matchedIds;
   }
 
   async createUser(payload, actorId = null) {
@@ -1164,48 +1193,42 @@ class UserService {
     const currentPage = parseInt(page, 10) || 1;
     const offset = (currentPage - 1) * limit;
     const officerOnly = parseOfficerFilter(officer) === true;
+    const searchTerm = (search || "").trim();
 
-    const cacheKey = `pms:users:list:v10:${actorId || "anon"}:p${currentPage}:sz${limit}:s${(search || "").trim()}:r${roleId || ""}:st${stateId || ""}:d${districtId || ""}:a${isActive || ""}:o${officer || ""}`;
+    const cacheKey = `pms:users:list:v11:${actorId || "anon"}:p${currentPage}:sz${limit}:s${searchTerm}:r${roleId || ""}:st${stateId || ""}:d${districtId || ""}:a${isActive || ""}:o${officer || ""}`;
     const cached = await redisService.get(cacheKey);
     if (cached) return cached;
 
-    const scopeFilter = await buildViewableUsersScopeFilter(actorId, { roleId });
+    const emptyResult = {
+      data: [],
+      total: 0,
+      totalActiveUsers: 0,
+      page: currentPage,
+      size: limit,
+    };
 
-    if (!scopeFilter) {
-      return {
-        data: [],
-        total: 0,
-        totalActiveUsers: 0,
-        page: currentPage,
-        size: limit,
-      };
-    }
+    const scopeFilter = await buildViewableUsersScopeFilter(actorId, { roleId });
+    if (!scopeFilter) return emptyResult;
 
     const andConditions = [scopeFilter, NOT_DELETED];
 
-    if (stateId) {
-      andConditions.push({ stateId });
-    }
-    if (districtId) {
-      andConditions.push({ districtId });
-    }
-
-    if (search) {
-      const like = `%${search.trim()}%`;
-      const esc = db.sequelize.escape(like);
-      andConditions.push({
-        [Op.or]: [
-          db.sequelize.literal(`COALESCE("users"."name", '') ILIKE ${esc}`),
-          db.sequelize.literal(`COALESCE("users"."firstName", '') ILIKE ${esc}`),
-          db.sequelize.literal(`COALESCE("users"."lastName", '') ILIKE ${esc}`),
-          db.sequelize.literal(`COALESCE("users"."nodelOfficerName", '') ILIKE ${esc}`),
-        ],
-      });
-    }
+    if (stateId) andConditions.push({ stateId });
+    if (districtId) andConditions.push({ districtId });
 
     const officerRoleFilter = await buildOfficerRoleIdFilter(officer);
-    if (officerRoleFilter) {
-      andConditions.push(officerRoleFilter);
+    if (officerRoleFilter) andConditions.push(officerRoleFilter);
+
+    // Scope used for encrypted search + active count (before isActive filter)
+    const scopedWhere =
+      andConditions.length === 1 ? andConditions[0] : { [Op.and]: andConditions };
+
+    if (searchTerm) {
+      const matchedIds = await this.findUserIdsMatchingSearch(scopedWhere, searchTerm);
+      if (!matchedIds.length) {
+        await redisService.set(cacheKey, emptyResult, officerOnly ? 120 : 60);
+        return emptyResult;
+      }
+      andConditions.push({ Id: { [Op.in]: matchedIds } });
     }
 
     const isActiveFilter = parseIsActiveFilter(isActive);
@@ -1224,6 +1247,7 @@ class UserService {
           "firstName",
           "lastName",
           "name",
+          "username",
           "isActive",
           "email",
           "phoneNumber",
@@ -1366,6 +1390,7 @@ class UserService {
         if (!officerOnly) {
           return {
             ...base,
+            username: await decrypt(user.username),
             email: await decrypt(user.email),
             phoneNumber: await decrypt(user.phoneNumber),
             block: await decrypt(user.block ? user.block.name : null),

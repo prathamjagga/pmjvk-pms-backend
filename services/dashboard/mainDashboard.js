@@ -1505,6 +1505,101 @@ const getCentralBilledAmount = async (filters = {}) => {
   return toNumber(D(row?.amt || 0));
 };
 
+// Financial year ("2026-27", April–March) of a date column; NULL when the date is NULL
+const billFyValueSql = (dateCol) => {
+  const startYear = `EXTRACT(YEAR FROM (${dateCol} - INTERVAL '3 months'))::int`;
+  return `CASE WHEN ${dateCol} IS NULL THEN NULL
+    ELSE ${startYear}::text || '-' || LPAD(((${startYear} + 1) % 100)::text, 2, '0') END`;
+};
+
+const getCurrentFinancialYearValue = () => {
+  const now = new Date();
+  const startYear = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
+  return `${startYear}-${String((startYear + 1) % 100).padStart(2, "0")}`;
+};
+
+// Financial-year quarter (1 = Apr–Jun … 4 = Jan–Mar) of a date column; NULL when the date is NULL
+const billFyQuarterSql = (dateCol) => `((EXTRACT(MONTH FROM ${dateCol})::int + 8) % 12) / 3 + 1`;
+
+const FY_QUARTER_LABELS = ["Q1 (Apr-Jun)", "Q2 (Jul-Sep)", "Q3 (Oct-Dec)", "Q4 (Jan-Mar)"];
+
+/**
+ * "SPARSH Billed Amount Details" modal: the same bills and filters as
+ * getCentralBilledAmount, grouped by the financial year of the bill date
+ * (pmjvk_bills.bill_date / pfmsData.bill_date_pfms), each year split into its
+ * four quarters (zero-filled). Bills with no date are shown as their own
+ * "Unknown" row with no quarters. Amounts are raw rupees ÷ 10^7 (crore), so
+ * the total equals the all-time sparshBilledAmount.
+ */
+const getSparshBilledYearwiseDetails = async (filters = {}) => {
+  if (hasFilterValue(filters.organization)) return { rows: [], total: 0 };
+
+  const replacements = {};
+  const hasState = hasFilterValue(filters.stateId);
+  if (hasState) replacements.stateId = String(filters.stateId).trim();
+  const billStateFilter = hasState ? `AND b."state_code" = :stateId` : "";
+  const sparshStateFilter = hasState ? `AND s."stateId" = :stateId` : "";
+  const projectYearWindow = fyIdWindowSql(filters, `p."yearApproval"`, replacements);
+  const unlinkedSparshSql = hasFyWindow(filters) ? "" : `OR ${PFMS_RESOLVED_PROJECT_ID_SQL} IS NULL`;
+
+  const rows = await db.sequelize.query(
+    `WITH active AS (
+       SELECT p."Id" AS project_id
+       FROM public.projects p
+       JOIN public."refStatuses" rs
+         ON rs."Id" = p."refStatusId" AND rs.name = 'APPROVED'
+       WHERE COALESCE(p."isDeleted", 0) = 0
+         ${projectYearWindow}
+     ),
+     billed AS (
+       SELECT b.bill_date AS bill_date, COALESCE(b.bill_central_share, 0) AS amt
+       FROM public.pmjvk_bills b
+       JOIN active a ON a.project_id = b.project_id
+       WHERE b.status::text = '3'
+         ${billStateFilter}
+       UNION ALL
+       SELECT s.bill_date_pfms AS bill_date, COALESCE(s.center_share_bill, 0) AS amt
+       FROM public."pfmsData" s
+       ${PFMS_RESOLVED_JOIN_SQL}
+       WHERE s.status::text = '3'
+         AND COALESCE(s.old_approved_status::text, '') <> '3'
+         AND (
+           EXISTS (SELECT 1 FROM active a WHERE a.project_id = ${PFMS_RESOLVED_PROJECT_ID_SQL})
+           ${unlinkedSparshSql}
+         )
+         ${sparshStateFilter}
+     )
+     SELECT ${billFyValueSql("bill_date")} AS year,
+       ${billFyQuarterSql("bill_date")} AS quarter,
+       SUM(amt) AS amt
+     FROM billed
+     GROUP BY 1, 2
+     ORDER BY 1 ASC NULLS LAST, 2 ASC`,
+    { replacements, type: db.Sequelize.QueryTypes.SELECT }
+  );
+
+  const toCr = (rupees) => toNumber(D(rupees || 0) / 10000000);
+  const byYear = new Map();
+  rows.forEach((r) => {
+    const year = r.year || "Unknown";
+    if (!byYear.has(year)) {
+      byYear.set(year, { amt: D(0), quarters: r.year ? FY_QUARTER_LABELS.map(() => D(0)) : [] });
+    }
+    const entry = byYear.get(year);
+    entry.amt = entry.amt.plus(r.amt || 0);
+    if (r.quarter) entry.quarters[Number(r.quarter) - 1] = D(r.amt || 0);
+  });
+
+  const mapped = [...byYear].map(([year, { amt, quarters }]) => ({
+    year,
+    amountCr: toCr(amt),
+    quarters: quarters.map((q, i) => ({ quarter: FY_QUARTER_LABELS[i], amountCr: toCr(q) })),
+  }));
+  const total = toCr(rows.reduce((acc, r) => acc.plus(r.amt || 0), D(0)));
+
+  return { rows: mapped, total };
+};
+
 /**
  * Mother Sanction (SNA SPARSH panel) — confirmed source is
  * motherSanction.amountAllocated (÷100, lakh-denominated), restricted to the
@@ -1513,11 +1608,7 @@ const getCentralBilledAmount = async (filters = {}) => {
  * target value (1,309.37cr for FY 2026-27).
  */
 const getCurrentFinancialYearMotherSanctionSum = async (filters = {}) => {
-  const now = new Date();
-  const startYear = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
-  const currentFyValue = `${startYear}-${String((startYear + 1) % 100).padStart(2, "0")}`;
-
-  const replacements = { fyValue: currentFyValue };
+  const replacements = { fyValue: getCurrentFinancialYearValue() };
   const stateFilter = hasFilterValue(filters.stateId) ? `AND ms."stateId" = :stateId` : "";
   if (hasFilterValue(filters.stateId)) {
     replacements.stateId = String(filters.stateId).trim();
@@ -1596,6 +1687,7 @@ const getSnaSparshPanels = async (filters = {}, overallDash) => {
     motherSanctionCr,
     netCentralReleaseYearwise,
     motherSanctionYearwise,
+    sparshBilledYearwise,
     ucDraftYearwiseRows,
   ] = await Promise.all([
     getMsdpStateFundReleaseSum(filters),
@@ -1604,6 +1696,7 @@ const getSnaSparshPanels = async (filters = {}, overallDash) => {
     getCurrentFinancialYearMotherSanctionSum(filters),
     getNetCentralReleaseYearwiseDetails(filters),
     getMotherSanctionYearwiseDetails(filters),
+    getSparshBilledYearwiseDetails(filters),
     // Same excludeCgoProjects rule as the totalUcInDraft card in getPmjvkLegacyDashboard
     getPmjvkUcDraftYearwise(filters, {
       excludeCgoProjects: hasFilterValue(filters.stateId) && !hasFilterValue(filters.organization),
@@ -1634,14 +1727,20 @@ const getSnaSparshPanels = async (filters = {}, overallDash) => {
   // CONFIRMED formula (per business spec): Net Central SNA Release = Central Released − CFI Remitted.
   const netCentralSnaReleaseCr = toNumber(D(centralShareReleasedCr).minus(remittedToCfiCr));
 
-  const sparshBilledAmountCr = toNumber(D(overallDash.centralBilledAmount) / 10000000);
+  // All-time billed amount: still used by SPARSH UC Pending and the totals below
+  const sparshBilledTotalCr = toNumber(D(overallDash.centralBilledAmount) / 10000000);
+  // The card shows the current financial year only (like Mother Sanction); the
+  // year-wise breakdown behind it is sparshBilledDetails.
+  const currentFyValue = getCurrentFinancialYearValue();
+  const sparshBilledAmountCr =
+    sparshBilledYearwise.rows.find((r) => r.year === currentFyValue)?.amountCr || 0;
   const sparshUcApprovedCr = 0;
-  const sparshUcPendingCr = sparshBilledAmountCr;
+  const sparshUcPendingCr = sparshBilledTotalCr;
 
   const totalCentralShareCr = rupeesToCrores(overallDash.totalCentralSupport);
   // CONFIRMED formula: Total Central Release = Net Central SNA Release +
-  // SPARSH Billed Amount.
-  const totalCentralReleaseCr = toNumber(D(netCentralSnaReleaseCr).plus(sparshBilledAmountCr));
+  // SPARSH Billed Amount (all years).
+  const totalCentralReleaseCr = toNumber(D(netCentralSnaReleaseCr).plus(sparshBilledTotalCr));
   const pendingCommittedLiabilityCr = toNumber(D(totalCentralShareCr).minus(totalCentralReleaseCr));
 
   // CONFIRMED formula (per business spec): Yet to be Submitted = Net Central SNA
@@ -1665,6 +1764,8 @@ const getSnaSparshPanels = async (filters = {}, overallDash) => {
       motherSanctionCr,
       motherSanctionDetails: motherSanctionYearwise,
       sparshBilledAmountCr,
+      sparshBilledTotalCr,
+      sparshBilledDetails: sparshBilledYearwise,
       sparshUcApprovedCr,
       sparshUcPendingCr,
     },
@@ -1844,7 +1945,7 @@ const getPmjvkDashboardSummaryCards = async (filters = {}) => {
 
   const { overall, yearWise } = ucStatusByYear;
   const centralShareTotalCr = rupeesToCrores(overallDash.totalCentralSupport);
-  const approvedPlusBilledCr = add(ucStatus.approvedCr, snaSparsh.sparshBilledAmountCr);
+  const approvedPlusBilledCr = add(ucStatus.approvedCr, snaSparsh.sparshBilledTotalCr);
 
   const asOnUnitStatusTable = await getAsOnUnitStatusTable(filters);
 

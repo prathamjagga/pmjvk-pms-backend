@@ -65,17 +65,14 @@ module.exports = (sequelize, DataTypes) => {
       username: {
         type: DataTypes.TEXT,
         allowNull: true,
-        unique: true,
       },
       email: {
         type: DataTypes.TEXT,
         allowNull: true,
-        unique: true,
       },
       phoneNumber: {
         type: DataTypes.TEXT,
         allowNull: true,
-        unique: true,
       },
       legacyId: DataTypes.INTEGER,
       alternateEmailId: DataTypes.TEXT,
@@ -147,6 +144,11 @@ module.exports = (sequelize, DataTypes) => {
       isActive: {
         type: DataTypes.BOOLEAN,
         defaultValue: true,
+      },
+      isDeleted: {
+        type: DataTypes.SMALLINT,
+        allowNull: false,
+        defaultValue: 0,
       },
       passwordHistory: {
         type: DataTypes.JSONB,

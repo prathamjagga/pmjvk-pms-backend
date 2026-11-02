@@ -85,6 +85,7 @@ module.exports = {
     permissions.push({ Id: randomId(), moduleId: getModuleId("user-management"), name: "Create User", slug: "create_user", isActive: true, createdAt: now, updatedAt: now });
     permissions.push({ Id: randomId(), moduleId: getModuleId("user-management"), name: "Edit User", slug: "edit_user", isActive: true, createdAt: now, updatedAt: now });
     permissions.push({ Id: randomId(), moduleId: getModuleId("user-management"), name: "Activate / Deactivate", slug: "activate_deactivate_user", isActive: true, createdAt: now, updatedAt: now });
+    permissions.push({ Id: randomId(), moduleId: getModuleId("user-management"), name: "Delete User", slug: "delete_user", isActive: true, createdAt: now, updatedAt: now });
 
     // Roles & Admin
     permissions.push({ Id: randomId(), moduleId: getModuleId("roles-admin"), name: "View Roles", slug: "view_roles", isActive: true, createdAt: now, updatedAt: now });

@@ -538,7 +538,10 @@ const createNigraniOfficerResolver = async ({ allowCreate = true } = {}) => {
 
   const users = await db.users.findAll({
     attributes: ["Id", "phoneNumber"],
-    where: { phoneNumber: { [db.Sequelize.Op.ne]: null } },
+    where: {
+      phoneNumber: { [db.Sequelize.Op.ne]: null },
+      isDeleted: 0,
+    },
     raw: true,
   });
 

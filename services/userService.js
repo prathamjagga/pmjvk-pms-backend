@@ -13,6 +13,8 @@ const {
   normalize,
 } = require("../utils/userSensitiveFields");
 const USER_MANAGEMENT_COUNT_PERMISSIONS = ["view_users", "create_user", "edit_user"];
+const NOT_DELETED = { isDeleted: 0 };
+const ADMIN_ONLY_ROLE_NAME = "Admin";
 const FIELD_OFFICER_ROLE_NAME = "Field Officer";
 const DISTRICT_OFFICER_ROLE_NAME = "District Officer";
 const STATE_OFFICER_ROLE_NAME = "State Officer";
@@ -774,40 +776,29 @@ class UserService {
     const users = await db.users.findAll({
       attributes: ["Id", fieldName],
       where: {
-        [fieldName]: {
-          [db.Sequelize.Op.ne]: null,
-        },
+        ...NOT_DELETED,
+        [fieldName]: { [Op.ne]: null },
       },
     });
 
+    const privateKey = process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY;
+
     for (const user of users) {
-      if (excludeUserId && user.Id === excludeUserId) {
-        continue;
-      }
+      if (excludeUserId && user.Id === excludeUserId) continue;
 
-      const encryptedValue = user[fieldName];
-      if (!encryptedValue) {
-        continue;
-      }
+      const stored = user[fieldName];
+      if (!stored) continue;
 
-      let decryptedValue = null;
-      if (typeof encryptedValue === "string" && encryptedValue.startsWith("eyJ")) {
+      let plain = stored;
+      if (typeof stored === "string" && stored.startsWith("eyJ")) {
         try {
-          decryptedValue = await decryptStringWithPrivateKey(
-            encryptedValue,
-            process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
-          );
-        } catch (error) {
-          // Skip rows with invalid ciphertext in this field.
+          plain = await decryptStringWithPrivateKey(stored, privateKey);
+        } catch {
           continue;
         }
-      } else {
-        decryptedValue = encryptedValue;
       }
 
-      if (normalize(decryptedValue) === normalized) {
-        return user;
-      }
+      if (normalize(plain) === normalized) return user;
     }
 
     return null;
@@ -963,7 +954,7 @@ class UserService {
       username,
     } = payload;
 
-    const user = await db.users.findByPk(id);
+    const user = await db.users.findOne({ where: { Id: id, ...NOT_DELETED } });
     if (!user) {
       throw makeValidationError("User not found");
     }
@@ -1070,17 +1061,45 @@ class UserService {
   }
 
   async changeUserActiveStatus(userId, isActive) {
-    const user = await db.users.findByPk(userId);
+    const user = await db.users.findOne({
+      where: { Id: userId, ...NOT_DELETED },
+    });
     if (!user) {
       throw makeValidationError("User not found");
     }
 
-    user.isActive = isActive;
-    await user.save();
-
+    await user.update({ isActive });
     await redisService.delPattern("pms:users:*");
 
     return { isActive: user.isActive };
+  }
+
+  async softDeleteUser(userId, actorId = null) {
+    const [user, actor] = await Promise.all([
+      db.users.findOne({ where: { Id: userId, ...NOT_DELETED } }),
+      actorId
+        ? db.users.findByPk(actorId, {
+            attributes: ["Id"],
+            include: [{ model: db.roles, as: "role", attributes: ["name"] }],
+          })
+        : null,
+    ]);
+
+    if (!user) {
+      throw makeValidationError("User not found");
+    }
+    if (actor?.role?.name !== ADMIN_ONLY_ROLE_NAME) {
+      throw makeForbiddenError("Only Admin can delete users.");
+    }
+
+    await user.update({
+      isDeleted: 1,
+      isActive: false,
+      tokenVersion: (user.tokenVersion || 1) + 1,
+    });
+    await redisService.delPattern("pms:users:*");
+
+    return { Id: user.Id, isDeleted: 1, isActive: false };
   }
 
   async getCountsByRole(actorId = null, { isActive, officer } = {}) {
@@ -1097,7 +1116,7 @@ class UserService {
       return [];
     }
 
-    const andConditions = [scopeFilter];
+    const andConditions = [scopeFilter, NOT_DELETED];
     const isActiveFilter = parseIsActiveFilter(isActive);
     if (isActiveFilter !== undefined) {
       andConditions.push({ isActive: isActiveFilter });
@@ -1162,7 +1181,7 @@ class UserService {
       };
     }
 
-    const andConditions = [scopeFilter];
+    const andConditions = [scopeFilter, NOT_DELETED];
 
     if (stateId) {
       andConditions.push({ stateId });
@@ -1430,7 +1449,8 @@ class UserService {
   }
 
   async getUserById(id) {
-    const user = await db.users.findByPk(id, {
+    const user = await db.users.findOne({
+      where: { Id: id, ...NOT_DELETED },
       include: [
         {
           model: db.roles,

@@ -47,6 +47,12 @@ routes.post(
   userController.changeUserActiveStatus
 );
 
+routes.delete(
+  "/:id",
+  checkPermission("user-management", "delete_user"),
+  userController.softDeleteUser
+);
+
 routes.get(
   "/countsByRole",
   checkPermission("user-management", "view_users"),

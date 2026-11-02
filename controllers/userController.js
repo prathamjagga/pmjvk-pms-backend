@@ -220,6 +220,42 @@ const changeUserActiveStatus = async (req, res) => {
   }
 };
 
+const softDeleteUser = async (req, res) => {
+  try {
+    const actorId = req?.user?.userId || req?.user?.id || null;
+    const userId = req.params.id;
+    const result = await userService.softDeleteUser(userId, actorId);
+    try {
+      await notificationService.notifyUsers({
+        userIds: [actorId],
+        title: "User Deleted",
+        message: `User ${userId} has been soft-deleted.`,
+        type: "USER_DELETED",
+        entityType: "USER",
+        entityId: userId,
+        meta: { isDeleted: 1 },
+        createdBy: actorId,
+        updatedBy: actorId,
+      });
+    } catch (notificationError) {
+      console.error("Failed to create user delete notification:", notificationError);
+    }
+    return resFound(res, result);
+  } catch (error) {
+    console.error(error);
+    if (error.isValidation) {
+      return resReqError(res, error.message);
+    }
+    if (error.statusCode === 403) {
+      return res.status(403).json({
+        status: "error",
+        message: error.message,
+      });
+    }
+    return resServerError(res, error);
+  }
+};
+
 const getUserById = async (req, res) => {
   try {
     const { id } = req.params;
@@ -357,29 +393,10 @@ const changePassword = async (req, res) => {
   }
 };
 
-// username/email may be stored plain or JWE-encrypted ("eyJ..."), so a plain WHERE misses
-// encrypted duplicates. Decrypts each and compares trimmed + case-insensitive.
-const isFieldTakenByOther = async (fieldName, targetValue, excludeUserId) => {
-  const target = targetValue.trim().toLowerCase();
-  const allUsers = await db.users.findAll({ attributes: ["Id", fieldName] });
-
-  for (const u of allUsers) {
-    if (u.Id === excludeUserId || !u[fieldName]) continue;
-    let value = u[fieldName];
-    if (value.startsWith("eyJ")) {
-      try {
-        value = await decryptStringWithPrivateKey(
-          value,
-          process.env.LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY
-        );
-      } catch {
-        continue;
-      }
-    }
-    if (typeof value === "string" && value.trim().toLowerCase() === target) return true;
-  }
-  return false;
-};
+const isFieldTakenByOther = async (fieldName, targetValue, excludeUserId) =>
+  Boolean(
+    await userService.findUserByUniqueField(fieldName, targetValue, excludeUserId)
+  );
 
 // First-time profile completion for migrated legacy users.
 // Called immediately after OTP login when requiresProfileCompletion === true.
@@ -438,8 +455,7 @@ const completeProfile = async (req, res) => {
     // migrated legacy user leaves it with verified, up-to-date contact details.
     if (!phoneNumber?.trim()) return resReqError(res, "Phone number is required");
     if (!/^\d{10}$/.test(phoneNumber.trim())) return resReqError(res, "Please enter a valid 10-digit phone number");
-    const existingPhone = await db.users.findOne({ where: { phoneNumber: phoneNumber.trim() } });
-    if (existingPhone && existingPhone.Id !== userId) {
+    if (await isFieldTakenByOther("phoneNumber", phoneNumber, userId)) {
       return resReqError(res, "This phone number is already registered with another account");
     }
 
@@ -514,6 +530,7 @@ module.exports = {
   createUser,
   updateUser,
   changeUserActiveStatus,
+  softDeleteUser,
   getUserById,
   getCountsByRole,
   getAllUsers,

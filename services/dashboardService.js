@@ -271,7 +271,7 @@ module.exports = {
     "getPmjvkDashboardMotherSanction"
   ),
   getPfmsDataAggregates: withCaching(getPfmsDataAggregates, "getPfmsDataAggregates:v2"),
-  getPmjvkDashboardSummary: withCaching(getPmjvkDashboardSummary, "getPmjvkDashboardSummary"),
+  getPmjvkDashboardSummary: withCaching(getPmjvkDashboardSummary, "getPmjvkDashboardSummary:v3"),
   getPmjvkYearwiseStatusProjects: withCaching(getPmjvkYearwiseStatusProjectsList, "getPmjvkYearwiseStatusProjects"),
   getPmjvkProjectStatusUnits: withCaching(getPmjvkProjectStatusUnits, "getPmjvkProjectStatusUnits"),
   VALID_PMJVK_STATUSES,

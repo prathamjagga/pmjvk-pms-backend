@@ -242,13 +242,23 @@ Returns a paginated list of users with optional filters.
 
 - **`page`**: Page number (default `1`)
 - **`size`**: Page size (default `10`)
-- **`search`**: Optional search term (applies to `firstName`, `lastName`, `email`, `username`)
-- **`roleId`**: Optional role filter. If null/undefined/empty, no role filter is applied.
+- **`search`**: Optional. Matches `name` / `firstName` / `lastName`, and decrypted `username` / `email` / `phoneNumber` (partial, case-insensitive)
+- **`roleId`**: Optional role filter
+- **`stateId`**: Optional state filter
+- **`districtId`**: Optional district filter
+- **`isActive`**: Optional `true` / `false`
+- **`officer`**: Optional officer-assignment list mode
 
 ### Request
 
 ```sh
-curl --location 'http://localhost:3000/api/v1/user/getAllUsers?page=1&size=10&search=ali&roleId=roleIdForAdmin' \
+curl --location 'http://localhost:3000/api/v1/pms/user/getAllUsers?page=1&size=10&search=dpo.aurangabad&stateId=<STATE_ID>&districtId=<DISTRICT_ID>' \
+--header 'Authorization: Bearer <JWT_TOKEN>'
+```
+
+```sh
+# Search by phone / username / email (works with encrypted fields)
+curl --location 'http://localhost:3000/api/v1/pms/user/getAllUsers?search=9876543210' \
 --header 'Authorization: Bearer <JWT_TOKEN>'
 ```
 

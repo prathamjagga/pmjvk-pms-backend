@@ -50,7 +50,7 @@ const WEBLOGIN_TIMING_DUMMY_HASH = bcrypt.hashSync(
 
 const findUserByDecryptedField = async (fieldName, targetValue) => {
   const allUsers = await db.users.findAll({
-    where: { isActive: true },
+    where: { isActive: true, isDeleted: 0, [fieldName]: { [db.Sequelize.Op.ne]: null } },
     include: [
       { model: db.roles, as: "role" },
       { model: db.states, as: "state" },
@@ -578,7 +578,7 @@ const magicLogin = async (req, res) => {
     }
 
     const user = await db.users.findOne({
-      where: { Id: decoded.userId, isActive: true },
+      where: { Id: decoded.userId, isActive: true, isDeleted: 0 },
       include: [
         { model: db.roles, as: "role" },
         { model: db.states, as: "state" },
@@ -954,7 +954,7 @@ const getMe = async (req, res) => {
   try {
     const { userId } = req.user;
     const user = await db.users.findOne({
-      where: { Id: userId, isActive: true },
+      where: { Id: userId, isActive: true, isDeleted: 0 },
       include: [
         { model: db.roles, as: "role" },
         { model: db.states, as: "state" },

@@ -12,6 +12,7 @@
 const multer = require("multer");
 const path = require("path");
 const fs = require("fs");
+const zlib = require("zlib");
 const db = require("../models");
 
 // ─── Allowed-type sets ────────────────────────────────────────────────────────
@@ -321,16 +322,89 @@ const PDF_DANGER_PATTERNS = [
   /\/JS\b/,            // compact shorthand used in PDF object streams
   /\/OpenAction\b/,    // auto-executes when the PDF is opened
   /\/Launch\b/,        // executes an external program or document
-  /\/EmbeddedFile\b/,  // file embedded inside the PDF (dropper pattern)
   /\/RichMedia\b/,     // Flash/multimedia — legacy CVE vector
   /\/XFA\b/,           // XML Forms Architecture — known Adobe exploit target
 ];
+
+// Embedded files are a dropper vector, but blanket-blocking every /EmbeddedFile
+// rejects legitimate uploads — scanner / "print to PDF" apps embed small benign
+// sidecars (e.g. an application/json form descriptor), and documents can carry
+// image/data attachments. So instead of trusting the declared /Subtype (which is
+// attacker-controlled and, as a key, appears all over a PDF), we classify each
+// attachment by its REAL bytes: extract the embedded stream, inflate it if it is
+// /FlateDecode-compressed, and block only when the actual content is a native
+// executable or installer/compound format used as a dropper. Script/HTML/PHP
+// payloads are already caught for PDFs by Layers 6a/6d on the whole-file bytes.
+const DANGEROUS_EMBEDDED_MAGICS = [
+  [0x4d, 0x5a],                                     // "MZ" — Windows PE (.exe/.dll/.scr)
+  [0x7f, 0x45, 0x4c, 0x46],                         // ELF — Linux/Unix executable
+  [0xfe, 0xed, 0xfa, 0xce],                         // Mach-O 32-bit (BE)
+  [0xfe, 0xed, 0xfa, 0xcf],                         // Mach-O 64-bit (BE)
+  [0xce, 0xfa, 0xed, 0xfe],                         // Mach-O 32-bit (LE)
+  [0xcf, 0xfa, 0xed, 0xfe],                         // Mach-O 64-bit (LE)
+  [0xca, 0xfe, 0xba, 0xbe],                         // Mach-O fat binary / Java .class
+  [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1], // OLE2 compound (legacy Office / .msi)
+  [0x4c, 0x00, 0x00, 0x00, 0x01, 0x14, 0x02, 0x00], // Windows .lnk shortcut
+  [0x23, 0x21],                                     // "#!" — script shebang
+];
+
+const startsWithBytes = (buf, sig) =>
+  buf.length >= sig.length && sig.every((b, i) => buf[i] === b);
+
+const isDangerousPayload = (buf) =>
+  !!buf && DANGEROUS_EMBEDDED_MAGICS.some((sig) => startsWithBytes(buf, sig));
+
+// Pull each embedded file's real bytes so it can be classified by content, not by
+// its declared label. `content` is buf as latin1 (1 char = 1 byte, so string
+// offsets map 1:1 onto buf byte offsets). Compressed (/FlateDecode) streams are
+// inflated; a payload we cannot read is returned as null (treated as non-dangerous
+// so corrupt-but-harmless attachments don't block a real upload).
+const extractEmbeddedPayloads = (content, buf) => {
+  const payloads = [];
+  const re = /\/EmbeddedFile\b/g;
+  let m;
+  while ((m = re.exec(content)) !== null) {
+    const streamKw = content.indexOf("stream", m.index);
+    if (streamKw < 0) { payloads.push(null); continue; }
+    const dict = content.slice(m.index, streamKw);
+
+    // Stream data begins right after the EOL that follows the `stream` keyword.
+    let dataStart = streamKw + "stream".length;
+    if (content[dataStart] === "\r") dataStart++;
+    if (content[dataStart] === "\n") dataStart++;
+
+    const endKw = content.indexOf("endstream", dataStart);
+    if (endKw < 0) { payloads.push(null); continue; }
+    // The EOL immediately before `endstream` is a delimiter, not stream data.
+    let dataEnd = endKw;
+    if (content[dataEnd - 1] === "\n") dataEnd--;
+    if (content[dataEnd - 1] === "\r") dataEnd--;
+
+    let raw = buf.subarray(dataStart, dataEnd);
+    if (/\/FlateDecode\b/.test(dict)) {
+      try {
+        raw = zlib.inflateSync(raw);
+      } catch {
+        try { raw = zlib.inflateRawSync(raw); }
+        catch { payloads.push(null); continue; } // unreadable → not classified dangerous
+      }
+    }
+    payloads.push(raw);
+  }
+  return payloads;
+};
+
+// True only if some embedded attachment's actual content is an executable/dropper.
+const hasUnsafeEmbeddedFile = (content, buf) =>
+  extractEmbeddedPayloads(content, buf).some(isDangerousPayload);
 
 const hasDangerousPdfContent = (buf, ext) => {
   if (ext !== ".pdf") return false;
   if (!buf || buf.length === 0) return false;
   const content = buf.toString("latin1");
-  return PDF_DANGER_PATTERNS.some((pat) => pat.test(content));
+  if (PDF_DANGER_PATTERNS.some((pat) => pat.test(content))) return true;
+  if (/\/EmbeddedFile\b/.test(content) && hasUnsafeEmbeddedFile(content, buf)) return true;
+  return false;
 };
 
 // ─── DOCX / XLSX macro detection ─────────────────────────────────────────────

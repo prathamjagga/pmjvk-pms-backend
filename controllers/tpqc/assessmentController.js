@@ -3,6 +3,7 @@
 const path = require("path");
 const fs = require("fs");
 const db = require("../../models");
+const fileServerClient = require("../../utils/fileServerClient");
 const assessmentService = require("../../services/tpqc/tpqcAssessmentService");
 
 const {
@@ -31,6 +32,20 @@ const getRequestBaseUrl = (req) => {
     return host ? `${protocol}://${host}` : undefined;
 };
 //testing
+
+// A "/uploads/tpqc/..." path sent back by the client must point at a stored file —
+// on this server's disk (older uploads) or on the file server.
+const assertTpqcUploadExists = async (storedPath) => {
+    if (!fileServerClient.toUploadsRelative(storedPath)) {
+        throw Object.assign(new Error("Invalid TPQC upload path"), { statusCode: 400 });
+    }
+    if (!(await fileServerClient.storedFileExists(storedPath))) {
+        throw Object.assign(
+            new Error(`Uploaded file not found: ${storedPath}`),
+            { statusCode: 400 }
+        );
+    }
+};
 
 const isQuestionActive = (question) =>
     question &&
@@ -116,21 +131,7 @@ const prepareAssessmentResponses = async (req) => {
             typeof response === "string" &&
             response.startsWith("/uploads/tpqc/")
         ) {
-            const uploadsRoot = path.resolve(__dirname, "../../uploads");
-            const resolvedFilePath = path.resolve(
-                uploadsRoot,
-                response.slice("/uploads/".length)
-            );
-
-            if (
-                !resolvedFilePath.startsWith(`${uploadsRoot}${path.sep}`) ||
-                !fs.existsSync(resolvedFilePath)
-            ) {
-                throw Object.assign(
-                    new Error(`Uploaded file not found: ${response}`),
-                    { statusCode: 400 }
-                );
-            }
+            await assertTpqcUploadExists(response);
 
             item.response = response;
             item.proof = item.proof ?? { path: response };
@@ -149,10 +150,7 @@ const prepareAssessmentResponses = async (req) => {
                     );
                 }
 
-                const filePath = `/uploads/${path.relative(
-                    path.join(__dirname, "../../uploads"),
-                    file.path
-                ).replace(/\\/g, "/")}`;
+                const filePath = file.path; // "/uploads/tpqc/..." from the file server
                 item.proof = {
                     path: filePath,
                     originalName: file.originalname,
@@ -628,6 +626,23 @@ const submitProjectAnswers = async (req, res) => {
         let fileIndex = 0;
 
         if (Array.isArray(answers)) {
+            // Previously uploaded IMAGE answers must still exist (local disk or file server).
+            // Checked here because the map below is synchronous.
+            for (const item of answers) {
+                const rawAnswer = String(item?.answer || "").trim();
+                if (!rawAnswer.startsWith("/uploads/tpqc/")) continue;
+                const questionDefinition = questionDefinitionMap.get(
+                    String(item?.questionId)
+                );
+                if (questionDefinition && !isQuestionActive(questionDefinition)) continue;
+                const questionType = String(
+                    item?.questionType || questionDefinition?.questionType || ""
+                ).toUpperCase();
+                if (questionType === "IMAGE") {
+                    await assertTpqcUploadExists(rawAnswer);
+                }
+            }
+
             answers = answers.map((item) => {
                 const rawAnswer = String(item?.answer || "").trim();
                 const answer = rawAnswer.toUpperCase();
@@ -646,37 +661,7 @@ const submitProjectAnswers = async (req, res) => {
                 ).toUpperCase();
 
                 if (questionType === "IMAGE" && rawAnswer) {
-                    if (rawAnswer.startsWith("/uploads/tpqc/")) {
-                        const uploadsRoot = path.resolve(
-                            __dirname,
-                            "../../uploads"
-                        );
-                        const resolvedFilePath = path.resolve(
-                            uploadsRoot,
-                            rawAnswer.slice("/uploads/".length)
-                        );
-
-                        if (
-                            !resolvedFilePath.startsWith(
-                                `${uploadsRoot}${path.sep}`
-                            )
-                        ) {
-                            throw Object.assign(
-                                new Error("Invalid TPQC upload path"),
-                                { statusCode: 400 }
-                            );
-                        }
-
-                        if (!fs.existsSync(resolvedFilePath)) {
-                            throw Object.assign(
-                                new Error(
-                                    `Uploaded file not found: ${rawAnswer}`
-                                ),
-                                { statusCode: 400 }
-                            );
-                        }
-                    }
-
+                    // "/uploads/tpqc/..." answers were verified before this map
                     if (answer !== "FILE" && answer !== "__FILE__") {
                         return {
                             ...item,
@@ -700,10 +685,7 @@ const submitProjectAnswers = async (req, res) => {
                     );
                 }
 
-                const filePath = `/uploads/${path.relative(
-                    path.join(__dirname, "../../uploads"),
-                    file.path
-                ).replace(/\\/g, "/")}`;
+                const filePath = file.path; // "/uploads/tpqc/..." from the file server
 
                 if (answer === "YES" || questionType === "IMAGE") {
                     return {

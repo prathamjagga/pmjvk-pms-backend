@@ -184,15 +184,11 @@ app.use(express.urlencoded({ limit: "10mb", extended: true }));
 
 // Case IX: strip HTML tags and null bytes from all incoming request bodies
 app.use(sanitizeBody);
-// Force download for all uploaded files — prevents browser from rendering XSS-injected content
-const uploadStaticOpts = {
-  setHeaders: (res) => {
-    res.setHeader("X-Content-Type-Options", "nosniff");
-    res.setHeader("Content-Disposition", "attachment");
-  },
-};
-app.use("/uploads", express.static(path.join(__dirname, "uploads"), uploadStaticOpts));
-app.use("/api/v1/pms/uploads", express.static(path.join(__dirname, "uploads"), uploadStaticOpts));
+// Uploaded files are served only from the file server — this server's disk is never read.
+// serveFromFileServer forces download + nosniff so browsers never render XSS-injected content.
+const { serveFromFileServer } = require("./middlewares/serveUploads");
+app.use("/uploads", serveFromFileServer);
+app.use("/api/v1/pms/uploads", serveFromFileServer);
 
 // Case XIX: automatic audit logging for all authenticated requests
 const auditMiddleware = require("./middlewares/auditMiddleware");

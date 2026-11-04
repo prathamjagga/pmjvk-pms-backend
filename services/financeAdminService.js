@@ -594,7 +594,7 @@ const createMotherSanction = async ({ payload, actorId }) => {
     sanctionNumber: payload.sanctionNumber,
   });
 
-  const file = writeMotherSanctionDocFile(buffer, fileName);
+  const file = await writeMotherSanctionDocFile(buffer, fileName);
 
   try {
     const created = await createWithDocument({

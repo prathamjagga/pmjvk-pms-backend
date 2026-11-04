@@ -32,6 +32,11 @@ const dbCacheListenerReady = redisReady
   });
 
 const app = express();
+
+// Running behind a load balancer: trust one proxy hop so req.ip is the real client IP
+// (from X-Forwarded-For) instead of the LB's IP. Without this, all users share a single
+// IP-based rate-limit bucket.
+app.set("trust proxy", 1);
 const { devAdminOnly, isDevAdminEnabled } = require("./middlewares/devAdminOnly");
 const { sanitizeBody } = require("./middlewares/sanitize");
 

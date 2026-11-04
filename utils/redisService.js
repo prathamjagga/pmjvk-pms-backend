@@ -117,7 +117,9 @@ const incrWithExpiry = async (key, ttlSeconds) => {
   if (!isRedisConnected || !redisClient) return null;
   try {
     const count = await redisClient.incr(key);
-    if (count === 1) {
+    // Set the TTL on first hit, and repair it if a previous EXPIRE was lost —
+    // a counter without TTL would block the IP/phone permanently.
+    if (count === 1 || (await redisClient.ttl(key)) === -1) {
       await redisClient.expire(key, ttlSeconds);
     }
     return count;

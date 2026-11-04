@@ -4,6 +4,7 @@ const fs = require("fs");
 const path = require("path");
 const PizZip = require("pizzip");
 const Docxtemplater = require("docxtemplater");
+const fileServerClient = require("./fileServerClient");
 
 const TEMPLATE_PATH = path.join(
   __dirname,
@@ -183,30 +184,27 @@ function generateMotherSanctionDoc(input) {
 }
 
 /**
- * Write a generated .docx into the same uploads tree multer uses for mother sanction.
- * Returns a multer-like file object for saveDocumentAttachment.
+ * Upload a generated .docx to the file server, into the same folder the
+ * mother-sanction document upload uses (uploads/mother-sanction/<year>/<month>/).
+ * Returns a multer-like file object ({ path: "/uploads/...", originalname }) for
+ * saveDocumentAttachment.
  */
-function writeMotherSanctionDocFile(buffer, originalname) {
-  const year = new Date().getFullYear();
+async function writeMotherSanctionDocFile(buffer, originalname) {
+  const year = String(new Date().getFullYear());
   const month = String(new Date().getMonth() + 1).padStart(2, "0");
-  const dir = path.join(
-    __dirname,
-    "..",
-    "uploads",
-    "mother-sanction",
-    String(year),
-    month
+  const name = originalname || "Mother_Sanction.docx";
+
+  const storedPath = await fileServerClient.uploadFile(
+    {
+      buffer,
+      originalname: name,
+      fieldname: "document",
+      mimetype: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    },
+    { location: "mother-sanction", keys: [year, month] }
   );
-  fs.mkdirSync(dir, { recursive: true });
 
-  const storedName = `${Date.now()}-${Math.round(Math.random() * 1e9)}.docx`;
-  const absolutePath = path.join(dir, storedName);
-  fs.writeFileSync(absolutePath, buffer);
-
-  return {
-    path: absolutePath,
-    originalname: originalname || storedName,
-  };
+  return { path: storedPath, originalname: name };
 }
 
 module.exports = {

@@ -14,6 +14,7 @@ const path = require("path");
 const fs = require("fs");
 const zlib = require("zlib");
 const db = require("../models");
+const fileServerClient = require("../utils/fileServerClient");
 
 // ─── Allowed-type sets ────────────────────────────────────────────────────────
 
@@ -668,80 +669,68 @@ function getProfileUpload() {
   return withMagicValidation(inner);
 }
 
+// ─── File-server push ─────────────────────────────────────────────────────────
+// Runs after validation: uploads every file in req.file / req.files to the
+// file-server microservice under uploads/<location>/<year>/<month>/ and sets
+// file.path to the returned "/uploads/..." path, so controllers keep using
+// file.path exactly as they did with diskStorage. Nothing is written to this pod's disk.
+
+const yearMonthKeys = () => {
+  const date = new Date();
+  return [String(date.getFullYear()), String(date.getMonth() + 1).padStart(2, "0")];
+};
+
+const pushToFileServer = (location) => async (req, res, next) => {
+  const files = req.file ? [req.file] : Object.values(req.files || {}).flat();
+  try {
+    for (const file of files) {
+      file.path = await fileServerClient.uploadFile(file, { location, keys: yearMonthKeys() });
+      file.buffer = undefined; // free memory once stored
+    }
+    return next();
+  } catch (err) {
+    console.error(`[upload] file server push failed (${location}):`, err.message);
+    return res.status(502).json({
+      statusCode: "502",
+      statusMessage: "Could not store the uploaded file. Please try again.",
+    });
+  }
+};
+
+// Validates, then pushes to the file server
+const withFileServer = (multerMiddleware, location) => {
+  const validated = withMagicValidation(multerMiddleware);
+  const push = pushToFileServer(location);
+  return (req, res, next) =>
+    validated(req, res, (err) => (err ? next(err) : push(req, res, next)));
+};
+
 // Generic file upload: images + documents
 function getGenericFileUpload() {
-  const storage = multer.diskStorage({
-    destination: (req, file, cb) => {
-      const year = new Date().getFullYear();
-      const month = String(new Date().getMonth() + 1).padStart(2, "0");
-      const dir = path.join(__dirname, "..", "uploads", "files", year.toString(), month);
-      fs.mkdirSync(dir, { recursive: true });
-      cb(null, dir);
-    },
-    filename: (req, file, cb) => {
-      const ext = path.extname(file.originalname).toLowerCase();
-      cb(null, `${Date.now()}-${Math.round(Math.random() * 1e9)}${ext}`);
-    },
-  });
-
   const inner = multer({
-    storage,
+    storage: multer.memoryStorage(),
     limits: { fileSize: 5 * 1024 * 1024 },
     fileFilter: makeFileFilter(ALL_EXTS, ALL_MIMES),
   }).single("file");
 
-  return withMagicValidation(inner);
+  return withFileServer(inner, "files");
 }
 
 // Mother-sanction / financial document upload: PDF, DOC, DOCX, XLS, XLSX
 function getDocumentUpload(fieldName = "document") {
-  const storage = multer.diskStorage({
-    destination: (req, file, cb) => {
-      const year = new Date().getFullYear();
-      const month = String(new Date().getMonth() + 1).padStart(2, "0");
-      const dir = path.join(__dirname, "..", "uploads", "mother-sanction", year.toString(), month);
-      fs.mkdirSync(dir, { recursive: true });
-      cb(null, dir);
-    },
-    filename: (req, file, cb) => {
-      const ext = path.extname(file.originalname).toLowerCase();
-      cb(null, `${Date.now()}-${Math.round(Math.random() * 1e9)}${ext}`);
-    },
-  });
-
   const inner = multer({
-    storage,
+    storage: multer.memoryStorage(),
     limits: { fileSize: 10 * 1024 * 1024 },
     fileFilter: makeFileFilter(DOC_EXTS, DOC_MIMES),
   }).single(fieldName);
 
-  return withMagicValidation(inner);
+  return withFileServer(inner, "mother-sanction");
 }
 
 // TPQC answers may contain optional image, video, or audio files.
 function getTpqcAnswerUpload() {
-  const storage = multer.diskStorage({
-    destination: (req, file, cb) => {
-      const date = new Date();
-      const dir = path.join(
-        __dirname,
-        "..",
-        "uploads",
-        "tpqc",
-        String(date.getFullYear()),
-        String(date.getMonth() + 1).padStart(2, "0")
-      );
-      fs.mkdirSync(dir, { recursive: true });
-      cb(null, dir);
-    },
-    filename: (req, file, cb) => {
-      const ext = path.extname(file.originalname).toLowerCase();
-      cb(null, `${Date.now()}-${Math.round(Math.random() * 1e9)}${ext}`);
-    },
-  });
-
   const inner = multer({
-    storage,
+    storage: multer.memoryStorage(),
     limits: { fileSize: 20 * 1024 * 1024 },
     fileFilter: (req, file, cb) => {
       if (file.fieldname !== "answer") {
@@ -763,7 +752,7 @@ function getTpqcAnswerUpload() {
     },
   }).array("answer", 20);
 
-  return withMagicValidation(inner);
+  return withFileServer(inner, "tpqc");
 }
 
 module.exports = {

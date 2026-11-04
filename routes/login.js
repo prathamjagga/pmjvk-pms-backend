@@ -2,7 +2,7 @@ const loginController = require("../controllers/loginController");
 const routes = require("express").Router();
 const authMiddleware = require("../middlewares/authMiddleware");
 const checkPermission = require("../middlewares/permissionMiddleware");
-const { webLoginLimiter, otpRequestIpLimiter } = require("../middlewares/rateLimiter");
+const { webLoginLimiter, mobileOtpIpLimiter } = require("../middlewares/rateLimiter");
 
 // Case IV: expose public key so the client can encrypt credentials before sending
 routes.get("/getPublicKey", loginController.getPublicKey);
@@ -11,7 +11,7 @@ routes.get("/getPublicKey", loginController.getPublicKey);
 routes.get("/nonce", loginController.getLoginNonce);
 
 // Case II: IP-based rate limiting applied to all unauthenticated login/OTP endpoints
-routes.post("/login", otpRequestIpLimiter, loginController.login);
+routes.post("/login", mobileOtpIpLimiter, loginController.login);
 routes.post("/webLogin", webLoginLimiter, loginController.webLogin);
 routes.post("/verifyOtp", loginController.verifyOtp);
 // Integration login: username/email + password → Bearer token in body (no captcha)

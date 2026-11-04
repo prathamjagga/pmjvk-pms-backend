@@ -137,6 +137,32 @@ const clearOtpAttempts = async (phoneNumber) => {
   await redisService.del(`otp:lock:${phoneNumber}`);
 };
 
+// --- mobile role restriction ---
+
+// Only these roles may log in from the mobile app (x-client: mobile).
+// Matched against role.name and role.label after normalising, so
+// "field-officer", "Field Officer" and "FIELD_OFFICER" are all equivalent.
+const normaliseRoleName = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+const MOBILE_ALLOWED_ROLES = new Set(
+  ["Field Officer", "District Officer", "State Officer"].map(normaliseRoleName)
+);
+
+const isMobileClient = (req) => req.headers["x-client"] === "mobile";
+
+const isRoleAllowedOnMobile = (user) => {
+  const role = user?.role;
+  if (!role) return false;
+  return MOBILE_ALLOWED_ROLES.has(normaliseRoleName(role.name)) ||
+    MOBILE_ALLOWED_ROLES.has(normaliseRoleName(role.label));
+};
+
+const resMobileRoleForbidden = (res) =>
+  res.status(403).json({
+    statusCode: "403",
+    statusMessage: "Mobile app access is only available for Field, District and State Officers. Please use the web portal.",
+    error: "Role not permitted on mobile",
+  });
+
 // --- helpers ---
 
 // Case I: Parse JWT expiry string ("8h", "1d", "30m") to milliseconds.
@@ -195,6 +221,12 @@ const login = async (req, res) => {
     const user = await findUserByDecryptedField("phoneNumber", phoneNumber);
     if (!user || user.isActive === false) return resReqError(res, "wrong credentials");
 
+    // Block non-officer roles before an OTP/SMS is generated for the mobile app
+    if (isMobileClient(req) && !isRoleAllowedOnMobile(user)) {
+      auditLog("LOGIN_FAIL", { userId: user.Id, ip: req.ip, meta: { reason: "role_not_allowed_on_mobile", role: user.role?.name } });
+      return resMobileRoleForbidden(res);
+    }
+
     const generatedOtp = generateSecureOtp(phoneNumber);
 
     await smsService.sendSMS(phoneNumber, generatedOtp);
@@ -230,7 +262,7 @@ const verifyOtp = async (req, res) => {
         error: "Account locked",
       });
     }
-    const isMobile = req.headers["x-client"] === "mobile";
+    const isMobile = isMobileClient(req);
     const otpRecord = await db.otps.findOne({
         where: { phoneNumber, isUsed: false },
         order: [["createdAt", "DESC"]],
@@ -268,6 +300,13 @@ const verifyOtp = async (req, res) => {
     if (!user) {
       auditLog("LOGIN_FAIL", { ip: req.ip, meta: { reason: "user_not_found_after_otp", phoneNumber } });
       return resReqError(res, "wrong credentials");
+    }
+
+    // Second gate: never issue a mobile token to a non-officer role, even if
+    // the OTP was requested without the mobile header.
+    if (isMobile && !isRoleAllowedOnMobile(user)) {
+      auditLog("LOGIN_FAIL", { userId: user.Id, ip: req.ip, meta: { reason: "role_not_allowed_on_mobile", role: user.role?.name } });
+      return resMobileRoleForbidden(res);
     }
 
     const token = jwt.sign(

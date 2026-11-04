@@ -18,82 +18,96 @@ const FILE_SERVER_URL = process.env.FILE_SERVER_URL;
 const FILE_FETCH_URL = process.env.FILE_FETCH_URL;
 const { invalidateProjectCaches } = require("../utils/cacheInvalidation");
 
+const CGO_PROJECT_ROLE_NAMES = ["CGO State Officer", "CGO Field Officer", "CGO District Officer"];
+
+// CGO officers see only their own CGO's projects; every other role sees only non-CGO projects.
+// Returns a `projects` where-clause plus the equivalent raw SQL condition on alias "p".
+const getCgoProjectScope = async (userId) => {
+  const user = await db.users.findOne({
+    where: { Id: userId },
+    attributes: ["Id", "cgoId"],
+    include: [{ model: db.roles, as: "role", attributes: ["name"] }],
+  });
+
+  if (CGO_PROJECT_ROLE_NAMES.includes(user?.role?.name)) {
+    if (user.cgoId) {
+      return {
+        where: { cgoId: user.cgoId },
+        sql: `p."cgoId" = :cgoScopeId`,
+        replacements: { cgoScopeId: user.cgoId },
+      };
+    }
+    return { where: { cgoId: { [Op.ne]: null } }, sql: `p."cgoId" IS NOT NULL`, replacements: {} };
+  }
+
+  return { where: { cgoId: null }, sql: `p."cgoId" IS NULL`, replacements: {} };
+};
+
+// userProjects -> unitDetails -> project join, restricted to the given project scope.
+const scopedUnitInclude = (projectWhere, unitWhere) => ({
+  model: db.projectUnitDetails,
+  as: "unitDetails",
+  required: true,
+  attributes: [],
+  ...(unitWhere && { where: unitWhere }),
+  include: [
+    {
+      model: db.projects,
+      as: "project",
+      required: true,
+      attributes: [],
+      where: projectWhere,
+    },
+  ],
+});
+
 const getDashboardData = async (req, userId, res) => {
   const baseUrl = `${req.protocol}://${req.get("host")}`;
+  const cgoScope = await getCgoProjectScope(userId);
+  const scopedInclude = (unitWhere) => [scopedUnitInclude(cgoScope.where, unitWhere)];
 
   const totalAssigned = await db.userProjects.count({
     where: { userId, isActive:true },
+    include: scopedInclude(),
   });
   const totalAssignedProposals = await db.userProjects.count({
     where: { userId },
-    include: [
-      {
-        model: db.projectUnitDetails,
-        as: "unitDetails",
-        required: true,
-        include: [
-          {
-            model: db.projects,
-            as: "project",
-            required: true,
-            where: {
-              isProposal: true,
-            },
-          },
-        ],
-      },
-    ],
+    include: [scopedUnitInclude({ ...cgoScope.where, isProposal: true })],
   });
 
   const inProgress = await db.userProjects.count({
     where: { userId, status: "In Progress",isActive:true },
+    include: scopedInclude(),
   });
 
   const notStarted = await db.userProjects.count({
     where: { userId, status: "Not Started",isActive:true },
+    include: scopedInclude(),
   });
 
   const totalCompleted = await db.userProjects.count({
     where: { userId, status: "Completed",isActive:true },
+    include: scopedInclude(),
   });
 
   const totalFunctional = await db.userProjects.count({
     where: { userId, status: "Completed", isFunctional: true,isActive:true },
+    include: scopedInclude(),
   });
 
   const totalNonFunctional = await db.userProjects.count({
     where: { userId, status: "Completed", isFunctional: false,isActive:true },
+    include: scopedInclude(),
   });
 
   const geoTagged = await db.userProjects.count({
     where: { userId,isActive:true },
-    include: [
-      {
-        model: db.projectUnitDetails,
-        as: "unitDetails",
-        required: true,
-        where: {
-          // lat: { [Op.ne]: null },
-          // lng: { [Op.ne]: null },
-          isGeotagged: 1
-        },
-      },
-    ],
+    include: scopedInclude({ isGeotagged: 1 }),
   });
 
   const nonGeoTagged = await db.userProjects.count({
     where: { userId,isActive:true },
-    include: [
-      {
-        model: db.projectUnitDetails,
-        as: "unitDetails",
-        required: true,
-        where: {
-          // [Op.or]: [{ lat: null }, { lng: null }],
-          isGeotagged: 0
-        },
-      },
-    ],
+    include: scopedInclude({ isGeotagged: 0 }),
   });
 
   // Projects not visited for more than 3 months
@@ -101,6 +115,8 @@ const getDashboardData = async (req, userId, res) => {
     `
   SELECT COUNT(DISTINCT up."projectId") AS count
   FROM "userProjects" up
+  INNER JOIN "projectUnitDetails" pud ON pud."Id" = up."projectId"
+  INNER JOIN "projects" p ON p."Id" = pud."projectId" AND ${cgoScope.sql}
   LEFT JOIN (
       SELECT
           a."entityId" AS "projectUnitDetailsId",
@@ -118,7 +134,7 @@ const getDashboardData = async (req, userId, res) => {
     )
   `,
     {
-      replacements: { userId },
+      replacements: { userId, ...cgoScope.replacements },
       type: QueryTypes.SELECT,
     }
   );
@@ -266,58 +282,45 @@ const getDashboardData = async (req, userId, res) => {
 
 const getStateDashboardData = async (req, userId, res) => {
   const baseUrl = `${req.protocol}://${req.get("host")}`;
+  const cgoScope = await getCgoProjectScope(userId);
+  const scopedInclude = (unitWhere) => [scopedUnitInclude(cgoScope.where, unitWhere)];
 
   const totalAssigned = await db.userProjects.count({
     where: { userId,isActive:true },
+    include: scopedInclude(),
   });
 
   const inProgress = await db.userProjects.count({
     where: { userId, status: "In Progress",isActive:true },
+    include: scopedInclude(),
   });
 
   const notStarted = await db.userProjects.count({
     where: { userId, status: "Not Started",isActive:true },
+    include: scopedInclude(),
   });
 
   const totalCompleted = await db.userProjects.count({
     where: { userId, status: "Completed",isActive:true },
+    include: scopedInclude(),
   });
   const totalFunctional = await db.userProjects.count({
     where: { userId, status: "Completed", isFunctional: true,isActive:true },
+    include: scopedInclude(),
   });
 
   const totalNonFunctional = await db.userProjects.count({
     where: { userId, status: "Completed", isFunctional: false,isActive:true },
+    include: scopedInclude(),
   });
   const geoTagged = await db.userProjects.count({
     where: { userId,isActive:true },
-    include: [
-      {
-        model: db.projectUnitDetails,
-        as: "unitDetails",
-        required: true,
-        where: {
-          // lat: { [Op.ne]: null },
-          // lng: { [Op.ne]: null },
-          isGeotagged: 1
-        },
-      },
-    ],
+    include: scopedInclude({ isGeotagged: 1 }),
   });
 
   const nonGeoTagged = await db.userProjects.count({
     where: { userId,isActive:true },
-    include: [
-      {
-        model: db.projectUnitDetails,
-        as: "unitDetails",
-        required: true,
-        where: {
-          // [Op.or]: [{ lat: null }, { lng: null }],
-          isGeotagged: 0
-        },
-      },
-    ],
+    include: scopedInclude({ isGeotagged: 0 }),
   });
 
   const userData = await db.users.findOne({
@@ -773,6 +776,7 @@ const exportAssignedProjects = async (userId, res) => {
 
     let offset = 0;
     let totalExported = 0;
+    const cgoScope = await getCgoProjectScope(userId);
 
     while (true) {
       console.log(
@@ -811,6 +815,7 @@ const exportAssignedProjects = async (userId, res) => {
                 model: db.projects,
                 as: "project",
                 required: true,
+                where: cgoScope.where,
 
                 attributes: [
                   "Id",
@@ -995,7 +1000,7 @@ const getProjectsByStatus = async (userId, query, protocol, host) => {
   const BASE_URL = `${protocol}://${host}`;
 
   const userProjectWhere = { userId };
-  const projectWhere = {};
+  const projectWhere = { ...(await getCgoProjectScope(userId)).where };
   const unitWhere = {};
 
   if (status && status.toLowerCase() !== "all") {

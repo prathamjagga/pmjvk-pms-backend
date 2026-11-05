@@ -8,6 +8,7 @@ const { D, toNumber, add, mul, div, max, rupeesToLakhs, accum, percent, pendingA
 const { getPmjvkLegacyYearwiseUcStatus } = require("./statusCounts");
 const {
   getPmjvkUcBucketSums,
+  getPmjvkUcBucketSumsByProject,
   getPmjvkUcDraftYearwise,
   getPmjvkPendingWorksYearwiseInputs,
   buildPmjvkUcProjectScope,
@@ -28,6 +29,14 @@ const NON_INFRA_PQ_PROJECT_TYPE_NAME =
 const isNonInfraProject = (p) =>
   NON_INFRA_LEGACY_SUB_ITEM_IDS.has(parseInt(p.refSubItemsLegacyId, 10)) &&
   String(p.infrastructureType || "").toLowerCase() !== "infra";
+
+/** Unit Status filter value → per-project unit count column from base stats. Overdue has none. */
+const STATUS_UNIT_FIELDS = {
+  Completed: "unitsCompleted",
+  WIP: "wipUnits",
+  "Not Started": "notStartedUnits",
+  TBD: "tbdUnits",
+};
 
 /** Approved units for one project, matching the dashboard units query. */
 const unitsApprovedForProject = (p) => {
@@ -522,13 +531,24 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
 
   const excludeCgoProjects = hasFilterValue(filters.stateId) && !hasFilterValue(filters.organization);
 
+  // Unit Status selection (filters.status): the summary cards (units, project cost, central
+  // share, UC) cover only the selected status — each project counted by its share of units
+  // in that status. statusCounts always stays unscoped so every status row keeps its count.
+  const statusScoped = hasFilterValue(filters.status) && String(filters.status).trim() !== "All";
+  const statusUnitField = statusScoped ? STATUS_UNIT_FIELDS[String(filters.status).trim()] : null;
+
   const [centralShareReleased, stateShareReleased, remittedBackToCfi, centralBilledAmount, ucBuckets] = await Promise.all([
     getCentralShareReleasedLakh(filters),
     getStateShareReleasedSum(filters),
     getCfiReturnsSum(filters),
     getCentralBilledAmount(filters),
-    getPmjvkUcBucketSums(filters, { excludeCgoProjects }),
+    statusScoped
+      ? getPmjvkUcBucketSumsByProject(filters, { excludeCgoProjects })
+      : getPmjvkUcBucketSums(filters, { excludeCgoProjects }),
   ]);
+  let ucApproved = D(0);
+  let ucUnderEvaluation = D(0);
+  let ucInDraft = D(0);
 
   let totalProjects = 0;
   let totalUnits = 0;
@@ -573,17 +593,35 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
     totalIncludingDropped += nUnits;
     totalDropped += droppedUnits;
     totalProjects += unitsApproved;
-    totalUnits += unitsApproved;
+
+    // Same per-status units as statusCounts below (only projects with an approval year)
+    const trackedUnits = parseFloat(p.unitsCompleted || 0) + wipUnits + notStartedUnits + tbdUnits;
+    const summaryUnits = statusScoped
+      ? (statusUnitField && p.yearApproval ? parseFloat(p[statusUnitField] || 0) : 0)
+      : unitsApproved;
+    const share = statusScoped
+      ? (trackedUnits > 0 ? div(summaryUnits, trackedUnits) : D(0))
+      : D(1);
+    totalUnits += summaryUnits;
 
     if (p.pqProjectTypeName === NON_INFRA_PQ_PROJECT_TYPE_NAME) {
-      nonInfraUnits += unitsApproved;
+      nonInfraUnits += summaryUnits;
     } else {
-      infraUnits += unitsApproved;
+      infraUnits += summaryUnits;
     }
 
-    const centralShare = D(p.centralSupport);
+    if (statusScoped) {
+      const uc = ucBuckets.get(p.Id);
+      if (uc) {
+        ucApproved = add(ucApproved, mul(uc.approved, share));
+        ucUnderEvaluation = add(ucUnderEvaluation, mul(uc.underEval, share));
+        ucInDraft = add(ucInDraft, mul(uc.draft, share));
+      }
+    }
 
-    const projectCostLakh = D(p.totalProjectCost);
+    const centralShare = mul(p.centralSupport || 0, share);
+
+    const projectCostLakh = mul(p.totalProjectCost || 0, share);
     if (p.pqProjectTypeName === NON_INFRA_PQ_PROJECT_TYPE_NAME) {
       nonInfraProjectCostLakh = add(nonInfraProjectCostLakh, projectCostLakh);
       totalNonInfraCentralShareSum = add(totalNonInfraCentralShareSum, centralShare);
@@ -621,9 +659,9 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
     totalStateShareReleased: stateShareReleased,
     remittedBackToCfi,
     centralBilledAmount,
-    totalUcApproved: ucBuckets.totalUcApproved,
-    totalUcUnderEvaluation: ucBuckets.totalUcUnderEvaluation,
-    totalUcInDraft: ucBuckets.totalUcInDraft,
+    totalUcApproved: statusScoped ? toNumber(ucApproved) : ucBuckets.totalUcApproved,
+    totalUcUnderEvaluation: statusScoped ? toNumber(ucUnderEvaluation) : ucBuckets.totalUcUnderEvaluation,
+    totalUcInDraft: statusScoped ? toNumber(ucInDraft) : ucBuckets.totalUcInDraft,
     statusCounts: {
       totalProjects: statusNetUnits,
       totalIncludingDropped,
@@ -1936,7 +1974,8 @@ const getSummaryYearwiseTable = async (filters = {}) => {
 const getPmjvkDashboardSummaryCards = async (filters = {}) => {
   const excludeCgoProjects = hasFilterValue(filters.stateId) && !hasFilterValue(filters.organization);
   const [overallDash, ucStatusByYear, yearwiseTable, pendingInputRows] = await Promise.all([
-    getPmjvkLegacyDashboard(filters),
+    // The rest of this summary ignores the Unit Status selection, so its central share must too
+    getPmjvkLegacyDashboard({ ...filters, status: undefined }),
     getPmjvkLegacyYearwiseUcStatus(filters, { excludeCgoProjects }),
     getSummaryYearwiseTable(filters),
     getPmjvkPendingWorksYearwiseInputs(filters, { excludeCgoProjects }),

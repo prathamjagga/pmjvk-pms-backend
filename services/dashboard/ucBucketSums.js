@@ -167,72 +167,102 @@ const selectAmount = async (sql, replacements) => {
  * dashboard filter actually narrows the project set.
  */
 const getPmjvkUcBucketSums = async (filters = {}, options = {}) => {
+  const [approved, underEvalSna, underEvalPreSna, draft] = await runPmjvkUcBucketQueries(filters, options);
+  return {
+    totalUcApproved: toNumber(approved),
+    totalUcUnderEvaluation: toNumber(add(underEvalSna, underEvalPreSna)),
+    totalUcInDraft: toNumber(draft),
+  };
+};
+
+/**
+ * Same three buckets as getPmjvkUcBucketSums, per project:
+ * Map<projectId, { approved, underEval, draft }> (Decimals). Pre-SNA under-evaluation
+ * rows without a project can't be attributed and are left out.
+ */
+const getPmjvkUcBucketSumsByProject = async (filters = {}, options = {}) => {
+  const legs = await runPmjvkUcBucketQueries(filters, options, { byProject: true });
+  const byProject = new Map();
+  const entry = (id) => {
+    if (!byProject.has(id)) byProject.set(id, { approved: D(0), underEval: D(0), draft: D(0) });
+    return byProject.get(id);
+  };
+  const [approvedRows, underEvalSnaRows, underEvalPreSnaRows, draftRows] = legs;
+  for (const r of approvedRows) entry(r.project_id).approved = add(entry(r.project_id).approved, r.amt || 0);
+  for (const r of [...underEvalSnaRows, ...underEvalPreSnaRows]) {
+    entry(r.project_id).underEval = add(entry(r.project_id).underEval, r.amt || 0);
+  }
+  for (const r of draftRows) entry(r.project_id).draft = add(entry(r.project_id).draft, r.amt || 0);
+  return byProject;
+};
+
+const runPmjvkUcBucketQueries = async (filters = {}, options = {}, { byProject = false } = {}) => {
   const scope = await buildPmjvkUcProjectScope(filters, options);
   const { financialJoin, whereSql, replacements } = scope;
+  const projectCol = byProject ? `p."Id" AS project_id,` : "";
+  const groupBy = byProject ? `GROUP BY p."Id"` : "";
+  // Per-project rows need the project join even when no filter narrows the set
+  const joinPreSnaProject = scope.hasNarrowingFilters || byProject;
 
   const approvedSql = `
-    SELECT COALESCE(SUM(COALESCE(cert.total_uc_received, 0)), 0) AS amt
+    SELECT ${projectCol} COALESCE(SUM(COALESCE(cert.total_uc_received, 0)), 0) AS amt
     FROM public.msdp_uc_certificate cert
     JOIN public.projects p ON p."legacyId" = cert.pmjvk_uc_legacy_id
     JOIN public."refStatuses" rs ON rs."Id" = p."refStatusId" AND rs.name = 'APPROVED'
     ${financialJoin}
     WHERE COALESCE(cert.is_deleted, 0) = 0
       AND COALESCE(p."isDeleted", 0) = 0
-      ${whereSql}`;
+      ${whereSql}
+    ${groupBy}`;
 
   const underEvalSnaSql = `
     ${postSnaCte("2")}
-    SELECT COALESCE(SUM(sna.amt), 0) AS amt
+    SELECT ${projectCol} COALESCE(SUM(sna.amt), 0) AS amt
     FROM sna
     JOIN public.projects p ON p."legacyId" = sna.pmjvk_uc_legacy_id
     JOIN public."refStatuses" rs ON rs."Id" = p."refStatusId" AND rs.name = 'APPROVED'
     ${financialJoin}
     WHERE COALESCE(p."isDeleted", 0) = 0
-      ${whereSql}`;
+      ${whereSql}
+    ${groupBy}`;
 
-  const preSnaProjectSql = scope.hasNarrowingFilters
+  const preSnaProjectSql = joinPreSnaProject
     ? `
     JOIN public.msdp_uc_certificate cert ON cert.id::text = pre_sna.uc_certificate_id::text
     JOIN public.projects p ON p."legacyId" = cert.pmjvk_uc_legacy_id
     JOIN public."refStatuses" rs ON rs."Id" = p."refStatusId" AND rs.name = 'APPROVED'
     ${financialJoin}`
     : "";
-  const preSnaFilterSql = scope.hasNarrowingFilters
+  const preSnaFilterSql = joinPreSnaProject
     ? `AND COALESCE(p."isDeleted", 0) = 0
       ${whereSql}`
     : "";
 
   const underEvalPreSnaSql = `
-    SELECT COALESCE(SUM(COALESCE(NULLIF(TRIM(pre_sna.new_uc_received), '')::numeric, 0)), 0) AS amt
+    SELECT ${projectCol} COALESCE(SUM(COALESCE(NULLIF(TRIM(pre_sna.new_uc_received), '')::numeric, 0)), 0) AS amt
     FROM public.msdp_submited_uc_certificate pre_sna
     JOIN public.users u ON u."Id" = pre_sna.created_by
     ${preSnaProjectSql}
     WHERE pre_sna.status = 2
       AND COALESCE(pre_sna.is_deleted, 0) = 0
-      ${preSnaFilterSql}`;
+      ${preSnaFilterSql}
+    ${groupBy}`;
 
   const draftSql = `
     ${postSnaCte("-1, 5")}
-    SELECT COALESCE(SUM(sna.amt), 0) AS amt
+    SELECT ${projectCol} COALESCE(SUM(sna.amt), 0) AS amt
     FROM sna
     JOIN public.projects p ON p."legacyId" = sna.pmjvk_uc_legacy_id
     JOIN public."refStatuses" rs ON rs."Id" = p."refStatusId" AND rs.name = 'APPROVED'
     ${financialJoin}
     WHERE COALESCE(p."isDeleted", 0) = 0
-      ${whereSql}`;
+      ${whereSql}
+    ${groupBy}`;
 
-  const [approved, underEvalSna, underEvalPreSna, draft] = await Promise.all([
-    selectAmount(approvedSql, replacements),
-    selectAmount(underEvalSnaSql, replacements),
-    selectAmount(underEvalPreSnaSql, replacements),
-    selectAmount(draftSql, replacements),
-  ]);
-
-  return {
-    totalUcApproved: toNumber(approved),
-    totalUcUnderEvaluation: toNumber(add(underEvalSna, underEvalPreSna)),
-    totalUcInDraft: toNumber(draft),
-  };
+  const run = byProject
+    ? (sql) => db.sequelize.query(sql, { replacements, type: db.Sequelize.QueryTypes.SELECT })
+    : (sql) => selectAmount(sql, replacements);
+  return Promise.all([approvedSql, underEvalSnaSql, underEvalPreSnaSql, draftSql].map(run));
 };
 
 /**
@@ -335,6 +365,7 @@ module.exports = {
   PFMS_RESOLVED_JOIN_SQL,
   PFMS_RESOLVED_PROJECT_ID_SQL,
   getPmjvkUcBucketSums,
+  getPmjvkUcBucketSumsByProject,
   getPmjvkPendingWorksYearwiseInputs,
   getPmjvkUcDraftYearwise,
   buildPmjvkUcProjectScope,

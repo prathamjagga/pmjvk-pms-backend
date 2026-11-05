@@ -682,8 +682,10 @@ const getNigraniLegacyDashboard = async (filters = {}) => {
   });
   const projectUnitTotals = buildNigraniProjectUnitTotals(projects);
   const underEvalMap = await getUcUnderEvalByProjectId(projects.map((p) => p.Id));
+  // cgoProjects is empty for a state without an organization filter (state-executed only)
   const { stateProjects, cgoProjects } =
-    splitNigraniProjectsByOrganization(projects);
+    splitNigraniProjectsByOrganization(projects, filters);
+  const scopedProjects = [...stateProjects, ...cgoProjects];
 
   const buildOverall = (rows) => {
     let totalProjects = 0;
@@ -856,7 +858,7 @@ const getNigraniLegacyDashboard = async (filters = {}) => {
 
   const stateOverall = buildOverall(stateProjects);
   const cgoOverall = buildOverall(cgoProjects);
-  const overall = buildOverall(projects);
+  const overall = buildOverall(scopedProjects);
 
   // Flatten overall fields for backward compatibility with header/consumers.
   return {

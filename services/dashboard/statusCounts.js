@@ -3,7 +3,7 @@
 const { filter } = require("pdfkit");
 const db = require("../../models");
 const { getPmjvkBaseStatsData, getNigraniBaseStatsData, getStatusAndScale } = require("./baseStats");
-const { EXCLUDED_CGO_ALLOCATION_IDS, STATE_EXECUTED_PROJECT_SQL, hasFilterValue, nigraniGeotaggedUnitWhere, nigraniSourcedUnitWhere, isNigraniStateOrganization, splitNigraniProjectsByOrganization, buildNigraniProjectUnitTotals, getNigraniFinancialScale } = require("./filterUtils");
+const { EXCLUDED_CGO_ALLOCATION_IDS, STATE_EXECUTED_PROJECT_SQL, hasFilterValue, nigraniGeotaggedUnitWhere, nigraniSourcedUnitWhere, isNigraniStateOrganization, splitNigraniProjectsByOrganization, shouldExcludeNigraniCgo, buildNigraniProjectUnitTotals, getNigraniFinancialScale } = require("./filterUtils");
 const { D, toNumber, add, div, rupeesToLakhs, accum, percent, pendingAmount, toFixedNumber, toTruncatedNumber } = require("../../utils/decimalMath");
 const { getPmjvkUcBucketSums, buildPmjvkUcProjectScope } = require("./ucBucketSums");
 
@@ -647,7 +647,7 @@ const getNigraniLegacyDashboardSectorWise = async (filters = {}) => {
   });
   const projectUnitTotals = buildNigraniProjectUnitTotals(projects);
   const { stateProjects, cgoProjects } =
-    splitNigraniProjectsByOrganization(projects);
+    splitNigraniProjectsByOrganization(projects, filters);
 
   const allSectors = await db.sectors.findAll({
     attributes: ["Id", "name"],
@@ -1591,7 +1591,7 @@ const getNigraniLegacyStatewiseStatusCounts = async (filters = {}) => {
   });
 
   const { stateProjects, cgoProjects } =
-    splitNigraniProjectsByOrganization(projects);
+    splitNigraniProjectsByOrganization(projects, filters);
 
   const stateResult = aggregateNigraniStatewiseStatusCounts(
     stateProjects,
@@ -1713,7 +1713,7 @@ const getNigraniLegacyDistrictwiseStatusCounts = async (filters = {}) => {
   });
   const projectUnitTotals = buildNigraniProjectUnitTotals(projects);
   const { stateProjects, cgoProjects } =
-    splitNigraniProjectsByOrganization(projects);
+    splitNigraniProjectsByOrganization(projects, filters);
 
   const allDistricts = await db.districts.findAll({
     attributes: ["Id", "name"],
@@ -1858,7 +1858,7 @@ const getNigraniLegacyYearwiseStatusCounts = async (filters = {}) => {
   });
   const projectUnitTotals = buildNigraniProjectUnitTotals(projects);
   const { stateProjects, cgoProjects } =
-    splitNigraniProjectsByOrganization(projects);
+    splitNigraniProjectsByOrganization(projects, filters);
 
   const yearMap = new Map();
 
@@ -1972,7 +1972,7 @@ const getNigraniLegacyStatewiseGeotaggedBreakdown = async (filters = {}) => {
   });
 
   const { stateProjects, cgoProjects } =
-    splitNigraniProjectsByOrganization(projects);
+    splitNigraniProjectsByOrganization(projects, filters);
 
   const stateResult = await aggregateNigraniGeotaggedBreakdown(
     stateProjects,
@@ -2010,7 +2010,7 @@ const getNigraniLegacyDistrictwiseGeotaggedBreakdown = async (filters = {}) => {
     raw: true,
   });
   const { stateProjects, cgoProjects } =
-    splitNigraniProjectsByOrganization(projects);
+    splitNigraniProjectsByOrganization(projects, filters);
 
   const stateResult = await aggregateNigraniGeotaggedBreakdown(
     stateProjects,
@@ -2215,7 +2215,7 @@ const getNigraniLegacyStateDistrictBlockwiseGeotaggedBreakdown = async (
   ]);
 
   const { stateProjects, cgoProjects } =
-    splitNigraniProjectsByOrganization(projects);
+    splitNigraniProjectsByOrganization(projects, filters);
 
   const stateResult = aggregateNigraniStateDistrictBlockGeotaggedBreakdown(
     stateProjects,
@@ -2487,7 +2487,7 @@ const getNigraniLegacyYearwiseUcStatus = async (filters = {}) => {
   });
   const projectUnitTotals = buildNigraniProjectUnitTotals(projects);
   const { stateProjects, cgoProjects } =
-    splitNigraniProjectsByOrganization(projects);
+    splitNigraniProjectsByOrganization(projects, filters);
 
   const yearMap = new Map();
 
@@ -3495,6 +3495,8 @@ const buildNigraniUnitsScope = async (filters = {}) => {
   const cgoWhere = [
     ...baseUnitWhereConditions,
     db.sequelize.literal(NIGRANI_CGO_ORG_SQL),
+    // A state without an organization filter shows its state-executed units only
+    ...(shouldExcludeNigraniCgo(filters) ? [db.sequelize.literal("FALSE")] : []),
   ];
 
   return { projectMap, stateWhere, cgoWhere };

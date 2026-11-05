@@ -34,6 +34,14 @@ const {
   SQL_REMAINING_CENTRAL_UC,
   LAKHS_TO_RUPEES,
 } = require("../utils/decimalMath");
+const {
+  NIGRANI_PHOTO_MAX_AGE_MONTHS,
+  NIGRANI_ATTACHMENT_ENTITY_TYPES,
+  monthsAgo,
+  emptyValidationStatus,
+  accumulateUnitValidation,
+  buildNigraniValidationDetails,
+} = require("../utils/nigraniMediaGate");
 
 /* Bill amount = approved pmjvk_bills (by projects.Id) plus approved SPARSH
    bills (by projects.projectUniqueId). Both columns are rupees; the summary
@@ -2084,7 +2092,7 @@ const getProjectValidationStatuses = async (projectIds) => {
   const units = await db.projectUnitDetails.findAll({
     where: {
       projectId: { [Op.in]: projectIds },
-      [Op.or]: [{ isDeleted: 0 }, { isDeleted: null }]
+      [Op.or]: [{ isDeleted: 0 }, { isDeleted: null }],
     },
     include: [
       {
@@ -2092,82 +2100,42 @@ const getProjectValidationStatuses = async (projectIds) => {
         as: "officers",
         required: false,
         where: { isActive: true },
-        attributes: ["Id", "officerId", "officerType", "isActive"]
+        attributes: ["Id", "officerId", "officerType", "isActive"],
       },
       {
         model: db.attachments,
         as: "attachments",
         required: false,
-        where: { entityType: { [db.Sequelize.Op.in]: ["PROJECT_UNIT", "PROJECT_UNIT_IMAGE"] } },
-        attributes: ["Id", "entityId", "entityType", "attachmentType", "path", "name", "createdAt"]
+        where: { entityType: { [db.Sequelize.Op.in]: NIGRANI_ATTACHMENT_ENTITY_TYPES } },
+        attributes: ["Id", "entityId", "entityType", "attachmentType", "path", "name", "createdAt"],
       },
       {
         model: db.userProjects,
         as: "userProjects",
         required: false,
-        attributes: ["Id", "userId", "projectId", "status"]
-      }
-    ]
+        attributes: ["Id", "userId", "projectId", "status"],
+      },
+    ],
+    attributes: [
+      "Id",
+      "projectId",
+      "droppedUnit",
+      "noOfUnitsCompleted",
+      "noOfUnitsCompletedNotFunctional",
+      "noOfUnitsFunctional",
+    ],
   });
 
   const validationMap = new Map();
   for (const projectId of projectIds) {
-    validationMap.set(projectId, {
-      hasPhotoWithin3Months: false,
-      hasAnyPhoto: false,
-      hasOfficer: false
-    });
+    validationMap.set(projectId, emptyValidationStatus());
   }
 
-  const threeMonthsAgo = new Date();
-  threeMonthsAgo.setMonth(threeMonthsAgo.getMonth() - 3);
-
+  const photoCutoff = monthsAgo(NIGRANI_PHOTO_MAX_AGE_MONTHS);
   for (const unit of units) {
     const status = validationMap.get(unit.projectId);
     if (!status) continue;
-
-    // Check officers
-    if (unit.officers && Array.isArray(unit.officers)) {
-      const hasPuoOfficer = unit.officers.some(off => 
-        off.isActive && ["DISTRICT_OFFICER", "FIELD_OFFICER"].includes(off.officerType)
-      );
-      if (hasPuoOfficer) {
-        status.hasOfficer = true;
-      }
-    }
-    if (unit.userProjects && Array.isArray(unit.userProjects)) {
-      const hasUpOfficer = unit.userProjects.some(up => 
-        up.status === "ASSIGNED" || up.status === "In Progress"
-      );
-      if (hasUpOfficer) {
-        status.hasOfficer = true;
-      }
-    }
-
-    // Check attachments
-    if (unit.attachments && Array.isArray(unit.attachments)) {
-      const anyImg = unit.attachments.some(att => 
-        att.attachmentType === "image" || 
-        att.entityType === "PROJECT_UNIT_IMAGE" || 
-        (att.path && /\.(jpg|jpeg|png|gif|bmp|webp)$/i.test(att.path))
-      );
-      if (anyImg) {
-        status.hasAnyPhoto = true;
-      }
-
-      const newImg = unit.attachments.some(att => {
-        const isImg = att.attachmentType === "image" || 
-                      att.entityType === "PROJECT_UNIT_IMAGE" || 
-                      (att.path && /\.(jpg|jpeg|png|gif|bmp|webp)$/i.test(att.path));
-        if (!isImg) return false;
-        if (!att.createdAt) return false;
-        const photoDate = new Date(att.createdAt);
-        return photoDate >= threeMonthsAgo;
-      });
-      if (newImg) {
-        status.hasPhotoWithin3Months = true;
-      }
-    }
+    accumulateUnitValidation(status, unit, photoCutoff);
   }
 
   return validationMap;
@@ -2882,30 +2850,10 @@ const getProjectList = async (
       item.assignments = assignmentsByProjectId.get(project.Id) || [];
     }
 
-    const validationStatus = validationStatusesByProjectId.get(project.Id) || {
-      hasPhotoWithin3Months: false,
-      hasAnyPhoto: false,
-      hasOfficer: false
-    };
+    const validationStatus =
+      validationStatusesByProjectId.get(project.Id) || emptyValidationStatus();
 
-    item.validationDetails = {
-      isNigraniPhotoUploaded: {
-        status: validationStatus.hasPhotoWithin3Months,
-        message: validationStatus.hasPhotoWithin3Months 
-          ? "Latest geo-tagged photo (within 3 months) is available from Nigrani App."
-          : (validationStatus.hasAnyPhoto 
-            ? "No photo upload from Nigrani App within 3 months is available. Please upload a latest 3 months photo."
-            : "No photo upload from Nigrani App is available. Please upload a latest photo.")
-      },
-      isFieldOfficerAssigned: {
-        status: validationStatus.hasOfficer || validationStatus.hasPhotoWithin3Months,
-        message: validationStatus.hasPhotoWithin3Months
-          ? "Latest photo is uploaded, field officer assignment is not required."
-          : (validationStatus.hasOfficer 
-            ? "Field officer is assigned to the project units."
-            : "No field officer is assigned. Please assign a field officer.")
-      }
-    };
+    item.validationDetails = buildNigraniValidationDetails(project, validationStatus);
 
     return item;
   });
@@ -3987,49 +3935,13 @@ const getProjectListByRole = async (
       item.assignments = assignmentsByProjectId.get(project.Id) || [];
     }
 
-    const validationStatus = validationStatusesByProjectId.get(project.Id) || {
-      hasPhotoWithin3Months: false,
-      hasAnyPhoto: false,
-      hasOfficer: false
-    };
+    const validationStatus =
+      validationStatusesByProjectId.get(project.Id) || emptyValidationStatus();
 
-    const isInfra = String(project.infrastructureType || "").toLowerCase() === "infra";
-    // MSDP (pre-PMJVK) projects approved before 2018 predate the Nigrani App
-    // geotagging requirement entirely — approvalFinancialYear.value is a
-    // "2017-18"-style string, so its leading year is what's compared, same
-    // definition addLegacyYearFilter (dashboard/filterUtils.js) uses for
-    // "MSDP" (yearUpTo "2017-18").
-    const approvalStartYear = parseInt(project.approvalFinancialYear?.value, 10);
-    const isPreMsdp2018 =
-      project.isPmjvk === 0 && Number.isFinite(approvalStartYear) && approvalStartYear < 2018;
-
-    item.validationDetails = (!isInfra || isPreMsdp2018)
-      ? {
-          isNigraniCheckRequired: {
-            status: true,
-            message: isPreMsdp2018
-              ? "This is an MSDP project; Nigrani App verification is not applicable."
-              : "Nigrani App verification is not applicable, as this project is categorized as Non-Infrastructure.",
-          },
-        }
-      : {
-          isNigraniPhotoUploaded: {
-            status: validationStatus.hasPhotoWithin3Months,
-            message: validationStatus.hasPhotoWithin3Months
-              ? "Latest geo-tagged photo (within 3 months) is available from Nigrani App."
-              : (validationStatus.hasAnyPhoto
-                ? "No photo upload from Nigrani App within 3 months is available. Please upload a latest 3 months photo."
-                : "No photo upload from Nigrani App is available. Please upload a latest photo.")
-          },
-          isFieldOfficerAssigned: {
-            status: validationStatus.hasOfficer || validationStatus.hasPhotoWithin3Months,
-            message: validationStatus.hasPhotoWithin3Months
-              ? "Latest photo is uploaded, field officer assignment is not required."
-              : (validationStatus.hasOfficer
-                ? "Field officer is assigned to the project units."
-                : "No field officer is assigned. Please assign a field officer.")
-          }
-        };
+    item.validationDetails = buildNigraniValidationDetails(project, validationStatus, {
+      totalCompletedUnits: totalCompletedUnitsForProject,
+      totalEffectiveUnits: totalEffectiveUnitsForProject,
+    });
 
     return item;
   });

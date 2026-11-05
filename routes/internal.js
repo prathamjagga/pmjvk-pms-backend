@@ -4,6 +4,7 @@ const express = require("express");
 const router = express.Router();
 const db = require("../models");
 const masterRoutes = require("./master");
+const { NIGRANI_ATTACHMENT_ENTITY_TYPES } = require("../utils/nigraniMediaGate");
 
 // Middleware to verify the shared inter-service secret key
 const verifyServiceKey = (req, res, next) => {
@@ -97,7 +98,15 @@ router.post("/projects/batch", verifyServiceKey, async (req, res) => {
         {
           model: db.projectUnitDetails,
           as: "unitDetails",
-          attributes: ["Id", "projectId", "blockId"],
+          attributes: [
+            "Id",
+            "projectId",
+            "blockId",
+            "droppedUnit",
+            "noOfUnitsCompleted",
+            "noOfUnitsCompletedNotFunctional",
+            "noOfUnitsFunctional",
+          ],
           include: [
             { model: db.blocks, as: "block", attributes: ["Id", "name"] },
             {
@@ -111,7 +120,9 @@ router.post("/projects/batch", verifyServiceKey, async (req, res) => {
               model: db.attachments,
               as: "attachments",
               required: false,
-              where: { entityType: { [db.Sequelize.Op.in]: ["PROJECT_UNIT", "PROJECT_UNIT_IMAGE"] } },
+              where: {
+                entityType: { [db.Sequelize.Op.in]: NIGRANI_ATTACHMENT_ENTITY_TYPES },
+              },
               attributes: ["Id", "entityId", "entityType", "attachmentType", "path", "name", "createdAt"]
             },
             {

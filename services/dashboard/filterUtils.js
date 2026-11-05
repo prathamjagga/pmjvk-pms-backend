@@ -363,8 +363,19 @@ const isNigraniStateOrganization = (organization) => {
   return v.toLowerCase() === "state";
 };
 
-/** After filters are applied, split rows into state-executed vs CGO buckets. */
-const splitNigraniProjectsByOrganization = (projects = []) => {
+/**
+ * A state's figures cover its state-executed units only: with a stateId and no organization
+ * filter, CGO units in that state are left out. India-wide, or when an organization is asked
+ * for, CGO units count. Same rule as the PMJVK dashboards' excludeCgoProjects.
+ */
+const shouldExcludeNigraniCgo = (filters = {}) =>
+  hasFilterValue(filters.stateId) && !hasFilterValue(filters.organization);
+
+/**
+ * After filters are applied, split rows into state-executed vs CGO buckets.
+ * cgoProjects is empty when the filters exclude CGO units (see shouldExcludeNigraniCgo).
+ */
+const splitNigraniProjectsByOrganization = (projects = [], filters = {}) => {
   const stateProjects = [];
   const cgoProjects = [];
   for (const p of projects) {
@@ -374,7 +385,10 @@ const splitNigraniProjectsByOrganization = (projects = []) => {
       cgoProjects.push(p);
     }
   }
-  return { stateProjects, cgoProjects };
+  return {
+    stateProjects,
+    cgoProjects: shouldExcludeNigraniCgo(filters) ? [] : cgoProjects,
+  };
 };
 
 /** Project-level money fields repeat on every org row when grouping by organization — prorate. */
@@ -454,6 +468,7 @@ module.exports = {
   readNigraniProjectOrganization,
   isNigraniStateOrganization,
   splitNigraniProjectsByOrganization,
+  shouldExcludeNigraniCgo,
   buildNigraniProjectUnitTotals,
   getNigraniFinancialScale,
 };

@@ -211,12 +211,64 @@ const getQuestionnaireMetrics = async ({
 
 const getAssignmentGroups = ({ sectorId, projectTypeId, archetypeId }) => {
     const query = `
-        WITH assignment_status AS (
+        WITH assignment_candidates AS (
             SELECT
                 allocation."Id" AS allocation_id,
-                allocation."role" AS role,
                 allocation."userId" AS user_id,
                 allocation."projectId" AS project_id,
+                NULL::text AS unit_id,
+                allocation."role" AS role,
+                0 AS source_priority
+            FROM "tpqc_project_allocations" AS allocation
+            WHERE allocation."isActive" = TRUE
+                AND allocation."status" = 'ASSIGNED'
+
+            UNION ALL
+
+            SELECT
+                assignment."Id" AS allocation_id,
+                assignment."userId" AS user_id,
+                COALESCE(unit."projectId", assignment."projectId") AS project_id,
+                unit."Id" AS unit_id,
+                COALESCE(user_role."label", user_role."name") AS role,
+                1 AS source_priority
+            FROM "userProjects" AS assignment
+            LEFT JOIN "projectUnitDetails" AS unit
+                ON unit."Id" = assignment."projectId"
+            LEFT JOIN "users" AS assigned_user
+                ON assigned_user."Id" = assignment."userId"
+            LEFT JOIN "roles" AS user_role
+                ON user_role."Id" = assigned_user."roleId"
+            WHERE assignment."isActive" = TRUE
+        ),
+        deduplicated_assignments AS (
+            SELECT DISTINCT ON (
+                candidate.user_id,
+                COALESCE(candidate.unit_id, candidate.project_id)
+            )
+                candidate.allocation_id,
+                candidate.user_id,
+                candidate.project_id,
+                candidate.unit_id,
+                candidate.role
+            FROM assignment_candidates AS candidate
+            INNER JOIN "projects" AS project
+                ON project."Id" = candidate.project_id
+            WHERE (:sectorId IS NULL OR project."sectorId" = :sectorId)
+                AND (:projectTypeId IS NULL OR project."projectTypeId" = :projectTypeId)
+                AND (:archetypeId IS NULL OR project."projectSubTypeId" = :archetypeId)
+            ORDER BY
+                candidate.user_id,
+                COALESCE(candidate.unit_id, candidate.project_id),
+                candidate.source_priority
+        ),
+        assignment_status AS (
+            SELECT
+                assignment.allocation_id,
+                COALESCE(NULLIF(TRIM(assignment.role), ''), 'Unspecified') AS role,
+                assignment.user_id,
+                assignment.project_id,
+                assignment.unit_id,
                 district."Id" AS district_id,
                 district."name" AS district_name,
                 COALESCE(
@@ -230,26 +282,27 @@ const getAssignmentGroups = ({ sectorId, projectTypeId, archetypeId }) => {
                         THEN 'SUBMITTED'
                     ELSE 'IN_PROGRESS'
                 END AS progress_status
-            FROM "tpqc_project_allocations" AS allocation
+            FROM deduplicated_assignments AS assignment
             INNER JOIN "projects" AS project
-                ON project."Id" = allocation."projectId"
+                ON project."Id" = assignment.project_id
+            LEFT JOIN "projectUnitDetails" AS unit
+                ON unit."Id" = assignment.unit_id
             LEFT JOIN "districts" AS district
-                ON district."Id" = project."districtId"
+                ON district."Id" = COALESCE(unit."districtId", project."districtId")
             LEFT JOIN "users" AS assignee
-                ON assignee."Id" = allocation."userId"
+                ON assignee."Id" = assignment.user_id
             LEFT JOIN "tpqc_assessments" AS assessment
-                ON assessment."projectId" = allocation."projectId"
-                AND assessment."userId" = allocation."userId"
-            WHERE allocation."isActive" = TRUE
-                AND allocation."status" = 'ASSIGNED'
-                AND (:sectorId IS NULL OR project."sectorId" = :sectorId)
-                AND (:projectTypeId IS NULL OR project."projectTypeId" = :projectTypeId)
-                AND (:archetypeId IS NULL OR project."projectSubTypeId" = :archetypeId)
+                ON assessment."projectId" = assignment.project_id
+                AND assessment."unitId" IS NOT DISTINCT FROM assignment.unit_id
+                AND assessment."userId" = assignment.user_id
             GROUP BY
-                allocation."Id",
-                allocation."role",
-                allocation."userId",
-                allocation."projectId",
+                assignment.allocation_id,
+                assignment.role,
+                assignment.user_id,
+                assignment.project_id,
+                assignment.unit_id,
+                unit."districtId",
+                project."districtId",
                 district."Id",
                 district."name",
                 assignee."name",
@@ -390,12 +443,27 @@ const getInUseQuestionnaireCount = ({
                     )
                     AND EXISTS (
                         SELECT 1
-                        FROM "tpqc_project_allocations" AS allocation
+                        FROM (
+                            SELECT
+                                allocation."userId" AS user_id,
+                                allocation."projectId" AS project_id
+                            FROM "tpqc_project_allocations" AS allocation
+                            WHERE allocation."isActive" = TRUE
+                                AND allocation."status" = 'ASSIGNED'
+
+                            UNION
+
+                            SELECT
+                                assignment."userId" AS user_id,
+                                COALESCE(unit."projectId", assignment."projectId") AS project_id
+                            FROM "userProjects" AS assignment
+                            LEFT JOIN "projectUnitDetails" AS unit
+                                ON unit."Id" = assignment."projectId"
+                            WHERE assignment."isActive" = TRUE
+                        ) AS active_assignment
                         INNER JOIN "projects" AS project
-                            ON project."Id" = allocation."projectId"
-                        WHERE allocation."isActive" = TRUE
-                            AND allocation."status" = 'ASSIGNED'
-                            AND project."sectorId" = questionnaire."sectorId"
+                            ON project."Id" = active_assignment.project_id
+                        WHERE project."sectorId" = questionnaire."sectorId"
                             AND project."projectTypeId" = questionnaire."projectTypeId"
                             AND project."projectSubTypeId" IS NOT DISTINCT FROM questionnaire."archetypeId"
                     )

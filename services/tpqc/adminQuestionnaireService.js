@@ -596,6 +596,103 @@ const ensureYesNoFollowUps = async ({
     return createdIds;
 };
 
+const ensureDropdownNoReasonFollowUp = async ({
+    question,
+    userId,
+    req,
+    transaction,
+    payload = {},
+}) => {
+    if (
+        normalizeQuestionType(question.questionType) !== "DROPDOWN" ||
+        payload.autoFollowUps === false
+    ) {
+        return [];
+    }
+
+    const noOptions = await tpqcQuestionOptions.findAll({
+        where: {
+            questionId: question.Id,
+            isActive: true,
+        },
+        transaction,
+    });
+
+    if (
+        !noOptions.some(
+            (option) =>
+                String(option.optionValue || "").trim().toUpperCase() ===
+                "NO"
+        )
+    ) {
+        return [];
+    }
+
+    const headingQuestions = await tpqcQuestions.findAll({
+        where: { headingId: question.headingId },
+        transaction,
+        lock: transaction.LOCK.UPDATE,
+    });
+    const alreadyExists = headingQuestions.some(
+        (candidate) =>
+            String(candidate.Id) !== String(question.Id) &&
+            normalizeQuestionType(candidate.questionType) === "TEXT" &&
+            Array.isArray(candidate.visibleWhen) &&
+            candidate.visibleWhen.some(
+                (condition) =>
+                    String(condition?.key) === String(question.Id) &&
+                    String(condition?.value).trim().toUpperCase() === "NO"
+            )
+    );
+
+    if (alreadyExists) {
+        return [];
+    }
+
+    const maxOrder = await tpqcQuestions.max("displayOrder", {
+        where: { headingId: question.headingId },
+        transaction,
+    });
+    const isActive =
+        question.isActive !== false &&
+        normalizeStatus(question.status) !== "INACTIVE";
+    const followUp = await tpqcQuestions.create(
+        {
+            Id: generateId(),
+            headingId: question.headingId,
+            questionText: String(
+                payload.noReasonQuestionText ||
+                `${question.questionText} - No reason`
+            ).trim(),
+            questionType: "TEXT",
+            isMandatory: false,
+            applicableRole: question.applicableRole,
+            displayOrder: Number(maxOrder || 0) + 1,
+            status: isActive ? "ACTIVE" : "INACTIVE",
+            isActive,
+            visibleWhen: [
+                {
+                    key: question.Id,
+                    value: "NO",
+                },
+            ],
+        },
+        { transaction }
+    );
+
+    await createAuditLog({
+        userId,
+        action: "CREATE_QUESTION_FOLLOW_UP",
+        entityType: "tpqc_questions",
+        entityId: followUp.Id,
+        newData: followUp.toJSON(),
+        req,
+        transaction,
+    });
+
+    return [followUp.Id];
+};
+
 const persistQuestionOrder = async ({
     headingId,
     transaction,
@@ -1671,18 +1768,25 @@ const getQuestionnaireQuestions = async ({
 
         for (const heading of questionnaire.headings || []) {
             for (const question of heading.questions || []) {
-                if (
-                    normalizeQuestionType(question.questionType) !==
-                    "YES_NO"
-                ) {
+                const questionType =
+                    normalizeQuestionType(question.questionType);
+                if (!["YES_NO", "DROPDOWN"].includes(questionType)) {
                     continue;
                 }
 
-                await ensureYesNoFollowUps({
-                    question,
-                    userId,
-                    transaction,
-                });
+                if (questionType === "YES_NO") {
+                    await ensureYesNoFollowUps({
+                        question,
+                        userId,
+                        transaction,
+                    });
+                } else {
+                    await ensureDropdownNoReasonFollowUp({
+                        question,
+                        userId,
+                        transaction,
+                    });
+                }
 
                 if (
                     question.isActive === false ||
@@ -1869,7 +1973,21 @@ const addQuestion = async ({
             questionType === "YES_NO" &&
             payload.autoFollowUps !== false
                 ? 2
-                : 0;
+                : questionType === "DROPDOWN" &&
+                    payload.autoFollowUps !== false &&
+                    Array.isArray(payload.options) &&
+                    payload.options.some((option) => {
+                        const optionValue =
+                            typeof option === "string"
+                                ? option
+                                : option?.optionValue;
+
+                        return String(optionValue || "")
+                            .trim()
+                            .toUpperCase() === "NO";
+                    })
+                    ? 1
+                    : 0;
 
         if (
             payload.displayOrder !== undefined &&
@@ -2058,6 +2176,14 @@ const addQuestion = async ({
                     }
                 );
             }
+
+            await ensureDropdownNoReasonFollowUp({
+                question,
+                userId,
+                req,
+                transaction,
+                payload,
+            });
         }
 
         await persistQuestionOrder({
@@ -2523,6 +2649,23 @@ const updateQuestion = async ({
             }
         }
 
+        if (resultingType === "DROPDOWN") {
+            const followUpIds =
+                await ensureDropdownNoReasonFollowUp({
+                    question,
+                    userId,
+                    req,
+                    transaction,
+                    payload,
+                });
+
+            if (followUpIds.length > 0) {
+                await persistQuestionOrder({
+                    headingId: question.headingId,
+                    transaction,
+                });
+            }
+        }
 
         await createAuditLog({
             userId,
@@ -2870,6 +3013,16 @@ const bulkUpdateQuestions = async ({
                         { transaction }
                     );
                 }
+
+                const followUpIds =
+                    await ensureDropdownNoReasonFollowUp({
+                        question: createdQuestion,
+                        userId,
+                        req,
+                        transaction,
+                        payload: item,
+                    });
+                addedQuestionIds.push(...followUpIds);
             }
 
             await createAuditLog({
@@ -3128,6 +3281,18 @@ const bulkUpdateQuestions = async ({
                         }
                     );
                 }
+            }
+
+            if (resultingType === "DROPDOWN") {
+                const followUpIds =
+                    await ensureDropdownNoReasonFollowUp({
+                        question,
+                        userId,
+                        req,
+                        transaction,
+                        payload: item,
+                    });
+                addedQuestionIds.push(...followUpIds);
             }
 
             await createAuditLog({
@@ -3660,6 +3825,24 @@ const addOption = async ({
                 }
             );
 
+        if (
+            option.isActive &&
+            optionValue.toUpperCase() === "NO"
+        ) {
+            const followUpIds =
+                await ensureDropdownNoReasonFollowUp({
+                    question,
+                    userId,
+                    req,
+                    transaction,
+                });
+            if (followUpIds.length > 0) {
+                await persistQuestionOrder({
+                    headingId: question.headingId,
+                    transaction,
+                });
+            }
+        }
 
         await createAuditLog({
             userId,
@@ -3795,6 +3978,26 @@ const updateOption = async ({
             { transaction }
         );
 
+        const resultingOptionValue =
+            updateData.optionValue ?? option.optionValue;
+        if (
+            option.isActive &&
+            String(resultingOptionValue).trim().toUpperCase() === "NO"
+        ) {
+            const followUpIds =
+                await ensureDropdownNoReasonFollowUp({
+                    question,
+                    userId,
+                    req,
+                    transaction,
+                });
+            if (followUpIds.length > 0) {
+                await persistQuestionOrder({
+                    headingId: question.headingId,
+                    transaction,
+                });
+            }
+        }
 
         await createAuditLog({
             userId,

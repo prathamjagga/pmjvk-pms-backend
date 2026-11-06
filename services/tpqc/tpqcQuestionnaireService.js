@@ -509,6 +509,44 @@ const createQuestionnaire = async (payload, actorId) => {
                             { transaction }
                         );
                     }
+
+                    if (
+                        questionPayload.autoFollowUps !== false &&
+                        questionPayload.options.some((option) => {
+                            const optionValue =
+                                typeof option === "string"
+                                    ? option
+                                    : option?.optionValue;
+
+                            return String(optionValue || "")
+                                .trim()
+                                .toUpperCase() === "NO";
+                        })
+                    ) {
+                        await db.tpqcQuestions.create(
+                            {
+                                Id: generateId(),
+                                headingId,
+                                questionText: String(
+                                    questionPayload.noReasonQuestionText ||
+                                    `${questionPayload.questionText.trim()} - No reason`
+                                ).trim(),
+                                questionType: "TEXT",
+                                isMandatory: false,
+                                applicableRole,
+                                displayOrder: nextDisplayOrder++,
+                                status: "ACTIVE",
+                                isActive: true,
+                                visibleWhen: [
+                                    {
+                                        key: questionId,
+                                        value: "NO",
+                                    },
+                                ],
+                            },
+                            { transaction }
+                        );
+                    }
                 }
             }
         }

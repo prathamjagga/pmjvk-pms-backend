@@ -345,19 +345,45 @@ const filterQuestionnaireForRole = (
     plain.headings = (plain.headings || [])
 
         .map((heading) => {
+            const yesNoDropdownIds = new Set(
+                (heading.questions || [])
+                    .filter(
+                        (question) =>
+                            question.questionType === "DROPDOWN" &&
+                            (question.options || []).some((option) =>
+                                ["YES", "NO"].includes(
+                                    String(option.optionValue || "")
+                                        .trim()
+                                        .toUpperCase()
+                                )
+                            )
+                    )
+                    .map((question) => String(question.Id))
+            );
 
             heading.questions = (heading.questions || []).filter(
+                (question) => {
+                    const hasDropdownYesNoFollowUp =
+                        ["TEXT", "IMAGE"].includes(question.questionType) &&
+                        Array.isArray(question.visibleWhen) &&
+                        question.visibleWhen.some(
+                            (condition) =>
+                                yesNoDropdownIds.has(String(condition?.key)) &&
+                                ["YES", "NO"].includes(
+                                    String(condition?.value || "")
+                                        .trim()
+                                        .toUpperCase()
+                                )
+                        );
 
-                (question) =>
-
-                    isQuestionApplicableToUser(
-
-                        question.applicableRole,
-
-                        userContext
-
-                    )
-
+                    return (
+                        !hasDropdownYesNoFollowUp &&
+                        isQuestionApplicableToUser(
+                            question.applicableRole,
+                            userContext
+                        )
+                    );
+                }
             );
 
 
@@ -1618,6 +1644,12 @@ const submitProjectAnswers = async (
         },
         attributes: ["Id", "questionType", "visibleWhen", "isActive", "status"],
     });
+    const questionDefinitionById = new Map(
+        questionDefinitions.map((question) => [
+            String(question.Id),
+            question,
+        ])
+    );
     const answersByQuestionId = new Map(
         normalizedAnswers.map((item) => [
             String(item.questionId),
@@ -1638,6 +1670,13 @@ const submitProjectAnswers = async (
             : [];
 
         for (const condition of conditions) {
+            const parentQuestion = questionDefinitionById.get(
+                String(condition?.key)
+            );
+            if (parentQuestion?.questionType === "DROPDOWN") {
+                continue;
+            }
+
             const parentAnswer = answersByQuestionId.get(
                 String(condition?.key)
             );
@@ -2032,10 +2071,8 @@ const saveResponses = async (
             );
 
             const normalizedResponse = String(response).toUpperCase();
-            const isYesNoAnswerQuestion = [
-                "YES_NO",
-                "DROPDOWN",
-            ].includes(question.questionType);
+            const isYesNoAnswerQuestion =
+                question.questionType === "YES_NO";
 
             if (
                 isYesNoAnswerQuestion &&
@@ -2130,12 +2167,8 @@ const saveResponses = async (
                 responseBoolean: null,
 
                 selectedOptionId,
-
                 noReason:
-
-                    ["YES_NO", "DROPDOWN"].includes(
-                        question.questionType
-                    ) &&
+                    question.questionType === "YES_NO" &&
 
                         String(response).toUpperCase() ===
 
@@ -2693,35 +2726,6 @@ const submitAssessment = async (
                         response.selectedOptionId !==
 
                         null;
-
-                    const selectedOption =
-                        question.options?.find(
-                            (option) =>
-                                String(option.Id) ===
-                                String(response.selectedOptionId)
-                        );
-
-                    const selectedValue = String(
-                        selectedOption?.optionValue || ""
-                    ).toUpperCase();
-
-                    if (
-                        selectedValue === "NO" &&
-                        !response.noReason?.trim()
-                    ) {
-                        throw createError(
-                            `Reason for No is required for: ${question.questionText}`
-                        );
-                    }
-
-                    if (
-                        selectedValue === "YES" &&
-                        !response.proof
-                    ) {
-                        throw createError(
-                            `Image or video is required for YES: ${question.questionText}`
-                        );
-                    }
 
                     break;
 

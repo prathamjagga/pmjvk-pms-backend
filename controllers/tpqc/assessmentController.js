@@ -30,6 +30,41 @@ const getRequestBaseUrl = (req) => {
 
     return host ? `${protocol}://${host}` : undefined;
 };
+
+const withPublicUploadUrls = (value, req) => {
+    const baseUrl = (
+        getRequestBaseUrl(req) ||
+        process.env.APP_BASE_URL ||
+        `http://localhost:${process.env.PORT || 3000}`
+    ).replace(/\/+$/, "");
+
+    const visit = (item) => {
+        if (typeof item === "string") {
+            return item.startsWith("/uploads/tpqc/")
+                ? `${baseUrl}${item}`
+                : item;
+        }
+
+        if (Array.isArray(item)) {
+            return item.map(visit);
+        }
+
+        if (item && typeof item === "object") {
+            const plainItem =
+                typeof item.toJSON === "function" ? item.toJSON() : item;
+            return Object.fromEntries(
+                Object.entries(plainItem).map(([key, nestedValue]) => [
+                    key,
+                    visit(nestedValue),
+                ])
+            );
+        }
+
+        return item;
+    };
+
+    return visit(value);
+};
 //testing
 
 const isQuestionActive = (question) =>
@@ -73,6 +108,38 @@ const prepareAssessmentResponses = async (req) => {
             question,
         ])
     );
+    const dropdownYesNoFollowUpIds = new Set(
+        questionDefinitions
+            .filter(
+                (question) =>
+                    Array.isArray(question.visibleWhen) &&
+                    question.visibleWhen.some((condition) => {
+                        const parent = definitionById.get(
+                            String(condition?.key)
+                        );
+
+                        return (
+                            parent?.questionType === "DROPDOWN" &&
+                            ["YES", "NO"].includes(
+                                String(condition?.value || "")
+                                    .trim()
+                                    .toUpperCase()
+                            )
+                        );
+                    })
+            )
+            .map((question) => String(question.Id))
+    );
+    for (let index = prepared.length - 1; index >= 0; index--) {
+        if (
+            dropdownYesNoFollowUpIds.has(
+                String(prepared[index].questionId)
+            )
+        ) {
+            prepared.splice(index, 1);
+        }
+    }
+
     const yesNoParentIdsWithImage = new Set(
         questionDefinitions
             .filter(
@@ -107,7 +174,7 @@ const prepareAssessmentResponses = async (req) => {
         const normalizedResponse = String(response ?? "").toUpperCase();
         const isImageQuestion = definition?.questionType === "IMAGE";
         const isParentYesRequiringProof =
-            ["YES_NO", "DROPDOWN"].includes(definition?.questionType) &&
+            definition?.questionType === "YES_NO" &&
             normalizedResponse === "YES" &&
             !yesNoParentIdsWithImage.has(String(item.questionId));
 
@@ -175,10 +242,20 @@ const prepareAssessmentResponses = async (req) => {
         if (!isQuestionActive(question)) {
             continue;
         }
+        if (dropdownYesNoFollowUpIds.has(String(question.Id))) {
+            continue;
+        }
 
         const condition = Array.isArray(question.visibleWhen)
             ? question.visibleWhen[0]
             : null;
+        const parentDefinition = condition
+            ? definitionById.get(String(condition.key))
+            : null;
+        if (parentDefinition?.questionType === "DROPDOWN") {
+            continue;
+        }
+
         const parent = condition
             ? preparedByQuestionId.get(String(condition.key))
             : null;
@@ -284,7 +361,7 @@ const getAssessment = async (req, res) => {
 
         return successResponse(
             res,
-            result,
+            withPublicUploadUrls(result, req),
             "Assessment fetched successfully"
         );
     } catch (error) {
@@ -326,7 +403,7 @@ const saveResponses = async (req, res) => {
 
         return successResponse(
             res,
-            result,
+            withPublicUploadUrls(result, req),
             "Assessment responses saved successfully"
         );
     } catch (error) {
@@ -349,7 +426,7 @@ const submitAssessment = async (
 
         return successResponse(
             res,
-            result,
+            withPublicUploadUrls(result, req),
             "Assessment submitted successfully"
         );
     } catch (error) {
@@ -389,7 +466,7 @@ const getUnitAssessmentResponses = async (req, res) => {
 
         return successResponse(
             res,
-            result,
+            withPublicUploadUrls(result, req),
             "Unit assessment responses fetched successfully"
         );
     } catch (error) {
@@ -565,6 +642,33 @@ const submitProjectAnswers = async (req, res) => {
                 question,
             ])
         );
+        const dropdownYesNoFollowUpIds = new Set(
+            questionDefinitions
+                .filter(
+                    (question) =>
+                        Array.isArray(question.visibleWhen) &&
+                        question.visibleWhen.some((condition) => {
+                            const parent = questionDefinitionMap.get(
+                                String(condition?.key)
+                            );
+
+                            return (
+                                parent?.questionType === "DROPDOWN" &&
+                                ["YES", "NO"].includes(
+                                    String(condition?.value || "")
+                                        .trim()
+                                        .toUpperCase()
+                                )
+                            );
+                        })
+                )
+                .map((question) => String(question.Id))
+        );
+        answers = answers.filter(
+            (item) =>
+                !dropdownYesNoFollowUpIds.has(String(item?.questionId))
+        );
+
         const imageFollowUpParentIds = new Set(
             questionDefinitions
                 .filter(
@@ -598,8 +702,12 @@ const submitProjectAnswers = async (req, res) => {
             }
 
             const questionType = String(
-                item?.questionType || questionDefinition?.questionType || ""
+                questionDefinition?.questionType || item?.questionType || ""
             ).toUpperCase();
+
+            if (questionType === "DROPDOWN") {
+                return false;
+            }
 
             if (questionType === "IMAGE") {
                 return !rawAnswer || answer === "FILE" || answer === "__FILE__";
@@ -642,7 +750,7 @@ const submitProjectAnswers = async (req, res) => {
                 }
 
                 const questionType = String(
-                    item?.questionType || questionDefinition?.questionType || ""
+                    questionDefinition?.questionType || item?.questionType || ""
                 ).toUpperCase();
 
                 if (questionType === "IMAGE" && rawAnswer) {
@@ -741,7 +849,7 @@ const submitProjectAnswers = async (req, res) => {
 
         return successResponse(
             res,
-            result,
+            withPublicUploadUrls(result, req),
             "Assessment submitted successfully"
         );
     } catch (error) {

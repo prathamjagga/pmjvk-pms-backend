@@ -1,0 +1,10 @@
+.git
+.github
+.env
+.env.*
+*.log
+logs/
+migration_logs/
+node_modules/
+.venv/
+scratch/

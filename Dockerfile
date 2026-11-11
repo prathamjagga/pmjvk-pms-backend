@@ -12,7 +12,10 @@ WORKDIR /app
 
 COPY package.json package-lock.json ./
 
-RUN npm ci --ignore-scripts --legacy-peer-deps
+RUN npm ci --ignore-scripts --legacy-peer-deps --verbose || \
+    (echo "========== NPM DEBUG LOG ==========" && \
+     find /root/.npm/_logs -type f -name '*debug-0.log' \
+     -exec tail -n 120 {} \; && exit 1)
 
 COPY . .
 

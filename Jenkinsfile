@@ -12,7 +12,7 @@ pipeline {
     parameters {
         booleanParam(
             name: 'DEPLOY_TO_UAT',
-            defaultValue: false,
+            defaultValue: true,
             description: 'Deploy the successfully pushed image to PMJVK UAT'
         )
     }

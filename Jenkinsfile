@@ -62,6 +62,7 @@ pipeline {
             }
         }
 
+        
         stage('Build Docker Image') {
             steps {
                 sh '''
@@ -70,21 +71,26 @@ pipeline {
                     echo "========== PROXY CONFIGURATION =========="
                     env | grep -i proxy
 
+                    HTTP_PROXY_VALUE="${http_proxy:-$HTTP_PROXY}"
+                    HTTPS_PROXY_VALUE="${https_proxy:-$HTTPS_PROXY}"
+                    NO_PROXY_VALUE="${no_proxy:-$NO_PROXY}"
+
                     echo "========== VALIDATING PROXY =========="
-                    test -n "$http_proxy"
-                    test -n "$https_proxy"
+                    test -n "$HTTP_PROXY_VALUE"
+                    test -n "$HTTPS_PROXY_VALUE"
 
                     echo "========== BUILDING IMAGE =========="
 
                     docker build --no-cache \
-                        --build-arg http_proxy=http://192.0.2.12:8080 \
-                        --build-arg https_proxy=http://192.0.2.12:8080 \
-                        --build-arg no_proxy=localhost,127.0.0.1,10.0.0.0/8,192.0.2.50,.pmjvk-uat.local \
+                        --build-arg http_proxy="$HTTP_PROXY_VALUE" \
+                        --build-arg https_proxy="$HTTPS_PROXY_VALUE" \
+                        --build-arg no_proxy="$NO_PROXY_VALUE" \
                         -t "$FULL_IMAGE" \
                         .
                 '''
             }
         }
+
 
         stage('Push Image to Harbor') {
             steps {

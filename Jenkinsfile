@@ -67,11 +67,19 @@ pipeline {
                 sh '''
                     set -e
 
-                    docker build \
-                        --pull \
-                        --build-arg http_proxy="$http_proxy" \
-                        --build-arg https_proxy="$https_proxy" \
-                        --build-arg no_proxy="$no_proxy" \
+                    echo "========== PROXY CONFIGURATION =========="
+                    env | grep -i proxy
+
+                    echo "========== VALIDATING PROXY =========="
+                    test -n "$http_proxy"
+                    test -n "$https_proxy"
+
+                    echo "========== BUILDING IMAGE =========="
+
+                    docker build --no-cache \
+                        --build-arg http_proxy=http://192.0.2.12:8080 \
+                        --build-arg https_proxy=http://192.0.2.12:8080 \
+                        --build-arg no_proxy=localhost,127.0.0.1,10.0.0.0/8,192.0.2.50,.pmjvk-uat.local \
                         -t "$FULL_IMAGE" \
                         .
                 '''

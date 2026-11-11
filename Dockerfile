@@ -1,4 +1,4 @@
-M node:22-bookworm-slim
+FROM node:22-bookworm-slim
 
 ARG http_proxy
 ARG https_proxy

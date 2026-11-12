@@ -2058,6 +2058,7 @@ const addQuestion = async ({
                     }
                 );
             }
+
         }
 
         await persistQuestionOrder({
@@ -2523,7 +2524,6 @@ const updateQuestion = async ({
             }
         }
 
-
         await createAuditLog({
             userId,
             action: "UPDATE_QUESTION",
@@ -2870,6 +2870,7 @@ const bulkUpdateQuestions = async ({
                         { transaction }
                     );
                 }
+
             }
 
             await createAuditLog({
@@ -3660,7 +3661,6 @@ const addOption = async ({
                 }
             );
 
-
         await createAuditLog({
             userId,
             action: "CREATE_OPTION",
@@ -3794,7 +3794,6 @@ const updateOption = async ({
             updateData,
             { transaction }
         );
-
 
         await createAuditLog({
             userId,

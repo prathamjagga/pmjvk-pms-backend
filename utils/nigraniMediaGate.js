@@ -1,7 +1,7 @@
 "use strict";
 
 /** Fresh Nigrani photo must be newer than this many calendar months. */
-const NIGRANI_PHOTO_MAX_AGE_MONTHS = 2;
+const NIGRANI_PHOTO_MAX_AGE_MONTHS = 3;
 
 const NIGRANI_ATTACHMENT_ENTITY_TYPES = [
   "PROJECT_UNIT",

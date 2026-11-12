@@ -1107,11 +1107,17 @@ const getProjectsByStatus = async (userId, query, protocol, host) => {
 
     if (!unit) return;
 
-    // Flat names next to stateId/blockId; drop the nested include objects
-    unit.setDataValue("stateName", unit.state?.name || null);
-    unit.setDataValue("blockName", unit.block?.name || null);
-    delete unit.dataValues.state;
-    delete unit.dataValues.block;
+    // Flat names placed right after blockId/stateId; drop the nested include objects
+    const stateName = unit.state?.name || null;
+    const blockName = unit.block?.name || null;
+    const ordered = {};
+    for (const [key, value] of Object.entries(unit.dataValues)) {
+      if (key === "state" || key === "block") continue;
+      ordered[key] = value;
+      if (key === "blockId") ordered.blockName = blockName;
+      if (key === "stateId") ordered.stateName = stateName;
+    }
+    unit.dataValues = ordered;
 
     if (unit.project) {
       unit.project.setDataValue("sectorName", unit.project.sector?.name || null);

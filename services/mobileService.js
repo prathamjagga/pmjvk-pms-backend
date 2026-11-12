@@ -1073,6 +1073,18 @@ const getProjectsByStatus = async (userId, query, protocol, host) => {
             }
           },
           {
+            model: db.states,
+            as: "state",
+            required: false,
+            attributes: ["name"],
+          },
+          {
+            model: db.blocks,
+            as: "block",
+            required: false,
+            attributes: ["name"],
+          },
+          {
             model: db.attachments,
             as: "attachments",
             where: {
@@ -1094,6 +1106,12 @@ const getProjectsByStatus = async (userId, query, protocol, host) => {
     const unit = userProject.unitDetails;
 
     if (!unit) return;
+
+    // Flat names next to stateId/blockId; drop the nested include objects
+    unit.setDataValue("stateName", unit.state?.name || null);
+    unit.setDataValue("blockName", unit.block?.name || null);
+    delete unit.dataValues.state;
+    delete unit.dataValues.block;
 
     if (unit.project) {
       unit.project.setDataValue("sectorName", unit.project.sector?.name || null);

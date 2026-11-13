@@ -20,6 +20,20 @@ const verifyServiceKey = (req, res, next) => {
   next();
 };
 
+// Log entries (API hits + DB before/after changes) from pmjvk-fms-ms, written to the same
+// daily log file as pms-backend's own (logs/DD-MM-YYYY-logs.txt). Body: { entries: [...] }.
+router.post("/logs", verifyServiceKey, (req, res) => {
+  const entries = req.body?.entries;
+  if (!Array.isArray(entries)) {
+    return res.status(400).json({ status: "error", message: "entries must be an array" });
+  }
+  const { writeEntry } = require("../utils/dailyLog");
+  for (const entry of entries.slice(0, 10000)) {
+    if (entry && typeof entry === "object") writeEntry({ ...entry, service: entry.service || "fms" });
+  }
+  return res.status(200).json({ status: "ok", written: Math.min(entries.length, 10000) });
+});
+
 // Master data APIs (same handlers as /api/v1/pms/master/*).
 // Auth is JWT or x-service-key (see master routes), so do not require the
 // service key again here — that would reject a valid user token.

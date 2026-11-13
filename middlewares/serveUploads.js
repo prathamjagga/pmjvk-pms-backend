@@ -16,6 +16,8 @@ const serveFromFileServer = async (req, res, next) => {
     rel = null; // malformed %-encoding
   }
   if (!rel) return res.status(400).json({ statusCode: "400", statusMessage: "Invalid file path" });
+  // Daily API/DB logs (uploads/logs/) hold request bodies and personal data — never served publicly.
+  if (/^logs(\/|$)/i.test(rel)) return res.status(404).json({ statusCode: "404", statusMessage: "File not found" });
 
   try {
     const file = await fileServerClient.getFileStream(rel);

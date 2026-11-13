@@ -41,6 +41,8 @@ const {
   registerDashboardCacheHooks,
 } = require("../utils/cacheInvalidation");
 registerDashboardCacheHooks(db);
+// Old values of every update/delete → logs/changes-YYYY-MM-DD.txt (for reverting)
+require("../utils/changeLogger").registerChangeLogHooks(sequelize);
 sequelize.authenticate()
   .then(() => console.log('DB connected'))
   .catch(err => {

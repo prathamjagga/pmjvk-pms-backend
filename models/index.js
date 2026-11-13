@@ -41,8 +41,14 @@ const {
   registerDashboardCacheHooks,
 } = require("../utils/cacheInvalidation");
 registerDashboardCacheHooks(db);
-// Old values of every update/delete → logs/changes-YYYY-MM-DD.txt (for reverting)
-require("../utils/changeLogger").registerChangeLogHooks(sequelize);
+// Before/after values of every update/delete → daily log file (logs/DD-MM-YYYY-logs.txt)
+require("../utils/changeLogger").registerChangeLogHooks(sequelize, {
+  service: "pms",
+  sink: require("../utils/dailyLog").writeEntry,
+  currentActor: require("../utils/requestContext").currentActor,
+  redact: require("../utils/dailyLog").redact,
+  skipModels: ["auditLog", "tpqcAuditLogs", "captchas", "revokedTokens"],
+});
 sequelize.authenticate()
   .then(() => console.log('DB connected'))
   .catch(err => {

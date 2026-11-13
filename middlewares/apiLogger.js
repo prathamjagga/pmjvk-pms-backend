@@ -3,13 +3,15 @@
 const { writeEntry, redact } = require("../utils/dailyLog");
 const { runWithRequest, actorFromReq } = require("../utils/requestContext");
 
-// Daily API request/response log: logs/api-YYYY-MM-DD.txt, one JSON entry per line.
-// Records who called (userId / phone / IP), when, the request body and the response body.
-// Secrets (passwords, PINs, OTPs, tokens, captcha) are masked before anything is written.
-// The requestId on each line matches the DB changes that request made in changes-YYYY-MM-DD.txt.
+// Logs every API hit (who, when, request, response) to the daily log file
+// (logs/DD-MM-YYYY-logs.txt). Secrets (passwords, PINs, OTPs, tokens, captcha) are masked.
+// The requestId links this entry to the DB "change" entries the same request produced.
 
+const SERVICE = "pms";
 const MAX_BODY_CHARS = Number.parseInt(process.env.API_LOG_MAX_BODY_CHARS || "10000", 10);
 const ENABLED = process.env.API_LOG_ENABLED !== "false";
+// Log-ingest calls from pmjvk-fms-ms carry other entries, not a real API hit — don't log them again.
+const SKIP_URLS = [/^\/api\/internal\/logs\b/];
 
 const truncate = (value) => {
   if (value === undefined) return undefined;
@@ -39,9 +41,9 @@ const describeFiles = (req) => {
 const apiLogger = (req, res, next) => {
   // The request context is set up even when API logging is off: the DB change log relies on it.
   runWithRequest(req, () => {
-    if (!ENABLED) return next();
+    if (!ENABLED || SKIP_URLS.some((re) => re.test(req.originalUrl || req.url))) return next();
 
-    const start = Date.now();
+    const start = new Date();
     let responseBody;
 
     // res.json() ends up in res.send(), so capturing send covers both.
@@ -57,22 +59,23 @@ const apiLogger = (req, res, next) => {
         const isJsonOrText = !contentType || /json|text/i.test(contentType);
         const { requestId, user, method, url, ip } = actorFromReq(req);
 
-        writeEntry("api", {
+        writeEntry({
+          at: start,
+          service: SERVICE,
+          type: "api",
           requestId,
           method,
           url,
           status: res.statusCode,
-          durationMs: Date.now() - start,
+          durationMs: Date.now() - start.getTime(),
           user,
           ip,
           userAgent: req.headers["user-agent"] || null,
           query: Object.keys(req.query || {}).length ? redact(req.query) : undefined,
           requestBody: prepareBody(req.body && Object.keys(req.body).length ? req.body : undefined),
           files: describeFiles(req),
-          responseBody: isJsonOrText
-            ? prepareBody(responseBody)
-            : `[${contentType || "non-text"} response]`,
-        }, new Date(start));
+          responseBody: isJsonOrText ? prepareBody(responseBody) : `[${contentType || "non-text"} response]`,
+        });
       } catch (err) {
         console.error("[API LOG] failed to log request:", err.message);
       }

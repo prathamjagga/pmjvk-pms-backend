@@ -185,7 +185,7 @@ app.use(express.urlencoded({ limit: "10mb", extended: true }));
 // Case IX: strip HTML tags and null bytes from all incoming request bodies
 app.use(sanitizeBody);
 
-// Daily request/response log file: logs/api-YYYY-MM-DD.txt
+// Daily log file (all API hits of pms + fms, and DB before/after changes): logs/DD-MM-YYYY-logs.txt
 app.use(require("./middlewares/apiLogger"));
 // Uploaded files are served only from the file server — this server's disk is never read.
 // serveFromFileServer forces download + nosniff so browsers never render XSS-injected content.
@@ -348,6 +348,8 @@ process.on("unhandledRejection", (err) => {
 
 app.listen(PORT, HOST, () => {
   console.log(`Pmjvk backend server is running on port http://${HOST}:${PORT}`);
+  // 23:55 IST: upload today's logs/DD-MM-YYYY-logs.txt to the file server (uploads/logs/)
+  require("./utils/logUploader").startLogUploadSchedule();
   console.log(
     `Role mapping UI: http://${HOST === "0.0.0.0" ? "localhost" : HOST}:${PORT}/api/v1/pms/role-to-role-mapping`
   );

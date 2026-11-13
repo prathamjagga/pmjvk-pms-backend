@@ -239,6 +239,15 @@ const sendAdminHtmlPage = (pagePath) => (req, res, next) => {
 const roleMappingPage = path.join(__dirname, "public/admin/role-to-role-mapping.html");
 app.get("/api/v1/pms/role-to-role-mapping", sendAdminHtmlPage(roleMappingPage));
 
+const modulesPermissionsPage = path.join(
+  __dirname,
+  "public/admin/modules-permissions.html"
+);
+app.get(
+  "/api/v1/pms/modules-permissions",
+  sendAdminHtmlPage(modulesPermissionsPage)
+);
+
 if (isDevAdminEnabled()) {
   const adminPage = path.join(__dirname, "public/admin/role-permissions.html");
   app.get("/dev-admin", devAdminOnly, sendAdminHtmlPage(adminPage));

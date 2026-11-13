@@ -340,7 +340,7 @@ const createModule = async (data) => {
         slug: data.slug,
         icon: data.icon,
         order: data.order || 0,
-        isActive: true
+        isActive: data.isActive !== undefined ? data.isActive : true,
     });
 };
 
@@ -357,7 +357,7 @@ const createPermission = async (data) => {
         moduleId: data.moduleId,
         name: data.name,
         slug: data.slug,
-        isActive: true
+        isActive: data.isActive !== undefined ? data.isActive : true,
     });
 };
 

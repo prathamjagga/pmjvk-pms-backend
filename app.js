@@ -184,6 +184,9 @@ app.use(express.urlencoded({ limit: "10mb", extended: true }));
 
 // Case IX: strip HTML tags and null bytes from all incoming request bodies
 app.use(sanitizeBody);
+
+// Daily request/response log file: logs/api-YYYY-MM-DD.txt
+app.use(require("./middlewares/apiLogger"));
 // Uploaded files are served only from the file server — this server's disk is never read.
 // serveFromFileServer forces download + nosniff so browsers never render XSS-injected content.
 const { serveFromFileServer } = require("./middlewares/serveUploads");

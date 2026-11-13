@@ -3,6 +3,7 @@ const mobileService = require("../services/mobileService");
 const jwt = require("jsonwebtoken");
 const { findUserByDecryptedField, seedActivityKey } = require("./loginController");
 const redisService = require("../utils/redisService");
+const db = require("../models");
 const {
   resServerError,
   resDocCreated,
@@ -418,4 +419,23 @@ const createPin = async (req, res) => {
   }
 };
 
-module.exports = { createPin, verifyPin, getDashboard, getStateDashboard,getProjectsByStatus,getStateProjectsByStatus,getFieldOfficerDetails, getAllAssignedProjects, uploadMilestoneFiles,uploadMilestoneFiles1,updateLatLng,projectsNotVisitedFor3Months,exportAssignedProjects,updateFunctionality, saveUnitQuestionnaire, getUnitQuestionnaire, exportUnitQuestionnaire };
+// Clears a user's mobile PIN so they can set a new one via /createPin.
+const resetPin = async (req, res) => {
+  try {
+    const { id } = req.body;
+    if (!id) return resReqError(res, "User id is required");
+
+    const user = await db.users.findByPk(id);
+    if (!user) return resNotFound(res, "User not found");
+
+    user.pinHash = "";
+    await user.save();
+
+    return resDocUpdated(res, { message: "PIN reset successfully", userId: user.Id });
+  } catch (error) {
+    console.error(error);
+    return resServerError(res, error);
+  }
+};
+
+module.exports = { createPin, verifyPin, resetPin, getDashboard, getStateDashboard,getProjectsByStatus,getStateProjectsByStatus,getFieldOfficerDetails, getAllAssignedProjects, uploadMilestoneFiles,uploadMilestoneFiles1,updateLatLng,projectsNotVisitedFor3Months,exportAssignedProjects,updateFunctionality, saveUnitQuestionnaire, getUnitQuestionnaire, exportUnitQuestionnaire };

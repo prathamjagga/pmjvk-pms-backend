@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Modules &amp; Permissions Admin</title>
+  <link rel="stylesheet" href="/api/v1/pms/admin/modules-permissions.css" />
+</head>
+<body>
+  <div class="wrap">
+    <h1>Modules &amp; Permissions</h1>
+    <p class="sub">
+      Manage application modules and their permissions without writing migrations.
+      Sign in with the <strong>admin</strong> account (requires <code>roles-admin</code> manage/view permissions).
+    </p>
+
+    <div class="card" id="authCard">
+      <div class="row" id="loginRow">
+        <div class="field">
+          <label for="username">Username</label>
+          <input id="username" type="text" value="admin" autocomplete="username" />
+        </div>
+        <div class="field">
+          <label for="password">Password</label>
+          <input id="password" type="password" placeholder="Admin password" autocomplete="current-password" />
+        </div>
+        <div>
+          <button id="loginBtn" type="button">Sign in</button>
+        </div>
+      </div>
+      <div class="row row-spaced" id="sessionRow" hidden>
+        <div class="session-info">
+          Signed in as <strong id="sessionUser">admin</strong>
+        </div>
+        <div class="toolbar-actions">
+          <button id="reloadBtn" class="secondary" type="button">Reload</button>
+          <button id="logoutBtn" class="danger" type="button">Sign out</button>
+        </div>
+      </div>
+      <div id="status" class="status"></div>
+    </div>
+
+    <div id="workspace" hidden>
+      <div class="grid">
+        <div class="card">
+          <div class="toolbar">
+            <strong>Modules</strong>
+            <button id="newModuleBtn" class="secondary" type="button">Add module</button>
+          </div>
+          <div id="moduleForm" class="form-panel" hidden>
+            <div class="row">
+              <div class="field">
+                <label for="moduleName">Name</label>
+                <input id="moduleName" type="text" placeholder="e.g. Inspections" />
+              </div>
+              <div class="field">
+                <label for="moduleSlug">Slug</label>
+                <input id="moduleSlug" type="text" placeholder="e.g. inspections" />
+              </div>
+            </div>
+            <div class="row row-spaced">
+              <div class="field">
+                <label for="moduleIcon">Icon</label>
+                <input id="moduleIcon" type="text" placeholder="e.g. file" />
+              </div>
+              <div class="field">
+                <label for="moduleOrder">Order</label>
+                <input id="moduleOrder" type="number" min="0" step="1" placeholder="0" />
+              </div>
+              <div class="field field-check">
+                <label for="moduleActive">Active</label>
+                <label class="check-inline">
+                  <input id="moduleActive" type="checkbox" checked />
+                  Active
+                </label>
+              </div>
+            </div>
+            <div class="toolbar-actions form-actions">
+              <button id="saveModuleBtn" type="button">Save module</button>
+              <button id="cancelModuleBtn" class="secondary" type="button">Cancel</button>
+            </div>
+          </div>
+          <div id="modulesWrap">
+            <div class="empty">Sign in to load modules.</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="toolbar">
+            <strong id="permTitle">Permissions</strong>
+            <button id="newPermissionBtn" class="secondary" type="button" disabled>Add permission</button>
+          </div>
+          <div id="permissionForm" class="form-panel" hidden>
+            <div class="row">
+              <div class="field">
+                <label for="permName">Name</label>
+                <input id="permName" type="text" placeholder="e.g. View NIRDPR Page" />
+              </div>
+              <div class="field">
+                <label for="permSlug">Slug</label>
+                <input id="permSlug" type="text" placeholder="e.g. view_nirdpr_page" />
+              </div>
+              <div class="field field-check">
+                <label for="permActive">Active</label>
+                <label class="check-inline">
+                  <input id="permActive" type="checkbox" checked />
+                  Active
+                </label>
+              </div>
+            </div>
+            <div class="toolbar-actions form-actions">
+              <button id="savePermissionBtn" type="button">Save permission</button>
+              <button id="cancelPermissionBtn" class="secondary" type="button">Cancel</button>
+            </div>
+          </div>
+          <div id="permissionsWrap">
+            <div class="empty">Select a module to view its permissions.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/api/v1/pms/admin/modules-permissions.js" defer></script>
+</body>
+</html>

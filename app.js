@@ -184,6 +184,9 @@ app.use(express.urlencoded({ limit: "10mb", extended: true }));
 
 // Case IX: strip HTML tags and null bytes from all incoming request bodies
 app.use(sanitizeBody);
+
+// Daily request/response log file: logs/api-YYYY-MM-DD.txt
+app.use(require("./middlewares/apiLogger"));
 // Uploaded files are served only from the file server — this server's disk is never read.
 // serveFromFileServer forces download + nosniff so browsers never render XSS-injected content.
 const { serveFromFileServer } = require("./middlewares/serveUploads");
@@ -238,6 +241,15 @@ const sendAdminHtmlPage = (pagePath) => (req, res, next) => {
 
 const roleMappingPage = path.join(__dirname, "public/admin/role-to-role-mapping.html");
 app.get("/api/v1/pms/role-to-role-mapping", sendAdminHtmlPage(roleMappingPage));
+
+const modulesPermissionsPage = path.join(
+  __dirname,
+  "public/admin/modules-permissions.html"
+);
+app.get(
+  "/api/v1/pms/modules-permissions",
+  sendAdminHtmlPage(modulesPermissionsPage)
+);
 
 if (isDevAdminEnabled()) {
   const adminPage = path.join(__dirname, "public/admin/role-permissions.html");

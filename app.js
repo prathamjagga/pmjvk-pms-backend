@@ -239,6 +239,27 @@ const sendAdminHtmlPage = (pagePath) => (req, res, next) => {
   });
 };
 
+/**
+ * Serve an admin HTML page and rewrite `admin/...` asset refs to an absolute
+ * path derived from req.originalUrl. That keeps CSS/JS loading on QA/prod when
+ * the API sits behind a reverse-proxy path prefix (absolute "/api/v1/pms/admin/..."
+ * in the HTML would miss the prefix).
+ */
+const sendAdminHtmlPageWithAssetRewrite = (pagePath) => (req, res, next) => {
+  fs.readFile(pagePath, "utf8", (err, html) => {
+    if (err) return next(err);
+    const pagePathname = String(req.originalUrl || req.url || "")
+      .split("?")[0]
+      .replace(/\/+$/, "");
+    const adminBase = pagePathname.replace(/\/[^/]+$/, "/admin");
+    const out = html.replace(
+      /\b(href|src)="admin\/([^"]+)"/g,
+      (_, attr, file) => `${attr}="${adminBase}/${file}"`
+    );
+    res.type("html").setHeader("Cache-Control", "no-store").send(out);
+  });
+};
+
 const roleMappingPage = path.join(__dirname, "public/admin/role-to-role-mapping.html");
 app.get("/api/v1/pms/role-to-role-mapping", sendAdminHtmlPage(roleMappingPage));
 
@@ -248,7 +269,11 @@ const modulesPermissionsPage = path.join(
 );
 app.get(
   "/api/v1/pms/modules-permissions",
-  sendAdminHtmlPage(modulesPermissionsPage)
+  sendAdminHtmlPageWithAssetRewrite(modulesPermissionsPage)
+);
+app.get(
+  "/api/v1/pms/modules-permissions/",
+  sendAdminHtmlPageWithAssetRewrite(modulesPermissionsPage)
 );
 
 if (isDevAdminEnabled()) {

@@ -1,5 +1,13 @@
-const LOGIN_URL = "/api/v1/pms/login/token";
-const API_BASE = "/api/v1/pms/roles";
+// Page lives at .../api/v1/pms/modules-permissions (optionally behind a proxy
+// prefix). Derive API root from the current path so CSS/JS/API calls keep working
+// on QA/prod when absolute "/api/v1/pms/..." would miss the prefix.
+const API_ROOT = (() => {
+  const pathname = window.location.pathname.replace(/\/+$/, "") || "/";
+  const idx = pathname.lastIndexOf("/");
+  return idx > 0 ? pathname.slice(0, idx) : "/api/v1/pms";
+})();
+const LOGIN_URL = `${API_ROOT}/login/token`;
+const API_BASE = `${API_ROOT}/roles`;
 const TOKEN_KEY = "pmjvk_modules_permissions_admin_token";
 const USER_KEY = "pmjvk_modules_permissions_admin_user";
 

@@ -6156,6 +6156,56 @@ const upsertOneToOneByProject = async (Model, projectId, fields, actorId, transa
   return created.Id;
 };
 
+// Derives the userProjects status / isFunctional for each unit from its projectUnitDetails progress
+// columns, so a new assignment starts with the unit's real progress instead of "Assigned".
+// Returns Map<unitId, { status, isFunctional }>.
+const getUnitAssignmentStatusMap = async (unitIds, transaction) => {
+  const uniqueUnitIds = [...new Set((unitIds || []).filter(Boolean))];
+  if (!uniqueUnitIds.length) return new Map();
+
+  const units = await db.projectUnitDetails.findAll({
+    where: { Id: { [Op.in]: uniqueUnitIds } },
+    attributes: [
+      "Id",
+      "noOfUnitsCompleted",
+      "noOfUnitsFunctional",
+      "noOfUnitsCompletedNotFunctional",
+      "noOfUnitsWorkInProgress",
+      "noOfUnitsNotStarted",
+    ],
+    raw: true,
+    transaction,
+  });
+
+  return new Map(
+    units.map((unit) => {
+      const is = (column) => Number(unit[column]) === 1;
+
+      let status = "Assigned";
+      if (
+        is("noOfUnitsCompleted") ||
+        is("noOfUnitsFunctional") ||
+        is("noOfUnitsCompletedNotFunctional")
+      ) {
+        status = "Completed";
+      } else if (is("noOfUnitsWorkInProgress")) {
+        status = "In Progress";
+      } else if (is("noOfUnitsNotStarted")) {
+        status = "Not Started";
+      }
+
+      // userProjects.isFunctional is NOT NULL (DB default false), so fall back to false
+      // explicitly — bulkCreate would otherwise send NULL for rows missing the key.
+      const isFunctional = is("noOfUnitsFunctional");
+
+      return [unit.Id, { status, isFunctional }];
+    })
+  );
+};
+
+const unitAssignmentStatusFields = (statusMap, unitId) =>
+  statusMap.get(unitId) || { status: "Assigned", isFunctional: false };
+
 const propagateProjectAssignmentsToUnit = async (projectId, unitId, transaction) => {
   // Find all assignments for this project in userProjects...
   const assignments = await db.userProjects.findAll({
@@ -6171,6 +6221,7 @@ const propagateProjectAssignmentsToUnit = async (projectId, unitId, transaction)
   });
 
   const payloads = [];
+  const statusMap = await getUnitAssignmentStatusMap([unitId], transaction);
 
   for (const assignment of assignments) {
     const roleName = assignment.user?.role?.name;
@@ -6180,7 +6231,7 @@ const propagateProjectAssignmentsToUnit = async (projectId, unitId, transaction)
       payloads.push({
         projectId: unitId, // Storing unit ID in projectId
         userId: assignment.userId,
-        status: "Assigned",
+        ...unitAssignmentStatusFields(statusMap, unitId),
         remarks: assignment.remarks ?? null,
       });
     }
@@ -7430,11 +7481,15 @@ const syncFieldOfficerUnitAssignments = async ({
   let created = [];
 
   if (eligibleUnits.length > 0) {
+    const statusMap = await getUnitAssignmentStatusMap(
+      eligibleUnits.map((unit) => unit.Id),
+      transaction
+    );
     created = await db.userProjects.bulkCreate(
       eligibleUnits.map((unit) => ({
         userId,
         projectId: unit.Id,
-        status: "Assigned",
+        ...unitAssignmentStatusFields(statusMap, unit.Id),
         isActive: true,
         remarks: remarks ?? null,
       })),
@@ -8031,11 +8086,13 @@ const createAssignmentsForUserOnUnits = async ({
     return [];
   }
 
+  const statusMap = await getUnitAssignmentStatusMap(unitIds, transaction);
+
   return db.userProjects.bulkCreate(
     unitIds.map((unitId) => ({
       userId,
       projectId: unitId,
-      status: "Assigned",
+      ...unitAssignmentStatusFields(statusMap, unitId),
       isActive: true,
       remarks: remarks ?? null,
     })),

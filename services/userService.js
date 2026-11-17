@@ -1048,6 +1048,26 @@ class UserService {
 
     const fullName = `${firstName || ""} ${lastName || ""}`.trim() || null;
 
+    // State / District / CGO State / CGO District officers are auto-assigned all units in
+    // their scope (see createUser). If the scope changes on edit, re-assign them.
+    const previousScope = {
+      roleId: user.roleId,
+      stateId: user.stateId,
+      districtId: user.districtId,
+      cgoId: user.cgoId ?? null,
+    };
+    const nextScope = {
+      roleId,
+      stateId,
+      districtId,
+      cgoId: cgoId ?? null,
+    };
+    const scopeChanged = Object.keys(nextScope).some(
+      (key) => String(previousScope[key] ?? "") !== String(nextScope[key] ?? "")
+    );
+    const shouldReassign =
+      scopeChanged && isOfficer && !isFieldOfficerRole(targetRole);
+
     const transaction = await db.sequelize.transaction();
 
     try {
@@ -1077,9 +1097,31 @@ class UserService {
 
       await user.save({ transaction });
 
+      let assignResult = null;
+      if (shouldReassign) {
+        // Drop assignments from the old scope, then assign every unit in the new one.
+        await db.userProjects.update(
+          { isActive: false },
+          { where: { userId: user.Id, isActive: true }, transaction }
+        );
+        const { assignOfficer } = require("./projectService");
+        assignResult = await assignOfficer({
+          userId: user.Id,
+          actorId,
+          transaction,
+        });
+      }
+
       await transaction.commit();
 
       await redisService.delPattern("pms:users:*");
+
+      if (assignResult?.projectIds?.length) {
+        const { invalidateProjectCaches } = require("../utils/cacheInvalidation");
+        await Promise.all(
+          assignResult.projectIds.map((projectId) => invalidateProjectCaches(projectId))
+        );
+      }
 
       const dec = await decryptUserFieldsForResponse(user);
       return dec;

@@ -1924,6 +1924,8 @@ const updateFunctionality = async (req, files, res) => {
           attachmentType: "video",
           path: uploadedVideoPath,
           remarks: "",
+          lat:lat,
+          lng:lng,
           progress: "100",
           status: "Completed",
           createdBy: userId,

@@ -205,16 +205,6 @@ router.post("/projects/batch", verifyServiceKey, async (req, res) => {
         effectiveUnits: summary.effectiveUnits,
         unitCost: maxUnitCostByProjectId.get(project.Id) ?? null,
       });
-      // FMS (pmjvk-fms-ms) reads financialDetails.totalCentralUcReceived /
-      // totalStateUcReceived directly (readFinancialsInLakhs) — it doesn't know
-      // about the top-level totalUtilizedAgainst* fields above. Overwrite the
-      // nested values too, or FMS falls back to the raw cert-only cached
-      // column and undercounts any project whose UC is carried via approved
-      // bills/PFMS/SPARSH rather than a certificate.
-      if (project.financialDetails) {
-        project.financialDetails.totalCentralUcReceived = summary.totalUtilizedAgainstCenter;
-        project.financialDetails.totalStateUcReceived = summary.totalUtilizedAgainstState;
-      }
     }
 
     return res.status(200).json({

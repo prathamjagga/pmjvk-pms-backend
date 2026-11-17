@@ -20,7 +20,21 @@ const { invalidateProjectCaches } = require("../utils/cacheInvalidation");
 
 const CGO_PROJECT_ROLE_NAMES = ["CGO State Officer", "CGO Field Officer", "CGO District Officer"];
 
+// The mobile app only deals with PMJVK projects; MSDP projects (isPmjvk = 0) are always excluded.
+const PMJVK_PROJECT_WHERE = { isPmjvk: 1 };
+const PMJVK_PROJECT_SQL = `p."isPmjvk" = 1`;
+
+// Dropped units (droppedUnit > 0) are excluded everywhere in the mobile app, matching the portal.
+const NOT_DROPPED_UNIT_WHERE = {
+  [Op.or]: [{ droppedUnit: null }, { droppedUnit: { [Op.lte]: 0 } }],
+};
+const NOT_DROPPED_UNIT_SQL = `COALESCE(pud."droppedUnit", 0) <= 0`;
+const withNotDroppedUnit = (unitWhere) => ({
+  [Op.and]: [NOT_DROPPED_UNIT_WHERE, ...(unitWhere ? [unitWhere] : [])],
+});
+
 // CGO officers see only their own CGO's projects; every other role sees only non-CGO projects.
+// Both are further restricted to PMJVK projects.
 // Returns a `projects` where-clause plus the equivalent raw SQL condition on alias "p".
 const getCgoProjectScope = async (userId) => {
   const user = await db.users.findOne({
@@ -32,15 +46,23 @@ const getCgoProjectScope = async (userId) => {
   if (CGO_PROJECT_ROLE_NAMES.includes(user?.role?.name)) {
     if (user.cgoId) {
       return {
-        where: { cgoId: user.cgoId },
-        sql: `p."cgoId" = :cgoScopeId`,
+        where: { ...PMJVK_PROJECT_WHERE, cgoId: user.cgoId },
+        sql: `${PMJVK_PROJECT_SQL} AND p."cgoId" = :cgoScopeId`,
         replacements: { cgoScopeId: user.cgoId },
       };
     }
-    return { where: { cgoId: { [Op.ne]: null } }, sql: `p."cgoId" IS NOT NULL`, replacements: {} };
+    return {
+      where: { ...PMJVK_PROJECT_WHERE, cgoId: { [Op.ne]: null } },
+      sql: `${PMJVK_PROJECT_SQL} AND p."cgoId" IS NOT NULL`,
+      replacements: {},
+    };
   }
 
-  return { where: { cgoId: null }, sql: `p."cgoId" IS NULL`, replacements: {} };
+  return {
+    where: { ...PMJVK_PROJECT_WHERE, cgoId: null },
+    sql: `${PMJVK_PROJECT_SQL} AND p."cgoId" IS NULL`,
+    replacements: {},
+  };
 };
 
 // userProjects -> unitDetails -> project join, restricted to the given project scope.
@@ -49,7 +71,7 @@ const scopedUnitInclude = (projectWhere, unitWhere) => ({
   as: "unitDetails",
   required: true,
   attributes: [],
-  ...(unitWhere && { where: unitWhere }),
+  where: withNotDroppedUnit(unitWhere),
   include: [
     {
       model: db.projects,
@@ -115,7 +137,7 @@ const getDashboardData = async (req, userId, res) => {
     `
   SELECT COUNT(DISTINCT up."projectId") AS count
   FROM "userProjects" up
-  INNER JOIN "projectUnitDetails" pud ON pud."Id" = up."projectId"
+  INNER JOIN "projectUnitDetails" pud ON pud."Id" = up."projectId" AND ${NOT_DROPPED_UNIT_SQL}
   INNER JOIN "projects" p ON p."Id" = pud."projectId" AND ${cgoScope.sql}
   LEFT JOIN (
       SELECT
@@ -574,7 +596,16 @@ const getFieldOfficerDetails = async (userId) => {
       {
         model: db.projectUnitDetails,
         as: "unitDetails",
+        required: true,
+        where: NOT_DROPPED_UNIT_WHERE,
         include: [
+          {
+            model: db.projects,
+            as: "project",
+            required: true,
+            attributes: [],
+            where: PMJVK_PROJECT_WHERE,
+          },
           {
             model: db.states,
             as: "state",
@@ -801,6 +832,7 @@ const exportAssignedProjects = async (userId, res) => {
             model: db.projectUnitDetails,
             as: "unitDetails",
             required: true,
+            where: NOT_DROPPED_UNIT_WHERE,
 
             attributes: [
               "Id",
@@ -1060,7 +1092,7 @@ const getProjectsByStatus = async (userId, query, protocol, host) => {
         model: db.projectUnitDetails,
         as: "unitDetails",
         required: true,
-        where: unitWhere,
+        where: withNotDroppedUnit(unitWhere),
         include: [
           {
             model: db.projects,
@@ -1367,6 +1399,7 @@ const getAllAssignedProjects = async (
         model: db.projectUnitDetails,
         as: "unitDetails", // update alias if needed
         required: true,
+        where: NOT_DROPPED_UNIT_WHERE,
         include: [
           {
             model: db.attachments,
@@ -1379,7 +1412,8 @@ const getAllAssignedProjects = async (
           {
             model: db.projects,
             as: "project", // update alias if needed
-            required: false,
+            required: true,
+            where: PMJVK_PROJECT_WHERE,
           },
         ],
       },
@@ -1909,11 +1943,14 @@ const updateFunctionality = async (req, files, res) => {
   }
 };
 const projectsNotVisited = async (userId) => {
+  // Same project scope as the dashboard's "not visited" count, so list and count agree.
+  const cgoScope = await getCgoProjectScope(userId);
   const query = `
   SELECT DISTINCT pud."Id"
   FROM "userProjects" up
   INNER JOIN "projectUnitDetails" pud
-    ON pud."Id" = up."projectId"
+    ON pud."Id" = up."projectId" AND ${NOT_DROPPED_UNIT_SQL}
+  INNER JOIN "projects" p ON p."Id" = pud."projectId" AND ${cgoScope.sql}
   LEFT JOIN (
       SELECT
           a."entityId" AS "projectUnitDetailsId",
@@ -1932,7 +1969,7 @@ const projectsNotVisited = async (userId) => {
 `;
 
   const projectIds = await db.sequelize.query(query, {
-    replacements: { userId },
+    replacements: { userId, ...cgoScope.replacements },
     type: db.Sequelize.QueryTypes.SELECT,
   });
 

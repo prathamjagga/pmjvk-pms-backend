@@ -1805,7 +1805,7 @@ const updateFunctionality = async (req, files, res) => {
   const transaction = await db.sequelize.transaction();
 
   try {
-    const { projectId } = req.body;
+    const { projectId, lat, lng } = req.body;
     const userId = req.user?.userId;
 
     let { isFunctional } = req.body;
@@ -1885,16 +1885,20 @@ const updateFunctionality = async (req, files, res) => {
     }
 
     // -----------------------------
-    // Update Project Details
+    // Update Project Details — skip lat/lng if already set (same rule as uploadMilestoneFiles)
     // -----------------------------
-    await projectUnit.update(
-      {
-        noOfUnitsFunctional: isFunctional ? 1 : 0,
-        noOfUnitsCompletedNotFunctional: isFunctional ? 0 : 1,
-        noOfUnitsCompleted : 0
-      },
-      { transaction }
-    );
+    const projectUnitUpdateData = {
+      isNigrani: 1,
+      isGeotagged: 1,
+      noOfUnitsFunctional: isFunctional ? 1 : 0,
+      noOfUnitsCompletedNotFunctional: isFunctional ? 0 : 1,
+      noOfUnitsCompleted: 0,
+    };
+    if (!(projectUnit.lat && projectUnit.lng)) {
+      if (lat) projectUnitUpdateData.lat = lat;
+      if (lng) projectUnitUpdateData.lng = lng;
+    }
+    await projectUnit.update(projectUnitUpdateData, { transaction });
 
     // -----------------------------
     // Update User Project
@@ -1920,6 +1924,8 @@ const updateFunctionality = async (req, files, res) => {
           attachmentType: "video",
           path: uploadedVideoPath,
           remarks: "",
+          lat:lat,
+          lng:lng,
           progress: "100",
           status: "Completed",
           createdBy: userId,

@@ -7893,6 +7893,10 @@ const getAssignedUnitsForUser = async ({
   const limitNum = Math.max(1, parseInt(limit, 10) || 20);
   const offset = (pageNum - 1) * limitNum;
 
+  // Lazy require: shared with the mobile APIs so counts match /mobile/stateDashboard.
+  const { getCgoProjectScope } = require("./mobileService");
+  const projectScope = await getCgoProjectScope(userId);
+
   const { count, rows } = await db.userProjects.findAndCountAll({
     where: {
       userId,
@@ -7904,6 +7908,20 @@ const getAssignedUnitsForUser = async ({
         as: "unitDetails",
         required: true,
         attributes: ["Id", "titleOrProjectName", "unitCode"],
+        // Same scope as the mobile APIs: exclude dropped units, MSDP projects,
+        // and projects outside the user's CGO scope.
+        where: {
+          [Op.or]: [{ droppedUnit: null }, { droppedUnit: { [Op.lte]: 0 } }],
+        },
+        include: [
+          {
+            model: db.projects,
+            as: "project",
+            required: true,
+            attributes: [],
+            where: projectScope.where,
+          },
+        ],
       },
     ],
     order: [

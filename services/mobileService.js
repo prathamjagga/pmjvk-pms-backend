@@ -2229,6 +2229,7 @@ const exportUnitQuestionnaireExcel = async (unitId) => {
 };
 
 module.exports = {
+    getCgoProjectScope,
     getDashboardData,
     getProjectsByStatus,
     getAllAssignedProjects,

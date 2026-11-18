@@ -1589,17 +1589,40 @@ const uploadMilestoneFiles = async (files, req) => {
   isGeotagged: 1,
     };
 
+    // A unit has exactly one status: clear the other status flags when setting a new one,
+    // otherwise the unit is counted twice on the dashboard (e.g. WIP + Not Started).
+    const CLEARED_STATUS_FLAGS = {
+      noOfUnitsCompleted: 0,
+      noOfUnitsFunctional: 0,
+      noOfUnitsCompletedNotFunctional: 0,
+      noOfUnitsWorkInProgress: 0,
+      noOfUnitsNotStarted: 0,
+    };
+
     if (projectStatus === "In Progress") {
+      Object.assign(projectUpdateData, CLEARED_STATUS_FLAGS);
       projectUpdateData.nigraniCurrentStatus = "wip";
       projectUpdateData.noOfUnitsWorkInProgress = 1;
     }
 
     if (projectStatus === "Completed") {
       projectUpdateData.nigraniCurrentStatus = "completed";
-      projectUpdateData.noOfUnitsCompleted = 1;
+      // Already Functional / Completed-Not-Functional is a completed state: keep it.
+      const alreadyCompleted =
+        Number(projectUnitDetail.noOfUnitsFunctional) === 1 ||
+        Number(projectUnitDetail.noOfUnitsCompletedNotFunctional) === 1;
+      if (!alreadyCompleted) {
+        Object.assign(projectUpdateData, CLEARED_STATUS_FLAGS);
+        projectUpdateData.noOfUnitsCompleted = 1;
+      } else {
+        projectUpdateData.noOfUnitsWorkInProgress = 0;
+        projectUpdateData.noOfUnitsNotStarted = 0;
+        projectUpdateData.noOfUnitsCompleted = 0;
+      }
     }
 
     if (projectStatus === "Not Started") {
+      Object.assign(projectUpdateData, CLEARED_STATUS_FLAGS);
       projectUpdateData.nigraniCurrentStatus = "notStarted";
       projectUpdateData.noOfUnitsNotStarted = 1;
     }
@@ -1893,6 +1916,10 @@ const updateFunctionality = async (req, files, res) => {
       noOfUnitsFunctional: isFunctional ? 1 : 0,
       noOfUnitsCompletedNotFunctional: isFunctional ? 0 : 1,
       noOfUnitsCompleted: 0,
+      // Functional / not-functional is a completed state: clear the other status flags
+      // so the unit is not also counted as WIP / Not Started.
+      noOfUnitsWorkInProgress: 0,
+      noOfUnitsNotStarted: 0,
     };
     if (!(projectUnit.lat && projectUnit.lng)) {
       if (lat) projectUnitUpdateData.lat = lat;

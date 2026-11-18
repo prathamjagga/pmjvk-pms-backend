@@ -9759,6 +9759,7 @@ const UNIT_WORK_STATUS_LABELS = {
   Completed: "Completed",
   WIP: "Work in progress",
   NotStarted: "Not Started",
+  ToBeDropped: "To be dropped",
   Dropped: "Dropped",
 };
 
@@ -9848,6 +9849,8 @@ const resolveUnitWorkStatusKey = (unit, project = null) => {
   // module does. Without this it fell through to the project-level fallback below and
   // was labelled "Completed" whenever the project had any completed units
   // (e.g. BRED20120087 showed 248 completed instead of 247).
+  // (The unit-attachments grouping shows these in a separate ToBeDropped bucket —
+  // see isToBeDroppedUnit / groupUnitsByWorkStatus.)
   if (Number(unit.noOfUnitsTobedropped || 0) > 0) return "NotStarted";
 
   const nigraniStatus = (unit.nigraniCurrentStatus || "").toLowerCase();
@@ -9948,14 +9951,33 @@ const emptyGroupedUnitsByStatus = () => ({
   NotStarted: { Units: [] },
   WIP: { Units: [] },
   Completed: { Units: [] },
+  ToBeDropped: { Units: [] },
   Dropped: { Units: [] },
 });
 
+// True for an infra unit that resolveUnitWorkStatusKey labels "Not Started" only because
+// it is marked to be dropped (drop requested, not yet approved, no completed/WIP progress).
+const isToBeDroppedUnit = (unit, project = null) => {
+  const infrastructureType = unit.project?.infrastructureType ?? project?.infrastructureType;
+  if (infrastructureType === "non-infra") return false;
+  return (
+    Number(unit.noOfUnitsTobedropped || 0) > 0 &&
+    resolveUnitWorkStatusKey(unit, project) === "NotStarted"
+  );
+};
+
+// Only the unit-attachments Units section separates to-be-dropped units into their own
+// bucket; everywhere else they keep the shared "Not Started" status.
 const groupUnitsByWorkStatus = (units, project = null) => {
   const grouped = emptyGroupedUnitsByStatus();
 
   for (const unit of units) {
     enrichUnitWorkStatus(unit, project);
+    if (isToBeDroppedUnit(unit, project)) {
+      unit.status = formatUnitWorkStatusLabel("ToBeDropped");
+      grouped.ToBeDropped.Units.push(unit);
+      continue;
+    }
     const statusKey = resolveUnitWorkStatusKey(unit, project);
     const bucket = grouped[statusKey] || grouped.NotStarted;
     bucket.Units.push(unit);
@@ -10599,7 +10621,11 @@ const buildProjectUnitAttachmentUsersPayload = async (projectId, options = {}) =
       ? {
           unitsCompleted: grouped.Completed.Units.length,
           workInProgressUnits: grouped.WIP.Units.length,
-          unitsNotStarted: grouped.NotStarted.Units.length,
+          // To-be-dropped units still count as Not Started here, as before; their own
+          // count is returned separately for the ToBeDropped bucket.
+          unitsNotStarted:
+            grouped.NotStarted.Units.length + grouped.ToBeDropped.Units.length,
+          unitsToBeDropped: grouped.ToBeDropped.Units.length,
         }
       : {};
 
@@ -10680,9 +10706,14 @@ const getUnitDetailsById = async (unitId) => {
 
   if (!result) return null;
 
-  for (const key of ["NotStarted", "WIP", "Completed", "Dropped"]) {
+  for (const key of ["NotStarted", "WIP", "Completed", "ToBeDropped", "Dropped"]) {
     const unit = result[key]?.Units?.find((u) => u.Id === unitRecord.Id);
     if (unit) {
+      // The ToBeDropped bucket exists only for the unit-attachments Units section;
+      // this API keeps the shared status, so such a unit stays "Not Started" as before.
+      if (key === "ToBeDropped") {
+        unit.status = formatUnitWorkStatusLabel("NotStarted");
+      }
       unit.nigraniCurrentStatus = unitRecord.nigraniCurrentStatus ?? null;
       return unit;
     }

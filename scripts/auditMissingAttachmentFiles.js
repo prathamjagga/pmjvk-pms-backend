@@ -6,7 +6,7 @@ const fs = require("fs");
 const path = require("path");
 const { Op } = require("sequelize");
 const db = require("../models");
-const { storedFileExists } = require("../utils/fileServerClient");
+const { storedFileExists, uploadFile } = require("../utils/fileServerClient");
 const {
   downloadAndStoreAttachment,
   runWithConcurrency,
@@ -150,7 +150,24 @@ const run = async () => {
         .join(",")
     );
   }
-  fs.writeFileSync(outFile, lines.join("\n"));
+  const csvContent = lines.join("\n");
+  fs.writeFileSync(outFile, csvContent);
+
+  // Also upload the report to the file server → /uploads/csv/<generated-name>.csv
+  let uploadedPath = null;
+  try {
+    uploadedPath = await uploadFile(
+      {
+        buffer: Buffer.from(csvContent, "utf8"),
+        originalname: path.basename(outFile),
+        mimetype: "text/csv",
+        fieldname: "file",
+      },
+      { location: "csv" }
+    );
+  } catch (err) {
+    console.error(`\nCould not upload CSV to file server: ${err.message} (local copy is still saved)`);
+  }
 
   // Summary.
   const byType = {};
@@ -174,7 +191,11 @@ const run = async () => {
     Object.entries(byProject).sort((a, b) => b[1] - a[1]).slice(0, 15)
   );
   if (REPAIR) console.log(`Repaired: ${repaired}, repair failed: ${repairFailed}`);
-  console.log(`\nReport: ${outFile}`);
+  console.log(`\nReport (local): ${outFile}`);
+  if (uploadedPath) {
+    console.log(`Report (file server): ${uploadedPath}`);
+    console.log(`Download via API: https://<api-host>/api/v1/pms${uploadedPath}  (or https://<api-host>${uploadedPath})`);
+  }
 };
 
 run()

@@ -39,6 +39,10 @@ module.exports = (sequelize, DataTypes) => {
         foreignKey: "cgoId",
         as: "cgo",
       });
+      users.hasMany(models.nirdprUnitAssignments, {
+        foreignKey: "userId",
+        as: "nirdprUnitAssignments",
+      });
     }
   }
 

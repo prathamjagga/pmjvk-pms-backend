@@ -216,6 +216,7 @@ app.use("/api/v1/pms/notification", routes.notifications);
 app.use("/api/v1/pms/gatishakti", routes.gatishakti);
 app.use("/api/v1/pms/audit-logs", routes.auditLogs);
 app.use("/api/v1/pms/reports", routes.reports);
+app.use("/api/v1/pms/nirdpr", routes.nirdpr);
 app.use("/api/v1/pms", routes.financeAdmin);
 
 

@@ -1,0 +1,138 @@
+"use strict";
+
+const nirdprService = require("../services/nirdprService");
+const {
+  resPaginationDoc,
+  resServerError,
+  resFound,
+  resDocUpdated,
+  resReqError,
+  resNotFound,
+} = require("../utils/response");
+
+const listUnits = async (req, res) => {
+  try {
+    const { page = 1, limit = 20, search = "" } = req.query;
+    const result = await nirdprService.listNirdprUnits({ page, limit, search });
+    return resPaginationDoc(res, result.data, result.pagination);
+  } catch (error) {
+    return resServerError(res, error);
+  }
+};
+
+const listAssignedUnits = async (req, res) => {
+  try {
+    const assignedUserId = req.user && req.user.userId;
+    if (!assignedUserId) return resReqError(res, "Authenticated user is required");
+    const { page = 1, limit = 20, search = "" } = req.query;
+    const result = await nirdprService.listNirdprUnits({
+      page,
+      limit,
+      search,
+      assignedUserId,
+    });
+    return resPaginationDoc(res, result.data, result.pagination);
+  } catch (error) {
+    return resServerError(res, error);
+  }
+};
+
+const listAssignees = async (req, res) => {
+  try {
+    const assignees = await nirdprService.listNirdprAssignees();
+    return resFound(res, assignees);
+  } catch (error) {
+    return resServerError(res, error);
+  }
+};
+
+const listAssignments = async (req, res) => {
+  try {
+    const { page = 1, limit = 200, userId } = req.query;
+    const result = await nirdprService.listNirdprAssignments({
+      page,
+      limit,
+      userId,
+    });
+    return resPaginationDoc(res, result.data, result.pagination);
+  } catch (error) {
+    return resServerError(res, error);
+  }
+};
+
+const saveAssignments = async (req, res) => {
+  try {
+    const result = await nirdprService.saveNirdprAssignments({
+      userId: req.body && req.body.userId,
+      unitIds: req.body && req.body.unitIds,
+      assignedBy: req.user && req.user.userId,
+    });
+    return resDocUpdated(res, result.data);
+  } catch (error) {
+    if (error.statusCode === 400) return resReqError(res, error.message);
+    return resServerError(res, error);
+  }
+};
+
+const removeAssignments = async (req, res) => {
+  try {
+    const result = await nirdprService.removeNirdprAssignments({
+      unitIds: req.body && req.body.unitIds,
+    });
+    return resDocUpdated(res, result);
+  } catch (error) {
+    if (error.statusCode === 400) return resReqError(res, error.message);
+    return resServerError(res, error);
+  }
+};
+
+const getUnit = async (req, res) => {
+  try {
+    const unit = await nirdprService.getNirdprUnitById(req.params.Id);
+    return resFound(res, unit);
+  } catch (error) {
+    if (error.statusCode === 400) return resReqError(res, error.message);
+    if (error.statusCode === 404) return resNotFound(res, error.message);
+    return resServerError(res, error);
+  }
+};
+
+const getResponse = async (req, res) => {
+  try {
+    const response = await nirdprService.getNirdprResponseById(req.query.Id);
+    return resFound(res, response);
+  } catch (error) {
+    if (error.statusCode === 400) return resReqError(res, error.message);
+    if (error.statusCode === 404) return resNotFound(res, error.message);
+    return resServerError(res, error);
+  }
+};
+
+const updateResponse = async (req, res) => {
+  try {
+    const response = await nirdprService.updateNirdprResponse({
+      id: req.query.Id,
+      payload: req.body,
+      submit: req.query.submit,
+    });
+    return resDocUpdated(res, response);
+  } catch (error) {
+    if (error.statusCode === 400) {
+      return resReqError(res, error.message, error.errors || error.message);
+    }
+    if (error.statusCode === 404) return resNotFound(res, error.message);
+    return resServerError(res, error);
+  }
+};
+
+module.exports = {
+  listUnits,
+  listAssignedUnits,
+  listAssignees,
+  listAssignments,
+  saveAssignments,
+  removeAssignments,
+  getUnit,
+  getResponse,
+  updateResponse,
+};

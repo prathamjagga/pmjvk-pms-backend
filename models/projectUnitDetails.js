@@ -41,6 +41,14 @@ module.exports = (sequelize, DataTypes) => {
         foreignKey: "projectId",
         as: "userProjects",
       });
+      projectUnitDetails.belongsTo(models.nirdprResponses, {
+        foreignKey: "nirdprResponseId",
+        as: "nirdprResponse",
+      });
+      projectUnitDetails.hasOne(models.nirdprUnitAssignments, {
+        foreignKey: "projectUnitId",
+        as: "nirdprAssignment",
+      });
     }
   }
 
@@ -202,6 +210,12 @@ module.exports = (sequelize, DataTypes) => {
         allowNull: false,
         defaultValue: {},
       },
+      isNirdprMonitored: {
+        type: DataTypes.BOOLEAN,
+        allowNull: false,
+        defaultValue: false,
+      },
+      nirdprResponseId: DataTypes.STRING(15),
 
       // Audit
       createdBy: DataTypes.STRING(15),

@@ -366,14 +366,16 @@ const validateFieldAgainstAttribute = (field, value, attribute) => {
   }
 };
 
-const pickAndValidateUpdatableFields = (payload = {}) => {
+const pickAndValidateUpdatableFields = (payload = {}, { replace = true } = {}) => {
   const attributes = db.nirdprResponses.rawAttributes;
   const updates = {};
   const errors = [];
 
-  for (const key of Object.keys(attributes)) {
-    if (IMMUTABLE_FIELDS.has(key)) continue;
-    updates[key] = null;
+  if (replace) {
+    for (const key of Object.keys(attributes)) {
+      if (IMMUTABLE_FIELDS.has(key)) continue;
+      updates[key] = null;
+    }
   }
 
   let hasFieldUpdates = false;
@@ -409,9 +411,16 @@ const pickAndValidateUpdatableFields = (payload = {}) => {
   return { updates, hasFieldUpdates };
 };
 
-const updateNirdprResponse = async ({ id, payload = {}, submit } = {}) => {
+const updateNirdprResponse = async ({
+  id,
+  payload = {},
+  submit,
+  replace = true,
+} = {}) => {
   const response = await getNirdprResponseById(id);
-  const { updates, hasFieldUpdates } = pickAndValidateUpdatableFields(payload);
+  const { updates, hasFieldUpdates } = pickAndValidateUpdatableFields(payload, {
+    replace,
+  });
 
   const submitAction =
     submit === undefined || submit === null || submit === ""

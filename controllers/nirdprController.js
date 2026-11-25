@@ -131,6 +131,24 @@ const updateResponse = async (req, res) => {
   }
 };
 
+const patchResponse = async (req, res) => {
+  try {
+    const response = await nirdprService.updateNirdprResponse({
+      id: req.query.Id,
+      payload: req.body,
+      submit: req.query.submit,
+      replace: false,
+    });
+    return resDocUpdated(res, response);
+  } catch (error) {
+    if (error.statusCode === 400) {
+      return resReqError(res, error.message, error.errors || error.message);
+    }
+    if (error.statusCode === 404) return resNotFound(res, error.message);
+    return resServerError(res, error);
+  }
+};
+
 module.exports = {
   listUnits,
   listAssignedUnits,
@@ -141,4 +159,5 @@ module.exports = {
   getUnit,
   getResponse,
   updateResponse,
+  patchResponse,
 };

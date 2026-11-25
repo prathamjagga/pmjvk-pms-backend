@@ -58,4 +58,12 @@ routes.put(
   nirdprController.updateResponse
 );
 
+// Partial update of an NIRDPR response. Implemented as POST, not PATCH,
+// because the deployment environment blocks the PATCH method.
+routes.post(
+  "/response",
+  authMiddleware,
+  nirdprController.patchResponse
+);
+
 module.exports = routes;

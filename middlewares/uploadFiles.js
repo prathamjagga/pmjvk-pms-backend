@@ -507,9 +507,17 @@ const makeFileFilter = (allowedExts, allowedMimes) => (req, file, cb) => {
 // Applies to both single-file (req.file) and multi-field (req.files) uploads.
 // On failure: deletes any already-saved disk file and returns HTTP 400.
 
-const withMagicValidation = (multerMiddleware) => (req, res, next) => {
+const allowAllExtensions = (req) => {
+  const value = req.query && req.query.allowAllExt;
+  return value === true || String(value).toLowerCase() === "true";
+};
+
+const withMagicValidation = (multerMiddleware, options = {}) => (req, res, next) => {
   multerMiddleware(req, res, (err) => {
     if (err) return next(err);
+
+    const skipExtensionMatch =
+      options.skipExtensionMatchWhenAllowed && allowAllExtensions(req);
 
     // Collect all uploaded files (single or fields)
     const files = req.file
@@ -524,7 +532,7 @@ const withMagicValidation = (multerMiddleware) => (req, res, next) => {
         if (file.path) { try { fs.unlinkSync(file.path); } catch { /* ignore */ } }
       };
 
-      if (!magicMatches(buf, ext)) {
+      if (!skipExtensionMatch && !magicMatches(buf, ext)) {
         deleteFile();
         return res.status(400).json({
           statusCode: "400",
@@ -698,22 +706,32 @@ const pushToFileServer = (location) => async (req, res, next) => {
 };
 
 // Validates, then pushes to the file server
-const withFileServer = (multerMiddleware, location) => {
-  const validated = withMagicValidation(multerMiddleware);
+const withFileServer = (multerMiddleware, location, options) => {
+  const validated = withMagicValidation(multerMiddleware, options);
   const push = pushToFileServer(location);
   return (req, res, next) =>
     validated(req, res, (err) => (err ? next(err) : push(req, res, next)));
 };
 
-// Generic file upload: images + documents
+// Generic file upload: images + documents.
+// ?allowAllExt=true skips the extension and MIME whitelist, and the
+// content-must-match-extension check. Filename safety and content scans stay.
 function getGenericFileUpload() {
   const inner = multer({
     storage: multer.memoryStorage(),
     limits: { fileSize: 5 * 1024 * 1024 },
-    fileFilter: makeFileFilter(ALL_EXTS, ALL_MIMES),
+    fileFilter: (req, file, cb) => {
+      if (allowAllExtensions(req)) {
+        if (!isSafeOriginalName(file.originalname)) {
+          return cb(new Error("Invalid filename: contains disallowed characters or double extension"));
+        }
+        return cb(null, true);
+      }
+      return makeFileFilter(ALL_EXTS, ALL_MIMES)(req, file, cb);
+    },
   }).single("file");
 
-  return withFileServer(inner, "files");
+  return withFileServer(inner, "files", { skipExtensionMatchWhenAllowed: true });
 }
 
 // Mother-sanction / financial document upload: PDF, DOC, DOCX, XLS, XLSX

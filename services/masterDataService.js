@@ -83,7 +83,7 @@ const updateStatePmjvkDetails = async (stateId, body) => {
   const state = await db.states.findOne({ where: { Id: stateId } });
   if (!state) return null;
 
-  const allowed = ["stateCategory", "pmjvkSharingRatio", "pmjvkSlsCode", "pmjvkBankName", "pmjvkBankAccount", "pmjvkIfscCode"];
+  const allowed = ["stateCategory", "pmjvkSharingRatio", "pmjvkSparshSharingRatio", "pmjvkSlsCode", "pmjvkBankName", "pmjvkBankAccount", "pmjvkIfscCode"];
   const updates = {};
   for (const key of allowed) {
     if (body[key] !== undefined) updates[key] = body[key];
@@ -97,7 +97,7 @@ const getStatePmjvkDetails = async (stateId) => {
     where: { Id: stateId },
     attributes: [
       "Id", "name", "stateCode", "stateCategory",
-      "pmjvkSharingRatio", "pmjvkSlsCode",
+      "pmjvkSharingRatio", "pmjvkSparshSharingRatio", "pmjvkSlsCode",
       "pmjvkBankName", "pmjvkBankAccount", "pmjvkIfscCode",
     ],
   });
@@ -121,6 +121,7 @@ const getStatePmjvkDetails = async (stateId) => {
     stateCode: state.stateCode,
     stateCategory: state.stateCategory,
     sharingRatio,
+    sparshSharingRatio: state.pmjvkSparshSharingRatio || null,
     slsCode: state.pmjvkSlsCode || null,
     bankName: state.pmjvkBankName || "Reserve Bank of India",
     bankAccount: state.pmjvkBankAccount || null,

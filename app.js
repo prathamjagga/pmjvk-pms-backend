@@ -80,6 +80,22 @@ app.use(
   })
 );
 
+// upgrade-insecure-requests makes the browser fetch CSS/JS over HTTPS.
+// On an HTTP-only host (no TLS listener) those asset requests never connect,
+// so the page renders with no stylesheet or script. Keep the directive only
+// when this request is already HTTPS (including X-Forwarded-Proto from the proxy).
+app.use((req, res, next) => {
+  if (req.secure) return next();
+  const csp = res.getHeader("Content-Security-Policy");
+  if (typeof csp === "string" && csp.includes("upgrade-insecure-requests")) {
+    res.setHeader(
+      "Content-Security-Policy",
+      csp.replace(/;?\s*upgrade-insecure-requests/g, "").replace(/;\s*$/, "")
+    );
+  }
+  next();
+});
+
 // Security headers not covered by Helmet
 app.use((req, res, next) => {
   // X-XSS-Protection: 0 disables the broken legacy IE/Chrome XSS auditor
@@ -216,6 +232,7 @@ app.use("/api/v1/pms/notification", routes.notifications);
 app.use("/api/v1/pms/gatishakti", routes.gatishakti);
 app.use("/api/v1/pms/audit-logs", routes.auditLogs);
 app.use("/api/v1/pms/reports", routes.reports);
+app.use("/api/v1/pms/nirdpr", routes.nirdpr);
 app.use("/api/v1/pms", routes.financeAdmin);
 
 

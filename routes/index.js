@@ -19,5 +19,6 @@ router.gatishakti = require("./gatishakti");
 router.financeAdmin = require("./financeAdmin");
 router.auditLogs = require("./auditLogs");
 router.reports = require("./reports");
+router.nirdpr = require("./nirdpr");
 
 module.exports = router;

@@ -41,9 +41,12 @@ module.exports = {
       },
     });
 
-    await queryInterface.addIndex("nirdprUnitAssignments", ["projectUnitId"], {
+    await queryInterface.addIndex("nirdprUnitAssignments", ["userId", "projectUnitId"], {
       unique: true,
-      name: "uq_nirdpr_unit_assignments_unit",
+      name: "uq_nirdpr_unit_assignments_user_unit",
+    });
+    await queryInterface.addIndex("nirdprUnitAssignments", ["projectUnitId"], {
+      name: "idx_nirdpr_unit_assignments_unit",
     });
     await queryInterface.addIndex("nirdprUnitAssignments", ["userId"], {
       name: "idx_nirdpr_unit_assignments_user",

@@ -12,8 +12,18 @@ const {
 
 const listUnits = async (req, res) => {
   try {
-    const { page = 1, limit = 20, search = "" } = req.query;
-    const result = await nirdprService.listNirdprUnits({ page, limit, search });
+    const { page = 1, limit = 20, search = "", assigned } = req.query;
+    const assignedOnly = assigned === true || String(assigned).toLowerCase() === "true";
+    const assignedUserId = assignedOnly ? req.user && req.user.userId : undefined;
+    if (assignedOnly && !assignedUserId) {
+      return resReqError(res, "Authenticated user is required");
+    }
+    const result = await nirdprService.listNirdprUnits({
+      page,
+      limit,
+      search,
+      assignedUserId,
+    });
     return resPaginationDoc(res, result.data, result.pagination);
   } catch (error) {
     return resServerError(res, error);

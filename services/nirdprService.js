@@ -4,8 +4,6 @@ const { Op } = require("sequelize");
 const db = require("../models");
 const userService = require("./userService");
 
-const GROUND_PERSON_ROLE = "nirdpr ground person";
-
 const SUBMIT_ACTIONS = new Set(["tool1", "tool2", "final"]);
 const IMMUTABLE_FIELDS = new Set([
   "Id",
@@ -137,7 +135,7 @@ const listNirdprUnits = async ({
   if (assigneeId) {
     include.push({
       model: db.nirdprUnitAssignments,
-      as: "nirdprAssignment",
+      as: "nirdprAssignments",
       attributes: [],
       required: true,
       where: { userId: assigneeId },
@@ -469,13 +467,7 @@ const normalizeUnitIds = (unitIds) => {
   ];
 };
 
-const groundPersonWhere = () =>
-  db.sequelize.where(
-    db.sequelize.fn("LOWER", db.sequelize.col("role.name")),
-    GROUND_PERSON_ROLE
-  );
-
-const assertGroundPerson = async (userId) => {
+const assertActiveUser = async (userId) => {
   const user = await db.users.findOne({
     where: {
       Id: userId,
@@ -483,22 +475,10 @@ const assertGroundPerson = async (userId) => {
       isDeleted: 0,
     },
     attributes: ["Id"],
-    include: [
-      {
-        model: db.roles,
-        as: "role",
-        attributes: ["name"],
-        required: true,
-        where: groundPersonWhere(),
-      },
-    ],
   });
 
   if (!user) {
-    throw httpError(
-      'Assignee must be an active user with role "nirdpr ground person"',
-      400
-    );
+    throw httpError("Assignee must be an active user", 400);
   }
 
   return user;
@@ -576,15 +556,6 @@ const listNirdprAssignees = async () => {
   const users = await db.users.findAll({
     where: { isActive: true, isDeleted: 0 },
     attributes: ["Id", "name", "username"],
-    include: [
-      {
-        model: db.roles,
-        as: "role",
-        attributes: [],
-        required: true,
-        where: groundPersonWhere(),
-      },
-    ],
     order: [["name", "ASC"], ["Id", "ASC"]],
   });
 
@@ -654,7 +625,7 @@ const saveNirdprAssignments = async ({ userId, unitIds, assignedBy } = {}) => {
   if (!assigneeId) throw httpError("userId is required", 400);
 
   const ids = normalizeUnitIds(unitIds);
-  await assertGroundPerson(assigneeId);
+  await assertActiveUser(assigneeId);
   await assertMonitoredUnits(ids);
 
   await db.sequelize.transaction(async (transaction) => {
@@ -669,30 +640,24 @@ const saveNirdprAssignments = async ({ userId, unitIds, assignedBy } = {}) => {
     if (!ids.length) return;
 
     const existing = await db.nirdprUnitAssignments.findAll({
-      where: { projectUnitId: { [Op.in]: ids } },
+      where: {
+        userId: assigneeId,
+        projectUnitId: { [Op.in]: ids },
+      },
       transaction,
     });
-    const byUnit = new Map(existing.map((row) => [row.projectUnitId, row]));
+    const ownedUnitIds = new Set(existing.map((row) => row.projectUnitId));
 
     for (const unitId of ids) {
-      const row = byUnit.get(unitId);
-      if (!row) {
-        await db.nirdprUnitAssignments.create(
-          {
-            userId: assigneeId,
-            projectUnitId: unitId,
-            assignedBy: assignedBy || null,
-          },
-          { transaction }
-        );
-        continue;
-      }
-      if (row.userId !== assigneeId || row.assignedBy !== (assignedBy || null)) {
-        await row.update(
-          { userId: assigneeId, assignedBy: assignedBy || null },
-          { transaction }
-        );
-      }
+      if (ownedUnitIds.has(unitId)) continue;
+      await db.nirdprUnitAssignments.create(
+        {
+          userId: assigneeId,
+          projectUnitId: unitId,
+          assignedBy: assignedBy || null,
+        },
+        { transaction }
+      );
     }
   });
 

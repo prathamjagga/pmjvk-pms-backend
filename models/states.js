@@ -36,6 +36,7 @@ module.exports = (sequelize, DataTypes) => {
             lng: DataTypes.DECIMAL(9, 6),
             stateCategory: DataTypes.STRING(30),
             pmjvkSharingRatio: DataTypes.STRING(10),
+            pmjvkSparshSharingRatio: DataTypes.STRING(10),
             pmjvkSlsCode: DataTypes.STRING(150),
             pmjvkBankName: DataTypes.STRING(200),
             pmjvkBankAccount: DataTypes.STRING(50),

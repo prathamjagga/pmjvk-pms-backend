@@ -1573,7 +1573,7 @@ router.post("/users/by-roles", verifyServiceKey, async (req, res) => {
 // Fetches all states
 router.get("/states", verifyServiceKey, async (req, res) => {
   try {
-    const states = await db.states.findAll({ attributes: ["Id", "name", "shortName", "stateCode", "pmjvkSlsCode", "pmjvkBankName", "pmjvkBankAccount", "pmjvkIfscCode"] });
+    const states = await db.states.findAll({ attributes: ["Id", "name", "shortName", "stateCode", "pmjvkSlsCode", "pmjvkBankName", "pmjvkBankAccount", "pmjvkIfscCode", "pmjvkSparshSharingRatio"] });
     return res.status(200).json({ status: "success", data: states });
   } catch (error) {
     console.error("Internal API /states Error:", error.message);

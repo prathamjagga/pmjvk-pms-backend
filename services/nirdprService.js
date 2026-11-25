@@ -584,40 +584,21 @@ const listNirdprAssignees = async () => {
   );
 };
 
-const listNirdprAssignments = async ({
-  page = 1,
-  limit = 200,
-  userId,
-} = {}) => {
-  const pageNum = Math.max(1, parseInt(page, 10) || 1);
-  const limitNum = Math.min(200, Math.max(1, parseInt(limit, 10) || 200));
-  const offset = (pageNum - 1) * limitNum;
+const listNirdprAssignments = async ({ userId } = {}) => {
   const where = {};
   const assigneeId = String(userId || "").trim();
   if (assigneeId) where.userId = assigneeId;
 
-  const { count, rows } = await db.nirdprUnitAssignments.findAndCountAll({
+  const rows = await db.nirdprUnitAssignments.findAll({
     where,
     include: assignmentIncludes,
     order: [
       ["createdAt", "ASC"],
       ["Id", "ASC"],
     ],
-    limit: limitNum,
-    offset,
-    distinct: true,
-    col: "Id",
   });
 
-  return {
-    data: await Promise.all(rows.map(mapAssignment)),
-    pagination: {
-      total: count,
-      page: pageNum,
-      limit: limitNum,
-      totalPages: Math.ceil(count / limitNum) || 0,
-    },
-  };
+  return Promise.all(rows.map(mapAssignment));
 };
 
 const saveNirdprAssignments = async ({ userId, unitIds, assignedBy } = {}) => {
@@ -661,7 +642,7 @@ const saveNirdprAssignments = async ({ userId, unitIds, assignedBy } = {}) => {
     }
   });
 
-  return listNirdprAssignments({ userId: assigneeId, page: 1, limit: 200 });
+  return listNirdprAssignments({ userId: assigneeId });
 };
 
 const removeNirdprAssignments = async ({ unitIds } = {}) => {

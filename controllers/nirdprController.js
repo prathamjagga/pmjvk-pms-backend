@@ -58,13 +58,9 @@ const listAssignees = async (req, res) => {
 
 const listAssignments = async (req, res) => {
   try {
-    const { page = 1, limit = 200, userId } = req.query;
-    const result = await nirdprService.listNirdprAssignments({
-      page,
-      limit,
-      userId,
-    });
-    return resPaginationDoc(res, result.data, result.pagination);
+    const { userId } = req.query;
+    const assignments = await nirdprService.listNirdprAssignments({ userId });
+    return resFound(res, assignments);
   } catch (error) {
     return resServerError(res, error);
   }
@@ -77,7 +73,7 @@ const saveAssignments = async (req, res) => {
       unitIds: req.body && req.body.unitIds,
       assignedBy: req.user && req.user.userId,
     });
-    return resDocUpdated(res, result.data);
+    return resDocUpdated(res, result);
   } catch (error) {
     if (error.statusCode === 400) return resReqError(res, error.message);
     return resServerError(res, error);

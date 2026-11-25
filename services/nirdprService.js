@@ -431,6 +431,8 @@ const updateNirdprResponse = async ({ id, payload = {}, submit } = {}) => {
   } else if (submitAction === "tool2") {
     updates.tool2Submitted = true;
   } else if (submitAction === "final") {
+    updates.tool1Submitted = true;
+    updates.tool2Submitted = true;
     updates.status = "Completed";
   }
 

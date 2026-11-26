@@ -1,6 +1,7 @@
 "use strict";
 
 const nirdprService = require("../services/nirdprService");
+const userService = require("../services/userService");
 const {
   resPaginationDoc,
   resServerError,
@@ -32,7 +33,8 @@ const listUnits = async (req, res) => {
       assignedUserId,
       unassignedOnly,
     });
-    return resPaginationDoc(res, result.data, result.pagination);
+    const username = await userService.getUsernameById(req.user && req.user.userId);
+    return resPaginationDoc(res, result.data, result.pagination, { username });
   } catch (error) {
     return resServerError(res, error);
   }

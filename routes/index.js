@@ -20,5 +20,6 @@ router.financeAdmin = require("./financeAdmin");
 router.auditLogs = require("./auditLogs");
 router.reports = require("./reports");
 router.nirdpr = require("./nirdpr");
+router.dmwo = require("./dmwo");
 
 module.exports = router;

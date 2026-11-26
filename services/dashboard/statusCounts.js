@@ -1093,14 +1093,19 @@ const getRemittedBackToCfiByState = async (stateId) => {
 
 /**
  * Per-state UC approved. Same certificate sum as /pmjvk-dashboard
- * totalUcApproved. Only stateId narrows it. CGO projects are excluded.
+ * totalUcApproved. stateId / minUnitCost / excludeCgoProjects (cgoId null)
+ * narrow the project set; org-based CGO skip stays on (state-executed only).
  * Raw sum, no /100 and no rounding.
  */
-const getPmjvkUcApprovedByState = async (stateId) => {
-  const scope = await buildPmjvkUcProjectScope(
-    hasFilterValue(stateId) ? { stateId: String(stateId).trim() } : {},
-    { excludeCgoProjects: true }
-  );
+const getPmjvkUcApprovedByState = async (filters = {}) => {
+  const scopeFilters = {
+    stateId: hasFilterValue(filters.stateId) ? String(filters.stateId).trim() : undefined,
+    minUnitCost: filters.minUnitCost,
+    excludeCgoProjects: filters.excludeCgoProjects,
+  };
+  const scope = await buildPmjvkUcProjectScope(scopeFilters, {
+    excludeCgoProjects: true,
+  });
   const rows = await db.sequelize.query(
     `SELECT p."stateId" AS "stateId",
        COALESCE(SUM(COALESCE(cert.total_uc_received, 0)), 0) AS amt
@@ -1170,8 +1175,8 @@ const isStateExecutedOrganization = (organization) =>
 
 /**
  * State-executed project cost and central support.
- * groupField is "stateId" or "districtId". Callers pass projects narrowed by
- * stateId only, so other dashboard filters are ignored.
+ * groupField is "stateId" or "districtId". Callers pass the project set to sum;
+ * statewise keeps minUnitCost / excludeCgoProjects on that set (with stateId).
  */
 const accumulateStateExecutedFinancials = (projects, groupField) => {
   const byGroup = new Map();
@@ -1203,10 +1208,16 @@ const accumulateStateExecutedFinancials = (projects, groupField) => {
 
 const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
   const stateId = hasFilterValue(filters.stateId) ? String(filters.stateId).trim() : undefined;
-  const stateOnlyFilters = stateId ? { stateId } : {};
+  // Financials ignore most dashboard filters, but minUnitCost / excludeCgoProjects
+  // must match /pmjvk-dashboard (all units ≥ threshold; cgoId IS NULL).
+  const stateScopedFilters = {
+    ...(stateId ? { stateId } : {}),
+    minUnitCost: filters.minUnitCost,
+    excludeCgoProjects: filters.excludeCgoProjects,
+  };
   const [projects, stateScopedProjects] = await Promise.all([
     getPmjvkBaseStatsData(filters),
-    getPmjvkBaseStatsData(stateOnlyFilters),
+    getPmjvkBaseStatsData(stateScopedFilters),
   ]);
   const stateScopedFinancials = accumulateStateExecutedFinancials(stateScopedProjects, "stateId");
 
@@ -1249,7 +1260,7 @@ const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
     getCentralShareReleasedByState(stateId),
     getCentralBilledAmountByState(stateId),
     getRemittedBackToCfiByState(stateId),
-    getPmjvkUcApprovedByState(stateId),
+    getPmjvkUcApprovedByState(stateScopedFilters),
   ]);
 
   const stateWise = Array.from(stateMap.values()).map((acc) => {
@@ -1304,7 +1315,8 @@ const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
       totalProjectCost: 0, totalCentralSupport: 0,
     }
   );
-  // Financial keys follow stateId only. Other filters do not change them, including when they hide states.
+  // Financial keys follow stateId + minUnitCost + excludeCgoProjects (cgoId).
+  // Other filters (sector/year/status/…) still do not change them.
   overall.totalProjectCost = stateScopedFinancials.totalProjectCost;
   overall.totalCentralSupport = stateScopedFinancials.totalCentralSupport;
   overall.totalCentralRelease = centralRelease.total;
@@ -2884,7 +2896,7 @@ const getPmjvkLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
   const size = Math.min(100000, Math.max(1, parseInt(filters.size, 10) || 1000));
   const offset = (page - 1) * size;
 
-  // Fetch all base stats matching standard filters (incl. minCost/maxCost when set)
+  // Base stats honor standard filters incl. minCost/maxCost/minUnitCost/excludeCgoProjects
   const projects = await getPmjvkBaseStatsData(filters);
 
   // Apply project-level exclusions.

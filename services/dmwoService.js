@@ -219,7 +219,44 @@ const saveDmwoResponse = async ({ unitId, payload = {}, submit } = {}) => {
   return response;
 };
 
+const toNumber = (value) => {
+  if (value === null || value === undefined) return 0;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : 0;
+};
+
+/**
+ * DMWO dashboard universe: approved non-CGO PMJVK units with unitCost >= 500.
+ * Matches the units-list-by-role set used for DMWO (hideCgoUnits + isPmjvk + minUnitCost).
+ */
+const getDmwoDashboard = async () => {
+  const [rows] = await db.sequelize.query(`
+    SELECT
+      COUNT(*)::int AS "totalUnits",
+      COALESCE(SUM(pud."unitCost"), 0) AS "totalUnitCost",
+      COALESCE(SUM(pud."centralShare"), 0) AS "totalCentralShare"
+    FROM "projectUnitDetails" pud
+    INNER JOIN "projects" p ON p."Id" = pud."projectId"
+    INNER JOIN "refStatuses" rs ON rs."Id" = p."refStatusId"
+    WHERE p."cgoId" IS NULL
+      AND p."isPmjvk" = 1
+      AND pud."unitCost" >= 500
+      AND (p."isDeleted" IS NULL OR p."isDeleted" = 0)
+      AND UPPER(rs."name") = 'APPROVED'
+      AND (pud."isDeleted" IS NULL OR pud."isDeleted" = 0)
+      AND (pud."droppedUnit" IS NULL OR pud."droppedUnit" = 0)
+  `);
+
+  const row = rows[0] || {};
+  return {
+    totalUnits: toNumber(row.totalUnits),
+    totalUnitCost: toNumber(row.totalUnitCost),
+    totalCentralShare: toNumber(row.totalCentralShare),
+  };
+};
+
 module.exports = {
   getDmwoResponseByUnitId,
   saveDmwoResponse,
+  getDmwoDashboard,
 };

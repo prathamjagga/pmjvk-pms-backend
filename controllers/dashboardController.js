@@ -1,4 +1,5 @@
 const dashboardService = require("../services/dashboardService");
+const dmwoService = require("../services/dmwoService");
 const { startNigraniGeotagSync, getNigraniGeotagSyncStatus, startNigraniAttachmentBackfill, getBackfillStatus } = require("../services/nigraniGeotagSyncService");
 const { resFound, resServerError, resReqError, resNotFound } = require("../utils/response");
 const {
@@ -31,6 +32,8 @@ const getPmjvkQueryFilters = (query) => {
     isNigrani,
     minCost,
     maxCost,
+    minUnitCost,
+    excludeCgoProjects,
     page,
     size,
     isGeotagged,
@@ -62,6 +65,8 @@ const getPmjvkQueryFilters = (query) => {
     isNigrani,
     minCost,
     maxCost,
+    minUnitCost,
+    excludeCgoProjects,
     page,
     size,
     isGeotagged,
@@ -381,6 +386,15 @@ const getPfmsDataAggregates = async (req, res) => {
   }
 };
 
+const getDmwoDashboard = async (req, res) => {
+  try {
+    const data = await dmwoService.getDmwoDashboard();
+    return resFound(res, data);
+  } catch (error) {
+    return resServerError(res, error);
+  }
+};
+
 module.exports = {
   getDashboard,
   getFinancialSummary,
@@ -400,6 +414,7 @@ module.exports = {
   getPmjvkDashboardMotherSanction,
   getPfmsDataAggregates,
   getPmjvkDashboardSummary,
+  getDmwoDashboard,
   getPmjvkYearwiseStatusProjects,
   getPmjvkProjectStatusUnits,
   syncNigraniGeotag,

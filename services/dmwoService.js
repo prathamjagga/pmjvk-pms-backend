@@ -14,175 +14,8 @@ const IMMUTABLE_FIELDS = new Set([
   "tool2Submitted",
 ]);
 
-const escapeLike = (value) => String(value).replace(/([\\%_])/g, "\\$1");
-
-const monitoredUnitWhere = {
-  isNirdprMonitored: true,
-  [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }],
-};
-
 const activeUnitWhere = {
   [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }],
-};
-
-const unitListAttributes = [
-  "Id",
-  "unitCode",
-  "titleOrProjectName",
-  "projectId",
-  "unitCost",
-  "nirdprResponseId",
-  "nigraniCurrentStatus",
-];
-
-const unitListIncludes = [
-  {
-    model: db.blocks,
-    as: "block",
-    attributes: ["name"],
-    required: false,
-  },
-  {
-    model: db.districts,
-    as: "district",
-    attributes: ["name"],
-    required: false,
-  },
-  {
-    model: db.nirdprResponses,
-    as: "nirdprResponse",
-    attributes: ["status"],
-    required: false,
-  },
-  {
-    model: db.dmwoResponses,
-    as: "dmwoResponse",
-    attributes: ["Id", "unitId", "tool1Submitted", "tool2Submitted"],
-    required: false,
-  },
-  {
-    model: db.projects,
-    as: "project",
-    attributes: ["Id", "projectUniqueId", "projectName"],
-    required: true,
-    include: [
-      {
-        model: db.states,
-        as: "state",
-        attributes: ["name"],
-        required: false,
-      },
-      {
-        model: db.financialYears,
-        as: "approvalFinancialYear",
-        attributes: ["value"],
-        required: false,
-      },
-      {
-        model: db.projectTypes,
-        as: "projectType",
-        attributes: ["name"],
-        required: false,
-      },
-      {
-        model: db.projectFinancialDetails,
-        as: "financialDetails",
-        attributes: ["totalProjectCost"],
-        required: false,
-      },
-    ],
-  },
-];
-
-const mapDmwoUnit = (row) => {
-  const unit = row.get({ plain: true });
-  const project = unit.project || {};
-
-  return {
-    Id: unit.Id,
-    unitCode: unit.unitCode,
-    titleOrProjectName: unit.titleOrProjectName,
-    projectId: unit.projectId,
-    unitCost: unit.unitCost,
-    nigraniCurrentStatus: unit.nigraniCurrentStatus || null,
-    nirdprResponseId: unit.nirdprResponseId || null,
-    block: unit.block ? { name: unit.block.name } : null,
-    district: unit.district ? { name: unit.district.name } : null,
-    nirdprResponse: unit.nirdprResponse
-      ? { status: unit.nirdprResponse.status }
-      : null,
-    dmwoResponse: unit.dmwoResponse
-      ? {
-          Id: unit.dmwoResponse.Id,
-          unitId: unit.dmwoResponse.unitId,
-          tool1Submitted: unit.dmwoResponse.tool1Submitted,
-          tool2Submitted: unit.dmwoResponse.tool2Submitted,
-        }
-      : null,
-    project: {
-      projectCode: project.projectUniqueId || null,
-      projectUniqueId: project.projectUniqueId || null,
-      projectName: project.projectName || null,
-      totalProjectCost: project.financialDetails?.totalProjectCost ?? null,
-      state: project.state ? { name: project.state.name } : null,
-      yearApproval: project.approvalFinancialYear
-        ? { value: project.approvalFinancialYear.value }
-        : null,
-      projectType: project.projectType
-        ? { name: project.projectType.name }
-        : null,
-    },
-  };
-};
-
-const listDmwoUnits = async ({ page = 1, limit = 20, search = "" } = {}) => {
-  const pageNum = Math.max(1, parseInt(page, 10) || 1);
-  const limitNum = Math.min(100, Math.max(1, parseInt(limit, 10) || 20));
-  const offset = (pageNum - 1) * limitNum;
-
-  const where = { ...monitoredUnitWhere };
-  const term = String(search || "").trim();
-  if (term) {
-    const pattern = `%${escapeLike(term)}%`;
-    where[Op.and] = [
-      {
-        [Op.or]: [
-          { unitCode: { [Op.iLike]: pattern } },
-          { titleOrProjectName: { [Op.iLike]: pattern } },
-          { "$project.projectUniqueId$": { [Op.iLike]: pattern } },
-          { "$project.projectName$": { [Op.iLike]: pattern } },
-          { "$block.name$": { [Op.iLike]: pattern } },
-          { "$district.name$": { [Op.iLike]: pattern } },
-          { "$project.state.name$": { [Op.iLike]: pattern } },
-        ],
-      },
-    ];
-  }
-
-  const { count, rows } = await db.projectUnitDetails.findAndCountAll({
-    where,
-    attributes: unitListAttributes,
-    include: unitListIncludes,
-    order: [
-      ["unitCode", "ASC"],
-      ["Id", "ASC"],
-    ],
-    limit: limitNum,
-    offset,
-    distinct: true,
-    col: "Id",
-    subQuery: false,
-  });
-
-  return {
-    data: rows.map(mapDmwoUnit),
-    pagination: {
-      total: count,
-      page: pageNum,
-      limit: limitNum,
-      totalPages: Math.ceil(count / limitNum) || 0,
-    },
-  };
 };
 
 const httpError = (message, statusCode) => {
@@ -252,7 +85,11 @@ const isIntegerValue = (value) => {
 
 const isDecimalValue = (value) => {
   if (typeof value === "number") return Number.isFinite(value);
-  return typeof value === "string" && value.trim() !== "" && Number.isFinite(Number(value));
+  return (
+    typeof value === "string" &&
+    value.trim() !== "" &&
+    Number.isFinite(Number(value))
+  );
 };
 
 const validateFieldAgainstAttribute = (field, value, attribute) => {
@@ -313,7 +150,11 @@ const pickAndValidateUpdatableFields = (payload = {}) => {
       continue;
     }
 
-    const fieldError = validateFieldAgainstAttribute(key, value, attributes[key]);
+    const fieldError = validateFieldAgainstAttribute(
+      key,
+      value,
+      attributes[key]
+    );
     if (fieldError) {
       errors.push(fieldError);
       continue;
@@ -337,7 +178,8 @@ const assertActiveUnit = async (unitId) => {
 };
 
 const isUniqueViolation = (error) =>
-  error?.name === "SequelizeUniqueConstraintError" || error?.parent?.code === "23505";
+  error?.name === "SequelizeUniqueConstraintError" ||
+  error?.parent?.code === "23505";
 
 const findOrCreateDmwoResponse = async (unitId) => {
   const existing = await db.dmwoResponses.findOne({ where: { unitId } });
@@ -378,7 +220,6 @@ const saveDmwoResponse = async ({ unitId, payload = {}, submit } = {}) => {
 };
 
 module.exports = {
-  listDmwoUnits,
   getDmwoResponseByUnitId,
   saveDmwoResponse,
 };

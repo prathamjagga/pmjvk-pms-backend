@@ -312,8 +312,13 @@ const getUnitsListByRole = async (req, res) => {
       hideNonInfraProjects = "false",
       hideCgoUnits,
       hideNonCgoUnits,
+      bypassRoleScope,
     } = req.query;
-    const roleBasedListing = "true";
+    const shouldBypassRoleScope =
+      bypassRoleScope === true ||
+      bypassRoleScope === "true" ||
+      bypassRoleScope === "1";
+    const roleBasedListing = shouldBypassRoleScope ? "false" : "true";
     const actorId = resolveActorId(req);
     const result = await projectService.getUnitsListByRole(
       search,

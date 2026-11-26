@@ -41,11 +41,15 @@ const getOfficerTeamScope = (userData) => {
 const PMJVK_PROJECT_WHERE = { isPmjvk: 1 };
 const PMJVK_PROJECT_SQL = `p."isPmjvk" = 1`;
 
-// Dropped units (droppedUnit > 0) are excluded everywhere in the mobile app, matching the portal.
+// Dropped units (droppedUnit > 0) and units marked to be dropped (noOfUnitsTobedropped > 0)
+// are excluded everywhere in the mobile app.
 const NOT_DROPPED_UNIT_WHERE = {
-  [Op.or]: [{ droppedUnit: null }, { droppedUnit: { [Op.lte]: 0 } }],
+  [Op.and]: [
+    { [Op.or]: [{ droppedUnit: null }, { droppedUnit: { [Op.lte]: 0 } }] },
+    { [Op.or]: [{ noOfUnitsTobedropped: null }, { noOfUnitsTobedropped: { [Op.lte]: 0 } }] },
+  ],
 };
-const NOT_DROPPED_UNIT_SQL = `COALESCE(pud."droppedUnit", 0) <= 0`;
+const NOT_DROPPED_UNIT_SQL = `COALESCE(pud."droppedUnit", 0) <= 0 AND COALESCE(pud."noOfUnitsTobedropped", 0) <= 0`;
 const withNotDroppedUnit = (unitWhere) => ({
   [Op.and]: [NOT_DROPPED_UNIT_WHERE, ...(unitWhere ? [unitWhere] : [])],
 });

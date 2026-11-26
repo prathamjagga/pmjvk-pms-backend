@@ -81,6 +81,11 @@ routes.get(
   dashboardController.getPmjvkDashboardSummary
 );
 routes.get(
+  "/dashboard-dmwo",
+  authMiddleware,
+  dashboardController.getDmwoDashboard
+);
+routes.get(
   "/pmjvk-dashboard-yearwise-status-projects",
   authMiddleware,
   dashboardController.getPmjvkYearwiseStatusProjects

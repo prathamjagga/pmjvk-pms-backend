@@ -22,6 +22,12 @@ const parseIsNigrani = (isNigrani) => {
   return null;
 };
 
+const parseTruthyQueryFlag = (value) => {
+  if (!hasFilterValue(value)) return false;
+  const val = String(value).toLowerCase().trim();
+  return val === "true" || val === "1";
+};
+
 const DWS_RELATED_SECTOR_NAMES = ["DWS", "Drinking Water", "Sanitation"];
 const OTHER_COMMUNITY_INFRA_RELATED_SECTOR_NAMES = [
   "Other Community Infrastructure",
@@ -73,6 +79,26 @@ const parseProjectCostFilter = (value) => {
   if (!hasFilterValue(value)) return null;
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : null;
+};
+
+/**
+ * Project qualifies when every non-deleted, non-dropped unit has unitCost >= min.
+ * A unit with null unitCost fails the threshold.
+ * projectIdExpr is the SQL expression for projects.Id (e.g. `"projects"."Id"` or `p."Id"`).
+ */
+const buildAllUnitsMeetMinUnitCostSql = (projectIdExpr, minUnitCost) => {
+  const escaped = db.sequelize.escape(minUnitCost);
+  return `NOT EXISTS (
+    SELECT 1
+    FROM "projectUnitDetails" pud_muc
+    WHERE pud_muc."projectId" = ${projectIdExpr}
+      AND (pud_muc."isDeleted" IS NULL OR pud_muc."isDeleted" = 0 OR pud_muc."isDeleted" = '0')
+      AND (pud_muc."droppedUnit" IS NULL OR pud_muc."droppedUnit" = 0)
+      AND (
+        pud_muc."unitCost" IS NULL
+        OR CAST(pud_muc."unitCost" AS NUMERIC) < ${escaped}
+      )
+  )`;
 };
 
 const buildPmjvkOrmFilters = async (filters = {}) => {
@@ -142,9 +168,10 @@ const buildPmjvkOrmFilters = async (filters = {}) => {
   }
 
   // Applied as-is on projectFinancialDetails.totalProjectCost (no unit conversion).
-  // Nigrani callers strip minCost/maxCost before invoking this helper.
+  // Nigrani callers strip minCost/maxCost/minUnitCost before invoking this helper.
   const resolvedMinCost = parseProjectCostFilter(filters.minCost);
   const resolvedMaxCost = parseProjectCostFilter(filters.maxCost);
+  const resolvedMinUnitCost = parseProjectCostFilter(filters.minUnitCost);
   const costConds = [];
   if (resolvedMinCost !== null) {
     costConds.push(
@@ -160,6 +187,13 @@ const buildPmjvkOrmFilters = async (filters = {}) => {
       )
     );
   }
+  if (resolvedMinUnitCost !== null) {
+    costConds.push(
+      db.sequelize.literal(
+        buildAllUnitsMeetMinUnitCostSql(`"projects"."Id"`, resolvedMinUnitCost)
+      )
+    );
+  }
   if (costConds.length) {
     const existingAnd = projectWhere[db.Sequelize.Op.and];
     if (Array.isArray(existingAnd)) {
@@ -169,6 +203,12 @@ const buildPmjvkOrmFilters = async (filters = {}) => {
     } else {
       projectWhere[db.Sequelize.Op.and] = costConds;
     }
+  }
+
+  // Query flag: keep only non-CGO projects (projects.cgoId IS NULL).
+  // Separate from the state-dashboard organization-based CGO skip.
+  if (parseTruthyQueryFlag(filters.excludeCgoProjects)) {
+    projectWhere.cgoId = null;
   }
 
   return projectWhere;
@@ -450,7 +490,9 @@ module.exports = {
   hasFilterValue,
   parseIsMsdp,
   parseIsNigrani,
+  parseTruthyQueryFlag,
   parseProjectCostFilter,
+  buildAllUnitsMeetMinUnitCostSql,
   buildPmjvkOrmFilters,
   resolveExpandedSectorIds,
   applyNigraniApprovalYearRangeFilter,

@@ -310,8 +310,15 @@ const getUnitsListByRole = async (req, res) => {
       onlySelectIds,
       fetchAllMatchingIds,
       hideNonInfraProjects = "false",
+      hideCgoUnits,
+      hideNonCgoUnits,
+      bypassRoleScope,
     } = req.query;
-    const roleBasedListing = "true";
+    const shouldBypassRoleScope =
+      bypassRoleScope === true ||
+      bypassRoleScope === "true" ||
+      bypassRoleScope === "1";
+    const roleBasedListing = shouldBypassRoleScope ? "false" : "true";
     const actorId = resolveActorId(req);
     const result = await projectService.getUnitsListByRole(
       search,
@@ -351,7 +358,9 @@ const getUnitsListByRole = async (req, res) => {
       exportFormat,
       cgoId,
       isGeotagged,
-      listPagination.followsPagination
+      listPagination.followsPagination,
+      hideCgoUnits,
+      hideNonCgoUnits
     );
     if (result?.isExport) {
       return sendExportResponse(res, result);

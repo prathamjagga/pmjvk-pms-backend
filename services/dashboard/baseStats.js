@@ -252,12 +252,13 @@ const getNigraniBaseStatsData = async (filters = {}, options = {}) => {
 
 const loadNigraniBaseStatsData = async (filters = {}, options = {}) => {
   // districtId/blockId apply on unitDetails for Nigrani (units may differ from project geo).
-  // minCost/maxCost are PMJVK-only (non-Nigrani) project-cost filters — never apply here.
+  // minCost/maxCost/minUnitCost are PMJVK-only (non-Nigrani) project-cost filters — never apply here.
   const projectFilters = { ...filters };
   delete projectFilters.districtId;
   delete projectFilters.blockId;
   delete projectFilters.minCost;
   delete projectFilters.maxCost;
+  delete projectFilters.minUnitCost;
   const projectWhere = await applyNigraniApprovalYearRangeFilter(
     await buildPmjvkOrmFilters(projectFilters),
     filters

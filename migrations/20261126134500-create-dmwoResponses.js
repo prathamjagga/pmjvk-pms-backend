@@ -1,5 +1,7 @@
 "use strict";
 
+const { any } = require("zod");
+
 module.exports = {
   async up(queryInterface, Sequelize) {
     await queryInterface.createTable("dmwoResponses", {

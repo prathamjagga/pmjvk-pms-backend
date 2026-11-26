@@ -6,6 +6,8 @@ const { D, toNumber, add } = require("../../utils/decimalMath");
 const {
   hasFilterValue,
   parseProjectCostFilter,
+  parseTruthyQueryFlag,
+  buildAllUnitsMeetMinUnitCostSql,
   resolveExpandedSectorIds,
 } = require("./filterUtils");
 
@@ -87,6 +89,7 @@ const buildPmjvkUcProjectScope = async (filters = {}, { excludeCgoProjects = fal
 
   const minCost = parseProjectCostFilter(filters.minCost);
   const maxCost = parseProjectCostFilter(filters.maxCost);
+  const minUnitCost = parseProjectCostFilter(filters.minUnitCost);
   if (minCost !== null || maxCost !== null) {
     financialJoin = `JOIN public."projectFinancialDetails" fd ON fd."projectId" = p."Id"`;
     if (minCost !== null) {
@@ -97,6 +100,13 @@ const buildPmjvkUcProjectScope = async (filters = {}, { excludeCgoProjects = fal
       conditions.push(`CAST(fd."totalProjectCost" AS NUMERIC) <= :maxCost`);
       replacements.maxCost = maxCost;
     }
+  }
+  if (minUnitCost !== null) {
+    conditions.push(buildAllUnitsMeetMinUnitCostSql(`p."Id"`, minUnitCost));
+  }
+
+  if (parseTruthyQueryFlag(filters.excludeCgoProjects)) {
+    conditions.push(`p."cgoId" IS NULL`);
   }
 
   if (hasFilterValue(filters.organization)) {

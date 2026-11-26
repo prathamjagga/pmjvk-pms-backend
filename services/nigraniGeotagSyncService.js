@@ -865,6 +865,8 @@ const buildLookupMaps = async () => {
       "isNigrani",
       "isGeotagged",
       "nigraniCurrentStatus",
+      "droppedUnit",
+      "noOfUnitsTobedropped",
     ],
     raw: true,
   });
@@ -1116,9 +1118,11 @@ const syncRecords = async (
     }
 
     // Link Nigrani officers to this unit in userProjects (projectId = unit Id).
-    // No-op unless syncUserProjects (and syncAttachments).
+    // No-op unless syncUserProjects (and syncAttachments). Dropped / to-be-dropped units are never assigned.
     const officerIds = new Set(
-      syncUserProjects
+      syncUserProjects &&
+        Number(targetUnit.droppedUnit || 0) <= 0 &&
+        Number(targetUnit.noOfUnitsTobedropped || 0) <= 0
         ? apiAttachments.map((attachment) => attachment.createdBy).filter(Boolean)
         : []
     );

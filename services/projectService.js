@@ -6295,7 +6295,11 @@ const upsertOneToManyItems = async (Model, projectId, items, actorId, transactio
         { ...data, projectId, createdBy: actorId, updatedBy: actorId },
         { transaction }
       );
-      if (Model.name === "projectUnitDetails") {
+      if (
+        Model.name === "projectUnitDetails" &&
+        Number(createdUnit.droppedUnit || 0) <= 0 &&
+        Number(createdUnit.noOfUnitsTobedropped || 0) <= 0
+      ) {
         await propagateProjectAssignmentsToUnit(projectId, createdUnit.Id, transaction);
       }
     }
@@ -7480,6 +7484,7 @@ const syncFieldOfficerUnitAssignments = async ({
       // refStatusId: 1,
       [Op.and]: [
         { [Op.or]: [{ droppedUnit: null }, { droppedUnit: { [Op.lte]: 0 } }] },
+        { [Op.or]: [{ noOfUnitsTobedropped: null }, { noOfUnitsTobedropped: { [Op.lte]: 0 } }] },
         { [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }] },
       ],
     },
@@ -7609,6 +7614,7 @@ const getProjectUnitsForProjects = async (projectIds, transaction) => {
       // refStatusId: 1,
       [Op.and]: [
         { [Op.or]: [{ droppedUnit: null }, { droppedUnit: { [Op.lte]: 0 } }] },
+        { [Op.or]: [{ noOfUnitsTobedropped: null }, { noOfUnitsTobedropped: { [Op.lte]: 0 } }] },
         { [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }] },
       ],
     },
@@ -7714,6 +7720,7 @@ const getAssignableUnitsForProject = async (
 
   const whereAnd = [
     { [Op.or]: [{ droppedUnit: null }, { droppedUnit: { [Op.lte]: 0 } }] },
+    { [Op.or]: [{ noOfUnitsTobedropped: null }, { noOfUnitsTobedropped: { [Op.lte]: 0 } }] },
     { [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }] },
   ];
 
@@ -8021,7 +8028,7 @@ const getAssignOfficerUnitIds = async (
       projectId: { [Op.in]: projectIds },
       isNigrani: 1,
     },
-    attributes: ["Id", "projectId", "droppedUnit", "isDeleted"],
+    attributes: ["Id", "projectId", "droppedUnit", "noOfUnitsTobedropped", "isDeleted"],
     transaction,
   });
 
@@ -8053,6 +8060,7 @@ const getAssignOfficerUnitIds = async (
       allUnitIds.push(unit.Id);
       if (
         (unit.droppedUnit == null || Number(unit.droppedUnit) <= 0) &&
+        Number(unit.noOfUnitsTobedropped || 0) <= 0 &&
         (unit.isDeleted == null || unit.isDeleted === 0)
       ) {
         eligibleUnitIds.push(unit.Id);

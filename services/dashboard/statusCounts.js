@@ -3322,6 +3322,21 @@ const fetchPmjvkUnitsPage = async ({
   };
 };
 
+// Unit columns read by mapNigraniUnitGeoRow / resolveNigraniUnitMapStatus. Loading every
+// column of projectUnitDetails (plus full block/district/state rows) for up to 10,000 units,
+// twice per request (state + CGO lists), for several status filters at once on a cold
+// cache, ran the pod out of heap.
+const NIGRANI_UNIT_LIST_ATTRIBUTES = [
+  "Id", "projectId", "unitCode", "unitId", "titleOrProjectName", "lat", "lng", "pincode",
+  "isGeotagged", "departmentName", "organization", "nameOfTheExecutingDepartment",
+  "address", "completeAddress", "projectDurationMonths", "noOfUnitsCompleted",
+  "noOfUnitsCompletedNotFunctional", "noOfUnitsFunctional", "noOfUnitsWorkInProgress",
+  "noOfUnitsNotStarted", "droppedUnit", "unitCost", "nigraniCurrentStatus", "createdAt",
+  "blockId", "districtId", "stateId",
+];
+// Fields of mapAttachmentInstance
+const NIGRANI_UNIT_ATTACHMENT_ATTRIBUTES = ["Id", "entityId", "entityType", "attachmentType", "name", "path"];
+
 const fetchNigraniUnitsPage = async ({
   unitWhereConditions,
   projectMap,
@@ -3330,16 +3345,14 @@ const fetchNigraniUnitsPage = async ({
   offset,
 }) => {
   const query = {
-    attributes: {
-      include: nigraniUnitMediaAttributes,
-    },
+    attributes: [...NIGRANI_UNIT_LIST_ATTRIBUTES, ...nigraniUnitMediaAttributes],
     where: {
       [db.Sequelize.Op.and]: unitWhereConditions,
     },
     include: [
-      { model: db.blocks, as: "block", required: false },
-      { model: db.districts, as: "district", required: false },
-      { model: db.states, as: "state", required: false },
+      { model: db.blocks, as: "block", attributes: ["Id", "name"], required: false },
+      { model: db.districts, as: "district", attributes: ["Id", "name"], required: false },
+      { model: db.states, as: "state", attributes: ["Id", "name"], required: false },
       {
         model: db.projects,
         as: "project",
@@ -3365,6 +3378,7 @@ const fetchNigraniUnitsPage = async ({
       {
         model: db.attachments,
         as: "attachments",
+        attributes: NIGRANI_UNIT_ATTACHMENT_ATTRIBUTES,
         required: false,
         where: {
           entityType: {

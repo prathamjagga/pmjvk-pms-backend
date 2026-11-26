@@ -8774,17 +8774,21 @@ const getProjectById = async (projectId) => {
     plainResult = JSON.parse(JSON.stringify(cached));
   } else {
     // Always include all relations when fetching single project
+    // The three hasMany lists (milestones, funding partners, units) load in their own
+    // queries (separate: true). Joined into one query, Postgres returned
+    // units × milestones × partners rows, which spiked memory on large projects.
     const include = [
-      ALLOWED_INCLUDES.projectMilestones,
+      { ...ALLOWED_INCLUDES.projectMilestones, separate: true },
       ALLOWED_INCLUDES.financialDetails,
       ALLOWED_INCLUDES.landDetails,
       ALLOWED_INCLUDES.contactDetails,
       ALLOWED_INCLUDES.tenderDetails,
       ALLOWED_INCLUDES.contractor,
-      ALLOWED_INCLUDES.fundingPartners,
+      { ...ALLOWED_INCLUDES.fundingPartners, separate: true },
       {
         model: db.projectUnitDetails,
         as: "unitDetails",
+        separate: true,
         include: [
           {
             model: db.sharingRatios,

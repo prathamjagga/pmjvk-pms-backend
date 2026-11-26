@@ -144,7 +144,15 @@ const clearOtpAttempts = async (phoneNumber) => {
 // "field-officer", "Field Officer" and "FIELD_OFFICER" are all equivalent.
 const normaliseRoleName = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
 const MOBILE_ALLOWED_ROLES = new Set(
-  ["Field Officer", "District Officer", "State Officer","CGO Field Officer","CGO District Officer","CGO State Officer"].map(normaliseRoleName)
+  [
+    "Field Officer",
+    "District Officer",
+    "State Officer",
+    "CGO Field Officer",
+    "CGO District Officer",
+    "CGO State Officer",
+    "NIRDPR Officer",
+  ].map(normaliseRoleName)
 );
 
 const isMobileClient = (req) => req.headers["x-client"] === "mobile";

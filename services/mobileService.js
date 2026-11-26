@@ -20,6 +20,23 @@ const { invalidateProjectCaches } = require("../utils/cacheInvalidation");
 
 const CGO_PROJECT_ROLE_NAMES = ["CGO State Officer", "CGO Field Officer", "CGO District Officer"];
 
+// Whose field officers a State / District officer manages in the app. A State or District
+// Officer sees the Field Officers of their state / district (unchanged); a CGO State or
+// CGO District Officer sees the CGO Field Officers of their own CGO in their state /
+// district (same scoping as the portal's role-based listing). level is null for other roles.
+const getOfficerTeamScope = (userData) => {
+  const roleName = userData?.role?.name;
+  const isCgo = CGO_PROJECT_ROLE_NAMES.includes(roleName);
+  let level = null;
+  if (roleName === "State Officer" || roleName === "CGO State Officer") level = "state";
+  if (roleName === "District Officer" || roleName === "CGO District Officer") level = "district";
+  return {
+    level,
+    fieldOfficerRole: isCgo ? "CGO Field Officer" : "Field Officer",
+    extraWhere: isCgo && userData?.cgoId ? { cgoId: userData.cgoId } : {},
+  };
+};
+
 // The mobile app only deals with PMJVK projects; MSDP projects (isPmjvk = 0) are always excluded.
 const PMJVK_PROJECT_WHERE = { isPmjvk: 1 };
 const PMJVK_PROJECT_SQL = `p."isPmjvk" = 1`;
@@ -184,33 +201,36 @@ const getDashboardData = async (req, userId, res) => {
       }
     ]
   });
+  const team = getOfficerTeamScope(userData);
   let totalAssignedFieldOfficers = 0;
-  if (userData?.role?.name == 'State Officer') {
+  if (team.level === 'state') {
     totalAssignedFieldOfficers = await db.users.count({
       where: {
-        stateId: userData?.state?.Id
+        stateId: userData?.state?.Id,
+        ...team.extraWhere
       },
       include: {
         model: db.roles,
         as: "role",
         where: {
-          name: "Field Officer"
+          name: team.fieldOfficerRole
         },
         required: true
       }
     });
   }
-  if (userData?.role?.name == 'District Officer') {
+  if (team.level === 'district') {
     if (!userData?.district?.Id) return resNotFound(res, "Distrct is Missing")
     totalAssignedFieldOfficers = await db.users.count({
       where: {
-        districtId: userData?.district?.Id
+        districtId: userData?.district?.Id,
+        ...team.extraWhere
       },
       include: {
         model: db.roles,
         as: "role",
         where: {
-          name: "Field Officer"
+          name: team.fieldOfficerRole
         },
         required: true
       }
@@ -218,7 +238,7 @@ const getDashboardData = async (req, userId, res) => {
   }
   let fieldOfficersNotVisited = [];
 
-  if (userData?.role?.name === 'State Officer') {
+  if (team.level === 'state') {
     const activeOfficerIds = await db.attachments.findAll({
       attributes: [[db.Sequelize.fn('DISTINCT', db.Sequelize.col('createdBy')), 'createdBy']],
       where: {
@@ -238,6 +258,7 @@ const getDashboardData = async (req, userId, res) => {
     const rawOfficers = await db.users.findAll({
       where: {
         stateId: userData?.state?.Id,
+        ...team.extraWhere,
         Id: {
           [Op.notIn]: activeIds.length > 0 ? activeIds : ['']
         }
@@ -247,7 +268,7 @@ const getDashboardData = async (req, userId, res) => {
         model: db.roles,
         as: 'role',
         where: {
-          name: 'Field Officer'
+          name: team.fieldOfficerRole
         },
         required: true,
         attributes: []
@@ -365,34 +386,37 @@ const getStateDashboardData = async (req, userId, res) => {
     ],
   });
 
+  const team = getOfficerTeamScope(userData);
   let totalAssignedFieldOfficers = 0;
 
-  if (userData?.role?.name === "State Officer") {
+  if (team.level === "state") {
     totalAssignedFieldOfficers = await db.users.count({
       where: {
         stateId: userData?.state?.Id,
+        ...team.extraWhere,
       },
       include: {
         model: db.roles,
         as: "role",
         where: {
-          name: "Field Officer",
+          name: team.fieldOfficerRole,
         },
         required: true,
       },
     });
   }
-  if (userData?.role?.name == 'District Officer') {
+  if (team.level === 'district') {
     if (!userData?.district?.Id) return resNotFound(res, "Distrct is Missing")
     totalAssignedFieldOfficers = await db.users.count({
       where: {
-        districtId: userData?.district?.Id
+        districtId: userData?.district?.Id,
+        ...team.extraWhere
       },
       include: {
         model: db.roles,
         as: "role",
         where: {
-          name: "Field Officer"
+          name: team.fieldOfficerRole
         },
         required: true
       }
@@ -400,7 +424,7 @@ const getStateDashboardData = async (req, userId, res) => {
   }
   let fieldOfficersNotVisited = [];
 
-  if (userData?.role?.name === "State Officer") {
+  if (team.level === "state") {
     const activeOfficerIds = await db.attachments.findAll({
       attributes: [
         [
@@ -430,6 +454,7 @@ const getStateDashboardData = async (req, userId, res) => {
     const rawOfficers = await db.users.findAll({
       where: {
         stateId: userData?.state?.Id,
+        ...team.extraWhere,
         Id: {
           [Op.notIn]: activeIds.length > 0 ? activeIds : [""],
         },
@@ -451,7 +476,7 @@ const getStateDashboardData = async (req, userId, res) => {
         {
           model: db.roles,
           as: "role",
-          where: { name: "Field Officer" },
+          where: { name: team.fieldOfficerRole },
           required: true,
           attributes: [],
         },
@@ -1262,12 +1287,14 @@ const getStateProjectsByStatus = async (userId, query, protocol, host) => {
         },
       ],
     });
-    let fieldOfficers;
+    const team = getOfficerTeamScope(userData);
+    let fieldOfficers = [];
 
-    if (userData?.role?.name === "State Officer") {
+    if (team.level === "state") {
       fieldOfficers = await db.users.findAll({
         where: {
           stateId: userData?.state?.Id,
+          ...team.extraWhere,
         },
         attributes: { exclude: ["passwordHash"] },
         include: [
@@ -1275,7 +1302,7 @@ const getStateProjectsByStatus = async (userId, query, protocol, host) => {
             model: db.roles,
             as: "role",
             where: {
-              name: "Field Officer",
+              name: team.fieldOfficerRole,
             },
             required: true,
             attributes: ["Id", "name"],
@@ -1298,10 +1325,11 @@ const getStateProjectsByStatus = async (userId, query, protocol, host) => {
         ],
       });
     }
-    if (userData?.role?.name === "District Officer") {
+    if (team.level === "district") {
       fieldOfficers = await db.users.findAll({
         where: {
           districtId: userData?.district?.Id,
+          ...team.extraWhere,
         },
         attributes: { exclude: ["passwordHash"] },
         include: [
@@ -1309,7 +1337,7 @@ const getStateProjectsByStatus = async (userId, query, protocol, host) => {
             model: db.roles,
             as: "role",
             where: {
-              name: "Field Officer",
+              name: team.fieldOfficerRole,
             },
             required: true,
             attributes: ["Id", "name"],

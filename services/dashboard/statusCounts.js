@@ -3273,6 +3273,21 @@ const mapNigraniUnitGeoRow = (row, projectRow = {}) => {
   };
 };
 
+// Unit columns read by the map/list row mappers (mapPmjvkUnitGeoRow / mapNigraniUnitGeoRow
+// and their status resolvers). Loading every column of projectUnitDetails (plus full
+// block/district/state rows) for up to 10,000 units, for several status filters at once on
+// a cold cache, ran the pod out of heap.
+const UNIT_LIST_ATTRIBUTES = [
+  "Id", "projectId", "unitCode", "unitId", "titleOrProjectName", "lat", "lng", "pincode",
+  "isGeotagged", "departmentName", "organization", "nameOfTheExecutingDepartment",
+  "address", "completeAddress", "projectDurationMonths", "noOfUnitsCompleted",
+  "noOfUnitsCompletedNotFunctional", "noOfUnitsFunctional", "noOfUnitsWorkInProgress",
+  "noOfUnitsNotStarted", "droppedUnit", "unitCost", "nigraniCurrentStatus", "createdAt",
+  "blockId", "districtId", "stateId",
+];
+// Fields of mapAttachmentInstance (attachmentType is also read by resolveUnitMapStatus)
+const UNIT_ATTACHMENT_ATTRIBUTES = ["Id", "entityId", "entityType", "attachmentType", "name", "path"];
+
 const fetchPmjvkUnitsPage = async ({
   unitWhereConditions,
   projectMap,
@@ -3281,19 +3296,18 @@ const fetchPmjvkUnitsPage = async ({
   offset,
 }) => {
   const { count, rows } = await db.projectUnitDetails.findAndCountAll({
-    attributes: {
-      include: [firstImageUploadDateAttribute],
-    },
+    attributes: [...UNIT_LIST_ATTRIBUTES, firstImageUploadDateAttribute],
     where: {
       [db.Sequelize.Op.and]: unitWhereConditions,
     },
     include: [
-      { model: db.blocks, as: "block", required: false },
-      { model: db.districts, as: "district", required: false },
-      { model: db.states, as: "state", required: false },
+      { model: db.blocks, as: "block", attributes: ["Id", "name"], required: false },
+      { model: db.districts, as: "district", attributes: ["Id", "name"], required: false },
+      { model: db.states, as: "state", attributes: ["Id", "name"], required: false },
       {
         model: db.attachments,
         as: "attachments",
+        attributes: UNIT_ATTACHMENT_ATTRIBUTES,
         required: false,
         where: {
           entityType: {
@@ -3322,21 +3336,6 @@ const fetchPmjvkUnitsPage = async ({
   };
 };
 
-// Unit columns read by mapNigraniUnitGeoRow / resolveNigraniUnitMapStatus. Loading every
-// column of projectUnitDetails (plus full block/district/state rows) for up to 10,000 units,
-// twice per request (state + CGO lists), for several status filters at once on a cold
-// cache, ran the pod out of heap.
-const NIGRANI_UNIT_LIST_ATTRIBUTES = [
-  "Id", "projectId", "unitCode", "unitId", "titleOrProjectName", "lat", "lng", "pincode",
-  "isGeotagged", "departmentName", "organization", "nameOfTheExecutingDepartment",
-  "address", "completeAddress", "projectDurationMonths", "noOfUnitsCompleted",
-  "noOfUnitsCompletedNotFunctional", "noOfUnitsFunctional", "noOfUnitsWorkInProgress",
-  "noOfUnitsNotStarted", "droppedUnit", "unitCost", "nigraniCurrentStatus", "createdAt",
-  "blockId", "districtId", "stateId",
-];
-// Fields of mapAttachmentInstance
-const NIGRANI_UNIT_ATTACHMENT_ATTRIBUTES = ["Id", "entityId", "entityType", "attachmentType", "name", "path"];
-
 const fetchNigraniUnitsPage = async ({
   unitWhereConditions,
   projectMap,
@@ -3345,7 +3344,7 @@ const fetchNigraniUnitsPage = async ({
   offset,
 }) => {
   const query = {
-    attributes: [...NIGRANI_UNIT_LIST_ATTRIBUTES, ...nigraniUnitMediaAttributes],
+    attributes: [...UNIT_LIST_ATTRIBUTES, ...nigraniUnitMediaAttributes],
     where: {
       [db.Sequelize.Op.and]: unitWhereConditions,
     },
@@ -3378,7 +3377,7 @@ const fetchNigraniUnitsPage = async ({
       {
         model: db.attachments,
         as: "attachments",
-        attributes: NIGRANI_UNIT_ATTACHMENT_ATTRIBUTES,
+        attributes: UNIT_ATTACHMENT_ATTRIBUTES,
         required: false,
         where: {
           entityType: {

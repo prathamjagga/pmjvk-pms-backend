@@ -310,6 +310,8 @@ const getUnitsListByRole = async (req, res) => {
       onlySelectIds,
       fetchAllMatchingIds,
       hideNonInfraProjects = "false",
+      hideCgoUnits,
+      hideNonCgoUnits,
     } = req.query;
     const roleBasedListing = "true";
     const actorId = resolveActorId(req);
@@ -351,7 +353,9 @@ const getUnitsListByRole = async (req, res) => {
       exportFormat,
       cgoId,
       isGeotagged,
-      listPagination.followsPagination
+      listPagination.followsPagination,
+      hideCgoUnits,
+      hideNonCgoUnits
     );
     if (result?.isExport) {
       return sendExportResponse(res, result);

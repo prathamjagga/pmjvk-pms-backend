@@ -125,6 +125,12 @@ const UNASSIGNED_UNIT_SQL = `NOT EXISTS (
   WHERE nua."projectUnitId" = "projectUnitDetails"."Id"
 )`;
 
+const UNIT_ASSIGNED_SQL = `EXISTS (
+  SELECT 1
+  FROM "nirdprUnitAssignments" nua
+  WHERE nua."projectUnitId" = "projectUnitDetails"."Id"
+)`;
+
 const listNirdprUnits = async ({
   page = 1,
   limit = 20,
@@ -174,7 +180,7 @@ const listNirdprUnits = async ({
 
   const { count, rows } = await db.projectUnitDetails.findAndCountAll({
     where,
-    attributes: unitListAttributes,
+    attributes: [...unitListAttributes, [db.sequelize.literal(UNIT_ASSIGNED_SQL), "assigned"]],
     include,
     order: [
       ["unitCode", "ASC"],
@@ -187,7 +193,13 @@ const listNirdprUnits = async ({
     subQuery: false,
   });
 
-  const data = rows.map(mapNirdprUnit);
+  const data = rows.map((row) => {
+    const assigned = row.get("assigned");
+    return {
+      ...mapNirdprUnit(row),
+      assigned: assigned === true || assigned === 1 || assigned === "t" || assigned === "true",
+    };
+  });
 
   return {
     data,

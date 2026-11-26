@@ -49,6 +49,10 @@ module.exports = (sequelize, DataTypes) => {
         foreignKey: "projectUnitId",
         as: "nirdprAssignments",
       });
+      projectUnitDetails.hasOne(models.dmwoResponses, {
+        foreignKey: "unitId",
+        as: "dmwoResponse",
+      });
     }
   }
 

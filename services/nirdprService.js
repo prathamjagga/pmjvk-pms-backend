@@ -119,11 +119,24 @@ const mapNirdprUnit = (row) => {
   };
 };
 
+const UNASSIGNED_UNIT_SQL = `NOT EXISTS (
+  SELECT 1
+  FROM "nirdprUnitAssignments" nua
+  WHERE nua."projectUnitId" = "projectUnitDetails"."Id"
+)`;
+
+const UNIT_ASSIGNED_SQL = `EXISTS (
+  SELECT 1
+  FROM "nirdprUnitAssignments" nua
+  WHERE nua."projectUnitId" = "projectUnitDetails"."Id"
+)`;
+
 const listNirdprUnits = async ({
   page = 1,
   limit = 20,
   search = "",
   assignedUserId,
+  unassignedOnly = false,
 } = {}) => {
   const pageNum = Math.max(1, parseInt(page, 10) || 1);
   const limitNum = Math.min(100, Math.max(1, parseInt(limit, 10) || 20));
@@ -131,6 +144,7 @@ const listNirdprUnits = async ({
 
   const where = { ...monitoredUnitWhere };
   const include = [...unitListIncludes];
+  const andConditions = [];
   const assigneeId = String(assignedUserId || "").trim();
   if (assigneeId) {
     include.push({
@@ -140,29 +154,33 @@ const listNirdprUnits = async ({
       required: true,
       where: { userId: assigneeId },
     });
+  } else if (unassignedOnly) {
+    andConditions.push(db.sequelize.literal(UNASSIGNED_UNIT_SQL));
   }
 
   const term = String(search || "").trim();
   if (term) {
     const pattern = `%${escapeLike(term)}%`;
-    where[Op.and] = [
-      {
-        [Op.or]: [
-          { unitCode: { [Op.iLike]: pattern } },
-          { titleOrProjectName: { [Op.iLike]: pattern } },
-          { "$project.projectUniqueId$": { [Op.iLike]: pattern } },
-          { "$project.projectName$": { [Op.iLike]: pattern } },
-          { "$block.name$": { [Op.iLike]: pattern } },
-          { "$district.name$": { [Op.iLike]: pattern } },
-          { "$project.state.name$": { [Op.iLike]: pattern } },
-        ],
-      },
-    ];
+    andConditions.push({
+      [Op.or]: [
+        { unitCode: { [Op.iLike]: pattern } },
+        { titleOrProjectName: { [Op.iLike]: pattern } },
+        { "$project.projectUniqueId$": { [Op.iLike]: pattern } },
+        { "$project.projectName$": { [Op.iLike]: pattern } },
+        { "$block.name$": { [Op.iLike]: pattern } },
+        { "$district.name$": { [Op.iLike]: pattern } },
+        { "$project.state.name$": { [Op.iLike]: pattern } },
+      ],
+    });
+  }
+
+  if (andConditions.length) {
+    where[Op.and] = andConditions;
   }
 
   const { count, rows } = await db.projectUnitDetails.findAndCountAll({
     where,
-    attributes: unitListAttributes,
+    attributes: [...unitListAttributes, [db.sequelize.literal(UNIT_ASSIGNED_SQL), "assigned"]],
     include,
     order: [
       ["unitCode", "ASC"],
@@ -175,7 +193,13 @@ const listNirdprUnits = async ({
     subQuery: false,
   });
 
-  const data = rows.map(mapNirdprUnit);
+  const data = rows.map((row) => {
+    const assigned = row.get("assigned");
+    return {
+      ...mapNirdprUnit(row),
+      assigned: assigned === true || assigned === 1 || assigned === "t" || assigned === "true",
+    };
+  });
 
   return {
     data,

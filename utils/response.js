@@ -141,13 +141,15 @@ let resDocCancelled = (res, doc) => {
   });
 };
 
-let resPaginationDoc = (res, doc, paginate) => {
-  return res.status(200).send({
+let resPaginationDoc = (res, doc, paginate, meta) => {
+  const body = {
     statusCode: "200",
     statusMessage: "Document Found",
     data: doc,
-    paginate,
-  });
+  };
+  if (meta !== undefined) body.meta = meta;
+  body.paginate = paginate;
+  return res.status(200).send(body);
 };
 
 module.exports = {

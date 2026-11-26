@@ -1,6 +1,7 @@
 "use strict";
 
 const nirdprService = require("../services/nirdprService");
+const userService = require("../services/userService");
 const {
   resPaginationDoc,
   resServerError,
@@ -10,10 +11,17 @@ const {
   resNotFound,
 } = require("../utils/response");
 
+const isTrueFlag = (value) =>
+  value === true || String(value).toLowerCase() === "true";
+
 const listUnits = async (req, res) => {
   try {
-    const { page = 1, limit = 20, search = "", assigned } = req.query;
-    const assignedOnly = assigned === true || String(assigned).toLowerCase() === "true";
+    const { page = 1, limit = 20, search = "", assigned, unassigned } = req.query;
+    const assignedOnly = isTrueFlag(assigned);
+    const unassignedOnly = isTrueFlag(unassigned);
+    if (assignedOnly && unassignedOnly) {
+      return resReqError(res, "assigned and unassigned cannot both be true");
+    }
     const assignedUserId = assignedOnly ? req.user && req.user.userId : undefined;
     if (assignedOnly && !assignedUserId) {
       return resReqError(res, "Authenticated user is required");
@@ -23,8 +31,10 @@ const listUnits = async (req, res) => {
       limit,
       search,
       assignedUserId,
+      unassignedOnly,
     });
-    return resPaginationDoc(res, result.data, result.pagination);
+    const username = await userService.getUsernameById(req.user && req.user.userId);
+    return resPaginationDoc(res, result.data, result.pagination, { username });
   } catch (error) {
     return resServerError(res, error);
   }

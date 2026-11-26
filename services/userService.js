@@ -1574,6 +1574,17 @@ class UserService {
       updatedAt: user.updatedAt,
     });
   }
+
+  async getUsernameById(userId) {
+    const id = String(userId || "").trim();
+    if (!id) return null;
+
+    const user = await db.users.findByPk(id, { attributes: ["username"] });
+    if (!user || user.username == null || user.username === "") return null;
+
+    const username = await decryptFieldIfEncrypted(user.username);
+    return username == null || username === "" ? null : username;
+  }
 }
 
 const userService = new UserService();

@@ -146,29 +146,57 @@ const getAllBlocks = async () => {
   });
 };
 
-const getProgramLocations = async (programs) => {
+const getProgramLocations = async (programs, { stateId, districtId } = {}) => {
   const districtFlags = programs
     .filter((program) => program !== "ABP")
     .map((program) => (program === "ADP" ? "isADP" : "isPMDDKY"));
 
+  const blockQuery = {
+    where: { isABP: 1 },
+    order: [["name", "ASC"]],
+  };
+  if (stateId || districtId) {
+    blockQuery.include = [
+      {
+        model: db.districts,
+        as: "district",
+        attributes: [],
+        required: true,
+        where: {
+          ...(stateId ? { stateId } : {}),
+          ...(districtId ? { Id: districtId } : {}),
+        },
+      },
+    ];
+  }
+
+  const districtWhere = {
+    [db.Sequelize.Op.or]: districtFlags.map((flag) => ({ [flag]: 1 })),
+    ...(stateId ? { stateId } : {}),
+    ...(districtId ? { Id: districtId } : {}),
+  };
+
   const [blocks, districts] = await Promise.all([
     programs.includes("ABP")
-      ? db.blocks.findAll({
-          where: { isABP: 1 },
-          order: [["name", "ASC"]],
-        })
+      ? db.blocks.findAll(blockQuery)
       : [],
     districtFlags.length
       ? db.districts.findAll({
-          where: {
-            [db.Sequelize.Op.or]: districtFlags.map((flag) => ({ [flag]: 1 })),
-          },
+          where: districtWhere,
           order: [["name", "ASC"]],
         })
       : [],
   ]);
 
-  return { programs, blocks, districts };
+  return {
+    programs,
+    counts: {
+      blocks: blocks.length,
+      districts: districts.length,
+    },
+    blocks,
+    districts,
+  };
 };
 
 const getAllFinancialYears = async () => {

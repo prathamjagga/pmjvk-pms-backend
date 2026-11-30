@@ -364,7 +364,17 @@ Provide one or more comma-separated values in the `programs` query parameter. Va
 curl.exe -X GET "http://localhost:3000/api/v1/pms/master/program-locations?programs=ABP,ADP"
 ```
 
-The response contains all blocks with `isABP = 1` when ABP is selected and all districts with the selected district flags set to `1`. Multiple selections use OR behavior; blocks and districts are returned separately.
+The response contains all blocks with `isABP = 1` when ABP is selected and all districts with the selected district flags set to `1`. Multiple selections use OR behavior; blocks and districts are returned separately. `counts` gives the number of records in each returned array.
+
+Use the optional `stateId` parameter for state-level results, or `districtId` for district-level results. Omitting both returns India-wide results. `districtId` can be used without `stateId`; if both are provided, the district must belong to that state.
+
+```bash
+# State level
+curl.exe -X GET "http://localhost:3000/api/v1/pms/master/program-locations?programs=ABP,ADP&stateId=STATE_ID"
+
+# District level
+curl.exe -X GET "http://localhost:3000/api/v1/pms/master/program-locations?programs=ABP,ADP&districtId=DISTRICT_ID"
+```
 
 ```json
 {
@@ -372,6 +382,10 @@ The response contains all blocks with `isABP = 1` when ABP is selected and all d
   "statusMessage": "Document Found",
   "data": {
     "programs": ["ABP", "ADP"],
+    "counts": {
+      "blocks": 0,
+      "districts": 0
+    },
     "blocks": [],
     "districts": []
   }

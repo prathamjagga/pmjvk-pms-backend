@@ -179,7 +179,23 @@ const getProgramLocations = async (req, res) => {
       );
     }
 
-    const result = await masterDataService.getProgramLocations(programs);
+    const { stateId: rawStateId, districtId: rawDistrictId } = req.query;
+    if (
+      (rawStateId !== undefined &&
+        (typeof rawStateId !== "string" || !rawStateId.trim())) ||
+      (rawDistrictId !== undefined &&
+        (typeof rawDistrictId !== "string" || !rawDistrictId.trim()))
+    ) {
+      return resReqError(
+        res,
+        "stateId and districtId must each be a single non-empty value."
+      );
+    }
+
+    const result = await masterDataService.getProgramLocations(programs, {
+      stateId: rawStateId?.trim(),
+      districtId: rawDistrictId?.trim(),
+    });
     return resFound(res, result);
   } catch (error) {
     return resServerError(res, error);

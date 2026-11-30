@@ -9,6 +9,7 @@ const {
 } = require("../models");
 
 const MODULE_SLUG = "tender_reconciliation";
+const MODULE_NAME = "Tender Reconciliation";
 
 const PERMISSIONS = [
   {
@@ -20,14 +21,22 @@ const PERMISSIONS = [
 module.exports = {
   async up() {
     await sequelize.transaction(async (transaction) => {
-      const module = await appModules.findOne({
+      let module = await appModules.findOne({
         where: { slug: MODULE_SLUG },
         transaction,
       });
 
       if (!module) {
-        throw new Error(
-          `Module "${MODULE_SLUG}" not found. Run tender reconciliation permissions seed first.`
+        const maxOrder = await appModules.max("order", { transaction });
+        module = await appModules.create(
+          {
+            name: MODULE_NAME,
+            slug: MODULE_SLUG,
+            icon: "file",
+            order: Number(maxOrder || 0) + 1,
+            isActive: true,
+          },
+          { transaction }
         );
       }
 

@@ -1,0 +1,1267 @@
+"use strict";
+
+const db = require("../models");
+const { Op } = require("sequelize");
+const { genrateUUI } = require("../utils/generateUniqueId");
+const {
+    isEmptyAnswer,
+    isQuestionVisible,
+    normalizeQuestionPayload,
+    validateAnswer,
+} = require("../utils/cpoCnoQuestionValidation");
+const {
+    DISABLED_QUESTION_KEYS,
+    attachQuestionAnswers,
+    paginateQuestionSections,
+} = require("../utils/cpoCnoQuestionnairePagination");
+
+const REQUIRED_PHOTO_TYPES = [
+    "FRONT_BOARD",
+    "INTERIOR",
+    "UTILITY_BLOCK",
+    "INTERACTION",
+];
+const PHOTO_QUESTION_TYPES = {
+    photo_front_board: "FRONT_BOARD",
+    photo_interior: "INTERIOR",
+    photo_utility_block: "UTILITY_BLOCK",
+    photo_interaction: "INTERACTION",
+};
+const MEDIA_INPUT_TYPES = new Set(["PHOTO", "VIDEO"]);
+const OFFICER_ROLE_NAMES = new Set([
+    "cpo",
+    "central prabhari officer",
+    "cno",
+    "central nodal officer",
+]);
+
+const createError = (message, statusCode = 400) =>
+    Object.assign(new Error(message), { statusCode });
+
+const normalizeRoleName = (value) =>
+    String(value || "")
+        .trim()
+        .toLowerCase()
+        .replace(/[-_]+/g, " ")
+        .replace(/\s+/g, " ");
+
+const isOfficerRole = (role) =>
+    role &&
+    (OFFICER_ROLE_NAMES.has(normalizeRoleName(role.name)) ||
+        OFFICER_ROLE_NAMES.has(normalizeRoleName(role.label)));
+
+const requireOfficer = async (userId) => {
+    if (!userId) {
+        throw createError("Authenticated user ID is missing", 401);
+    }
+
+    const user = await db.users.findByPk(userId, {
+        attributes: ["Id", "name", "username", "email", "roleId", "isActive"],
+        include: [
+            {
+                model: db.roles,
+                as: "role",
+                attributes: ["Id", "name", "label"],
+                required: true,
+            },
+        ],
+    });
+
+    if (!user || user.isActive === false) {
+        throw createError("User account is not active", 403);
+    }
+    if (!isOfficerRole(user.role)) {
+        throw createError("Only CPO/CNO users can access assigned field visits", 403);
+    }
+    return user;
+};
+
+const getQuestionByKey = async (questionKey, transaction = null) =>
+    db.cpoCnoQuestions.findOne({
+        where: { questionKey, isActive: true },
+        transaction,
+    });
+
+const validateVisibleWhen = async (
+    visibleWhen,
+    ownQuestionKey,
+    transaction = null
+) => {
+    if (!visibleWhen) {
+        return;
+    }
+    if (visibleWhen.questionKey === ownQuestionKey) {
+        throw createError("A question cannot depend on itself");
+    }
+    const parentQuestion = await getQuestionByKey(
+        visibleWhen.questionKey,
+        transaction
+    );
+    if (!parentQuestion) {
+        throw createError("visibleWhen.questionKey must reference an active question");
+    }
+};
+
+const mapQuestion = (question) =>
+    typeof question.toJSON === "function" ? question.toJSON() : question;
+
+const getQuestionSet = async ({
+    includeInactive = false,
+    current,
+} = {}) => {
+    const questions = await db.cpoCnoQuestions.findAll({
+        where: includeInactive ? {} : { isActive: true },
+        order: [
+            ["sectionOrder", "ASC"],
+            ["displayOrder", "ASC"],
+            ["createdAt", "ASC"],
+        ],
+    });
+    const groups = new Map();
+    for (const question of questions.map(mapQuestion)) {
+        if (!groups.has(question.section)) {
+            groups.set(question.section, {
+                section: question.section,
+                sectionLabel: question.sectionLabel,
+                sectionOrder: question.sectionOrder,
+                questions: [],
+            });
+        }
+        groups.get(question.section).questions.push(question);
+    }
+    const sections = [...groups.values()];
+    if (current === undefined) {
+        return {
+            sections,
+            questions: questions.map(mapQuestion),
+        };
+    }
+
+    const currentPage = Number(current);
+    if (!Number.isInteger(currentPage) || currentPage < 1) {
+        throw createError("current must be a positive page number");
+    }
+    const page = paginateQuestionSections(sections, currentPage);
+    if (sections.length > 0 && currentPage > sections.length) {
+        throw createError("current is beyond the last questionnaire page");
+    }
+
+    return {
+        questions: page.questions,
+        sectionName: page.sectionName,
+        current: page.current,
+        nextpage: page.nextpage,
+        isnextlast: page.isnextlast,
+        totalPages: page.totalPages,
+    };
+};
+
+const createQuestion = async (payload, actorId) => {
+    const question = normalizeQuestionPayload(payload, { create: true });
+    await validateVisibleWhen(question.visibleWhen, question.questionKey);
+    try {
+        return await db.cpoCnoQuestions.create({
+            Id: genrateUUI(),
+            ...question,
+            createdBy: actorId,
+            updatedBy: actorId,
+        });
+    } catch (error) {
+        if (error.name === "SequelizeUniqueConstraintError") {
+            throw createError("questionKey is already in use", 409);
+        }
+        throw error;
+    }
+};
+
+const updateQuestion = async (questionId, payload, actorId) => {
+    const question = await db.cpoCnoQuestions.findByPk(questionId);
+    if (!question) {
+        throw createError("Question not found", 404);
+    }
+
+    const patch = normalizeQuestionPayload(payload);
+    const updated = normalizeQuestionPayload(
+        {
+            section: question.section,
+            sectionLabel: question.sectionLabel,
+            questionText: question.questionText,
+            inputType: question.inputType,
+            options: question.options,
+            isRequired: question.isRequired,
+            visibleWhen: question.visibleWhen,
+            sectionOrder: question.sectionOrder,
+            displayOrder: question.displayOrder,
+            isActive: question.isActive,
+            ...patch,
+        }
+    );
+    await validateVisibleWhen(updated.visibleWhen, question.questionKey);
+    await question.update({
+        ...updated,
+        updatedBy: actorId,
+    });
+    return question;
+};
+
+const deleteQuestion = async (questionId, actorId) => {
+    const question = await db.cpoCnoQuestions.findByPk(questionId);
+    if (!question) {
+        throw createError("Question not found", 404);
+    }
+    await question.update({
+        isActive: false,
+        updatedBy: actorId,
+    });
+    return question;
+};
+
+const findProject = async (projectIdentifier) => {
+    const project = await db.projects.findOne({
+        where: {
+            [Op.or]: [
+                { Id: projectIdentifier },
+                { projectUniqueId: projectIdentifier },
+            ],
+        },
+        attributes: [
+            "Id",
+            "projectUniqueId",
+            "projectName",
+            "stateName",
+            "districtName",
+            "blockTownName",
+            "status",
+            "unitCount",
+        ],
+    });
+    if (!project) {
+        throw createError("Project not found", 404);
+    }
+    return project;
+};
+
+const listProjects = async ({ search = "", limit = 50 } = {}) => {
+    const parsedLimit = Math.min(Math.max(Number.parseInt(limit, 10) || 50, 1), 100);
+    const where = {};
+    if (String(search).trim()) {
+        const pattern = `%${String(search).trim()}%`;
+        where[Op.or] = [
+            { projectUniqueId: { [Op.iLike]: pattern } },
+            { projectName: { [Op.iLike]: pattern } },
+        ];
+    }
+    return db.projects.findAll({
+        where,
+        attributes: [
+            "Id",
+            "projectUniqueId",
+            "projectName",
+            "stateName",
+            "districtName",
+            "blockTownName",
+            "status",
+            "unitCount",
+        ],
+        order: [["projectName", "ASC"]],
+        limit: parsedLimit,
+    });
+};
+
+const listOfficers = async ({ search = "" } = {}) => {
+    const roleNames = [
+        "CPO",
+        "CNO",
+        "Central Prabhari Officer",
+        "Central Nodal Officer",
+    ];
+    const where = { isActive: true };
+    const normalizedSearch = String(search).trim();
+    if (normalizedSearch) {
+        where[Op.or] = [
+            { name: { [Op.iLike]: `%${normalizedSearch}%` } },
+            { firstName: { [Op.iLike]: `%${normalizedSearch}%` } },
+            { lastName: { [Op.iLike]: `%${normalizedSearch}%` } },
+        ];
+    }
+
+    const officers = await db.users.findAll({
+        where,
+        attributes: [
+            "Id",
+            "name",
+            "firstName",
+            "lastName",
+            "username",
+            "email",
+            "roleId",
+            "stateId",
+            "districtId",
+        ],
+        include: [
+            {
+                model: db.roles,
+                as: "role",
+                required: true,
+                attributes: ["name", "label"],
+                where: {
+                    [Op.or]: [
+                        { name: { [Op.in]: roleNames } },
+                        { label: { [Op.in]: roleNames } },
+                    ],
+                },
+            },
+            {
+                model: db.states,
+                as: "state",
+                attributes: ["Id", "name"],
+                required: false,
+            },
+            {
+                model: db.districts,
+                as: "district",
+                attributes: ["Id", "name"],
+                required: false,
+            },
+        ],
+        order: [["name", "ASC"]],
+    });
+
+    if (officers.length === 0) {
+        return [];
+    }
+
+    const officerIds = officers.map((officer) => officer.Id);
+    const assignments = await db.cpoCnoProjectAssignments.findAll({
+        where: {
+            userId: { [Op.in]: officerIds },
+            isActive: true,
+            status: "ASSIGNED",
+        },
+        attributes: ["Id", "userId", "projectId", "status", "assignedAt"],
+        include: [
+            {
+                model: db.projects,
+                as: "project",
+                attributes: [
+                    "Id",
+                    "projectUniqueId",
+                    "projectName",
+                    "stateName",
+                    "districtName",
+                    "blockTownName",
+                    "status",
+                ],
+                required: true,
+            },
+        ],
+        order: [["assignedAt", "DESC"]],
+    });
+
+    const assignedProjectIds = [
+        ...new Set(assignments.map((assignment) => assignment.projectId)),
+    ];
+    const unitCountsByProject = new Map();
+    if (assignedProjectIds.length > 0) {
+        const unitCounts = await db.projectUnitDetails.findAll({
+            attributes: [
+                "projectId",
+                [
+                    db.sequelize.fn(
+                        "COUNT",
+                        db.sequelize.col("projectUnitDetails.Id")
+                    ),
+                    "unitCount",
+                ],
+            ],
+            where: {
+                projectId: { [Op.in]: assignedProjectIds },
+                isNigrani: 1,
+                [Op.and]: [
+                    {
+                        [Op.or]: [
+                            { droppedUnit: null },
+                            { droppedUnit: { [Op.lte]: 0 } },
+                        ],
+                    },
+                    {
+                        [Op.or]: [
+                            { isDeleted: null },
+                            { isDeleted: 0 },
+                        ],
+                    },
+                ],
+            },
+            group: ["projectId"],
+            raw: true,
+        });
+        for (const row of unitCounts) {
+            unitCountsByProject.set(row.projectId, Number(row.unitCount) || 0);
+        }
+    }
+
+    const assignmentsByOfficer = new Map();
+    for (const assignment of assignments) {
+        const officerAssignments =
+            assignmentsByOfficer.get(assignment.userId) || [];
+        officerAssignments.push({
+            assignmentId: assignment.Id,
+            projectId: assignment.projectId,
+            project: assignment.project,
+            unitCount: unitCountsByProject.get(assignment.projectId) || 0,
+            status: assignment.status,
+            assignedAt: assignment.assignedAt,
+        });
+        assignmentsByOfficer.set(assignment.userId, officerAssignments);
+    }
+
+    return officers.map((officer) => {
+        const data = officer.toJSON();
+        const assignedProjects = assignmentsByOfficer.get(officer.Id) || [];
+        const totalInScope = assignedProjects.reduce(
+            (total, assignment) => total + assignment.unitCount,
+            0
+        );
+        return {
+            ...data,
+            location: [data.district?.name, data.state?.name]
+                .filter(Boolean)
+                .join(", "),
+            assignedProjectCount: assignedProjects.length,
+            assignedProjects,
+            unitsAssigned: totalInScope,
+            totalInScope,
+            unassigned: 0,
+        };
+    });
+};
+
+const allocateProject = async ({
+    userId,
+    projectIdentifier,
+    assignedBy,
+    remarks,
+}) => {
+    if (!userId || !projectIdentifier) {
+        throw createError("userId and projectId are required");
+    }
+    const user = await db.users.findByPk(userId, {
+        include: [
+            {
+                model: db.roles,
+                as: "role",
+                attributes: ["Id", "name", "label"],
+                required: true,
+            },
+        ],
+    });
+    if (!user || user.isActive === false) {
+        throw createError("CPO/CNO user not found or inactive", 404);
+    }
+    if (!isOfficerRole(user.role)) {
+        throw createError("Projects can only be assigned to CPO/CNO users");
+    }
+    const project = await findProject(projectIdentifier);
+    const existing = await db.cpoCnoProjectAssignments.findOne({
+        where: {
+            userId,
+            projectId: project.Id,
+            isActive: true,
+        },
+    });
+    if (existing) {
+        throw createError("Project is already assigned to this CPO/CNO", 409);
+    }
+    try {
+        return await db.cpoCnoProjectAssignments.create({
+            Id: genrateUUI(),
+            userId,
+            projectId: project.Id,
+            assignedBy,
+            status: "ASSIGNED",
+            isActive: true,
+            assignedAt: new Date(),
+            remarks: String(remarks || "").trim() || null,
+        });
+    } catch (error) {
+        if (error.name === "SequelizeUniqueConstraintError") {
+            throw createError("Project is already assigned to this CPO/CNO", 409);
+        }
+        throw error;
+    }
+};
+
+const assignmentIncludes = [
+    {
+        model: db.users,
+        as: "user",
+        attributes: ["Id", "name", "username", "email", "roleId"],
+        include: [
+            {
+                model: db.roles,
+                as: "role",
+                attributes: ["name", "label"],
+            },
+        ],
+    },
+    {
+        model: db.users,
+        as: "assigner",
+        attributes: ["Id", "name", "username"],
+        required: false,
+    },
+    {
+        model: db.projects,
+        as: "project",
+        attributes: [
+            "Id",
+            "projectUniqueId",
+            "projectName",
+            "stateName",
+            "districtName",
+            "blockTownName",
+            "status",
+        ],
+    },
+    {
+        model: db.cpoCnoInspections,
+        as: "inspection",
+        attributes: ["Id", "status", "submittedAt"],
+        required: false,
+    },
+];
+
+const listAssignments = async ({ userId, projectId, status } = {}) => {
+    const where = {};
+    if (userId) where.userId = userId;
+    if (projectId) where.projectId = projectId;
+    if (status) where.status = String(status).toUpperCase();
+    return db.cpoCnoProjectAssignments.findAll({
+        where,
+        include: assignmentIncludes,
+        order: [["assignedAt", "DESC"]],
+    });
+};
+
+const deallocateProject = async (assignmentId) => {
+    const assignment = await db.cpoCnoProjectAssignments.findByPk(assignmentId);
+    if (!assignment) {
+        throw createError("Project assignment not found", 404);
+    }
+    await assignment.update({
+        isActive: false,
+        status: "DEALLOCATED",
+    });
+    return assignment;
+};
+
+const getOwnedAssignment = async (userId, assignmentId) => {
+    const user = await requireOfficer(userId);
+    const assignment = await db.cpoCnoProjectAssignments.findOne({
+        where: {
+            Id: assignmentId,
+            userId: user.Id,
+            isActive: true,
+            status: "ASSIGNED",
+        },
+        include: [
+            {
+                model: db.projects,
+                as: "project",
+                attributes: [
+                    "Id",
+                    "projectUniqueId",
+                    "projectName",
+                    "stateName",
+                    "districtName",
+                    "blockTownName",
+                    "status",
+                ],
+            },
+        ],
+    });
+    if (!assignment) {
+        throw createError("Active project assignment not found", 404);
+    }
+    return assignment;
+};
+
+const getMyProjects = async (userId) => {
+    await requireOfficer(userId);
+    const assignments = await db.cpoCnoProjectAssignments.findAll({
+        where: {
+            userId,
+            isActive: true,
+            status: "ASSIGNED",
+        },
+        include: [
+            {
+                model: db.projects,
+                as: "project",
+                attributes: [
+                    "Id",
+                    "projectUniqueId",
+                    "projectName",
+                    "stateName",
+                    "districtName",
+                    "blockTownName",
+                    "status",
+                    "lat",
+                    "lng",
+                    "address",
+                ],
+            },
+            {
+                model: db.cpoCnoInspections,
+                as: "inspection",
+                attributes: ["Id", "status", "submittedAt"],
+                required: false,
+            },
+        ],
+        order: [["assignedAt", "DESC"]],
+    });
+    if (assignments.length === 0) {
+        return assignments;
+    }
+
+    const projectIds = [
+        ...new Set(assignments.map((assignment) => assignment.projectId)),
+    ];
+    const projectUnits = await db.projectUnitDetails.findAll({
+        where: { projectId: { [Op.in]: projectIds } },
+        attributes: ["Id", "projectId"],
+        raw: true,
+    });
+    const unitProjectIds = new Map(
+        projectUnits.map((unit) => [unit.Id, unit.projectId])
+    );
+    const unitIds = [...unitProjectIds.keys()];
+    const mediaOwnerIds = [...new Set([...projectIds, ...unitIds])];
+    const media = mediaOwnerIds.length
+        ? await db.attachments.findAll({
+              where: {
+                  entityId: { [Op.in]: mediaOwnerIds },
+                  [Op.or]: [
+                      {
+                          entityType: {
+                              [Op.in]: [
+                                  "PROJECT_UNIT_IMAGE",
+                                  "PROJECT_UNIT_VIDEO",
+                              ],
+                          },
+                      },
+                      {
+                          entityType: "PROJECT_UNIT",
+                          attachmentType: {
+                              [Op.in]: ["PHOTO1", "PHOTO2", "image", "video"],
+                          },
+                      },
+                      {
+                          entityType: "PROJECT",
+                          attachmentType: {
+                              [Op.in]: ["PHOTO1", "PHOTO2", "image", "video"],
+                          },
+                      },
+                  ],
+              },
+              attributes: [
+                  "Id",
+                  "entityId",
+                  "entityType",
+                  "attachmentType",
+                  "path",
+                  "lat",
+                  "lng",
+                  "createdAt",
+              ],
+              order: [["createdAt", "DESC"]],
+              raw: true,
+          })
+        : [];
+    const mediaByProject = new Map();
+    for (const attachment of media) {
+        const projectId =
+            unitProjectIds.get(attachment.entityId) ||
+            (projectIds.includes(attachment.entityId)
+                ? attachment.entityId
+                : null);
+        if (!projectId) continue;
+
+        const attachmentType = String(
+            attachment.attachmentType || ""
+        ).toLowerCase();
+        const isVideo =
+            attachment.entityType === "PROJECT_UNIT_VIDEO" ||
+            attachmentType === "video";
+        const isImage =
+            attachment.entityType === "PROJECT_UNIT_IMAGE" ||
+            ["photo1", "photo2", "image"].includes(attachmentType);
+        if (!isVideo && !isImage) continue;
+
+        if (!mediaByProject.has(projectId)) {
+            mediaByProject.set(projectId, { images: [], videos: [] });
+        }
+        const mediaGroup = mediaByProject.get(projectId);
+        const { entityId, ...mediaItem } = attachment;
+        mediaGroup[isVideo ? "videos" : "images"].push({
+            ...mediaItem,
+            unitId: unitProjectIds.has(entityId) ? entityId : null,
+        });
+    }
+
+    for (const assignment of assignments) {
+        if (!assignment.project) continue;
+        const projectMedia = mediaByProject.get(assignment.projectId) || {
+            images: [],
+            videos: [],
+        };
+        assignment.project.setDataValue(
+            "block",
+            assignment.project.blockTownName
+        );
+        assignment.project.setDataValue(
+            "district",
+            assignment.project.districtName
+        );
+        assignment.project.setDataValue("state", assignment.project.stateName);
+        assignment.project.setDataValue("images", projectMedia.images);
+        assignment.project.setDataValue("videos", projectMedia.videos);
+    }
+    return assignments;
+};
+
+const getAssignmentQuestionnaire = async (
+    userId,
+    assignmentId,
+    { current = 1 } = {}
+) => {
+    const assignment = await getOwnedAssignment(userId, assignmentId);
+    const [questionnaire, inspection] = await Promise.all([
+        getQuestionSet({ current }),
+        db.cpoCnoInspections.findOne({
+            where: { assignmentId },
+            include: [
+                {
+                    model: db.cpoCnoInspectionPhotos,
+                    as: "photos",
+                    required: false,
+                },
+            ],
+        }),
+    ]);
+    return {
+        ...questionnaire,
+        questions: attachQuestionAnswers(
+            questionnaire.questions,
+            inspection?.answers || {},
+            inspection?.photos || []
+        ),
+        inspection,
+        requiredPhotoTypes: REQUIRED_PHOTO_TYPES,
+    };
+};
+
+const createInspection = async (userId, assignmentId) => {
+    const assignment = await getOwnedAssignment(userId, assignmentId);
+    let inspection = await db.cpoCnoInspections.findOne({
+        where: { assignmentId: assignment.Id },
+    });
+    if (inspection) {
+        return inspection;
+    }
+    const project = assignment.project;
+    const location = [
+        project?.stateName,
+        project?.districtName,
+        project?.blockTownName,
+    ]
+        .filter(Boolean)
+        .join(", ");
+    try {
+        inspection = await db.cpoCnoInspections.create({
+            Id: genrateUUI(),
+            assignmentId: assignment.Id,
+            userId,
+            projectId: assignment.projectId,
+            answers: {
+                asset_id: project?.projectUniqueId || project?.Id || "",
+                asset_name_type: project?.projectName || "",
+                state_ut_district_block_town: location,
+            },
+            status: "DRAFT",
+        });
+        return inspection;
+    } catch (error) {
+        if (error.name === "SequelizeUniqueConstraintError") {
+            return db.cpoCnoInspections.findOne({
+                where: { assignmentId: assignment.Id },
+            });
+        }
+        throw error;
+    }
+};
+
+const getOwnedInspection = async (
+    userId,
+    inspectionId,
+    { requireDraft = true } = {}
+) => {
+    const user = await requireOfficer(userId);
+    const inspection = await db.cpoCnoInspections.findOne({
+        where: { Id: inspectionId, userId: user.Id },
+        include: [
+            {
+                model: db.cpoCnoProjectAssignments,
+                as: "assignment",
+                required: true,
+                where: { isActive: true, status: "ASSIGNED" },
+            },
+            {
+                model: db.cpoCnoInspectionPhotos,
+                as: "photos",
+                required: false,
+            },
+        ],
+    });
+    if (!inspection) {
+        throw createError("Inspection not found for this CPO/CNO", 404);
+    }
+    if (requireDraft && inspection.status !== "DRAFT") {
+        throw createError("Submitted inspections cannot be changed", 409);
+    }
+    return inspection;
+};
+
+const getUserInspection = (userId, inspectionId) =>
+    getOwnedInspection(userId, inspectionId, { requireDraft: false });
+
+const saveAnswers = async (userId, inspectionId, newAnswers) => {
+    if (
+        !newAnswers ||
+        typeof newAnswers !== "object" ||
+        Array.isArray(newAnswers)
+    ) {
+        throw createError("answers must be an object keyed by questionKey");
+    }
+    const inspection = await getOwnedInspection(userId, inspectionId);
+    const questions = await db.cpoCnoQuestions.findAll({
+        where: { isActive: true },
+    });
+    const questionsByKey = new Map(
+        questions.map((question) => [question.questionKey, question])
+    );
+    for (const [questionKey, answer] of Object.entries(newAnswers)) {
+        const question = questionsByKey.get(questionKey);
+        if (!question) {
+            throw createError(`Unknown or inactive questionKey: ${questionKey}`);
+        }
+        if (MEDIA_INPUT_TYPES.has(question.inputType)) {
+            if (isEmptyAnswer(answer)) {
+                continue;
+            }
+            throw createError(
+                `${question.questionText}: Upload the file using the media_${questionKey} field`
+            );
+        }
+        if (
+            DISABLED_QUESTION_KEYS.has(questionKey) &&
+            JSON.stringify(answer) !==
+                JSON.stringify(inspection.answers?.[questionKey])
+        ) {
+            throw createError(
+                `${question.questionText}: This answer is populated automatically and cannot be changed`
+            );
+        }
+        const validationError = validateAnswer(question, answer);
+        if (validationError) {
+            throw createError(`${question.questionText}: ${validationError}`);
+        }
+    }
+
+    const answers = {
+        ...(inspection.answers || {}),
+        ...newAnswers,
+    };
+    await inspection.update({ answers });
+    return inspection;
+};
+
+const normalizeMediaMetadata = (metadata, questionKey, index, inputType) => {
+    const raw = metadata[questionKey];
+    const value = Array.isArray(raw) ? raw[index] : raw;
+    if (value === undefined || value === null) {
+        if (inputType === "PHOTO") {
+            throw createError(
+                `mediaMetadata for ${questionKey} must include latitude, longitude, and capturedAt`
+            );
+        }
+        return {};
+    }
+    if (typeof value !== "object" || Array.isArray(value)) {
+        throw createError(`mediaMetadata for ${questionKey} must be an object`);
+    }
+
+    const latitudeValue = value.latitude;
+    const longitudeValue = value.longitude;
+    const hasLatitude =
+        latitudeValue !== undefined &&
+        latitudeValue !== null &&
+        String(latitudeValue).trim() !== "";
+    const hasLongitude =
+        longitudeValue !== undefined &&
+        longitudeValue !== null &&
+        String(longitudeValue).trim() !== "";
+    if (hasLatitude !== hasLongitude) {
+        throw createError(
+            `mediaMetadata for ${questionKey} must include both latitude and longitude`
+        );
+    }
+    if (inputType === "PHOTO" && (!hasLatitude || !value.capturedAt)) {
+        throw createError(
+            `mediaMetadata for ${questionKey} must include latitude, longitude, and capturedAt`
+        );
+    }
+
+    let latitude = null;
+    let longitude = null;
+    if (hasLatitude) {
+        latitude = Number(latitudeValue);
+        longitude = Number(longitudeValue);
+        if (
+            !Number.isFinite(latitude) ||
+            latitude < -90 ||
+            latitude > 90 ||
+            !Number.isFinite(longitude) ||
+            longitude < -180 ||
+            longitude > 180
+        ) {
+            throw createError(
+                `mediaMetadata for ${questionKey} has invalid coordinates`
+            );
+        }
+    }
+    let capturedAt = null;
+    if (value.capturedAt) {
+        capturedAt = new Date(value.capturedAt);
+        if (Number.isNaN(capturedAt.getTime())) {
+            throw createError(
+                `mediaMetadata for ${questionKey} has an invalid capturedAt`
+            );
+        }
+    }
+    return { latitude, longitude, capturedAt };
+};
+
+const saveDraft = async (
+    userId,
+    assignmentId,
+    { answers, mediaFiles = [], mediaMetadata = {}, removeMedia = [] } = {}
+) => {
+    let inspection = await createInspection(userId, assignmentId);
+    inspection = await getOwnedInspection(userId, inspection.Id);
+    if (answers !== undefined) {
+        if (
+            !answers ||
+            typeof answers !== "object" ||
+            Array.isArray(answers)
+        ) {
+            throw createError("answers must be an object keyed by questionKey");
+        }
+        inspection = await saveAnswers(userId, inspection.Id, answers);
+    }
+    if (!Array.isArray(mediaFiles)) {
+        throw createError("mediaFiles must be a list of uploaded files");
+    }
+    if (
+        !mediaMetadata ||
+        typeof mediaMetadata !== "object" ||
+        Array.isArray(mediaMetadata)
+    ) {
+        throw createError("mediaMetadata must be an object keyed by questionKey");
+    }
+    if (
+        !Array.isArray(removeMedia) ||
+        removeMedia.some(
+            (questionKey) =>
+                typeof questionKey !== "string" ||
+                !/^[a-z][a-z0-9_]{0,99}$/.test(questionKey)
+        )
+    ) {
+        throw createError("removeMedia must be an array of media question keys");
+    }
+
+    const uploadedByQuestion = new Map();
+    for (const file of mediaFiles) {
+        const files = uploadedByQuestion.get(file.questionKey) || [];
+        files.push(file);
+        uploadedByQuestion.set(file.questionKey, files);
+    }
+    const uploadedQuestionKeys = [...uploadedByQuestion.keys()];
+    const removeQuestionKeys = [...new Set(removeMedia)];
+    if (removeQuestionKeys.some((key) => uploadedByQuestion.has(key))) {
+        throw createError(
+            "A media question cannot be uploaded and removed in the same draft request"
+        );
+    }
+    const questionKeys = [
+        ...new Set([...uploadedQuestionKeys, ...removeQuestionKeys]),
+    ];
+    if (questionKeys.length === 0) {
+        return { inspection, replacedFilePaths: [] };
+    }
+
+    const questions = await db.cpoCnoQuestions.findAll({
+        where: {
+            questionKey: { [Op.in]: questionKeys },
+        },
+    });
+    const questionsByKey = new Map(
+        questions.map((question) => [question.questionKey, question])
+    );
+    const answersToCheck = inspection.answers || {};
+    const rows = [];
+
+    for (const [questionKey, files] of uploadedByQuestion) {
+        const question = questionsByKey.get(questionKey);
+        if (
+            !question ||
+            !question.isActive ||
+            !MEDIA_INPUT_TYPES.has(question.inputType)
+        ) {
+            throw createError(
+                `Question ${questionKey} is not an active PHOTO or VIDEO question`
+            );
+        }
+        if (!isQuestionVisible(question, answersToCheck)) {
+            throw createError(
+                `${question.questionText}: This question is not visible for the saved answers`
+            );
+        }
+        files.forEach((file, index) => {
+            const detectedType = String(file.mimetype || "").startsWith("image/")
+                ? "PHOTO"
+                : String(file.mimetype || "").startsWith("video/")
+                    ? "VIDEO"
+                    : null;
+            if (detectedType !== question.inputType) {
+                throw createError(
+                    `${question.questionText}: Uploaded file type does not match the question`
+                );
+            }
+            if (!file.path || !file.filePath) {
+                throw createError(`${question.questionText}: Uploaded file is missing`);
+            }
+            const metadata = normalizeMediaMetadata(
+                mediaMetadata,
+                questionKey,
+                index,
+                question.inputType
+            );
+            rows.push({
+                Id: genrateUUI(),
+                inspectionId: inspection.Id,
+                photoType: PHOTO_QUESTION_TYPES[questionKey] || "OTHER",
+                questionKey,
+                mediaType: question.inputType,
+                filePath: file.filePath,
+                originalName: file.originalname || null,
+                mimeType: file.mimetype || null,
+                latitude: metadata.latitude,
+                longitude: metadata.longitude,
+                capturedAt: metadata.capturedAt,
+                uploadedBy: userId,
+            });
+        });
+    }
+    for (const questionKey of removeQuestionKeys) {
+        const question = questionsByKey.get(questionKey);
+        if (!question || !MEDIA_INPUT_TYPES.has(question.inputType)) {
+            throw createError(
+                `Question ${questionKey} is not a PHOTO or VIDEO question`
+            );
+        }
+    }
+
+    const transaction = await db.sequelize.transaction();
+    let replacedMedia = [];
+    let insertedMedia = [];
+    try {
+        replacedMedia = await db.cpoCnoInspectionPhotos.findAll({
+            where: {
+                inspectionId: inspection.Id,
+                questionKey: { [Op.in]: questionKeys },
+            },
+            transaction,
+        });
+        if (rows.length) {
+            insertedMedia = await db.cpoCnoInspectionPhotos.bulkCreate(rows, {
+                transaction,
+            });
+        }
+        if (replacedMedia.length) {
+            await db.cpoCnoInspectionPhotos.destroy({
+                where: {
+                    Id: {
+                        [Op.in]: replacedMedia.map((media) => media.Id),
+                    },
+                },
+                transaction,
+            });
+        }
+        await transaction.commit();
+    } catch (error) {
+        await transaction.rollback();
+        throw error;
+    }
+    const unchangedMedia = (inspection.photos || []).filter(
+        (media) => !questionKeys.includes(media.questionKey)
+    );
+    inspection.setDataValue("photos", [...unchangedMedia, ...insertedMedia]);
+    return {
+        inspection,
+        replacedFilePaths: replacedMedia.map((media) => media.filePath),
+    };
+};
+
+const submitInspection = async (userId, inspectionId) => {
+    const inspection = await getOwnedInspection(userId, inspectionId);
+    const questions = await db.cpoCnoQuestions.findAll({
+        where: { isActive: true },
+    });
+    const answers = inspection.answers || {};
+    for (const question of questions) {
+        if (!isQuestionVisible(question, answers)) {
+            continue;
+        }
+        if (MEDIA_INPUT_TYPES.has(question.inputType)) {
+            const matchingMedia = (inspection.photos || []).filter(
+                (media) =>
+                    media.questionKey === question.questionKey ||
+                    (!media.questionKey &&
+                        PHOTO_QUESTION_TYPES[question.questionKey] &&
+                        media.photoType ===
+                            PHOTO_QUESTION_TYPES[question.questionKey])
+            );
+            if (question.isRequired && matchingMedia.length === 0) {
+                throw createError(
+                    `${question.questionText}: Upload a file for this question`
+                );
+            }
+            if (
+                matchingMedia.some(
+                    (media) => media.mediaType !== question.inputType
+                )
+            ) {
+                throw createError(
+                    `${question.questionText}: Uploaded file type does not match the question`
+                );
+            }
+            continue;
+        }
+        if (!question.isRequired) continue;
+        const validationError = validateAnswer(
+            question,
+            answers[question.questionKey],
+            { enforceRequired: true }
+        );
+        if (validationError) {
+            throw createError(`${question.questionText}: ${validationError}`);
+        }
+    }
+
+    if (
+        questions.some(
+            (question) =>
+                question.questionKey === "geotagged_photos_taken"
+        ) &&
+        String(answers.geotagged_photos_taken || "").toUpperCase() !== "YES"
+    ) {
+        throw createError(
+            "Select YES for the geo-tagged photographs question and upload the required photos"
+        );
+    }
+    const photoTypes = new Set(
+        (inspection.photos || []).map((photo) => photo.photoType)
+    );
+    const missingPhotoTypes = REQUIRED_PHOTO_TYPES.filter(
+        (photoType) => !photoTypes.has(photoType)
+    );
+    if (missingPhotoTypes.length > 0) {
+        throw createError(
+            `Upload one geo-tagged photo for each required view: ${missingPhotoTypes.join(", ")}`
+        );
+    }
+
+    const allQuestions = await db.cpoCnoQuestions.findAll({
+        order: [
+            ["sectionOrder", "ASC"],
+            ["displayOrder", "ASC"],
+        ],
+    });
+    await inspection.update({
+        status: "SUBMITTED",
+        submittedAt: new Date(),
+        questionnaireSnapshot: allQuestions.map(mapQuestion),
+    });
+    return inspection;
+};
+
+const adminInspectionIncludes = [
+    {
+        model: db.cpoCnoProjectAssignments,
+        as: "assignment",
+        include: assignmentIncludes.filter(
+            (include) => include.as !== "inspection"
+        ),
+    },
+    {
+        model: db.cpoCnoInspectionPhotos,
+        as: "photos",
+        required: false,
+    },
+];
+
+const listInspections = async ({ status, projectId, userId } = {}) => {
+    const where = {};
+    if (status) where.status = String(status).toUpperCase();
+    if (projectId) where.projectId = projectId;
+    if (userId) where.userId = userId;
+    return db.cpoCnoInspections.findAll({
+        where,
+        include: adminInspectionIncludes,
+        order: [["updatedAt", "DESC"]],
+    });
+};
+
+const getAdminInspection = async (inspectionId) => {
+    const inspection = await db.cpoCnoInspections.findByPk(inspectionId, {
+        include: adminInspectionIncludes,
+    });
+    if (!inspection) {
+        throw createError("Inspection not found", 404);
+    }
+    return inspection;
+};
+
+module.exports = {
+    REQUIRED_PHOTO_TYPES,
+    allocateProject,
+    createInspection,
+    createQuestion,
+    deallocateProject,
+    deleteQuestion,
+    getAdminInspection,
+    getAssignmentQuestionnaire,
+    getMyProjects,
+    getQuestionSet,
+    getUserInspection,
+    listAssignments,
+    listInspections,
+    listOfficers,
+    listProjects,
+    requireOfficer,
+    saveDraft,
+    saveAnswers,
+    submitInspection,
+    updateQuestion,
+};

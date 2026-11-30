@@ -50,6 +50,7 @@ module.exports = (sequelize, DataTypes) => {
             buddhistsPopulation: DataTypes.FLOAT,
             jainsPopulation: DataTypes.FLOAT,
             type: DataTypes.INTEGER,
+            isABP: DataTypes.INTEGER,
             isAspirationalBlock: {
                 type: DataTypes.BOOLEAN,
                 defaultValue: false,

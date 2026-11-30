@@ -20,6 +20,7 @@ routes.get("/states/:id/pmjvk-details", masterController.getStatePmjvkDetails);
 routes.patch("/states/:id/pmjvk-details", masterController.updateStatePmjvkDetails);
 routes.get("/getAllDistricts", masterController.getAllDistricts);
 routes.get("/getAllBlocks", masterController.getAllBlocks);
+routes.get("/program-locations", masterController.getProgramLocations);
 routes.get("/getAllFinancialYears", masterController.getAllFinancialYears);
 routes.get("/getAllOrganizationTypes", masterController.getAllOrganizationTypes);
 routes.get("/getAllLineMinisteries", masterController.getAllLineMinisteries);

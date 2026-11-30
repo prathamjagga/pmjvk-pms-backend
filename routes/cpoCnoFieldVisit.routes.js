@@ -1,0 +1,109 @@
+"use strict";
+
+const express = require("express");
+const authMiddleware = require("../middlewares/authMiddleware");
+const requirePermission = require("../middlewares/cpoCnoPermissionMiddleware");
+const uploadFieldVisitMedia = require("../middlewares/cpoCnoFieldVisitMediaUpload");
+const controller = require("../controllers/cpoCnoFieldVisitController");
+const service = require("../services/cpoCnoFieldVisitService");
+const { errorResponse } = require("../utils/cpoCnoResponse");
+
+const router = express.Router();
+router.use(authMiddleware);
+
+const requireOfficer = async (req, res, next) => {
+    try {
+        await service.requireOfficer(
+            req.user?.userId || req.user?.id || req.user?.Id
+        );
+        return next();
+    } catch (error) {
+        return errorResponse(res, error);
+    }
+};
+
+const requireRequestIds = (...parameterNames) => (req, res, next) => {
+    const hasRequiredIds = parameterNames.every((parameterName) =>
+        parameterName === "id"
+            ? Boolean(req.query.id || req.params.inspectionId || req.params.assignmentId)
+            : Boolean(req.query[parameterName] || req.params[parameterName])
+    );
+    if (!hasRequiredIds) {
+        return res.status(400).json({
+            success: false,
+            message: "Required id query parameter is missing",
+        });
+    }
+    return next();
+};
+
+const manageQuestions = requirePermission("CPO_CNO_QUESTION_MANAGE");
+const manageAssignments = requirePermission("CPO_CNO_PROJECT_ASSIGN");
+const viewInspections = requirePermission("CPO_CNO_INSPECTION_VIEW");
+
+router.get("/admin/questions", manageQuestions, controller.listQuestions);
+router.post("/admin/questions", manageQuestions, controller.createQuestion);
+router.post(
+    "/admin/questions/update",
+    manageQuestions,
+    requireRequestIds("id"),
+    controller.updateQuestion
+);
+router.post(
+    "/admin/questions/deactivate",
+    manageQuestions,
+    requireRequestIds("id"),
+    controller.deleteQuestion
+);
+
+router.get("/admin/projects", manageAssignments, controller.listProjects);
+router.get("/admin/officers", manageAssignments, controller.listOfficers);
+router.get(
+    "/admin/assignments",
+    manageAssignments,
+    controller.listAssignments
+);
+router.post(
+    "/admin/assignments",
+    manageAssignments,
+    controller.allocateProject
+);
+router.post(
+    "/admin/assignments/deallocate",
+    manageAssignments,
+    requireRequestIds("id"),
+    controller.deallocateProject
+);
+
+router.get(
+    "/admin/inspections",
+    viewInspections,
+    controller.listInspections
+);
+router.get(
+    "/admin/inspections/:inspectionId",
+    viewInspections,
+    controller.getAdminInspection
+);
+
+router.get("/my-projects", requireOfficer, controller.getMyProjects);
+router.get(
+    "/assignments/questionnaire",
+    requireOfficer,
+    controller.getAssignmentQuestionnaire
+);
+router.post(
+    "/assignments/inspections",
+    requireOfficer,
+    requireRequestIds("id"),
+    uploadFieldVisitMedia,
+    controller.createInspection
+);
+router.post(
+    "/inspections/submit",
+    requireOfficer,
+    requireRequestIds("id"),
+    controller.submitInspection
+);
+
+module.exports = router;

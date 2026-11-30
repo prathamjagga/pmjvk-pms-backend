@@ -148,6 +148,44 @@ const getAllBlocks = async (req, res) => {
   }
 };
 
+const getProgramLocations = async (req, res) => {
+  try {
+    const rawPrograms = req.query.programs;
+    const programValues = Array.isArray(rawPrograms)
+      ? rawPrograms
+      : typeof rawPrograms === "string"
+        ? rawPrograms.split(",")
+        : [];
+    const programs = [
+      ...new Set(
+        programValues.map((program) => String(program).trim().toUpperCase())
+      ),
+    ];
+    const allowedPrograms = ["ABP", "ADP", "PMDDKY"];
+    const invalidPrograms = programs.filter(
+      (program) => !allowedPrograms.includes(program)
+    );
+
+    if (!programs.length || programs.some((program) => !program)) {
+      return resReqError(
+        res,
+        "programs is required. Select ABP, ADP, and/or PMDDKY."
+      );
+    }
+    if (invalidPrograms.length) {
+      return resReqError(
+        res,
+        `Unsupported program(s): ${invalidPrograms.join(", ")}.`
+      );
+    }
+
+    const result = await masterDataService.getProgramLocations(programs);
+    return resFound(res, result);
+  } catch (error) {
+    return resServerError(res, error);
+  }
+};
+
 const getAllFinancialYears = async (req, res) => {
   try {
     const result = await masterDataService.getAllFinancialYears();
@@ -235,6 +273,7 @@ module.exports = {
   updateStatePmjvkDetails,
   getAllDistricts,
   getAllBlocks,
+  getProgramLocations,
   getAllFinancialYears,
   getAllOrganizationTypes,
   getAllLineMinisteries,

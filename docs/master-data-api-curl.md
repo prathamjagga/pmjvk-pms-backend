@@ -354,4 +354,30 @@ curl -X GET "http://localhost:3000/api/v1/master/getAllTenderStatuses"
 | `/getAllTenderStatuses` | GET | List all tender statuses |
 | `/getAllRoles` | GET | List all roles |
 
+## Program Locations
+
+**Endpoint:** `GET /api/v1/pms/master/program-locations`
+
+Provide one or more comma-separated values in the `programs` query parameter. Values are case-insensitive: `ABP`, `ADP`, and `PMDDKY`.
+
+```bash
+curl.exe -X GET "http://localhost:3000/api/v1/pms/master/program-locations?programs=ABP,ADP"
+```
+
+The response contains all blocks with `isABP = 1` when ABP is selected and all districts with the selected district flags set to `1`. Multiple selections use OR behavior; blocks and districts are returned separately.
+
+```json
+{
+  "statusCode": "200",
+  "statusMessage": "Document Found",
+  "data": {
+    "programs": ["ABP", "ADP"],
+    "blocks": [],
+    "districts": []
+  }
+}
+```
+
+For a single selection, use for example `?programs=PMDDKY`. For all three, use `?programs=ABP,ADP,PMDDKY`. The endpoint uses the existing master-route authentication (JWT or service key).
+
 **Note:** On Windows PowerShell, `curl` may be aliased to `Invoke-WebRequest`. Use `curl.exe` or run the commands in Git Bash / WSL for the above syntax to work as-is.

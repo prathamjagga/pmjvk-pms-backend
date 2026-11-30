@@ -145,6 +145,31 @@ const getAllBlocks = async () => {
   });
 };
 
+const getProgramLocations = async (programs) => {
+  const districtFlags = programs
+    .filter((program) => program !== "ABP")
+    .map((program) => (program === "ADP" ? "isADP" : "isPMDDKY"));
+
+  const [blocks, districts] = await Promise.all([
+    programs.includes("ABP")
+      ? db.blocks.findAll({
+          where: { isABP: 1 },
+          order: [["name", "ASC"]],
+        })
+      : [],
+    districtFlags.length
+      ? db.districts.findAll({
+          where: {
+            [db.Sequelize.Op.or]: districtFlags.map((flag) => ({ [flag]: 1 })),
+          },
+          order: [["name", "ASC"]],
+        })
+      : [],
+  ]);
+
+  return { programs, blocks, districts };
+};
+
 const getAllFinancialYears = async () => {
   return await db.financialYears.findAll({
     order: [["startYear", "DESC"]],
@@ -225,6 +250,7 @@ module.exports = {
   getAllValidStates: withMasterDataCaching(getAllValidStates, "valid_states"),
   getAllDistricts: withMasterDataCaching(getAllDistricts, "districts"),
   getAllBlocks: withMasterDataCaching(getAllBlocks, "blocks"),
+  getProgramLocations,
   getAllFinancialYears: withMasterDataCaching(getAllFinancialYears, "financial_years_v2"),
   getAllOrganizationTypes: withMasterDataCaching(getAllOrganizationTypes, "organization_types"),
   getAllLineMinisteries: withMasterDataCaching(getAllLineMinisteries, "line_ministries"),

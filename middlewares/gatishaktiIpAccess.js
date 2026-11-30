@@ -23,7 +23,7 @@ const readAllowedIps = (value, variableName) => {
 };
 
 const allowedIps = readAllowedIps(
-  process.env.GATISHAKTI_ALLOWED_IPS || "164.100.211.94, 164.100.152.163",
+  process.env.GATISHAKTI_ALLOWED_IPS || "164.100.211.94, 164.100.12.61",
   "GATISHAKTI_ALLOWED_IPS"
 );
 const trustedProxyIps = readAllowedIps(

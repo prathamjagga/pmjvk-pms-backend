@@ -358,40 +358,23 @@ curl -X GET "http://localhost:3000/api/v1/master/getAllTenderStatuses"
 
 **Endpoint:** `GET /api/v1/pms/master/program-locations`
 
-Provide one or more comma-separated values in the `programs` query parameter. Values are case-insensitive: `ABP`, `ADP`, and `PMDDKY`.
+Select one or more comma-separated values in `programs`: `ABP`, `ADP`, and/or `PMDDKY`. The response drills down from India to state, district, and blocks. It returns only the current level's data; block details are returned only after a district is selected.
 
 ```bash
-curl.exe -X GET "http://localhost:3000/api/v1/pms/master/program-locations?programs=ABP,ADP"
+# India level: state summaries and counts
+curl.exe -X GET "http://localhost:3000/api/v1/pms/master/program-locations?programs=ABP,ADP,PMDDKY"
+
+# State level: districts and counts
+curl.exe -X GET "http://localhost:3000/api/v1/pms/master/program-locations?programs=ABP,ADP,PMDDKY&stateId=STATE_ID"
+
+# District level: blocks and counts
+curl.exe -X GET "http://localhost:3000/api/v1/pms/master/program-locations?programs=ABP,ADP,PMDDKY&stateId=STATE_ID&districtId=DISTRICT_ID"
 ```
 
-The response contains all blocks with `isABP = 1` when ABP is selected and all districts with the selected district flags set to `1`. Multiple selections use OR behavior; blocks and districts are returned separately. `counts` gives the number of records in each returned array.
+The standard response wrapper contains `data` directly; there is no `hierarchy` property. `data.counts` gives selected-program totals. `data.state` is a nested state array; each state contains district and block counts, and each district contains its block count plus complete block records. With `stateId` or `districtId`, this nested array is restricted to that selection. The `states` summary alias and selected-level `districts`, `district`, and `blocks` properties remain available for compatibility. At district level, `counts.blocks` matches its returned program block list and `counts.totalBlocks` is the total number of blocks in that district. `stateId` and `districtId` use database IDs.
 
-Use the optional `stateId` parameter for state-level results, or `districtId` for district-level results. Omitting both returns India-wide results. `districtId` can be used without `stateId`; if both are provided, the district must belong to that state.
+ABP includes only blocks with `isABP = 1`; its state and district counts are based on states/districts containing those blocks. ADP and PMDDKY include districts with their respective flag set to `1` and the blocks in those districts. Multi-select combines selected program locations and deduplicates blocks and districts.
 
-```bash
-# State level
-curl.exe -X GET "http://localhost:3000/api/v1/pms/master/program-locations?programs=ABP,ADP&stateId=STATE_ID"
-
-# District level
-curl.exe -X GET "http://localhost:3000/api/v1/pms/master/program-locations?programs=ABP,ADP&districtId=DISTRICT_ID"
-```
-
-```json
-{
-  "statusCode": "200",
-  "statusMessage": "Document Found",
-  "data": {
-    "programs": ["ABP", "ADP"],
-    "counts": {
-      "blocks": 0,
-      "districts": 0
-    },
-    "blocks": [],
-    "districts": []
-  }
-}
-```
-
-For a single selection, use for example `?programs=PMDDKY`. For all three, use `?programs=ABP,ADP,PMDDKY`. The endpoint uses the existing master-route authentication (JWT or service key).
+The previous flat response is still available at `GET /api/v1/pms/master/program-locations/flat`. The previous `/program-locations/hierarchy` route remains as a compatibility alias.
 
 **Note:** On Windows PowerShell, `curl` may be aliased to `Invoke-WebRequest`. Use `curl.exe` or run the commands in Git Bash / WSL for the above syntax to work as-is.

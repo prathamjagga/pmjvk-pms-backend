@@ -199,6 +199,225 @@ const getProgramLocations = async (programs, { stateId, districtId } = {}) => {
   };
 };
 
+const getProgramLocationHierarchy = async (
+  programs,
+  { stateId, districtId } = {}
+) => {
+  const districtFlags = programs
+    .filter((program) => program !== "ABP")
+    .map((program) => (program === "ADP" ? "isADP" : "isPMDDKY"));
+  const districtFilter = {
+    ...(stateId ? { stateId } : {}),
+    ...(districtId ? { Id: districtId } : {}),
+  };
+  const districtInclude = {
+    model: db.districts,
+    as: "district",
+    attributes: ["Id", "name", "stateId"],
+    required: true,
+    where: districtFilter,
+    include: [
+      {
+        model: db.states,
+        as: "state",
+        attributes: ["Id", "name"],
+        required: true,
+      },
+    ],
+  };
+
+  const [flaggedDistricts, abpBlocks] = await Promise.all([
+    districtFlags.length
+      ? db.districts.findAll({
+          where: {
+            [db.Sequelize.Op.or]: districtFlags.map((flag) => ({ [flag]: 1 })),
+            ...districtFilter,
+          },
+          attributes: ["Id", "name", "stateId"],
+          include: [
+            {
+              model: db.states,
+              as: "state",
+              attributes: ["Id", "name"],
+              required: true,
+            },
+          ],
+          order: [["name", "ASC"]],
+        })
+      : [],
+    programs.includes("ABP")
+      ? db.blocks.findAll({
+          where: { isABP: 1 },
+          include: [districtInclude],
+          order: [["name", "ASC"]],
+        })
+      : [],
+  ]);
+
+  const districtsById = new Map();
+  for (const district of flaggedDistricts) {
+    districtsById.set(String(district.Id), district);
+  }
+  for (const block of abpBlocks) {
+    const district = block.district;
+    districtsById.set(String(district.Id), district);
+  }
+
+  const selectedDistrictIds = [...districtsById.keys()];
+  const [districtBlocks, allBlocksInScope, states] = await Promise.all([
+    districtFlags.length && selectedDistrictIds.length
+      ? db.blocks.findAll({
+          where: {
+            districtId: { [db.Sequelize.Op.in]: selectedDistrictIds },
+          },
+          order: [["name", "ASC"]],
+        })
+      : [],
+    selectedDistrictIds.length
+      ? db.blocks.findAll({
+          where: {
+            districtId: { [db.Sequelize.Op.in]: selectedDistrictIds },
+          },
+          attributes: ["Id", "districtId"],
+          order: [["name", "ASC"]],
+        })
+      : [],
+    db.states.findAll({
+      attributes: ["Id", "name"],
+      order: [["name", "ASC"]],
+    }),
+  ]);
+
+  const blocksById = new Map();
+  for (const block of districtBlocks) {
+    blocksById.set(String(block.Id), block);
+  }
+  for (const block of abpBlocks) {
+    blocksById.set(String(block.Id), block);
+  }
+
+  const blocksByDistrictId = new Map();
+  for (const block of blocksById.values()) {
+    const key = String(block.districtId);
+    if (!blocksByDistrictId.has(key)) blocksByDistrictId.set(key, []);
+    blocksByDistrictId.get(key).push(block);
+  }
+
+  const totalBlocksByDistrictId = new Map();
+  for (const block of allBlocksInScope) {
+    const key = String(block.districtId);
+    totalBlocksByDistrictId.set(
+      key,
+      (totalBlocksByDistrictId.get(key) || 0) + 1
+    );
+  }
+
+  const districts = [...districtsById.values()]
+    .map((district) => {
+      const districtBlocksForProgram =
+        blocksByDistrictId.get(String(district.Id)) || [];
+      return {
+        Id: district.Id,
+        name: district.name,
+        stateId: district.stateId,
+        stateName: district.state?.name || null,
+        counts: {
+          blocks: districtBlocksForProgram.length,
+          totalBlocks:
+            totalBlocksByDistrictId.get(String(district.Id)) || 0,
+        },
+        blocks: districtBlocksForProgram.map((block) =>
+          block.get({ plain: true })
+        ),
+      };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  const districtsByStateId = new Map();
+  for (const district of districts) {
+    const key = String(district.stateId);
+    if (!districtsByStateId.has(key)) districtsByStateId.set(key, []);
+    districtsByStateId.get(key).push(district);
+  }
+
+  const stateSummaries = states
+    .filter((state) => districtsByStateId.has(String(state.Id)))
+    .map((state) => {
+      const stateDistricts = districtsByStateId.get(String(state.Id));
+      return {
+        Id: state.Id,
+        name: state.name,
+        counts: {
+          districts: stateDistricts.length,
+          blocks: stateDistricts.reduce(
+            (total, district) => total + district.counts.blocks,
+            0
+          ),
+        },
+      };
+    });
+
+  const stateTree = stateSummaries.map((state) => ({
+    ...state,
+    districts: districtsByStateId.get(String(state.Id)) || [],
+  }));
+  const selectedState = stateId
+    ? stateTree.find((state) => String(state.Id) === String(stateId))
+    : null;
+  const selectedDistrict = districtId
+    ? districts.find((district) => String(district.Id) === String(districtId))
+    : null;
+  const selectedStateTree = districtId
+    ? stateTree
+        .map((state) => ({
+          ...state,
+          districts: state.districts.filter(
+            (district) => String(district.Id) === String(districtId)
+          ),
+        }))
+        .filter((state) => state.districts.length)
+    : stateId
+      ? selectedState
+        ? [selectedState]
+        : []
+      : stateTree;
+  const response = {
+    programs,
+    level: districtId ? "district" : stateId ? "state" : "india",
+    counts: {
+      states: selectedStateTree.length,
+      districts: districts.length,
+      blocks: blocksById.size,
+    },
+    state: selectedStateTree,
+    states: selectedStateTree.map((state) => ({
+      Id: state.Id,
+      name: state.name,
+      counts: state.counts,
+    })),
+  };
+
+  if (districtId) {
+    response.counts.totalBlocks = selectedDistrict
+      ? selectedDistrict.counts.totalBlocks
+      : 0;
+    response.district = selectedDistrict
+      ? {
+          Id: selectedDistrict.Id,
+          name: selectedDistrict.name,
+          stateId: selectedDistrict.stateId,
+          stateName: selectedDistrict.stateName,
+          counts: selectedDistrict.counts,
+        }
+      : null;
+    response.blocks = selectedDistrict ? selectedDistrict.blocks : [];
+  } else if (stateId) {
+    response.districts = selectedState ? selectedState.districts : [];
+  }
+
+  return response;
+};
+
 const getAllFinancialYears = async () => {
   return await db.financialYears.findAll({
     order: [["startYear", "DESC"]],
@@ -280,6 +499,7 @@ module.exports = {
   getAllDistricts: withMasterDataCaching(getAllDistricts, "districts"),
   getAllBlocks: withMasterDataCaching(getAllBlocks, "blocks"),
   getProgramLocations,
+  getProgramLocationHierarchy,
   getAllFinancialYears: withMasterDataCaching(getAllFinancialYears, "financial_years_v2"),
   getAllOrganizationTypes: withMasterDataCaching(getAllOrganizationTypes, "organization_types"),
   getAllLineMinisteries: withMasterDataCaching(getAllLineMinisteries, "line_ministries"),

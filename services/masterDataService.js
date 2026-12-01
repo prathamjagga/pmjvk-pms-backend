@@ -213,7 +213,7 @@ const getProgramLocationHierarchy = async (
   const districtInclude = {
     model: db.districts,
     as: "district",
-    attributes: ["Id", "name", "stateId"],
+    attributes: ["Id", "name", "stateId", "isADP", "isPMDDKY"],
     required: true,
     where: districtFilter,
     include: [
@@ -233,7 +233,7 @@ const getProgramLocationHierarchy = async (
             [db.Sequelize.Op.or]: districtFlags.map((flag) => ({ [flag]: 1 })),
             ...districtFilter,
           },
-          attributes: ["Id", "name", "stateId"],
+          attributes: ["Id", "name", "stateId", "isADP", "isPMDDKY"],
           include: [
             {
               model: db.states,
@@ -326,9 +326,24 @@ const getProgramLocationHierarchy = async (
           totalBlocks:
             totalBlocksByDistrictId.get(String(district.Id)) || 0,
         },
-        blocks: districtBlocksForProgram.map((block) =>
-          block.get({ plain: true })
-        ),
+        blocks: districtBlocksForProgram.map((block) => {
+          const blockData = block.get({ plain: true });
+          delete blockData.totalMinorityPopulation;
+          delete blockData.totalMinorityPercentage;
+          delete blockData.muslimsPopulation;
+          delete blockData.christiansPopulation;
+          delete blockData.sikhsPopulation;
+          delete blockData.buddhistsPopulation;
+          delete blockData.jainsPopulation;
+
+          if (districtFlags.length) {
+            const blockDistrict = districtsById.get(String(block.districtId));
+            blockData.isADP = blockDistrict?.isADP ?? null;
+            blockData.isPMDDKY = blockDistrict?.isPMDDKY ?? null;
+          }
+
+          return blockData;
+        }),
       };
     })
     .sort((a, b) => a.name.localeCompare(b.name));

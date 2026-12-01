@@ -35,14 +35,13 @@ const db = require("../models");
 
 const apply = process.argv.includes("--apply");
 
-const buildSlicesSql = (hasProjectAllocations) => `
+const BUILD_SLICES_SQL = `
 DROP TABLE IF EXISTS pg_temp.sparsh_fin_slices;
 DROP TABLE IF EXISTS pg_temp.sparsh_fin_resolved;
 DROP TABLE IF EXISTS pg_temp.sparsh_fin_proposed;
 
 CREATE TEMP TABLE sparsh_fin_slices AS
-WITH
-${hasProjectAllocations ? `multi AS (
+WITH multi AS (
     SELECT
         b.id AS bill_id,
         btrim(a->>'projectId') AS project_key,
@@ -61,7 +60,7 @@ ${hasProjectAllocations ? `multi AS (
     WHERE b."projectAllocations" IS NOT NULL
       AND jsonb_typeof(b."projectAllocations") = 'array'
       AND jsonb_array_length(b."projectAllocations") > 0
-),` : ""}
+),
 single AS (
     SELECT
         b.id AS bill_id,
@@ -77,11 +76,12 @@ single AS (
         END AS bucket,
         'bill'::text AS source
     FROM pmjvkfms."fmsSparshBill" b
-    ${hasProjectAllocations ? `WHERE b."projectAllocations" IS NULL
+    WHERE b."projectAllocations" IS NULL
        OR jsonb_typeof(b."projectAllocations") <> 'array'
-       OR jsonb_array_length(b."projectAllocations") = 0` : ""}
+       OR jsonb_array_length(b."projectAllocations") = 0
 )
-${hasProjectAllocations ? "SELECT * FROM multi UNION ALL" : ""}
+SELECT * FROM multi
+UNION ALL
 SELECT * FROM single;
 
 CREATE TEMP TABLE sparsh_fin_resolved AS
@@ -156,19 +156,7 @@ const run = async () => {
     });
 
   try {
-    const [allocationColumnRows] = await db.sequelize.query(
-      `SELECT EXISTS (
-         SELECT 1
-           FROM information_schema.columns
-          WHERE table_schema = 'pmjvkfms'
-            AND table_name = 'fmsSparshBill'
-            AND column_name = 'projectAllocations'
-       ) AS "exists"`,
-      { transaction }
-    );
-    await db.sequelize.query(buildSlicesSql(allocationColumnRows[0].exists), {
-      transaction,
-    });
+    await db.sequelize.query(BUILD_SLICES_SQL, { transaction });
 
     console.log("\nSlices by bucket:");
     console.table(

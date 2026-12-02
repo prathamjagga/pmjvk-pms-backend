@@ -5,6 +5,7 @@ const router = express.Router();
 const db = require("../models");
 const masterRoutes = require("./master");
 const { NIGRANI_ATTACHMENT_ENTITY_TYPES } = require("../utils/nigraniMediaGate");
+const { getLocalUcDocumentUpload } = require("../middlewares/uploadFiles");
 
 // Middleware to verify the shared inter-service secret key
 const verifyServiceKey = (req, res, next) => {
@@ -777,9 +778,243 @@ router.get("/projects/:projectId", verifyServiceKey, async (req, res) => {
   }
 });
 
-// Route: PATCH /api/internal/projects/:projectId/uc-reconciliation
+// Route: POST /api/internal/projects/:projectId/uc-update
 // Called by FMS on UC reconciliation submit to overwrite UC amounts (₹ Lakhs) on
 // projectFinancialDetails and the first active msdp_uc_certificate row.
+router.post("/projects/:projectId/uc-update", verifyServiceKey, getLocalUcDocumentUpload(), async (req, res) => {
+  const transaction = await db.sequelize.transaction();
+  try {
+    const { projectId } = req.params;
+    const {
+      centralUcAmount = 0,
+      stateUcAmount = 0,
+      reconciliationId,
+      updatedBy,
+      projectUniqueId: bodyProjectUniqueId,
+      remarks,
+    } = req.body || {};
+    const ucDocument = req.file?.path || req.body?.ucDocument;
+
+    const centralAdd = D(centralUcAmount);
+    const stateAdd = D(stateUcAmount);
+
+    if (remarks != null && typeof remarks !== "string") {
+      await transaction.rollback();
+      return res.status(400).json({
+        status: "error",
+        statusMessage: "remarks must be a string",
+      });
+    }
+
+    if (typeof remarks === "string" && remarks.length > 500) {
+      await transaction.rollback();
+      return res.status(400).json({
+        status: "error",
+        statusMessage: "remarks must not exceed 500 characters",
+      });
+    }
+
+    if (typeof ucDocument !== "string" || !ucDocument.trim()) {
+      await transaction.rollback();
+      return res.status(400).json({
+        status: "error",
+        statusMessage: "ucDocument is required and must be a document URL or path",
+      });
+    }
+
+    if (!gt(centralAdd, 0) && !gt(stateAdd, 0)) {
+      await transaction.rollback();
+      return res.status(400).json({
+        status: "error",
+        statusMessage: "At least one UC amount must be greater than 0",
+      });
+    }
+
+    const project = await db.projects.findOne({
+      where: {
+        [db.Sequelize.Op.or]: [{ Id: projectId }, { projectUniqueId: projectId }],
+      },
+      include: [
+        {
+          model: db.projectFinancialDetails,
+          as: "financialDetails",
+        },
+      ],
+      transaction,
+    });
+
+    if (!project) {
+      await transaction.rollback();
+      return res.status(404).json({
+        status: "error",
+        statusMessage: "Project not found",
+      });
+    }
+
+    if (!project.financialDetails) {
+      await transaction.rollback();
+      return res.status(404).json({
+        status: "error",
+        statusMessage: "Project financial details not found",
+      });
+    }
+
+    // Lock financial details first, matching /projects/updateUc lock order.
+    // This serializes concurrent UC writes before old values are captured.
+    const fin = await db.projectFinancialDetails.findOne({
+      where: { projectId: project.Id },
+      transaction,
+      lock: transaction.LOCK.UPDATE,
+    });
+
+    if (!fin) {
+      await transaction.rollback();
+      return res.status(404).json({
+        status: "error",
+        statusMessage: "Project financial details not found",
+      });
+    }
+
+    const certificate = await db.msdpUcCertificate.findOne({
+      where: {
+        project_id: project.Id,
+        is_deleted: 0,
+      },
+      order: [["id", "ASC"]],
+      transaction,
+      lock: transaction.LOCK.UPDATE,
+    });
+
+    if (!certificate) {
+      await transaction.rollback();
+      return res.status(404).json({
+        status: "error",
+        statusMessage: `msdp_uc_certificate not found for project_id ${project.Id}`,
+      });
+    }
+
+    // Previous central UC in Lakhs = totalCentralUcReceived (kept in sync with
+    // msdp_uc_certificate) plus approved SPARSH bills in
+    // pmjvkfms."fmsSparshBill". pmjvk_bills is not added here — those
+    // rows now live in fmsSparshBill / pfmsData.
+    const baseUcLakhs = D(fin.totalCentralUcReceived);
+
+    const sparshRes = await db.sequelize.query(
+      // fmsSparshBill.projectId stores projectUniqueId, not the internal Id.
+      `SELECT COALESCE(SUM(CAST(pf."centerShareBill" AS NUMERIC)), 0) AS sum
+       FROM pmjvkfms."fmsSparshBill" pf
+       WHERE pf."projectId" = :projectUniqueId AND pf.status = 3`,
+      {
+        replacements: { projectUniqueId: project.projectUniqueId },
+        type: db.sequelize.QueryTypes.SELECT,
+        transaction,
+      }
+    );
+    const sparshLakhs = rupeesToLakhs(sparshRes[0]?.sum);
+
+    const previousCentralUc = add(baseUcLakhs, sparshLakhs);
+    const previousStateUc = D(fin.totalStateUcReceived);
+    const centralSupport = D(fin.centralSupport);
+    const stateSupport = D(fin.stateSupport);
+    const newCentralUc = centralAdd; // Direct overwrite
+    const newStateUc = gt(stateAdd, 0) ? stateAdd : previousStateUc;
+
+    if (gt(centralSupport, 0) && gt(newCentralUc, centralSupport)) {
+      await transaction.rollback();
+      return res.status(400).json({
+        status: "error",
+        statusMessage: `Central UC cannot exceed central support (${toNumber(centralSupport)} Lakhs)`,
+      });
+    }
+
+    if (gt(stateSupport, 0) && gt(newStateUc, stateSupport)) {
+      await transaction.rollback();
+      return res.status(400).json({
+        status: "error",
+        statusMessage: `State UC cannot exceed state support (${toNumber(stateSupport)} Lakhs)`,
+      });
+    }
+
+    await db.projectUcReconciliationHistory.create(
+      {
+        project_id: project.Id,
+        project_unique_id: project.projectUniqueId || bodyProjectUniqueId || null,
+        certificate_id: certificate.id,
+        reconciliation_id:
+          reconciliationId == null ? null : String(reconciliationId),
+        previous_central_uc: toNumber(previousCentralUc),
+        new_central_uc: toNumber(newCentralUc),
+        previous_state_uc: toNumber(previousStateUc),
+        new_state_uc: toNumber(newStateUc),
+        remarks: typeof remarks === "string" ? remarks.trim() || null : null,
+        uc_document:
+          typeof ucDocument === "string" ? ucDocument.trim() || null : null,
+        updated_by: updatedBy == null ? null : String(updatedBy),
+        created_at: new Date(),
+      },
+      { transaction }
+    );
+
+    await fin.update(
+      {
+        totalCentralUcReceived: toNumber(newCentralUc),
+        totalStateUcReceived: toNumber(newStateUc),
+        updatedBy: updatedBy || null,
+      },
+      { transaction }
+    );
+
+    const certificateUpdate = {
+      total_uc_received: toNumber(newCentralUc),
+      total_uc_received_state: toNumber(newStateUc),
+      updated_by: updatedBy || null,
+    };
+    if (remarks !== undefined) {
+      certificateUpdate.remark = remarks == null ? null : remarks.trim() || null;
+    }
+    if (ucDocument !== undefined) {
+      certificateUpdate.uc_document =
+        ucDocument == null ? null : ucDocument.trim() || null;
+    }
+
+    await certificate.update(certificateUpdate, { transaction });
+
+    await transaction.commit();
+    if (req.file) req.file.keep = true;
+
+    const { invalidateProjectCaches } = require("../utils/cacheInvalidation");
+    await invalidateProjectCaches(project.Id);
+
+    return res.status(200).json({
+      status: "success",
+      data: {
+        projectId: project.Id,
+        projectUniqueId: project.projectUniqueId || bodyProjectUniqueId || null,
+        reconciliationId: reconciliationId || null,
+        previousCentralUc: toNumber(previousCentralUc),
+        newCentralUc: toNumber(newCentralUc),
+        previousStateUc: toNumber(previousStateUc),
+        newStateUc: toNumber(newStateUc),
+        updatedUcAmount: toNumber(centralAdd),
+        msdpUcCertificate: {
+          id: certificate.id,
+          total_uc_received: toNumber(newCentralUc),
+          total_uc_received_state: toNumber(newStateUc),
+          updated_by: updatedBy || null,
+        },
+      },
+    });
+  } catch (error) {
+    await transaction.rollback();
+    console.error("Internal API /projects/:projectId/uc-update Error:", error.message);
+    return res.status(500).json({
+      status: "error",
+      statusMessage: "Internal server error during UC reconciliation update",
+    });
+  }
+});
+
+// Legacy route retained unchanged for existing callers.
 router.patch("/projects/:projectId/uc-reconciliation", verifyServiceKey, async (req, res) => {
   const transaction = await db.sequelize.transaction();
   try {

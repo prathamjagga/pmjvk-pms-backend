@@ -1,10 +1,34 @@
 "use strict";
 
-// Serves /uploads/* by streaming from the file-server microservice only.
-// This server's disk is never read: a file is available only if it is on the file server.
-// Sets force-download + nosniff headers so browsers never render uploaded content.
+// UC reconciliation documents are served from UPLOAD_PATH; other /uploads/* files
+// continue to stream from the file-server microservice.
 
+const fs = require("fs");
+const path = require("path");
 const fileServerClient = require("../utils/fileServerClient");
+
+const getLocalUcDocumentPath = (relativePath) => {
+  if (!relativePath.startsWith("uc-reconciliation/")) return null;
+
+  const uploadRoot = path.resolve(
+    process.cwd(),
+    process.env.UPLOAD_PATH || "./uploads"
+  );
+  const ucDocumentRoot = path.resolve(uploadRoot, "uc-reconciliation");
+  const localPath = path.resolve(uploadRoot, relativePath);
+  const relativeToUcRoot = path.relative(ucDocumentRoot, localPath);
+
+  if (
+    !relativeToUcRoot ||
+    relativeToUcRoot === ".." ||
+    relativeToUcRoot.startsWith(`..${path.sep}`) ||
+    path.isAbsolute(relativeToUcRoot)
+  ) {
+    return null;
+  }
+
+  return localPath;
+};
 
 const serveFromFileServer = async (req, res, next) => {
   if (req.method !== "GET" && req.method !== "HEAD") return next();
@@ -18,6 +42,41 @@ const serveFromFileServer = async (req, res, next) => {
   if (!rel) return res.status(400).json({ statusCode: "400", statusMessage: "Invalid file path" });
   // Daily API/DB logs (uploads/logs/) hold request bodies and personal data — never served publicly.
   if (/^logs(\/|$)/i.test(rel)) return res.status(404).json({ statusCode: "404", statusMessage: "File not found" });
+
+  const localUcDocumentPath = getLocalUcDocumentPath(rel);
+  if (rel.startsWith("uc-reconciliation/")) {
+    if (!localUcDocumentPath) {
+      return res.status(400).json({ statusCode: "400", statusMessage: "Invalid file path" });
+    }
+
+    try {
+      const stats = await fs.promises.stat(localUcDocumentPath);
+      if (!stats.isFile()) {
+        return res.status(404).json({ statusCode: "404", statusMessage: "File not found" });
+      }
+
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Content-Disposition", "attachment");
+      res.setHeader("Content-Type", "application/octet-stream");
+      res.setHeader("Content-Length", stats.size);
+      res.setHeader("Cache-Control", "private, no-store");
+
+      if (req.method === "HEAD") return res.status(200).end();
+
+      const stream = fs.createReadStream(localUcDocumentPath);
+      stream.on("error", (err) => {
+        console.error("[uploads] local UC document stream error:", err.message);
+        res.destroy(err);
+      });
+      return stream.pipe(res);
+    } catch (error) {
+      if (error.code === "ENOENT") {
+        return res.status(404).json({ statusCode: "404", statusMessage: "File not found" });
+      }
+      console.error("[uploads] local UC document read failed:", error.message);
+      return res.status(500).json({ statusCode: "500", statusMessage: "Could not read the file." });
+    }
+  }
 
   try {
     const file = await fileServerClient.getFileStream(rel);

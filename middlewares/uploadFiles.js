@@ -10,6 +10,7 @@
 //   5. File size limits (already present; kept)
 
 const multer = require("multer");
+const crypto = require("crypto");
 const path = require("path");
 const fs = require("fs");
 const zlib = require("zlib");
@@ -734,6 +735,62 @@ function getGenericFileUpload() {
   return withFileServer(inner, "files", { skipExtensionMatchWhenAllowed: true });
 }
 
+function getLocalUcDocumentUpload() {
+  const uploadRoot = path.resolve(
+    process.cwd(),
+    process.env.UPLOAD_PATH || "./uploads"
+  );
+  const inner = multer({
+    storage: multer.diskStorage({
+      destination: (req, file, callback) => {
+        const now = new Date();
+        const directory = path.join(
+          uploadRoot,
+          "uc-reconciliation",
+          String(now.getFullYear()),
+          String(now.getMonth() + 1).padStart(2, "0")
+        );
+        fs.mkdir(directory, { recursive: true }, (error) =>
+          callback(error, directory)
+        );
+      },
+      filename: (req, file, callback) => {
+        const extension = path.extname(file.originalname).toLowerCase();
+        callback(null, `${Date.now()}-${crypto.randomUUID()}${extension}`);
+      },
+    }),
+    limits: { fileSize: 20 * 1024 * 1024 },
+    fileFilter: makeFileFilter(ALL_EXTS, ALL_MIMES),
+  }).single("file");
+
+  const validatedUpload = withMagicValidation(inner);
+  return (req, res, next) =>
+    validatedUpload(req, res, (error) => {
+      if (error) return next(error);
+
+      if (req.file) {
+        const localPath = req.file.path;
+        const relativePath = path
+          .relative(uploadRoot, localPath)
+          .split(path.sep)
+          .join("/");
+        req.file.localPath = localPath;
+        req.file.path = `/uploads/${relativePath}`;
+
+        res.once("finish", () => {
+          if (res.statusCode < 400 || req.file.keep) return;
+          fs.promises.unlink(localPath).catch((unlinkError) => {
+            if (unlinkError.code !== "ENOENT") {
+              console.error("Unable to clean rejected UC document upload:", unlinkError.message);
+            }
+          });
+        });
+      }
+
+      return next();
+    });
+}
+
 // Mother-sanction / financial document upload: PDF, DOC, DOCX, XLS, XLSX
 function getDocumentUpload(fieldName = "document") {
   const inner = multer({
@@ -777,6 +834,7 @@ module.exports = {
   getMulterUpload,
   getProfileUpload,
   getGenericFileUpload,
+  getLocalUcDocumentUpload,
   getDocumentUpload,
   getTpqcAnswerUpload,
 };

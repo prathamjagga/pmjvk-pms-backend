@@ -113,6 +113,22 @@ const getUnit = async (req, res) => {
   }
 };
 
+const getSummary = async (req, res) => {
+  try {
+    const { stateId, projectTypeId, userId, search } = req.query;
+    const summary = await nirdprService.getNirdprSummary({
+      stateId,
+      projectTypeId,
+      userId,
+      search,
+    });
+    return resFound(res, summary);
+  } catch (error) {
+    if (error.statusCode === 400) return resReqError(res, error.message);
+    return resServerError(res, error);
+  }
+};
+
 const getResponse = async (req, res) => {
   try {
     const response = await nirdprService.getNirdprResponseById(req.query.Id);
@@ -160,6 +176,7 @@ const patchResponse = async (req, res) => {
 };
 
 module.exports = {
+  getSummary,
   listUnits,
   listAssignedUnits,
   listAssignees,

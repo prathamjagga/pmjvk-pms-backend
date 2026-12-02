@@ -689,7 +689,117 @@ const removeNirdprAssignments = async ({ unitIds } = {}) => {
   return { removed };
 };
 
+const NIRDPR_OFFICER_ROLE_NAME = "NIRDPR Officer";
+
+const toCount = (value) => Number(value) || 0;
+const toPercent = (part, whole) =>
+  whole > 0 ? Math.round((part / whole) * 1000) / 10 : 0;
+
+/**
+ * Counts for the NIRDPR dashboard cards. Optional filters (same as the dashboard):
+ * stateId, projectTypeId (asset type), userId (officer: only units allotted to them),
+ * search (unit code/name, project ID/name, block, district, state).
+ * A unit is "allotted" when it has at least one NIRDPR assignment; its form is
+ * "submitted" when its NIRDPR response status is Completed.
+ */
+const getNirdprSummary = async ({ stateId, projectTypeId, userId, search } = {}) => {
+  const conditions = [
+    `pud."isNirdprMonitored" = true`,
+    `(pud."isDeleted" IS NULL OR pud."isDeleted" = 0)`,
+  ];
+  const replacements = { officerRole: NIRDPR_OFFICER_ROLE_NAME };
+
+  const state = String(stateId || "").trim();
+  if (state) {
+    conditions.push(`p."stateId" = :stateId`);
+    replacements.stateId = state;
+  }
+  const projectType = String(projectTypeId || "").trim();
+  if (projectType) {
+    conditions.push(`p."projectTypeId" = :projectTypeId`);
+    replacements.projectTypeId = projectType;
+  }
+  const officer = String(userId || "").trim();
+  if (officer) {
+    conditions.push(`EXISTS (SELECT 1 FROM "nirdprUnitAssignments" f
+                             WHERE f."projectUnitId" = pud."Id" AND f."userId" = :userId)`);
+    replacements.userId = officer;
+  }
+  const term = String(search || "").trim();
+  if (term) {
+    conditions.push(`(pud."unitCode" ILIKE :search OR pud."titleOrProjectName" ILIKE :search
+                      OR p."projectUniqueId" ILIKE :search OR p."projectName" ILIKE :search
+                      OR b."name" ILIKE :search OR d."name" ILIKE :search OR s."name" ILIKE :search)`);
+    replacements.search = `%${escapeLike(term)}%`;
+  }
+
+  const [row] = await db.sequelize.query(
+    `WITH units AS (
+       SELECT pud."Id",
+              p."stateId",
+              p."projectTypeId",
+              EXISTS (SELECT 1 FROM "nirdprUnitAssignments" a
+                      WHERE a."projectUnitId" = pud."Id") AS allotted,
+              COALESCE(r."status", 'Not Started') AS "formStatus"
+       FROM "projectUnitDetails" pud
+       JOIN projects p          ON p."Id" = pud."projectId"
+       LEFT JOIN blocks b       ON b."Id" = pud."blockId"
+       LEFT JOIN districts d    ON d."Id" = pud."districtId"
+       LEFT JOIN states s       ON s."Id" = p."stateId"
+       LEFT JOIN "nirdprResponses" r ON r."Id" = pud."nirdprResponseId"
+       WHERE ${conditions.join(" AND ")}
+     ),
+     officers AS (
+       SELECT u."Id", u."isActive"
+       FROM users u
+       JOIN roles ro ON ro."Id" = u."roleId"
+       WHERE ro."name" = :officerRole
+         AND (u."isDeleted" IS NULL OR u."isDeleted" = 0)
+     )
+     SELECT
+       (SELECT COUNT(*) FROM units)                                        AS "totalUnits",
+       (SELECT COUNT(DISTINCT "stateId") FROM units)                       AS "states",
+       (SELECT COUNT(DISTINCT "projectTypeId") FROM units)                 AS "assetTypes",
+       (SELECT COUNT(*) FROM units WHERE allotted)                         AS "allotted",
+       (SELECT COUNT(*) FROM units WHERE allotted AND "formStatus" = 'Completed') AS "submitted",
+       (SELECT COUNT(*) FROM units WHERE allotted AND "formStatus" = 'In Draft')  AS "inDraft",
+       (SELECT COUNT(*) FROM units WHERE allotted
+                 AND "formStatus" NOT IN ('Completed', 'In Draft'))        AS "notStarted",
+       (SELECT COUNT(*) FROM officers)                                     AS "officers",
+       (SELECT COUNT(*) FROM officers WHERE "isActive" = true)             AS "activeOfficers",
+       (SELECT COUNT(DISTINCT a."userId")
+          FROM "nirdprUnitAssignments" a
+          JOIN units un ON un."Id" = a."projectUnitId"
+          JOIN officers o ON o."Id" = a."userId")                          AS "officersWithUnits"`,
+    { replacements, type: db.Sequelize.QueryTypes.SELECT }
+  );
+
+  const totalUnits = toCount(row.totalUnits);
+  const allotted = toCount(row.allotted);
+  const submitted = toCount(row.submitted);
+  const inDraft = toCount(row.inDraft);
+  const notStarted = toCount(row.notStarted);
+
+  return {
+    totalUnits: {
+      count: totalUnits,
+      states: toCount(row.states),
+      assetTypes: toCount(row.assetTypes),
+    },
+    allotted: { count: allotted, percentOfUnits: toPercent(allotted, totalUnits) },
+    notAllotted: { count: totalUnits - allotted },
+    officers: {
+      count: toCount(row.officers),
+      active: toCount(row.activeOfficers),
+      withUnits: toCount(row.officersWithUnits),
+    },
+    formsSubmitted: { count: submitted, percentOfAllotted: toPercent(submitted, allotted) },
+    yetToSubmit: { count: inDraft + notStarted, inDraft, notStarted },
+  };
+};
+
 module.exports = {
+  getNirdprSummary,
   listNirdprUnits,
   getNirdprUnitById,
   getNirdprResponseById,

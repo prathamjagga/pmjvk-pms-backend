@@ -1,6 +1,7 @@
 - `POST /api/internal/projects/batch`
 - `GET /api/internal/projects/all-financials`
 - `GET /api/internal/projects/:projectId`
+- `POST /api/internal/projects/:projectId/uc-update`
 - `PATCH /api/internal/projects/:projectId/uc-reconciliation`
 - `PATCH /api/internal/projects/:projectId/billed-amount`
 - `GET /api/internal/projects/:projectId/milestones/:milestoneId`
@@ -167,3 +168,46 @@ If the API is behind a reverse proxy, set its IP in
 that header, preventing direct callers from spoofing it.
 Before deploying, add the `gatishaktifetch` and `datatime` columns to
 `projectUnitDetails` manually; no migration is provided for this change.
+
+### UC reconciliation update
+
+`POST /api/internal/projects/:projectId/uc-update` accepts UC amounts in
+lakhs and a required multipart file field named `file`. The API saves that file
+under `UPLOAD_PATH/uc-reconciliation/` and stores its `/uploads/...` path.
+`remarks` is optional and limited to 500 characters. JSON callers may instead
+provide an already uploaded `ucDocument` URL/path.
+Each successful update records the previous and new Central/State UC values in
+`project_uc_reconciliation_history` in the same database transaction as the
+current-value updates. In deployed environments, mount persistent storage at
+`UPLOAD_PATH` so documents survive application restarts and deployments.
+Apply pending migrations through
+`20261202134500-fix-uc-history-certificate-id-type.js` before using this route.
+
+Example multipart request (PowerShell):
+
+```powershell
+curl.exe --request POST "http://localhost:3000/api/internal/projects/<projectId>/uc-update" `
+  --header "x-service-key: <PMS_SERVICE_KEY>" `
+  --form "centralUcAmount=5.34" `
+  --form "stateUcAmount=0" `
+  --form "remarks=Revised UC submission" `
+  --form "updatedBy=<user-id>" `
+  --form "file=@C:\path\to\revised-certificate.pdf"
+```
+
+Existing clients may instead provide an already uploaded `ucDocument` URL/path:
+
+```json
+{
+  "centralUcAmount": 5.34,
+  "stateUcAmount": 0,
+  "reconciliationId": "reconciliation-id",
+  "updatedBy": "user-id",
+  "remarks": "Revised UC submission",
+  "ucDocument": "/uploads/uc/revised-certificate.pdf"
+}
+```
+
+The existing `PATCH /api/internal/projects/:projectId/uc-reconciliation` endpoint
+is retained unchanged for backward compatibility. New UC form submissions should
+use `/uc-update`.

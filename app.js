@@ -237,6 +237,12 @@ app.use("/api/v1/pms/dmwo", routes.dmwo);
 app.use("/api/v1/pms", routes.financeAdmin);
 
 
+// CPO/CNO field visits
+app.use(
+  "/api/v1/pms/cpo-cno",
+  require("./routes/cpoCnoFieldVisit.routes")
+);
+
 // TPQC
 const tpqcRoutes = require("./routes/tpqc.routes");
 

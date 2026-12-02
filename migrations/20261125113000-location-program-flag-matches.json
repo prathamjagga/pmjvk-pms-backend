@@ -1,0 +1,4305 @@
+{
+  "blocks": [
+    {
+      "name": "A.CHOWKI (TD)",
+      "blockCode": "3708",
+      "districtCode": "388",
+      "stateCode": "22"
+    },
+    {
+      "name": "ABU ROAD",
+      "blockCode": "781",
+      "districtCode": "115",
+      "stateCode": "8"
+    },
+    {
+      "name": "AFZALPUR",
+      "blockCode": "5836",
+      "districtCode": "538",
+      "stateCode": "29"
+    },
+    {
+      "name": "AHERI",
+      "blockCode": "4371",
+      "districtCode": "475",
+      "stateCode": "27"
+    },
+    {
+      "name": "AHORE",
+      "blockCode": "700",
+      "districtCode": "104",
+      "stateCode": "8"
+    },
+    {
+      "name": "AJAIGARH",
+      "blockCode": "3930",
+      "districtCode": "420",
+      "stateCode": "23"
+    },
+    {
+      "name": "AJNALA",
+      "blockCode": "210",
+      "districtCode": "27",
+      "stateCode": "3"
+    },
+    {
+      "name": "AKARANI",
+      "blockCode": "4474",
+      "districtCode": "486",
+      "stateCode": "27"
+    },
+    {
+      "name": "AKKALKOT",
+      "blockCode": "4578",
+      "districtCode": "496",
+      "stateCode": "27"
+    },
+    {
+      "name": "AKUHAITO",
+      "blockCode": "6745",
+      "districtCode": "251",
+      "stateCode": "13"
+    },
+    {
+      "name": "ALATHUR",
+      "blockCode": "6254",
+      "districtCode": "581",
+      "stateCode": "33"
+    },
+    {
+      "name": "AMANPUR",
+      "blockCode": "1064",
+      "districtCode": "633",
+      "stateCode": "9"
+    },
+    {
+      "name": "AMBIAPUR",
+      "blockCode": "999",
+      "districtCode": "133",
+      "stateCode": "9"
+    },
+    {
+      "name": "AMLAREM",
+      "blockCode": "2463",
+      "districtCode": "275",
+      "stateCode": "17"
+    },
+    {
+      "name": "AMRI",
+      "blockCode": "2616",
+      "districtCode": "710",
+      "stateCode": "18"
+    },
+    {
+      "name": "ANDAR",
+      "blockCode": "2107",
+      "districtCode": "222",
+      "stateCode": "10"
+    },
+    {
+      "name": "ANDIMADAM",
+      "blockCode": "6255",
+      "districtCode": "610",
+      "stateCode": "33"
+    },
+    {
+      "name": "ARITHANG CHONGRANG",
+      "blockCode": "7138",
+      "districtCode": "228",
+      "stateCode": "11"
+    },
+    {
+      "name": "ASAFPUR",
+      "blockCode": "1000",
+      "districtCode": "133",
+      "stateCode": "9"
+    },
+    {
+      "name": "ASMAULI",
+      "blockCode": "1412",
+      "districtCode": "659",
+      "stateCode": "9"
+    },
+    {
+      "name": "ATTAPPADI",
+      "blockCode": "6048",
+      "districtCode": "563",
+      "stateCode": "32"
+    },
+    {
+      "name": "AURAD",
+      "blockCode": "5788",
+      "districtCode": "529",
+      "stateCode": "29"
+    },
+    {
+      "name": "AURAI",
+      "blockCode": "1511",
+      "districtCode": "179",
+      "stateCode": "9"
+    },
+    {
+      "name": "AWAGARH",
+      "blockCode": "1065",
+      "districtCode": "138",
+      "stateCode": "9"
+    },
+    {
+      "name": "AZHUTHA",
+      "blockCode": "5977",
+      "districtCode": "556",
+      "stateCode": "32"
+    },
+    {
+      "name": "BABERU",
+      "blockCode": "934",
+      "districtCode": "128",
+      "stateCode": "9"
+    },
+    {
+      "name": "BABHANJOT",
+      "blockCode": "1153",
+      "districtCode": "147",
+      "stateCode": "9"
+    },
+    {
+      "name": "BADHRA",
+      "blockCode": "453",
+      "districtCode": "701",
+      "stateCode": "6"
+    },
+    {
+      "name": "BADNAPUR",
+      "blockCode": "4412",
+      "districtCode": "479",
+      "stateCode": "27"
+    },
+    {
+      "name": "BAGHAULI",
+      "blockCode": "1501",
+      "districtCode": "178",
+      "stateCode": "9"
+    },
+    {
+      "name": "BAHADRABAD",
+      "blockCode": "385",
+      "districtCode": "50",
+      "stateCode": "5"
+    },
+    {
+      "name": "BAHALDA",
+      "blockCode": "3488",
+      "districtCode": "365",
+      "stateCode": "21"
+    },
+    {
+      "name": "BAHARIA",
+      "blockCode": "831",
+      "districtCode": "120",
+      "stateCode": "9"
+    },
+    {
+      "name": "BAHERI",
+      "blockCode": "960",
+      "districtCode": "130",
+      "stateCode": "9"
+    },
+    {
+      "name": "BAIKUNTHPUR",
+      "blockCode": "7144",
+      "districtCode": "384",
+      "stateCode": "22"
+    },
+    {
+      "name": "BAIRGANIA",
+      "blockCode": "2090",
+      "districtCode": "221",
+      "stateCode": "10"
+    },
+    {
+      "name": "BAISI",
+      "blockCode": "1998",
+      "districtCode": "214",
+      "stateCode": "10"
+    },
+    {
+      "name": "BAJAG",
+      "blockCode": "3830",
+      "districtCode": "404",
+      "stateCode": "23"
+    },
+    {
+      "name": "BAJNA",
+      "blockCode": "3949",
+      "districtCode": "423",
+      "stateCode": "23"
+    },
+    {
+      "name": "BALARAMPUR",
+      "blockCode": "3046",
+      "districtCode": "321",
+      "stateCode": "19"
+    },
+    {
+      "name": "BALDEOGARH",
+      "blockCode": "4027",
+      "districtCode": "434",
+      "stateCode": "23"
+    },
+    {
+      "name": "BALISANKARA",
+      "blockCode": "3573",
+      "districtCode": "373",
+      "stateCode": "21"
+    },
+    {
+      "name": "BALRAMPUR",
+      "blockCode": "1800",
+      "districtCode": "201",
+      "stateCode": "10"
+    },
+    {
+      "name": "BAMORI",
+      "blockCode": "3844",
+      "districtCode": "406",
+      "stateCode": "23"
+    },
+    {
+      "name": "BANKEYGANJ",
+      "blockCode": "1294",
+      "districtCode": "159",
+      "stateCode": "9"
+    },
+    {
+      "name": "BANSDIH",
+      "blockCode": "909",
+      "districtCode": "126",
+      "stateCode": "9"
+    },
+    {
+      "name": "BANSGAON",
+      "blockCode": "1169",
+      "districtCode": "148",
+      "stateCode": "9"
+    },
+    {
+      "name": "BANSJORE",
+      "blockCode": "6613",
+      "districtCode": "342",
+      "stateCode": "20"
+    },
+    {
+      "name": "BANSPAL",
+      "blockCode": "3444",
+      "districtCode": "361",
+      "stateCode": "21"
+    },
+    {
+      "name": "BARHAT",
+      "blockCode": "1770",
+      "districtCode": "198",
+      "stateCode": "10"
+    },
+    {
+      "name": "BARIYARPUR",
+      "blockCode": "1870",
+      "districtCode": "207",
+      "stateCode": "10"
+    },
+    {
+      "name": "BASANTPUR",
+      "blockCode": "2126",
+      "districtCode": "223",
+      "stateCode": "10"
+    },
+    {
+      "name": "BASERI",
+      "blockCode": "666",
+      "districtCode": "98",
+      "stateCode": "8"
+    },
+    {
+      "name": "BASODA",
+      "blockCode": "4042",
+      "districtCode": "437",
+      "stateCode": "23"
+    },
+    {
+      "name": "BEHAL",
+      "blockCode": "455",
+      "districtCode": "59",
+      "stateCode": "6"
+    },
+    {
+      "name": "BEHEA",
+      "blockCode": "1692",
+      "districtCode": "193",
+      "stateCode": "10"
+    },
+    {
+      "name": "BHAGVANPURA",
+      "blockCode": "3892",
+      "districtCode": "414",
+      "stateCode": "23"
+    },
+    {
+      "name": "BHAGWANPUR",
+      "blockCode": "1660",
+      "districtCode": "191",
+      "stateCode": "10"
+    },
+    {
+      "name": "BHAGWANPUR",
+      "blockCode": "1789",
+      "districtCode": "200",
+      "stateCode": "10"
+    },
+    {
+      "name": "BHAMINI",
+      "blockCode": "5544",
+      "districtCode": "743",
+      "stateCode": "28"
+    },
+    {
+      "name": "BHERGAON",
+      "blockCode": "6549",
+      "districtCode": "617",
+      "stateCode": "18"
+    },
+    {
+      "name": "BHIM",
+      "blockCode": "762",
+      "districtCode": "112",
+      "stateCode": "8"
+    },
+    {
+      "name": "BHITI",
+      "blockCode": "852",
+      "districtCode": "121",
+      "stateCode": "9"
+    },
+    {
+      "name": "BHIYAWN",
+      "blockCode": "853",
+      "districtCode": "121",
+      "stateCode": "9"
+    },
+    {
+      "name": "BIJATALA",
+      "blockCode": "3492",
+      "districtCode": "365",
+      "stateCode": "21"
+    },
+    {
+      "name": "BIRSHING-JARUA",
+      "blockCode": "2551",
+      "districtCode": "285",
+      "stateCode": "18"
+    },
+    {
+      "name": "BISANDA",
+      "blockCode": "936",
+      "districtCode": "128",
+      "stateCode": "9"
+    },
+    {
+      "name": "BISWAN",
+      "blockCode": "1552",
+      "districtCode": "183",
+      "stateCode": "9"
+    },
+    {
+      "name": "BODEN",
+      "blockCode": "3531",
+      "districtCode": "368",
+      "stateCode": "21"
+    },
+    {
+      "name": "BODLA",
+      "blockCode": "3665",
+      "districtCode": "382",
+      "stateCode": "22"
+    },
+    {
+      "name": "BRAHMPUR",
+      "blockCode": "1173",
+      "districtCode": "148",
+      "stateCode": "9"
+    },
+    {
+      "name": "BRAHMPUR",
+      "blockCode": "1703",
+      "districtCode": "194",
+      "stateCode": "10"
+    },
+    {
+      "name": "BUXWAHA",
+      "blockCode": "3784",
+      "districtCode": "398",
+      "stateCode": "23"
+    },
+    {
+      "name": "CAR NICOBAR",
+      "blockCode": "6499",
+      "districtCode": "603",
+      "stateCode": "35"
+    },
+    {
+      "name": "CHAHNIYA",
+      "blockCode": "1034",
+      "districtCode": "135",
+      "stateCode": "9"
+    },
+    {
+      "name": "CHAKKI",
+      "blockCode": "1705",
+      "districtCode": "194",
+      "stateCode": "10"
+    },
+    {
+      "name": "CHAKPIKARONG",
+      "blockCode": "2361",
+      "districtCode": "253",
+      "stateCode": "14"
+    },
+    {
+      "name": "CHAMPUA",
+      "blockCode": "3445",
+      "districtCode": "361",
+      "stateCode": "21"
+    },
+    {
+      "name": "CHAND",
+      "blockCode": "1791",
+      "districtCode": "200",
+      "stateCode": "10"
+    },
+    {
+      "name": "CHANDAN",
+      "blockCode": "1649",
+      "districtCode": "190",
+      "stateCode": "10"
+    },
+    {
+      "name": "CHATRA",
+      "blockCode": "1570",
+      "districtCode": "184",
+      "stateCode": "9"
+    },
+    {
+      "name": "CHAUSA",
+      "blockCode": "1837",
+      "districtCode": "205",
+      "stateCode": "10"
+    },
+    {
+      "name": "CHHAIGAON MAKHAN",
+      "blockCode": "3837",
+      "districtCode": "405",
+      "stateCode": "23"
+    },
+    {
+      "name": "CHIKHALDARA",
+      "blockCode": "4304",
+      "districtCode": "468",
+      "stateCode": "27"
+    },
+    {
+      "name": "CHILKAHAR",
+      "blockCode": "912",
+      "districtCode": "126",
+      "stateCode": "9"
+    },
+    {
+      "name": "CHINTAKOMMA DINNE",
+      "blockCode": "4823",
+      "districtCode": "504",
+      "stateCode": "28"
+    },
+    {
+      "name": "CHINTHONG",
+      "blockCode": "2618",
+      "districtCode": "710",
+      "stateCode": "18"
+    },
+    {
+      "name": "CHIPPAGIRI",
+      "blockCode": "5159",
+      "districtCode": "511",
+      "stateCode": "28"
+    },
+    {
+      "name": "CHITTAGUPPA",
+      "blockCode": "7430",
+      "districtCode": "529",
+      "stateCode": "29"
+    },
+    {
+      "name": "CHOPRA",
+      "blockCode": "2878",
+      "districtCode": "311",
+      "stateCode": "19"
+    },
+    {
+      "name": "CHOUPARAN",
+      "blockCode": "3166",
+      "districtCode": "332",
+      "stateCode": "20"
+    },
+    {
+      "name": "CHOWKHAM",
+      "blockCode": "7150",
+      "districtCode": "678",
+      "stateCode": "12"
+    },
+    {
+      "name": "CHUMBONG CHAKUNG",
+      "blockCode": "7140",
+      "districtCode": "228",
+      "stateCode": "11"
+    },
+    {
+      "name": "DADRA NAGAR HAVELI",
+      "blockCode": "4276",
+      "districtCode": "465",
+      "stateCode": "38"
+    },
+    {
+      "name": "DAHANU",
+      "blockCode": "4591",
+      "districtCode": "665",
+      "stateCode": "27"
+    },
+    {
+      "name": "DAMAN",
+      "blockCode": "4274",
+      "districtCode": "463",
+      "stateCode": "38"
+    },
+    {
+      "name": "DAMCHERRA",
+      "blockCode": "2415",
+      "districtCode": "270",
+      "stateCode": "16"
+    },
+    {
+      "name": "DAMKHAUDA",
+      "blockCode": "965",
+      "districtCode": "130",
+      "stateCode": "9"
+    },
+    {
+      "name": "DASDA",
+      "blockCode": "2416",
+      "districtCode": "270",
+      "stateCode": "16"
+    },
+    {
+      "name": "DEO",
+      "blockCode": "1636",
+      "districtCode": "189",
+      "stateCode": "10"
+    },
+    {
+      "name": "DERA BABA NANAK",
+      "blockCode": "253",
+      "districtCode": "32",
+      "stateCode": "3"
+    },
+    {
+      "name": "DEVIKULAM",
+      "blockCode": "5978",
+      "districtCode": "556",
+      "stateCode": "32"
+    },
+    {
+      "name": "DEVIPUR",
+      "blockCode": "3083",
+      "districtCode": "324",
+      "stateCode": "20"
+    },
+    {
+      "name": "DEVSAR",
+      "blockCode": "4020",
+      "districtCode": "638",
+      "stateCode": "23"
+    },
+    {
+      "name": "DHARHARA",
+      "blockCode": "1871",
+      "districtCode": "207",
+      "stateCode": "10"
+    },
+    {
+      "name": "DHARNI",
+      "blockCode": "4307",
+      "districtCode": "468",
+      "stateCode": "27"
+    },
+    {
+      "name": "DHAURHARA",
+      "blockCode": "1297",
+      "districtCode": "159",
+      "stateCode": "9"
+    },
+    {
+      "name": "DHILWAN",
+      "blockCode": "287",
+      "districtCode": "35",
+      "stateCode": "3"
+    },
+    {
+      "name": "DHURI",
+      "blockCode": "343",
+      "districtCode": "43",
+      "stateCode": "3"
+    },
+    {
+      "name": "DIYANG VALLEY",
+      "blockCode": "2688",
+      "districtCode": "299",
+      "stateCode": "18"
+    },
+    {
+      "name": "DIYUNGBRA",
+      "blockCode": "2689",
+      "districtCode": "299",
+      "stateCode": "18"
+    },
+    {
+      "name": "DUGGADA",
+      "blockCode": "400",
+      "districtCode": "52",
+      "stateCode": "5"
+    },
+    {
+      "name": "DUMRI",
+      "blockCode": "3155",
+      "districtCode": "331",
+      "stateCode": "20"
+    },
+    {
+      "name": "DURGUKONDAL",
+      "blockCode": "3661",
+      "districtCode": "381",
+      "stateCode": "22"
+    },
+    {
+      "name": "FATEHPUR",
+      "blockCode": "1740",
+      "districtCode": "196",
+      "stateCode": "10"
+    },
+    {
+      "name": "FATEHPUR",
+      "blockCode": "6653",
+      "districtCode": "333",
+      "stateCode": "20"
+    },
+    {
+      "name": "FATHEGARH",
+      "blockCode": "7450",
+      "districtCode": "103",
+      "stateCode": "8"
+    },
+    {
+      "name": "FEKAMARI",
+      "blockCode": "2554",
+      "districtCode": "707",
+      "stateCode": "18"
+    },
+    {
+      "name": "GADARPUR",
+      "blockCode": "435",
+      "districtCode": "56",
+      "stateCode": "5"
+    },
+    {
+      "name": "GAMHARIA",
+      "blockCode": "3247",
+      "districtCode": "341",
+      "stateCode": "20"
+    },
+    {
+      "name": "GANGANAGAR",
+      "blockCode": "6781",
+      "districtCode": "269",
+      "stateCode": "16"
+    },
+    {
+      "name": "GANGAPUR CITY",
+      "blockCode": "770",
+      "districtCode": "113",
+      "stateCode": "8"
+    },
+    {
+      "name": "GANGARAM",
+      "blockCode": "7216",
+      "districtCode": "688",
+      "stateCode": "36"
+    },
+    {
+      "name": "GANGAVARAM",
+      "blockCode": "4876",
+      "districtCode": "745",
+      "stateCode": "28"
+    },
+    {
+      "name": "GANGIRI",
+      "blockCode": "823",
+      "districtCode": "119",
+      "stateCode": "9"
+    },
+    {
+      "name": "GANJ DUNDWARA",
+      "blockCode": "1066",
+      "districtCode": "633",
+      "stateCode": "9"
+    },
+    {
+      "name": "GARBADA",
+      "blockCode": "4115",
+      "districtCode": "445",
+      "stateCode": "24"
+    },
+    {
+      "name": "GARIYABAND",
+      "blockCode": "3702",
+      "districtCode": "645",
+      "stateCode": "22"
+    },
+    {
+      "name": "GAURELLA-2",
+      "blockCode": "3606",
+      "districtCode": "734",
+      "stateCode": "22"
+    },
+    {
+      "name": "GAURI BAZAR",
+      "blockCode": "1056",
+      "districtCode": "137",
+      "stateCode": "9"
+    },
+    {
+      "name": "GHATTU",
+      "blockCode": "5224",
+      "districtCode": "695",
+      "stateCode": "36"
+    },
+    {
+      "name": "GHOGHAMBA",
+      "blockCode": "4184",
+      "districtCode": "454",
+      "stateCode": "24"
+    },
+    {
+      "name": "GOHAD",
+      "blockCode": "3773",
+      "districtCode": "395",
+      "stateCode": "23"
+    },
+    {
+      "name": "GOMIA",
+      "blockCode": "3067",
+      "districtCode": "322",
+      "stateCode": "20"
+    },
+    {
+      "name": "GOVINDPUR",
+      "blockCode": "3093",
+      "districtCode": "325",
+      "stateCode": "20"
+    },
+    {
+      "name": "GUDRI",
+      "blockCode": "6610",
+      "districtCode": "343",
+      "stateCode": "20"
+    },
+    {
+      "name": "GUDVELLA",
+      "blockCode": "3289",
+      "districtCode": "345",
+      "stateCode": "21"
+    },
+    {
+      "name": "GUMMA",
+      "blockCode": "3358",
+      "districtCode": "353",
+      "stateCode": "21"
+    },
+    {
+      "name": "GUNDALA",
+      "blockCode": "5067",
+      "districtCode": "690",
+      "stateCode": "36"
+    },
+    {
+      "name": "GUNNAUR",
+      "blockCode": "1004",
+      "districtCode": "659",
+      "stateCode": "9"
+    },
+    {
+      "name": "HABIBPUR",
+      "blockCode": "2937",
+      "districtCode": "316",
+      "stateCode": "19"
+    },
+    {
+      "name": "HALLIA",
+      "blockCode": "1401",
+      "districtCode": "170",
+      "stateCode": "9"
+    },
+    {
+      "name": "HANUMANA",
+      "blockCode": "3955",
+      "districtCode": "424",
+      "stateCode": "23"
+    },
+    {
+      "name": "HARICHANDANPUR",
+      "blockCode": "3448",
+      "districtCode": "361",
+      "stateCode": "21"
+    },
+    {
+      "name": "HARIHARGANJ",
+      "blockCode": "3209",
+      "districtCode": "338",
+      "stateCode": "20"
+    },
+    {
+      "name": "HARRAIYA",
+      "blockCode": "979",
+      "districtCode": "131",
+      "stateCode": "9"
+    },
+    {
+      "name": "HARSHE CHHINA",
+      "blockCode": "215",
+      "districtCode": "27",
+      "stateCode": "3"
+    },
+    {
+      "name": "HASANPUR",
+      "blockCode": "2042",
+      "districtCode": "217",
+      "stateCode": "10"
+    },
+    {
+      "name": "HATHGAON",
+      "blockCode": "1111",
+      "districtCode": "142",
+      "stateCode": "9"
+    },
+    {
+      "name": "HATHIN",
+      "blockCode": "466",
+      "districtCode": "619",
+      "stateCode": "6"
+    },
+    {
+      "name": "HEMTABAD",
+      "blockCode": "2881",
+      "districtCode": "311",
+      "stateCode": "19"
+    },
+    {
+      "name": "HINGOLI",
+      "blockCode": "4393",
+      "districtCode": "477",
+      "stateCode": "27"
+    },
+    {
+      "name": "HOLAGUNDA",
+      "blockCode": "5168",
+      "districtCode": "511",
+      "stateCode": "28"
+    },
+    {
+      "name": "HUMNABAD",
+      "blockCode": "5792",
+      "districtCode": "529",
+      "stateCode": "29"
+    },
+    {
+      "name": "HURA",
+      "blockCode": "3049",
+      "districtCode": "321",
+      "stateCode": "19"
+    },
+    {
+      "name": "HUZOORPUR",
+      "blockCode": "896",
+      "districtCode": "125",
+      "stateCode": "9"
+    },
+    {
+      "name": "IBRAHIMPATNAM",
+      "blockCode": "5114",
+      "districtCode": "749",
+      "stateCode": "28"
+    },
+    {
+      "name": "ICHEGOZA",
+      "blockCode": "7088",
+      "districtCode": "11",
+      "stateCode": "1"
+    },
+    {
+      "name": "IMAMGANJ",
+      "blockCode": "1744",
+      "districtCode": "196",
+      "stateCode": "10"
+    },
+    {
+      "name": "INDPUR",
+      "blockCode": "2780",
+      "districtCode": "305",
+      "stateCode": "19"
+    },
+    {
+      "name": "ISLAMPUR",
+      "blockCode": "2882",
+      "districtCode": "311",
+      "stateCode": "19"
+    },
+    {
+      "name": "ITAHAR",
+      "blockCode": "2883",
+      "districtCode": "311",
+      "stateCode": "19"
+    },
+    {
+      "name": "JAGDISHPUR",
+      "blockCode": "1587",
+      "districtCode": "640",
+      "stateCode": "9"
+    },
+    {
+      "name": "JAGDISHPUR",
+      "blockCode": "1678",
+      "districtCode": "192",
+      "stateCode": "10"
+    },
+    {
+      "name": "JAINAGAR",
+      "blockCode": "3182",
+      "districtCode": "334",
+      "stateCode": "20"
+    },
+    {
+      "name": "JAITHRA",
+      "blockCode": "1067",
+      "districtCode": "138",
+      "stateCode": "9"
+    },
+    {
+      "name": "JALAUN",
+      "blockCode": "1215",
+      "districtCode": "151",
+      "stateCode": "9"
+    },
+    {
+      "name": "JAMALPUR",
+      "blockCode": "1872",
+      "districtCode": "207",
+      "stateCode": "10"
+    },
+    {
+      "name": "JAMDA",
+      "blockCode": "3495",
+      "districtCode": "365",
+      "stateCode": "21"
+    },
+    {
+      "name": "JAMMALAMADUGU",
+      "blockCode": "4828",
+      "districtCode": "504",
+      "stateCode": "28"
+    },
+    {
+      "name": "JAMO",
+      "blockCode": "1589",
+      "districtCode": "640",
+      "stateCode": "9"
+    },
+    {
+      "name": "JAMUA",
+      "blockCode": "3140",
+      "districtCode": "329",
+      "stateCode": "20"
+    },
+    {
+      "name": "JAMUNAHA",
+      "blockCode": "1534",
+      "districtCode": "181",
+      "stateCode": "9"
+    },
+    {
+      "name": "JARMUNDI",
+      "blockCode": "3101",
+      "districtCode": "326",
+      "stateCode": "20"
+    },
+    {
+      "name": "JATINGA VALLEY",
+      "blockCode": "2691",
+      "districtCode": "299",
+      "stateCode": "18"
+    },
+    {
+      "name": "JAWA",
+      "blockCode": "3956",
+      "districtCode": "424",
+      "stateCode": "23"
+    },
+    {
+      "name": "JAWAHAR",
+      "blockCode": "4592",
+      "districtCode": "665",
+      "stateCode": "27"
+    },
+    {
+      "name": "JAWATHU HILLS",
+      "blockCode": "6408",
+      "districtCode": "593",
+      "stateCode": "33"
+    },
+    {
+      "name": "JAYAL",
+      "blockCode": "742",
+      "districtCode": "110",
+      "stateCode": "8"
+    },
+    {
+      "name": "JHUMPURA",
+      "blockCode": "3450",
+      "districtCode": "361",
+      "stateCode": "21"
+    },
+    {
+      "name": "JIWATI",
+      "blockCode": "4358",
+      "districtCode": "473",
+      "stateCode": "27"
+    },
+    {
+      "name": "JOTHARI",
+      "blockCode": "6826",
+      "districtCode": "99",
+      "stateCode": "8"
+    },
+    {
+      "name": "K.V.KUPPAM",
+      "blockCode": "6439",
+      "districtCode": "595",
+      "stateCode": "33"
+    },
+    {
+      "name": "KABRAI",
+      "blockCode": "1358",
+      "districtCode": "165",
+      "stateCode": "9"
+    },
+    {
+      "name": "KALAGI",
+      "blockCode": "7406",
+      "districtCode": "538",
+      "stateCode": "29"
+    },
+    {
+      "name": "KALANAUR",
+      "blockCode": "261",
+      "districtCode": "32",
+      "stateCode": "3"
+    },
+    {
+      "name": "KALPETTA",
+      "blockCode": "6098",
+      "districtCode": "567",
+      "stateCode": "32"
+    },
+    {
+      "name": "KALVARAYAN HILLS",
+      "blockCode": "6456",
+      "districtCode": "729",
+      "stateCode": "33"
+    },
+    {
+      "name": "KALYANPUR",
+      "blockCode": "1979",
+      "districtCode": "213",
+      "stateCode": "10"
+    },
+    {
+      "name": "KAMALANAGARA",
+      "blockCode": "7432",
+      "districtCode": "529",
+      "stateCode": "29"
+    },
+    {
+      "name": "KAMPLI",
+      "blockCode": "7375",
+      "districtCode": "528",
+      "stateCode": "29"
+    },
+    {
+      "name": "KANNAIGUDEM",
+      "blockCode": "7253",
+      "districtCode": "720",
+      "stateCode": "36"
+    },
+    {
+      "name": "KAPKOTE",
+      "blockCode": "365",
+      "districtCode": "46",
+      "stateCode": "5"
+    },
+    {
+      "name": "KARAHAL",
+      "blockCode": "4008",
+      "districtCode": "431",
+      "stateCode": "23"
+    },
+    {
+      "name": "KARANJA",
+      "blockCode": "4608",
+      "districtCode": "498",
+      "stateCode": "27"
+    },
+    {
+      "name": "KARANJIA",
+      "blockCode": "3498",
+      "districtCode": "365",
+      "stateCode": "21"
+    },
+    {
+      "name": "KARMATANR VIDYASAGAR",
+      "blockCode": "6654",
+      "districtCode": "333",
+      "stateCode": "20"
+    },
+    {
+      "name": "KAROWN",
+      "blockCode": "3084",
+      "districtCode": "324",
+      "stateCode": "20"
+    },
+    {
+      "name": "KARRA",
+      "blockCode": "3224",
+      "districtCode": "606",
+      "stateCode": "20"
+    },
+    {
+      "name": "KARSHA",
+      "blockCode": "7043",
+      "districtCode": "6",
+      "stateCode": "37"
+    },
+    {
+      "name": "KASHICHAK",
+      "blockCode": "1917",
+      "districtCode": "210",
+      "stateCode": "10"
+    },
+    {
+      "name": "KASHIPUR",
+      "blockCode": "3053",
+      "districtCode": "321",
+      "stateCode": "19"
+    },
+    {
+      "name": "KATKAMDAG",
+      "blockCode": "6708",
+      "districtCode": "332",
+      "stateCode": "20"
+    },
+    {
+      "name": "KATORIA",
+      "blockCode": "1652",
+      "districtCode": "190",
+      "stateCode": "10"
+    },
+    {
+      "name": "KAUSHAMBI",
+      "blockCode": "1288",
+      "districtCode": "158",
+      "stateCode": "9"
+    },
+    {
+      "name": "KAWANT",
+      "blockCode": "4261",
+      "districtCode": "668",
+      "stateCode": "24"
+    },
+    {
+      "name": "KENDUJHAR SADAR",
+      "blockCode": "3452",
+      "districtCode": "361",
+      "stateCode": "21"
+    },
+    {
+      "name": "KERAN",
+      "blockCode": "6992",
+      "districtCode": "8",
+      "stateCode": "1"
+    },
+    {
+      "name": "KESARIA",
+      "blockCode": "1980",
+      "districtCode": "213",
+      "stateCode": "10"
+    },
+    {
+      "name": "KESHIARY",
+      "blockCode": "2989",
+      "districtCode": "318",
+      "stateCode": "19"
+    },
+    {
+      "name": "KESHORAIPATAN",
+      "blockCode": "637",
+      "districtCode": "94",
+      "stateCode": "8"
+    },
+    {
+      "name": "KHAIRA",
+      "blockCode": "1776",
+      "districtCode": "198",
+      "stateCode": "10"
+    },
+    {
+      "name": "KHANPUR",
+      "blockCode": "2044",
+      "districtCode": "217",
+      "stateCode": "10"
+    },
+    {
+      "name": "KHANPUR",
+      "blockCode": "710",
+      "districtCode": "105",
+      "stateCode": "8"
+    },
+    {
+      "name": "KHARI",
+      "blockCode": "6952",
+      "districtCode": "621",
+      "stateCode": "1"
+    },
+    {
+      "name": "KHERWARA",
+      "blockCode": "798",
+      "districtCode": "117",
+      "stateCode": "8"
+    },
+    {
+      "name": "KHESRAHA",
+      "blockCode": "1543",
+      "districtCode": "182",
+      "stateCode": "9"
+    },
+    {
+      "name": "KHONSA",
+      "blockCode": "6758",
+      "districtCode": "614",
+      "stateCode": "13"
+    },
+    {
+      "name": "KHOYRASOL",
+      "blockCode": "2830",
+      "districtCode": "307",
+      "stateCode": "19"
+    },
+    {
+      "name": "KINWAT",
+      "blockCode": "4465",
+      "districtCode": "485",
+      "stateCode": "27"
+    },
+    {
+      "name": "KISHANGANJ",
+      "blockCode": "601",
+      "districtCode": "89",
+      "stateCode": "8"
+    },
+    {
+      "name": "KISKO",
+      "blockCode": "3194",
+      "districtCode": "336",
+      "stateCode": "20"
+    },
+    {
+      "name": "KODUR",
+      "blockCode": "4832",
+      "districtCode": "753",
+      "stateCode": "28"
+    },
+    {
+      "name": "KOILEBEDA",
+      "blockCode": "3663",
+      "districtCode": "381",
+      "stateCode": "22"
+    },
+    {
+      "name": "KOLARAS",
+      "blockCode": "4014",
+      "districtCode": "432",
+      "stateCode": "23"
+    },
+    {
+      "name": "KOLAYAT",
+      "blockCode": "632",
+      "districtCode": "93",
+      "stateCode": "8"
+    },
+    {
+      "name": "KOLLENGODE",
+      "blockCode": "6050",
+      "districtCode": "563",
+      "stateCode": "32"
+    },
+    {
+      "name": "KOMNA",
+      "blockCode": "3533",
+      "districtCode": "368",
+      "stateCode": "21"
+    },
+    {
+      "name": "KONCH",
+      "blockCode": "1746",
+      "districtCode": "196",
+      "stateCode": "10"
+    },
+    {
+      "name": "KONTA",
+      "blockCode": "3621",
+      "districtCode": "642",
+      "stateCode": "22"
+    },
+    {
+      "name": "KORAON",
+      "blockCode": "840",
+      "districtCode": "120",
+      "stateCode": "9"
+    },
+    {
+      "name": "KORBA",
+      "blockCode": "3671",
+      "districtCode": "383",
+      "stateCode": "22"
+    },
+    {
+      "name": "KOTHAGIRI",
+      "blockCode": "6336",
+      "districtCode": "587",
+      "stateCode": "33"
+    },
+    {
+      "name": "KOTRI",
+      "blockCode": "624",
+      "districtCode": "92",
+      "stateCode": "8"
+    },
+    {
+      "name": "KOTWALI",
+      "blockCode": "994",
+      "districtCode": "132",
+      "stateCode": "9"
+    },
+    {
+      "name": "KUDARAHA",
+      "blockCode": "981",
+      "districtCode": "131",
+      "stateCode": "9"
+    },
+    {
+      "name": "KUDRA",
+      "blockCode": "1793",
+      "districtCode": "200",
+      "stateCode": "10"
+    },
+    {
+      "name": "KUKARMUNDA",
+      "blockCode": "7130",
+      "districtCode": "641",
+      "stateCode": "24"
+    },
+    {
+      "name": "KUKRU",
+      "blockCode": "6652",
+      "districtCode": "341",
+      "stateCode": "20"
+    },
+    {
+      "name": "KUMARGANJ",
+      "blockCode": "2875",
+      "districtCode": "310",
+      "stateCode": "19"
+    },
+    {
+      "name": "KUPVI",
+      "blockCode": "7348",
+      "districtCode": "23",
+      "stateCode": "2"
+    },
+    {
+      "name": "KURABALAKOTA",
+      "blockCode": "4769",
+      "districtCode": "753",
+      "stateCode": "28"
+    },
+    {
+      "name": "KURSELA",
+      "blockCode": "1809",
+      "districtCode": "201",
+      "stateCode": "10"
+    },
+    {
+      "name": "KUSUMI",
+      "blockCode": "3501",
+      "districtCode": "365",
+      "stateCode": "21"
+    },
+    {
+      "name": "KUTUMBA",
+      "blockCode": "1639",
+      "districtCode": "189",
+      "stateCode": "10"
+    },
+    {
+      "name": "KUWAKONDA",
+      "blockCode": "3622",
+      "districtCode": "376",
+      "stateCode": "22"
+    },
+    {
+      "name": "LAKHANPUR",
+      "blockCode": "3722",
+      "districtCode": "389",
+      "stateCode": "22"
+    },
+    {
+      "name": "LAKHIPUR",
+      "blockCode": "2514",
+      "districtCode": "282",
+      "stateCode": "18"
+    },
+    {
+      "name": "LAKHIPUR",
+      "blockCode": "2575",
+      "districtCode": "287",
+      "stateCode": "18"
+    },
+    {
+      "name": "LAKHPAT",
+      "blockCode": "4151",
+      "districtCode": "449",
+      "stateCode": "24"
+    },
+    {
+      "name": "LAKKIREDDIPALLE",
+      "blockCode": "4834",
+      "districtCode": "753",
+      "stateCode": "28"
+    },
+    {
+      "name": "LALGANJ",
+      "blockCode": "2144",
+      "districtCode": "224",
+      "stateCode": "10"
+    },
+    {
+      "name": "LALGOLA",
+      "blockCode": "3015",
+      "districtCode": "319",
+      "stateCode": "19"
+    },
+    {
+      "name": "LAMKA SOUTH",
+      "blockCode": "7316",
+      "districtCode": "254",
+      "stateCode": "14"
+    },
+    {
+      "name": "LAMTAPUT",
+      "blockCode": "3474",
+      "districtCode": "363",
+      "stateCode": "21"
+    },
+    {
+      "name": "LAXMIPUR",
+      "blockCode": "1777",
+      "districtCode": "198",
+      "stateCode": "10"
+    },
+    {
+      "name": "LAXMIPUR",
+      "blockCode": "3475",
+      "districtCode": "363",
+      "stateCode": "21"
+    },
+    {
+      "name": "LIMEKING",
+      "blockCode": "6798",
+      "districtCode": "241",
+      "stateCode": "12"
+    },
+    {
+      "name": "LITTIPARA",
+      "blockCode": "3200",
+      "districtCode": "337",
+      "stateCode": "20"
+    },
+    {
+      "name": "LOHARU",
+      "blockCode": "460",
+      "districtCode": "59",
+      "stateCode": "6"
+    },
+    {
+      "name": "LUNGSEN",
+      "blockCode": "2403",
+      "districtCode": "265",
+      "stateCode": "15"
+    },
+    {
+      "name": "MADANPUR",
+      "blockCode": "1640",
+      "districtCode": "189",
+      "stateCode": "10"
+    },
+    {
+      "name": "MADANPUR RAMPUR",
+      "blockCode": "3419",
+      "districtCode": "358",
+      "stateCode": "21"
+    },
+    {
+      "name": "MADDIKERA (EAST)",
+      "blockCode": "5179",
+      "districtCode": "511",
+      "stateCode": "28"
+    },
+    {
+      "name": "MAHUADANR",
+      "blockCode": "3191",
+      "districtCode": "335",
+      "stateCode": "20"
+    },
+    {
+      "name": "MAINPUR",
+      "blockCode": "3704",
+      "districtCode": "645",
+      "stateCode": "22"
+    },
+    {
+      "name": "MAJHGAWAN",
+      "blockCode": "3976",
+      "districtCode": "426",
+      "stateCode": "23"
+    },
+    {
+      "name": "MAKDI",
+      "blockCode": "3599",
+      "districtCode": "643",
+      "stateCode": "22"
+    },
+    {
+      "name": "MAKHU",
+      "blockCode": "248",
+      "districtCode": "31",
+      "stateCode": "3"
+    },
+    {
+      "name": "MALEGAON",
+      "blockCode": "4613",
+      "districtCode": "499",
+      "stateCode": "27"
+    },
+    {
+      "name": "MANANTHAVADY",
+      "blockCode": "6099",
+      "districtCode": "567",
+      "stateCode": "32"
+    },
+    {
+      "name": "MANDAR",
+      "blockCode": "3227",
+      "districtCode": "339",
+      "stateCode": "20"
+    },
+    {
+      "name": "MANDAWRA",
+      "blockCode": "1326",
+      "districtCode": "161",
+      "stateCode": "9"
+    },
+    {
+      "name": "MANDIA",
+      "blockCode": "2497",
+      "districtCode": "280",
+      "stateCode": "18"
+    },
+    {
+      "name": "MANDRO",
+      "blockCode": "3240",
+      "districtCode": "340",
+      "stateCode": "20"
+    },
+    {
+      "name": "MANIHARI",
+      "blockCode": "1810",
+      "districtCode": "201",
+      "stateCode": "10"
+    },
+    {
+      "name": "MANJHANPUR",
+      "blockCode": "1289",
+      "districtCode": "158",
+      "stateCode": "9"
+    },
+    {
+      "name": "MANJHIAON",
+      "blockCode": "3125",
+      "districtCode": "328",
+      "stateCode": "20"
+    },
+    {
+      "name": "MANKOTE",
+      "blockCode": "6966",
+      "districtCode": "10",
+      "stateCode": "1"
+    },
+    {
+      "name": "MANPUR",
+      "blockCode": "4040",
+      "districtCode": "436",
+      "stateCode": "23"
+    },
+    {
+      "name": "MANSURCHAK",
+      "blockCode": "1667",
+      "districtCode": "191",
+      "stateCode": "10"
+    },
+    {
+      "name": "MANZGAM",
+      "blockCode": "6890",
+      "districtCode": "622",
+      "stateCode": "1"
+    },
+    {
+      "name": "MAREDUMILLI",
+      "blockCode": "4895",
+      "districtCode": "745",
+      "stateCode": "28"
+    },
+    {
+      "name": "MARKACHO",
+      "blockCode": "3184",
+      "districtCode": "334",
+      "stateCode": "20"
+    },
+    {
+      "name": "MARWAH",
+      "blockCode": "49",
+      "districtCode": "620",
+      "stateCode": "1"
+    },
+    {
+      "name": "MASALPUR",
+      "blockCode": "7403",
+      "districtCode": "108",
+      "stateCode": "8"
+    },
+    {
+      "name": "MASKI",
+      "blockCode": "7414",
+      "districtCode": "546",
+      "stateCode": "29"
+    },
+    {
+      "name": "MATHILI",
+      "blockCode": "3485",
+      "districtCode": "364",
+      "stateCode": "21"
+    },
+    {
+      "name": "MAYURHAND",
+      "blockCode": "6691",
+      "districtCode": "323",
+      "stateCode": "20"
+    },
+    {
+      "name": "MEGHNAGAR",
+      "blockCode": "3878",
+      "districtCode": "412",
+      "stateCode": "23"
+    },
+    {
+      "name": "MELANEELITHANALLUR",
+      "blockCode": "6393",
+      "districtCode": "733",
+      "stateCode": "33"
+    },
+    {
+      "name": "MITHAURA",
+      "blockCode": "1349",
+      "districtCode": "164",
+      "stateCode": "9"
+    },
+    {
+      "name": "MORI",
+      "blockCode": "444",
+      "districtCode": "57",
+      "stateCode": "5"
+    },
+    {
+      "name": "MUNDGOD",
+      "blockCode": "5924",
+      "districtCode": "550",
+      "stateCode": "29"
+    },
+    {
+      "name": "MUNIGUDA",
+      "blockCode": "3554",
+      "districtCode": "370",
+      "stateCode": "21"
+    },
+    {
+      "name": "MURGKONGSELEK",
+      "blockCode": "2548",
+      "districtCode": "284",
+      "stateCode": "18"
+    },
+    {
+      "name": "MUSABANI",
+      "blockCode": "3114",
+      "districtCode": "327",
+      "stateCode": "20"
+    },
+    {
+      "name": "MUSHAHARI",
+      "blockCode": "1889",
+      "districtCode": "208",
+      "stateCode": "10"
+    },
+    {
+      "name": "MUTHARAM (MAHADEVPUR)",
+      "blockCode": "5034",
+      "districtCode": "687",
+      "stateCode": "36"
+    },
+    {
+      "name": "NABINAGAR",
+      "blockCode": "1641",
+      "districtCode": "189",
+      "stateCode": "10"
+    },
+    {
+      "name": "NAHAR",
+      "blockCode": "539",
+      "districtCode": "72",
+      "stateCode": "6"
+    },
+    {
+      "name": "NAJIBABAD",
+      "blockCode": "996",
+      "districtCode": "132",
+      "stateCode": "9"
+    },
+    {
+      "name": "NAMCHI",
+      "blockCode": "2157",
+      "districtCode": "227",
+      "stateCode": "11"
+    },
+    {
+      "name": "NANCOWRIE",
+      "blockCode": "6500",
+      "districtCode": "603",
+      "stateCode": "35"
+    },
+    {
+      "name": "NANDOD",
+      "blockCode": "4176",
+      "districtCode": "452",
+      "stateCode": "24"
+    },
+    {
+      "name": "NANGUNERI",
+      "blockCode": "6394",
+      "districtCode": "592",
+      "stateCode": "33"
+    },
+    {
+      "name": "NANOOR",
+      "blockCode": "2839",
+      "districtCode": "307",
+      "stateCode": "19"
+    },
+    {
+      "name": "NARAYANGANJ",
+      "blockCode": "3907",
+      "districtCode": "415",
+      "stateCode": "23"
+    },
+    {
+      "name": "NARNOOR",
+      "blockCode": "4670",
+      "districtCode": "501",
+      "stateCode": "36"
+    },
+    {
+      "name": "NARVA",
+      "blockCode": "5250",
+      "districtCode": "721",
+      "stateCode": "36"
+    },
+    {
+      "name": "NASWADI",
+      "blockCode": "4262",
+      "districtCode": "668",
+      "stateCode": "24"
+    },
+    {
+      "name": "NAVAPUR",
+      "blockCode": "4476",
+      "districtCode": "486",
+      "stateCode": "27"
+    },
+    {
+      "name": "NAWABGANJ",
+      "blockCode": "1100",
+      "districtCode": "141",
+      "stateCode": "9"
+    },
+    {
+      "name": "NEEMRANA",
+      "blockCode": "581",
+      "districtCode": "87",
+      "stateCode": "8"
+    },
+    {
+      "name": "NEW SANGBAR",
+      "blockCode": "2692",
+      "districtCode": "299",
+      "stateCode": "18"
+    },
+    {
+      "name": "NGOPA",
+      "blockCode": "2394",
+      "districtCode": "727",
+      "stateCode": "15"
+    },
+    {
+      "name": "NIHAL SINGH WALA",
+      "blockCode": "313",
+      "districtCode": "38",
+      "stateCode": "3"
+    },
+    {
+      "name": "NILIP",
+      "blockCode": "2622",
+      "districtCode": "292",
+      "stateCode": "18"
+    },
+    {
+      "name": "NIMBHAHERA",
+      "blockCode": "651",
+      "districtCode": "95",
+      "stateCode": "8"
+    },
+    {
+      "name": "NINDAURA",
+      "blockCode": "951",
+      "districtCode": "129",
+      "stateCode": "9"
+    },
+    {
+      "name": "NIRMAND",
+      "blockCode": "172",
+      "districtCode": "20",
+      "stateCode": "2"
+    },
+    {
+      "name": "NIZAR",
+      "blockCode": "4238",
+      "districtCode": "641",
+      "stateCode": "24"
+    },
+    {
+      "name": "NUAGAON",
+      "blockCode": "3585",
+      "districtCode": "373",
+      "stateCode": "21"
+    },
+    {
+      "name": "NUH",
+      "blockCode": "479",
+      "districtCode": "604",
+      "stateCode": "6"
+    },
+    {
+      "name": "ONDA",
+      "blockCode": "2786",
+      "districtCode": "305",
+      "stateCode": "19"
+    },
+    {
+      "name": "PADMAPUR",
+      "blockCode": "3555",
+      "districtCode": "370",
+      "stateCode": "21"
+    },
+    {
+      "name": "PAHADGARH",
+      "blockCode": "3918",
+      "districtCode": "417",
+      "stateCode": "23"
+    },
+    {
+      "name": "PAKRI BARAWAN",
+      "blockCode": "1923",
+      "districtCode": "210",
+      "stateCode": "10"
+    },
+    {
+      "name": "PALASI",
+      "blockCode": "1630",
+      "districtCode": "188",
+      "stateCode": "10"
+    },
+    {
+      "name": "PALIMELA",
+      "blockCode": "7210",
+      "districtCode": "687",
+      "stateCode": "36"
+    },
+    {
+      "name": "PANAMARAM",
+      "blockCode": "6693",
+      "districtCode": "567",
+      "stateCode": "32"
+    },
+    {
+      "name": "PANDARI KRIPAL",
+      "blockCode": "1164",
+      "districtCode": "147",
+      "stateCode": "9"
+    },
+    {
+      "name": "PANGI",
+      "blockCode": "142",
+      "districtCode": "16",
+      "stateCode": "2"
+    },
+    {
+      "name": "PARANDA",
+      "blockCode": "4499",
+      "districtCode": "488",
+      "stateCode": "27"
+    },
+    {
+      "name": "PARAPPA",
+      "blockCode": "6696",
+      "districtCode": "558",
+      "stateCode": "32"
+    },
+    {
+      "name": "PARBATTA",
+      "blockCode": "1820",
+      "districtCode": "202",
+      "stateCode": "10"
+    },
+    {
+      "name": "PARTUR",
+      "blockCode": "4418",
+      "districtCode": "479",
+      "stateCode": "27"
+    },
+    {
+      "name": "PATANA",
+      "blockCode": "3453",
+      "districtCode": "361",
+      "stateCode": "21"
+    },
+    {
+      "name": "PATEHRA",
+      "blockCode": "1409",
+      "districtCode": "170",
+      "stateCode": "9"
+    },
+    {
+      "name": "PATI",
+      "blockCode": "3757",
+      "districtCode": "393",
+      "stateCode": "23"
+    },
+    {
+      "name": "PATRATU",
+      "blockCode": "3174",
+      "districtCode": "607",
+      "stateCode": "20"
+    },
+    {
+      "name": "PEEPAL KHOONT",
+      "blockCode": "594",
+      "districtCode": "629",
+      "stateCode": "8"
+    },
+    {
+      "name": "PEEPLU",
+      "blockCode": "7464",
+      "districtCode": "116",
+      "stateCode": "8"
+    },
+    {
+      "name": "PEMBI",
+      "blockCode": "7199",
+      "districtCode": "680",
+      "stateCode": "36"
+    },
+    {
+      "name": "PENUGANCHIPROLU",
+      "blockCode": "5138",
+      "districtCode": "749",
+      "stateCode": "28"
+    },
+    {
+      "name": "PHIRINGIA",
+      "blockCode": "3429",
+      "districtCode": "359",
+      "stateCode": "21"
+    },
+    {
+      "name": "PIRPAINTI",
+      "blockCode": "1683",
+      "districtCode": "192",
+      "stateCode": "10"
+    },
+    {
+      "name": "PITHORA",
+      "blockCode": "3682",
+      "districtCode": "385",
+      "stateCode": "22"
+    },
+    {
+      "name": "PODI UPRODA",
+      "blockCode": "3673",
+      "districtCode": "383",
+      "stateCode": "22"
+    },
+    {
+      "name": "POOH",
+      "blockCode": "167",
+      "districtCode": "19",
+      "stateCode": "2"
+    },
+    {
+      "name": "PRATAPPUR",
+      "blockCode": "3726",
+      "districtCode": "648",
+      "stateCode": "22"
+    },
+    {
+      "name": "PRITHVIPUR",
+      "blockCode": "4031",
+      "districtCode": "722",
+      "stateCode": "23"
+    },
+    {
+      "name": "PUB-MANGALDAI",
+      "blockCode": "2537",
+      "districtCode": "283",
+      "stateCode": "18"
+    },
+    {
+      "name": "PUINTALA",
+      "blockCode": "3294",
+      "districtCode": "345",
+      "stateCode": "21"
+    },
+    {
+      "name": "PURANPUR",
+      "blockCode": "1445",
+      "districtCode": "173",
+      "stateCode": "9"
+    },
+    {
+      "name": "PUREDALAI",
+      "blockCode": "952",
+      "districtCode": "129",
+      "stateCode": "9"
+    },
+    {
+      "name": "PUSAD",
+      "blockCode": "4628",
+      "districtCode": "500",
+      "stateCode": "27"
+    },
+    {
+      "name": "PUSHPRAJGARH",
+      "blockCode": "3739",
+      "districtCode": "390",
+      "stateCode": "23"
+    },
+    {
+      "name": "RAIRANGPUR",
+      "blockCode": "3503",
+      "districtCode": "365",
+      "stateCode": "21"
+    },
+    {
+      "name": "RAJEPUR",
+      "blockCode": "1101",
+      "districtCode": "141",
+      "stateCode": "9"
+    },
+    {
+      "name": "RAJGARH",
+      "blockCode": "655",
+      "districtCode": "96",
+      "stateCode": "8"
+    },
+    {
+      "name": "RAM PUR",
+      "blockCode": "1238",
+      "districtCode": "152",
+      "stateCode": "9"
+    },
+    {
+      "name": "RAMA",
+      "blockCode": "3880",
+      "districtCode": "412",
+      "stateCode": "23"
+    },
+    {
+      "name": "RAMGARH",
+      "blockCode": "1796",
+      "districtCode": "200",
+      "stateCode": "10"
+    },
+    {
+      "name": "RAMGARH",
+      "blockCode": "3104",
+      "districtCode": "326",
+      "stateCode": "20"
+    },
+    {
+      "name": "RAMGARH PACHWARA",
+      "blockCode": "7444",
+      "districtCode": "97",
+      "stateCode": "8"
+    },
+    {
+      "name": "RAMNAGAR",
+      "blockCode": "1046",
+      "districtCode": "136",
+      "stateCode": "9"
+    },
+    {
+      "name": "RAMPUR",
+      "blockCode": "1797",
+      "districtCode": "200",
+      "stateCode": "10"
+    },
+    {
+      "name": "RAMPUR BAGHELAN",
+      "blockCode": "3979",
+      "districtCode": "426",
+      "stateCode": "23"
+    },
+    {
+      "name": "RAMPURA",
+      "blockCode": "1222",
+      "districtCode": "151",
+      "stateCode": "9"
+    },
+    {
+      "name": "RAMSAR",
+      "blockCode": "6843",
+      "districtCode": "90",
+      "stateCode": "8"
+    },
+    {
+      "name": "RANAPUR",
+      "blockCode": "3881",
+      "districtCode": "412",
+      "stateCode": "23"
+    },
+    {
+      "name": "RANI STATION",
+      "blockCode": "757",
+      "districtCode": "111",
+      "stateCode": "8"
+    },
+    {
+      "name": "RAPAR",
+      "blockCode": "4155",
+      "districtCode": "449",
+      "stateCode": "24"
+    },
+    {
+      "name": "REIEK",
+      "blockCode": "2404",
+      "districtCode": "266",
+      "stateCode": "15"
+    },
+    {
+      "name": "RESUBELPARA",
+      "blockCode": "2452",
+      "districtCode": "656",
+      "stateCode": "17"
+    },
+    {
+      "name": "RITHI",
+      "blockCode": "3889",
+      "districtCode": "413",
+      "stateCode": "23"
+    },
+    {
+      "name": "RONGMONGWE",
+      "blockCode": "2624",
+      "districtCode": "292",
+      "stateCode": "18"
+    },
+    {
+      "name": "RUPAIDEEH",
+      "blockCode": "1166",
+      "districtCode": "147",
+      "stateCode": "9"
+    },
+    {
+      "name": "RUPSHO",
+      "blockCode": "7047",
+      "districtCode": "9",
+      "stateCode": "37"
+    },
+    {
+      "name": "SABOUR",
+      "blockCode": "1685",
+      "districtCode": "192",
+      "stateCode": "10"
+    },
+    {
+      "name": "SAIDNAGAR",
+      "blockCode": "1487",
+      "districtCode": "176",
+      "stateCode": "9"
+    },
+    {
+      "name": "SAJJANGARH",
+      "blockCode": "595",
+      "districtCode": "88",
+      "stateCode": "8"
+    },
+    {
+      "name": "SALBANI",
+      "blockCode": "2999",
+      "districtCode": "318",
+      "stateCode": "19"
+    },
+    {
+      "name": "SAMELANGSO",
+      "blockCode": "2625",
+      "districtCode": "292",
+      "stateCode": "18"
+    },
+    {
+      "name": "SAMHO AKHA KURHA",
+      "blockCode": "1671",
+      "districtCode": "191",
+      "stateCode": "10"
+    },
+    {
+      "name": "SANDESH",
+      "blockCode": "1699",
+      "districtCode": "193",
+      "stateCode": "10"
+    },
+    {
+      "name": "SANDILA",
+      "blockCode": "1209",
+      "districtCode": "150",
+      "stateCode": "9"
+    },
+    {
+      "name": "SANGARIA",
+      "blockCode": "6615",
+      "districtCode": "101",
+      "stateCode": "8"
+    },
+    {
+      "name": "SANGOLA",
+      "blockCode": "4586",
+      "districtCode": "496",
+      "stateCode": "27"
+    },
+    {
+      "name": "SANTALPUR",
+      "blockCode": "4200",
+      "districtCode": "455",
+      "stateCode": "24"
+    },
+    {
+      "name": "SARATH",
+      "blockCode": "3088",
+      "districtCode": "324",
+      "stateCode": "20"
+    },
+    {
+      "name": "SARWAN",
+      "blockCode": "3089",
+      "districtCode": "324",
+      "stateCode": "20"
+    },
+    {
+      "name": "SAYLA",
+      "blockCode": "4255",
+      "districtCode": "460",
+      "stateCode": "24"
+    },
+    {
+      "name": "SERAIKELLA",
+      "blockCode": "3253",
+      "districtCode": "341",
+      "stateCode": "20"
+    },
+    {
+      "name": "SHAHKOT",
+      "blockCode": "286",
+      "districtCode": "34",
+      "stateCode": "3"
+    },
+    {
+      "name": "SHAHPUR",
+      "blockCode": "1700",
+      "districtCode": "193",
+      "stateCode": "10"
+    },
+    {
+      "name": "SHAMBHUGANJ",
+      "blockCode": "1654",
+      "districtCode": "190",
+      "stateCode": "10"
+    },
+    {
+      "name": "SHEOPUR",
+      "blockCode": "4009",
+      "districtCode": "431",
+      "stateCode": "23"
+    },
+    {
+      "name": "SHERGARH",
+      "blockCode": "729",
+      "districtCode": "107",
+      "stateCode": "8"
+    },
+    {
+      "name": "SHRIDUTTGANJ",
+      "blockCode": "931",
+      "districtCode": "127",
+      "stateCode": "9"
+    },
+    {
+      "name": "SHUKUL BAZAR",
+      "blockCode": "1599",
+      "districtCode": "640",
+      "stateCode": "9"
+    },
+    {
+      "name": "SINGHPORA",
+      "blockCode": "30",
+      "districtCode": "3",
+      "stateCode": "1"
+    },
+    {
+      "name": "SIRMOUR",
+      "blockCode": "3961",
+      "districtCode": "424",
+      "stateCode": "23"
+    },
+    {
+      "name": "SIRONCHA",
+      "blockCode": "4382",
+      "districtCode": "475",
+      "stateCode": "27"
+    },
+    {
+      "name": "SOCHENG",
+      "blockCode": "2626",
+      "districtCode": "710",
+      "stateCode": "18"
+    },
+    {
+      "name": "SONHAULA",
+      "blockCode": "1687",
+      "districtCode": "192",
+      "stateCode": "10"
+    },
+    {
+      "name": "SONO",
+      "blockCode": "1779",
+      "districtCode": "198",
+      "stateCode": "10"
+    },
+    {
+      "name": "SOUTH HAILAKANDI",
+      "blockCode": "2590",
+      "districtCode": "289",
+      "stateCode": "18"
+    },
+    {
+      "name": "SRINAGAR",
+      "blockCode": "2009",
+      "districtCode": "214",
+      "stateCode": "10"
+    },
+    {
+      "name": "SUBIR",
+      "blockCode": "7109",
+      "districtCode": "444",
+      "stateCode": "24"
+    },
+    {
+      "name": "SULTANGANJ",
+      "blockCode": "1688",
+      "districtCode": "192",
+      "stateCode": "10"
+    },
+    {
+      "name": "SULTANPUR LODHI",
+      "blockCode": "291",
+      "districtCode": "35",
+      "stateCode": "3"
+    },
+    {
+      "name": "SUNDARPAHARI",
+      "blockCode": "3149",
+      "districtCode": "330",
+      "stateCode": "20"
+    },
+    {
+      "name": "SUPA",
+      "blockCode": "5927",
+      "districtCode": "550",
+      "stateCode": "29"
+    },
+    {
+      "name": "SURAJGARHA",
+      "blockCode": "1834",
+      "districtCode": "204",
+      "stateCode": "10"
+    },
+    {
+      "name": "SURGANA",
+      "blockCode": "4491",
+      "districtCode": "487",
+      "stateCode": "27"
+    },
+    {
+      "name": "SYALDEY",
+      "blockCode": "360",
+      "districtCode": "45",
+      "stateCode": "5"
+    },
+    {
+      "name": "TALASARI",
+      "blockCode": "4598",
+      "districtCode": "665",
+      "stateCode": "27"
+    },
+    {
+      "name": "TALI",
+      "blockCode": "2202",
+      "districtCode": "677",
+      "stateCode": "12"
+    },
+    {
+      "name": "TALODA",
+      "blockCode": "4478",
+      "districtCode": "486",
+      "stateCode": "27"
+    },
+    {
+      "name": "TAMULPUR",
+      "blockCode": "2686",
+      "districtCode": "616",
+      "stateCode": "18"
+    },
+    {
+      "name": "TANDA",
+      "blockCode": "858",
+      "districtCode": "121",
+      "stateCode": "9"
+    },
+    {
+      "name": "TARAPUR",
+      "blockCode": "1876",
+      "districtCode": "207",
+      "stateCode": "10"
+    },
+    {
+      "name": "TEGHRA",
+      "blockCode": "1672",
+      "districtCode": "191",
+      "stateCode": "10"
+    },
+    {
+      "name": "TELKOI",
+      "blockCode": "3455",
+      "districtCode": "361",
+      "stateCode": "21"
+    },
+    {
+      "name": "TENDUKHEDA",
+      "blockCode": "3806",
+      "districtCode": "400",
+      "stateCode": "23"
+    },
+    {
+      "name": "TENTULIKHUNTI",
+      "blockCode": "3521",
+      "districtCode": "366",
+      "stateCode": "21"
+    },
+    {
+      "name": "THAKRAKOTE",
+      "blockCode": "6943",
+      "districtCode": "627",
+      "stateCode": "1"
+    },
+    {
+      "name": "THAKURMUNDA",
+      "blockCode": "3510",
+      "districtCode": "365",
+      "stateCode": "21"
+    },
+    {
+      "name": "THAKURPUKUR MAHESTOLA",
+      "blockCode": "2773",
+      "districtCode": "304",
+      "stateCode": "19"
+    },
+    {
+      "name": "THALIKOTI",
+      "blockCode": "7398",
+      "districtCode": "530",
+      "stateCode": "29"
+    },
+    {
+      "name": "THANDLA",
+      "blockCode": "3883",
+      "districtCode": "412",
+      "stateCode": "23"
+    },
+    {
+      "name": "THARAD",
+      "blockCode": "4088",
+      "districtCode": "441",
+      "stateCode": "24"
+    },
+    {
+      "name": "THIRUPATHUR",
+      "blockCode": "6318",
+      "districtCode": "585",
+      "stateCode": "33"
+    },
+    {
+      "name": "THIRUVARANKULAM",
+      "blockCode": "6274",
+      "districtCode": "582",
+      "stateCode": "33"
+    },
+    {
+      "name": "THIRUVENNAINALLUR",
+      "blockCode": "6468",
+      "districtCode": "596",
+      "stateCode": "33"
+    },
+    {
+      "name": "THOGAIMALAI",
+      "blockCode": "6204",
+      "districtCode": "576",
+      "stateCode": "33"
+    },
+    {
+      "name": "THONOKNYU",
+      "blockCode": "2348",
+      "districtCode": "249",
+      "stateCode": "13"
+    },
+    {
+      "name": "TILOUTHU",
+      "blockCode": "2028",
+      "districtCode": "215",
+      "stateCode": "10"
+    },
+    {
+      "name": "TIRING",
+      "blockCode": "3511",
+      "districtCode": "365",
+      "stateCode": "21"
+    },
+    {
+      "name": "TIRIYANI",
+      "blockCode": "4682",
+      "districtCode": "699",
+      "stateCode": "36"
+    },
+    {
+      "name": "TIRLA",
+      "blockCode": "3827",
+      "districtCode": "403",
+      "stateCode": "23"
+    },
+    {
+      "name": "TIRUCHULI",
+      "blockCode": "6482",
+      "districtCode": "597",
+      "stateCode": "33"
+    },
+    {
+      "name": "TISSA",
+      "blockCode": "144",
+      "districtCode": "16",
+      "stateCode": "2"
+    },
+    {
+      "name": "TOKAPAL",
+      "blockCode": "3603",
+      "districtCode": "374",
+      "stateCode": "22"
+    },
+    {
+      "name": "TONTO",
+      "blockCode": "3275",
+      "districtCode": "343",
+      "stateCode": "20"
+    },
+    {
+      "name": "TUIBONG",
+      "blockCode": "6578",
+      "districtCode": "254",
+      "stateCode": "14"
+    },
+    {
+      "name": "TULAIL",
+      "blockCode": "6545",
+      "districtCode": "623",
+      "stateCode": "1"
+    },
+    {
+      "name": "TUMUDIBANDH",
+      "blockCode": "3433",
+      "districtCode": "359",
+      "stateCode": "21"
+    },
+    {
+      "name": "TURAIYUR",
+      "blockCode": "6381",
+      "districtCode": "591",
+      "stateCode": "33"
+    },
+    {
+      "name": "UCHKAGAON",
+      "blockCode": "1769",
+      "districtCode": "197",
+      "stateCode": "10"
+    },
+    {
+      "name": "UDAIGARH",
+      "blockCode": "3884",
+      "districtCode": "639",
+      "stateCode": "23"
+    },
+    {
+      "name": "UMLING",
+      "blockCode": "2469",
+      "districtCode": "276",
+      "stateCode": "17"
+    },
+    {
+      "name": "USOOR",
+      "blockCode": "3624",
+      "districtCode": "636",
+      "stateCode": "22"
+    },
+    {
+      "name": "VARACHAKWAR",
+      "blockCode": "1150",
+      "districtCode": "146",
+      "stateCode": "9"
+    },
+    {
+      "name": "VIJAYPUR",
+      "blockCode": "4010",
+      "districtCode": "431",
+      "stateCode": "23"
+    },
+    {
+      "name": "VIKRAMGAD",
+      "blockCode": "4602",
+      "districtCode": "665",
+      "stateCode": "27"
+    },
+    {
+      "name": "VIRNO",
+      "blockCode": "1151",
+      "districtCode": "146",
+      "stateCode": "9"
+    },
+    {
+      "name": "VISHUNPURA",
+      "blockCode": "1322",
+      "districtCode": "160",
+      "stateCode": "9"
+    },
+    {
+      "name": "WADWANI",
+      "blockCode": "4331",
+      "districtCode": "470",
+      "stateCode": "27"
+    },
+    {
+      "name": "WAZIRGANJ",
+      "blockCode": "1755",
+      "districtCode": "196",
+      "stateCode": "10"
+    },
+    {
+      "name": "WEIR",
+      "blockCode": "619",
+      "districtCode": "91",
+      "stateCode": "8"
+    },
+    {
+      "name": "Y. RAMAVARAM",
+      "blockCode": "4920",
+      "districtCode": "745",
+      "stateCode": "28"
+    },
+    {
+      "name": "YERRAGONDAPALEM",
+      "blockCode": "5508",
+      "districtCode": "517",
+      "stateCode": "28"
+    },
+    {
+      "name": "ZARI JAMNI",
+      "blockCode": "4633",
+      "districtCode": "500",
+      "stateCode": "27"
+    },
+    {
+      "name": "ZEMITHANG DUDUNGHAR",
+      "blockCode": "6807",
+      "districtCode": "238",
+      "stateCode": "12"
+    },
+    {
+      "name": "ZIRANYA",
+      "blockCode": "3899",
+      "districtCode": "414",
+      "stateCode": "23"
+    },
+    {
+      "name": "ZIRAPUR",
+      "blockCode": "3947",
+      "districtCode": "422",
+      "stateCode": "23"
+    }
+  ],
+  "districts": [
+    {
+      "name": "24 PARAGANAS SOUTH",
+      "districtCode": "304",
+      "stateCode": "19"
+    },
+    {
+      "name": "ADILABAD",
+      "districtCode": "501",
+      "stateCode": "36"
+    },
+    {
+      "name": "ALIGARH",
+      "districtCode": "119",
+      "stateCode": "9"
+    },
+    {
+      "name": "ALIRAJPUR",
+      "districtCode": "639",
+      "stateCode": "23"
+    },
+    {
+      "name": "Alluri Sitharama Raju",
+      "districtCode": "745",
+      "stateCode": "28"
+    },
+    {
+      "name": "ALMORA",
+      "districtCode": "45",
+      "stateCode": "5"
+    },
+    {
+      "name": "AMBEDKAR NAGAR",
+      "districtCode": "121",
+      "stateCode": "9"
+    },
+    {
+      "name": "Amethi",
+      "districtCode": "640",
+      "stateCode": "9"
+    },
+    {
+      "name": "AMRAVATI",
+      "districtCode": "468",
+      "stateCode": "27"
+    },
+    {
+      "name": "AMRITSAR",
+      "districtCode": "27",
+      "stateCode": "3"
+    },
+    {
+      "name": "Annamayya",
+      "districtCode": "753",
+      "stateCode": "28"
+    },
+    {
+      "name": "ANUPPUR",
+      "districtCode": "390",
+      "stateCode": "23"
+    },
+    {
+      "name": "ARARIA",
+      "districtCode": "188",
+      "stateCode": "10"
+    },
+    {
+      "name": "Ariyalur",
+      "districtCode": "610",
+      "stateCode": "33"
+    },
+    {
+      "name": "AURANGABAD",
+      "districtCode": "189",
+      "stateCode": "10"
+    },
+    {
+      "name": "BAGESHWAR",
+      "districtCode": "46",
+      "stateCode": "5"
+    },
+    {
+      "name": "BAHRAICH",
+      "districtCode": "125",
+      "stateCode": "9"
+    },
+    {
+      "name": "BAKSA",
+      "districtCode": "616",
+      "stateCode": "18"
+    },
+    {
+      "name": "BALANGIR",
+      "districtCode": "345",
+      "stateCode": "21"
+    },
+    {
+      "name": "BALLARI",
+      "districtCode": "528",
+      "stateCode": "29"
+    },
+    {
+      "name": "BALLIA",
+      "districtCode": "126",
+      "stateCode": "9"
+    },
+    {
+      "name": "BALRAMPUR",
+      "districtCode": "649",
+      "stateCode": "22"
+    },
+    {
+      "name": "BANAS KANTHA",
+      "districtCode": "441",
+      "stateCode": "24"
+    },
+    {
+      "name": "BANDA",
+      "districtCode": "128",
+      "stateCode": "9"
+    },
+    {
+      "name": "BANDIPORA",
+      "districtCode": "623",
+      "stateCode": "1"
+    },
+    {
+      "name": "BANKA",
+      "districtCode": "190",
+      "stateCode": "10"
+    },
+    {
+      "name": "BANKURA",
+      "districtCode": "305",
+      "stateCode": "19"
+    },
+    {
+      "name": "BANSWARA",
+      "districtCode": "88",
+      "stateCode": "8"
+    },
+    {
+      "name": "BARABANKI",
+      "districtCode": "129",
+      "stateCode": "9"
+    },
+    {
+      "name": "BARAMULLA",
+      "districtCode": "3",
+      "stateCode": "1"
+    },
+    {
+      "name": "BARAN",
+      "districtCode": "89",
+      "stateCode": "8"
+    },
+    {
+      "name": "BAREILLY",
+      "districtCode": "130",
+      "stateCode": "9"
+    },
+    {
+      "name": "BARGARH",
+      "districtCode": "347",
+      "stateCode": "21"
+    },
+    {
+      "name": "BARMER",
+      "districtCode": "90",
+      "stateCode": "8"
+    },
+    {
+      "name": "BARPETA",
+      "districtCode": "280",
+      "stateCode": "18"
+    },
+    {
+      "name": "BARWANI",
+      "districtCode": "393",
+      "stateCode": "23"
+    },
+    {
+      "name": "BASTAR",
+      "districtCode": "374",
+      "stateCode": "22"
+    },
+    {
+      "name": "BASTI",
+      "districtCode": "131",
+      "stateCode": "9"
+    },
+    {
+      "name": "BEED",
+      "districtCode": "470",
+      "stateCode": "27"
+    },
+    {
+      "name": "BEGUSARAI",
+      "districtCode": "191",
+      "stateCode": "10"
+    },
+    {
+      "name": "BHAGALPUR",
+      "districtCode": "192",
+      "stateCode": "10"
+    },
+    {
+      "name": "BHARATPUR",
+      "districtCode": "91",
+      "stateCode": "8"
+    },
+    {
+      "name": "BHILWARA",
+      "districtCode": "92",
+      "stateCode": "8"
+    },
+    {
+      "name": "BHIND",
+      "districtCode": "395",
+      "stateCode": "23"
+    },
+    {
+      "name": "BHIWANI",
+      "districtCode": "59",
+      "stateCode": "6"
+    },
+    {
+      "name": "BHOJPUR",
+      "districtCode": "193",
+      "stateCode": "10"
+    },
+    {
+      "name": "BIDAR",
+      "districtCode": "529",
+      "stateCode": "29"
+    },
+    {
+      "name": "BIJAPUR",
+      "districtCode": "636",
+      "stateCode": "22"
+    },
+    {
+      "name": "BIKANER",
+      "districtCode": "93",
+      "stateCode": "8"
+    },
+    {
+      "name": "BIRBHUM",
+      "districtCode": "307",
+      "stateCode": "19"
+    },
+    {
+      "name": "BOKARO",
+      "districtCode": "322",
+      "stateCode": "20"
+    },
+    {
+      "name": "BUDAUN",
+      "districtCode": "133",
+      "stateCode": "9"
+    },
+    {
+      "name": "BUNDI",
+      "districtCode": "94",
+      "stateCode": "8"
+    },
+    {
+      "name": "BUXAR",
+      "districtCode": "194",
+      "stateCode": "10"
+    },
+    {
+      "name": "CACHAR",
+      "districtCode": "282",
+      "stateCode": "18"
+    },
+    {
+      "name": "CHAMBA",
+      "districtCode": "16",
+      "stateCode": "2"
+    },
+    {
+      "name": "CHANDAULI",
+      "districtCode": "135",
+      "stateCode": "9"
+    },
+    {
+      "name": "CHANDEL",
+      "districtCode": "253",
+      "stateCode": "14"
+    },
+    {
+      "name": "CHANDRAPUR",
+      "districtCode": "473",
+      "stateCode": "27"
+    },
+    {
+      "name": "CHATRA",
+      "districtCode": "323",
+      "stateCode": "20"
+    },
+    {
+      "name": "CHHATARPUR",
+      "districtCode": "398",
+      "stateCode": "23"
+    },
+    {
+      "name": "CHHOTAUDEPUR",
+      "districtCode": "668",
+      "stateCode": "24"
+    },
+    {
+      "name": "CHITRAKOOT",
+      "districtCode": "136",
+      "stateCode": "9"
+    },
+    {
+      "name": "CHITTORGARH",
+      "districtCode": "95",
+      "stateCode": "8"
+    },
+    {
+      "name": "CHURACHANDPUR",
+      "districtCode": "254",
+      "stateCode": "14"
+    },
+    {
+      "name": "CHURU",
+      "districtCode": "96",
+      "stateCode": "8"
+    },
+    {
+      "name": "DADRA AND NAGAR HAVELI",
+      "districtCode": "465",
+      "stateCode": "38"
+    },
+    {
+      "name": "DAMAN",
+      "districtCode": "463",
+      "stateCode": "38"
+    },
+    {
+      "name": "DAMOH",
+      "districtCode": "400",
+      "stateCode": "23"
+    },
+    {
+      "name": "DANG",
+      "districtCode": "444",
+      "stateCode": "24"
+    },
+    {
+      "name": "DANTEWADA",
+      "districtCode": "376",
+      "stateCode": "22"
+    },
+    {
+      "name": "DARRANG",
+      "districtCode": "283",
+      "stateCode": "18"
+    },
+    {
+      "name": "DAUSA",
+      "districtCode": "97",
+      "stateCode": "8"
+    },
+    {
+      "name": "DEOGHAR",
+      "districtCode": "324",
+      "stateCode": "20"
+    },
+    {
+      "name": "DEORIA",
+      "districtCode": "137",
+      "stateCode": "9"
+    },
+    {
+      "name": "Dhalai",
+      "districtCode": "269",
+      "stateCode": "16"
+    },
+    {
+      "name": "DHANBAD",
+      "districtCode": "325",
+      "stateCode": "20"
+    },
+    {
+      "name": "DHAR",
+      "districtCode": "403",
+      "stateCode": "23"
+    },
+    {
+      "name": "DHEMAJI",
+      "districtCode": "284",
+      "stateCode": "18"
+    },
+    {
+      "name": "DHENKANAL",
+      "districtCode": "352",
+      "stateCode": "21"
+    },
+    {
+      "name": "DHOLPUR",
+      "districtCode": "98",
+      "stateCode": "8"
+    },
+    {
+      "name": "DHUBRI",
+      "districtCode": "285",
+      "stateCode": "18"
+    },
+    {
+      "name": "DIMA HASAO",
+      "districtCode": "299",
+      "stateCode": "18"
+    },
+    {
+      "name": "DINAJPUR DAKSHIN",
+      "districtCode": "310",
+      "stateCode": "19"
+    },
+    {
+      "name": "DINDORI",
+      "districtCode": "404",
+      "stateCode": "23"
+    },
+    {
+      "name": "DUMKA",
+      "districtCode": "326",
+      "stateCode": "20"
+    },
+    {
+      "name": "DUNGARPUR",
+      "districtCode": "99",
+      "stateCode": "8"
+    },
+    {
+      "name": "ETAH",
+      "districtCode": "138",
+      "stateCode": "9"
+    },
+    {
+      "name": "FARRUKHABAD",
+      "districtCode": "141",
+      "stateCode": "9"
+    },
+    {
+      "name": "FATEHPUR",
+      "districtCode": "142",
+      "stateCode": "9"
+    },
+    {
+      "name": "GAJAPATI",
+      "districtCode": "353",
+      "stateCode": "21"
+    },
+    {
+      "name": "GARHWA",
+      "districtCode": "328",
+      "stateCode": "20"
+    },
+    {
+      "name": "GARIYABAND",
+      "districtCode": "645",
+      "stateCode": "22"
+    },
+    {
+      "name": "GAYA",
+      "districtCode": "196",
+      "stateCode": "10"
+    },
+    {
+      "name": "GHAZIPUR",
+      "districtCode": "146",
+      "stateCode": "9"
+    },
+    {
+      "name": "GIRIDIH",
+      "districtCode": "329",
+      "stateCode": "20"
+    },
+    {
+      "name": "GOALPARA",
+      "districtCode": "287",
+      "stateCode": "18"
+    },
+    {
+      "name": "GODDA",
+      "districtCode": "330",
+      "stateCode": "20"
+    },
+    {
+      "name": "GONDA",
+      "districtCode": "147",
+      "stateCode": "9"
+    },
+    {
+      "name": "GOPALGANJ",
+      "districtCode": "197",
+      "stateCode": "10"
+    },
+    {
+      "name": "GORAKHPUR",
+      "districtCode": "148",
+      "stateCode": "9"
+    },
+    {
+      "name": "GUMLA",
+      "districtCode": "331",
+      "stateCode": "20"
+    },
+    {
+      "name": "GUNA",
+      "districtCode": "406",
+      "stateCode": "23"
+    },
+    {
+      "name": "GURDASPUR",
+      "districtCode": "32",
+      "stateCode": "3"
+    },
+    {
+      "name": "Gyalshing",
+      "districtCode": "228",
+      "stateCode": "11"
+    },
+    {
+      "name": "HAILAKANDI",
+      "districtCode": "289",
+      "stateCode": "18"
+    },
+    {
+      "name": "HANUMANGARH",
+      "districtCode": "101",
+      "stateCode": "8"
+    },
+    {
+      "name": "HARDOI",
+      "districtCode": "150",
+      "stateCode": "9"
+    },
+    {
+      "name": "HARIDWAR",
+      "districtCode": "50",
+      "stateCode": "5"
+    },
+    {
+      "name": "HAZARIBAGH",
+      "districtCode": "332",
+      "stateCode": "20"
+    },
+    {
+      "name": "HINGOLI",
+      "districtCode": "477",
+      "stateCode": "27"
+    },
+    {
+      "name": "IDUKKI",
+      "districtCode": "556",
+      "stateCode": "32"
+    },
+    {
+      "name": "JAISALMER",
+      "districtCode": "103",
+      "stateCode": "8"
+    },
+    {
+      "name": "JALANDHAR",
+      "districtCode": "34",
+      "stateCode": "3"
+    },
+    {
+      "name": "JALAUN",
+      "districtCode": "151",
+      "stateCode": "9"
+    },
+    {
+      "name": "JALNA",
+      "districtCode": "479",
+      "stateCode": "27"
+    },
+    {
+      "name": "JALORE",
+      "districtCode": "104",
+      "stateCode": "8"
+    },
+    {
+      "name": "JAMTARA",
+      "districtCode": "333",
+      "stateCode": "20"
+    },
+    {
+      "name": "JAMUI",
+      "districtCode": "198",
+      "stateCode": "10"
+    },
+    {
+      "name": "JAUNPUR",
+      "districtCode": "152",
+      "stateCode": "9"
+    },
+    {
+      "name": "JHABUA",
+      "districtCode": "412",
+      "stateCode": "23"
+    },
+    {
+      "name": "JHALAWAR",
+      "districtCode": "105",
+      "stateCode": "8"
+    },
+    {
+      "name": "Jhargram",
+      "districtCode": "703",
+      "stateCode": "19"
+    },
+    {
+      "name": "JODHPUR",
+      "districtCode": "107",
+      "stateCode": "8"
+    },
+    {
+      "name": "JOGULAMBA GADWAL",
+      "districtCode": "695",
+      "stateCode": "36"
+    },
+    {
+      "name": "KABIRDHAM",
+      "districtCode": "382",
+      "stateCode": "22"
+    },
+    {
+      "name": "KACHCHH",
+      "districtCode": "449",
+      "stateCode": "24"
+    },
+    {
+      "name": "KAIMUR (BHABUA)",
+      "districtCode": "200",
+      "stateCode": "10"
+    },
+    {
+      "name": "KALAHANDI",
+      "districtCode": "358",
+      "stateCode": "21"
+    },
+    {
+      "name": "KALLAKURICHI",
+      "districtCode": "729",
+      "stateCode": "33"
+    },
+    {
+      "name": "KANDHAMAL",
+      "districtCode": "359",
+      "stateCode": "21"
+    },
+    {
+      "name": "KANKER",
+      "districtCode": "381",
+      "stateCode": "22"
+    },
+    {
+      "name": "KAPURTHALA",
+      "districtCode": "35",
+      "stateCode": "3"
+    },
+    {
+      "name": "KARAULI",
+      "districtCode": "108",
+      "stateCode": "8"
+    },
+    {
+      "name": "KARBI ANGLONG",
+      "districtCode": "292",
+      "stateCode": "18"
+    },
+    {
+      "name": "KARGIL",
+      "districtCode": "6",
+      "stateCode": "37"
+    },
+    {
+      "name": "KARUR",
+      "districtCode": "576",
+      "stateCode": "33"
+    },
+    {
+      "name": "Kasganj",
+      "districtCode": "633",
+      "stateCode": "9"
+    },
+    {
+      "name": "KATIHAR",
+      "districtCode": "201",
+      "stateCode": "10"
+    },
+    {
+      "name": "KATNI",
+      "districtCode": "413",
+      "stateCode": "23"
+    },
+    {
+      "name": "KAUSHAMBI",
+      "districtCode": "158",
+      "stateCode": "9"
+    },
+    {
+      "name": "KHAGARIA",
+      "districtCode": "202",
+      "stateCode": "10"
+    },
+    {
+      "name": "KHARGONE",
+      "districtCode": "414",
+      "stateCode": "23"
+    },
+    {
+      "name": "KHERI",
+      "districtCode": "159",
+      "stateCode": "9"
+    },
+    {
+      "name": "KHUNTI",
+      "districtCode": "606",
+      "stateCode": "20"
+    },
+    {
+      "name": "KINNAUR",
+      "districtCode": "19",
+      "stateCode": "2"
+    },
+    {
+      "name": "KIPHIRE",
+      "districtCode": "614",
+      "stateCode": "13"
+    },
+    {
+      "name": "KISHTWAR",
+      "districtCode": "620",
+      "stateCode": "1"
+    },
+    {
+      "name": "KODERMA",
+      "districtCode": "334",
+      "stateCode": "20"
+    },
+    {
+      "name": "KONDAGAON",
+      "districtCode": "643",
+      "stateCode": "22"
+    },
+    {
+      "name": "KORAPUT",
+      "districtCode": "363",
+      "stateCode": "21"
+    },
+    {
+      "name": "KORBA",
+      "districtCode": "383",
+      "stateCode": "22"
+    },
+    {
+      "name": "KOREA",
+      "districtCode": "384",
+      "stateCode": "22"
+    },
+    {
+      "name": "KRA DAADI",
+      "districtCode": "677",
+      "stateCode": "12"
+    },
+    {
+      "name": "KULGAM",
+      "districtCode": "622",
+      "stateCode": "1"
+    },
+    {
+      "name": "KULLU",
+      "districtCode": "20",
+      "stateCode": "2"
+    },
+    {
+      "name": "KUPWARA",
+      "districtCode": "8",
+      "stateCode": "1"
+    },
+    {
+      "name": "KURNOOL",
+      "districtCode": "511",
+      "stateCode": "28"
+    },
+    {
+      "name": "KUSHI NAGAR",
+      "districtCode": "160",
+      "stateCode": "9"
+    },
+    {
+      "name": "LAKHISARAI",
+      "districtCode": "204",
+      "stateCode": "10"
+    },
+    {
+      "name": "LALITPUR",
+      "districtCode": "161",
+      "stateCode": "9"
+    },
+    {
+      "name": "LATEHAR",
+      "districtCode": "335",
+      "stateCode": "20"
+    },
+    {
+      "name": "LOHARDAGA",
+      "districtCode": "336",
+      "stateCode": "20"
+    },
+    {
+      "name": "LONGDING",
+      "districtCode": "666",
+      "stateCode": "12"
+    },
+    {
+      "name": "LUNGLEI",
+      "districtCode": "265",
+      "stateCode": "15"
+    },
+    {
+      "name": "MADHEPURA",
+      "districtCode": "205",
+      "stateCode": "10"
+    },
+    {
+      "name": "MAHABUBABAD",
+      "districtCode": "688",
+      "stateCode": "36"
+    },
+    {
+      "name": "MAHARAJGANJ",
+      "districtCode": "164",
+      "stateCode": "9"
+    },
+    {
+      "name": "MAHASAMUND",
+      "districtCode": "385",
+      "stateCode": "22"
+    },
+    {
+      "name": "MAHOBA",
+      "districtCode": "165",
+      "stateCode": "9"
+    },
+    {
+      "name": "MALDAH",
+      "districtCode": "316",
+      "stateCode": "19"
+    },
+    {
+      "name": "MALKANGIRI",
+      "districtCode": "364",
+      "stateCode": "21"
+    },
+    {
+      "name": "MAMIT",
+      "districtCode": "266",
+      "stateCode": "15"
+    },
+    {
+      "name": "MANDLA",
+      "districtCode": "415",
+      "stateCode": "23"
+    },
+    {
+      "name": "MAUGANJ",
+      "districtCode": "766",
+      "stateCode": "23"
+    },
+    {
+      "name": "MAYURBHANJ",
+      "districtCode": "365",
+      "stateCode": "21"
+    },
+    {
+      "name": "MEDINIPUR WEST",
+      "districtCode": "318",
+      "stateCode": "19"
+    },
+    {
+      "name": "MIRZAPUR",
+      "districtCode": "170",
+      "stateCode": "9"
+    },
+    {
+      "name": "MOGA",
+      "districtCode": "38",
+      "stateCode": "3"
+    },
+    {
+      "name": "MORENA",
+      "districtCode": "417",
+      "stateCode": "23"
+    },
+    {
+      "name": "Mulugu",
+      "districtCode": "720",
+      "stateCode": "36"
+    },
+    {
+      "name": "MUNGER",
+      "districtCode": "207",
+      "stateCode": "10"
+    },
+    {
+      "name": "MURSHIDABAD",
+      "districtCode": "319",
+      "stateCode": "19"
+    },
+    {
+      "name": "MUZAFFARPUR",
+      "districtCode": "208",
+      "stateCode": "10"
+    },
+    {
+      "name": "NAGAUR",
+      "districtCode": "110",
+      "stateCode": "8"
+    },
+    {
+      "name": "Namchi",
+      "districtCode": "227",
+      "stateCode": "11"
+    },
+    {
+      "name": "NAMSAI",
+      "districtCode": "678",
+      "stateCode": "12"
+    },
+    {
+      "name": "NANDED",
+      "districtCode": "485",
+      "stateCode": "27"
+    },
+    {
+      "name": "NANDURBAR",
+      "districtCode": "486",
+      "stateCode": "27"
+    },
+    {
+      "name": "Narayanpet",
+      "districtCode": "721",
+      "stateCode": "36"
+    },
+    {
+      "name": "NARAYANPUR",
+      "districtCode": "637",
+      "stateCode": "22"
+    },
+    {
+      "name": "NARMADA",
+      "districtCode": "452",
+      "stateCode": "24"
+    },
+    {
+      "name": "NASHIK",
+      "districtCode": "487",
+      "stateCode": "27"
+    },
+    {
+      "name": "NAWADA",
+      "districtCode": "210",
+      "stateCode": "10"
+    },
+    {
+      "name": "NAYAGARH",
+      "districtCode": "367",
+      "stateCode": "21"
+    },
+    {
+      "name": "Nirmal",
+      "districtCode": "680",
+      "stateCode": "36"
+    },
+    {
+      "name": "Niwari",
+      "districtCode": "722",
+      "stateCode": "23"
+    },
+    {
+      "name": "Noklak",
+      "districtCode": "736",
+      "stateCode": "13"
+    },
+    {
+      "name": "North Tripura",
+      "districtCode": "270",
+      "stateCode": "16"
+    },
+    {
+      "name": "NTR",
+      "districtCode": "749",
+      "stateCode": "28"
+    },
+    {
+      "name": "NUAPADA",
+      "districtCode": "368",
+      "stateCode": "21"
+    },
+    {
+      "name": "NUH",
+      "districtCode": "604",
+      "stateCode": "6"
+    },
+    {
+      "name": "OSMANABAD",
+      "districtCode": "488",
+      "stateCode": "27"
+    },
+    {
+      "name": "PAKUR",
+      "districtCode": "337",
+      "stateCode": "20"
+    },
+    {
+      "name": "PALAKKAD",
+      "districtCode": "563",
+      "stateCode": "32"
+    },
+    {
+      "name": "PALAMU",
+      "districtCode": "338",
+      "stateCode": "20"
+    },
+    {
+      "name": "PALGHAR",
+      "districtCode": "665",
+      "stateCode": "27"
+    },
+    {
+      "name": "PALI",
+      "districtCode": "111",
+      "stateCode": "8"
+    },
+    {
+      "name": "PALWAL",
+      "districtCode": "619",
+      "stateCode": "6"
+    },
+    {
+      "name": "PANCH MAHALS",
+      "districtCode": "454",
+      "stateCode": "24"
+    },
+    {
+      "name": "PANNA",
+      "districtCode": "420",
+      "stateCode": "23"
+    },
+    {
+      "name": "Parvathipuram Manyam",
+      "districtCode": "743",
+      "stateCode": "28"
+    },
+    {
+      "name": "PATAN",
+      "districtCode": "455",
+      "stateCode": "24"
+    },
+    {
+      "name": "PAURI GARHWAL",
+      "districtCode": "52",
+      "stateCode": "5"
+    },
+    {
+      "name": "PERAMBALUR",
+      "districtCode": "581",
+      "stateCode": "33"
+    },
+    {
+      "name": "POONCH",
+      "districtCode": "10",
+      "stateCode": "1"
+    },
+    {
+      "name": "PRAKASAM",
+      "districtCode": "517",
+      "stateCode": "28"
+    },
+    {
+      "name": "PRATAPGARH",
+      "districtCode": "629",
+      "stateCode": "8"
+    },
+    {
+      "name": "PRAYAGRAJ",
+      "districtCode": "120",
+      "stateCode": "9"
+    },
+    {
+      "name": "PULWAMA",
+      "districtCode": "11",
+      "stateCode": "1"
+    },
+    {
+      "name": "PURBI CHAMPARAN",
+      "districtCode": "213",
+      "stateCode": "10"
+    },
+    {
+      "name": "PURNIA",
+      "districtCode": "214",
+      "stateCode": "10"
+    },
+    {
+      "name": "PURULIA",
+      "districtCode": "321",
+      "stateCode": "19"
+    },
+    {
+      "name": "RAICHUR",
+      "districtCode": "546",
+      "stateCode": "29"
+    },
+    {
+      "name": "RAJGARH",
+      "districtCode": "422",
+      "stateCode": "23"
+    },
+    {
+      "name": "RAJOURI",
+      "districtCode": "12",
+      "stateCode": "1"
+    },
+    {
+      "name": "RAJSAMAND",
+      "districtCode": "112",
+      "stateCode": "8"
+    },
+    {
+      "name": "RAMANATHAPURAM",
+      "districtCode": "583",
+      "stateCode": "33"
+    },
+    {
+      "name": "RAMBAN",
+      "districtCode": "621",
+      "stateCode": "1"
+    },
+    {
+      "name": "RAMGARH",
+      "districtCode": "607",
+      "stateCode": "20"
+    },
+    {
+      "name": "RAMPUR",
+      "districtCode": "176",
+      "stateCode": "9"
+    },
+    {
+      "name": "RANCHI",
+      "districtCode": "339",
+      "stateCode": "20"
+    },
+    {
+      "name": "Ranipet",
+      "districtCode": "731",
+      "stateCode": "33"
+    },
+    {
+      "name": "RATLAM",
+      "districtCode": "423",
+      "stateCode": "23"
+    },
+    {
+      "name": "REASI",
+      "districtCode": "627",
+      "stateCode": "1"
+    },
+    {
+      "name": "REWA",
+      "districtCode": "424",
+      "stateCode": "23"
+    },
+    {
+      "name": "REWARI",
+      "districtCode": "72",
+      "stateCode": "6"
+    },
+    {
+      "name": "RI BHOI",
+      "districtCode": "276",
+      "stateCode": "17"
+    },
+    {
+      "name": "ROHTAS",
+      "districtCode": "215",
+      "stateCode": "10"
+    },
+    {
+      "name": "SAITUAL",
+      "districtCode": "727",
+      "stateCode": "15"
+    },
+    {
+      "name": "SAMASTIPUR",
+      "districtCode": "217",
+      "stateCode": "10"
+    },
+    {
+      "name": "SAMBALPUR",
+      "districtCode": "371",
+      "stateCode": "21"
+    },
+    {
+      "name": "SAMBHAL",
+      "districtCode": "659",
+      "stateCode": "9"
+    },
+    {
+      "name": "Sangrur",
+      "districtCode": "43",
+      "stateCode": "3"
+    },
+    {
+      "name": "SARAIKELA KHARSAWAN",
+      "districtCode": "341",
+      "stateCode": "20"
+    },
+    {
+      "name": "SATNA",
+      "districtCode": "426",
+      "stateCode": "23"
+    },
+    {
+      "name": "SHAHDOL",
+      "districtCode": "429",
+      "stateCode": "23"
+    },
+    {
+      "name": "SHEIKHPURA",
+      "districtCode": "219",
+      "stateCode": "10"
+    },
+    {
+      "name": "SHEOPUR",
+      "districtCode": "431",
+      "stateCode": "23"
+    },
+    {
+      "name": "SHIMLA",
+      "districtCode": "23",
+      "stateCode": "2"
+    },
+    {
+      "name": "SHIVPURI",
+      "districtCode": "432",
+      "stateCode": "23"
+    },
+    {
+      "name": "SHRAVASTI",
+      "districtCode": "181",
+      "stateCode": "9"
+    },
+    {
+      "name": "SIMDEGA",
+      "districtCode": "342",
+      "stateCode": "20"
+    },
+    {
+      "name": "SINGRAULI",
+      "districtCode": "638",
+      "stateCode": "23"
+    },
+    {
+      "name": "SIROHI",
+      "districtCode": "115",
+      "stateCode": "8"
+    },
+    {
+      "name": "SITAMARHI",
+      "districtCode": "221",
+      "stateCode": "10"
+    },
+    {
+      "name": "SITAPUR",
+      "districtCode": "183",
+      "stateCode": "9"
+    },
+    {
+      "name": "SIVAGANGA",
+      "districtCode": "585",
+      "stateCode": "33"
+    },
+    {
+      "name": "SIWAN",
+      "districtCode": "222",
+      "stateCode": "10"
+    },
+    {
+      "name": "SOLAPUR",
+      "districtCode": "496",
+      "stateCode": "27"
+    },
+    {
+      "name": "SONBHADRA",
+      "districtCode": "184",
+      "stateCode": "9"
+    },
+    {
+      "name": "Soreng",
+      "districtCode": "742",
+      "stateCode": "11"
+    },
+    {
+      "name": "SUKMA",
+      "districtCode": "642",
+      "stateCode": "22"
+    },
+    {
+      "name": "SUNDARGARH",
+      "districtCode": "373",
+      "stateCode": "21"
+    },
+    {
+      "name": "SUPAUL",
+      "districtCode": "223",
+      "stateCode": "10"
+    },
+    {
+      "name": "SURAJPUR",
+      "districtCode": "648",
+      "stateCode": "22"
+    },
+    {
+      "name": "SURENDRANAGAR",
+      "districtCode": "460",
+      "stateCode": "24"
+    },
+    {
+      "name": "SURGUJA",
+      "districtCode": "389",
+      "stateCode": "22"
+    },
+    {
+      "name": "TAPI",
+      "districtCode": "641",
+      "stateCode": "24"
+    },
+    {
+      "name": "TAWANG",
+      "districtCode": "238",
+      "stateCode": "12"
+    },
+    {
+      "name": "TENKASI",
+      "districtCode": "733",
+      "stateCode": "33"
+    },
+    {
+      "name": "THE NILGIRIS",
+      "districtCode": "587",
+      "stateCode": "33"
+    },
+    {
+      "name": "TIKAMGARH",
+      "districtCode": "434",
+      "stateCode": "23"
+    },
+    {
+      "name": "TIRUCHIRAPPALLI",
+      "districtCode": "591",
+      "stateCode": "33"
+    },
+    {
+      "name": "TIRUNELVELI",
+      "districtCode": "592",
+      "stateCode": "33"
+    },
+    {
+      "name": "TONK",
+      "districtCode": "116",
+      "stateCode": "8"
+    },
+    {
+      "name": "UDAIPUR",
+      "districtCode": "117",
+      "stateCode": "8"
+    },
+    {
+      "name": "UDALGURI",
+      "districtCode": "617",
+      "stateCode": "18"
+    },
+    {
+      "name": "UMARIA",
+      "districtCode": "436",
+      "stateCode": "23"
+    },
+    {
+      "name": "UPPER SUBANSIRI",
+      "districtCode": "241",
+      "stateCode": "12"
+    },
+    {
+      "name": "UTTAR KASHI",
+      "districtCode": "57",
+      "stateCode": "5"
+    },
+    {
+      "name": "UTTARA KANNADA",
+      "districtCode": "550",
+      "stateCode": "29"
+    },
+    {
+      "name": "VAISHALI",
+      "districtCode": "224",
+      "stateCode": "10"
+    },
+    {
+      "name": "VELLORE",
+      "districtCode": "595",
+      "stateCode": "33"
+    },
+    {
+      "name": "VIDISHA",
+      "districtCode": "437",
+      "stateCode": "23"
+    },
+    {
+      "name": "VIJAYAPURA",
+      "districtCode": "530",
+      "stateCode": "29"
+    },
+    {
+      "name": "VILLUPURAM",
+      "districtCode": "596",
+      "stateCode": "33"
+    },
+    {
+      "name": "VIRUDHUNAGAR",
+      "districtCode": "597",
+      "stateCode": "33"
+    },
+    {
+      "name": "WARDHA",
+      "districtCode": "498",
+      "stateCode": "27"
+    },
+    {
+      "name": "WASHIM",
+      "districtCode": "499",
+      "stateCode": "27"
+    },
+    {
+      "name": "WAYANAD",
+      "districtCode": "567",
+      "stateCode": "32"
+    },
+    {
+      "name": "WEST KARBI ANGLONG",
+      "districtCode": "710",
+      "stateCode": "18"
+    },
+    {
+      "name": "WEST SINGHBHUM",
+      "districtCode": "343",
+      "stateCode": "20"
+    },
+    {
+      "name": "Y.S.R.",
+      "districtCode": "504",
+      "stateCode": "28"
+    },
+    {
+      "name": "YADGIR",
+      "districtCode": "635",
+      "stateCode": "29"
+    },
+    {
+      "name": "YAVATMAL",
+      "districtCode": "500",
+      "stateCode": "27"
+    },
+    {
+      "name": "ZUNHEBOTO",
+      "districtCode": "251",
+      "stateCode": "13"
+    }
+  ]
+}

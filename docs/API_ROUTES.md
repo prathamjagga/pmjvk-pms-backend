@@ -150,9 +150,11 @@
 ### Gatishakti unit-list access and fetch tracking
 
 `GET /api/v1/pms/gatishakti/unit-list` accepts a comma-separated
-`GATISHAKTI_ALLOWED_IPS` environment variable. Leave it empty to allow requests
-from any IP; when configured, only listed IP addresses are allowed and other
-requests receive `403 Forbidden`. Restart the API after changing the variable.
+`GATISHAKTI_ALLOWED_IPS` environment variable. By default, access is allowed
+from `164.100.211.94` and `164.100.12.61`. Set the variable to replace that
+allowlist; only listed IP addresses are allowed and other requests receive
+`403 Forbidden`. An unset or empty variable uses the default IPs. Restart the
+API after changing the variable.
 
 No request-log table is used for this endpoint. On a successful fetch, each
 returned unit is marked in `projectUnitDetails` with `gatishaktifetch = 1` and

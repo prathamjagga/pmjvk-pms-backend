@@ -689,7 +689,155 @@ const removeNirdprAssignments = async ({ unitIds } = {}) => {
   return { removed };
 };
 
+const NIRDPR_OFFICER_ROLE_NAME = "NIRDPR Officer";
+
+const toCount = (value) => Number(value) || 0;
+const toPercent = (part, whole) =>
+  whole > 0 ? Math.round((part / whole) * 1000) / 10 : 0;
+
+/**
+ * Counts for the NIRDPR dashboard cards. Optional filters (same as the dashboard):
+ * stateId, projectTypeId (asset type), userId (officer: only units allotted to them),
+ * search (unit code/name, project ID/name, block, district, state).
+ * A unit is "allotted" when it has at least one NIRDPR assignment; its form is
+ * "submitted" when its NIRDPR response status is Completed.
+ */
+const getNirdprSummary = async ({ stateId, projectTypeId, userId, search } = {}) => {
+  const conditions = [
+    `pud."isNirdprMonitored" = true`,
+    `(pud."isDeleted" IS NULL OR pud."isDeleted" = 0)`,
+  ];
+  const replacements = { officerRole: NIRDPR_OFFICER_ROLE_NAME };
+
+  const state = String(stateId || "").trim();
+  if (state) {
+    conditions.push(`p."stateId" = :stateId`);
+    replacements.stateId = state;
+  }
+  const projectType = String(projectTypeId || "").trim();
+  if (projectType) {
+    conditions.push(`p."projectTypeId" = :projectTypeId`);
+    replacements.projectTypeId = projectType;
+  }
+  const officer = String(userId || "").trim();
+  if (officer) {
+    conditions.push(`EXISTS (SELECT 1 FROM "nirdprUnitAssignments" f
+                             WHERE f."projectUnitId" = pud."Id" AND f."userId" = :userId)`);
+    replacements.userId = officer;
+  }
+  const term = String(search || "").trim();
+  if (term) {
+    conditions.push(`(pud."unitCode" ILIKE :search OR pud."titleOrProjectName" ILIKE :search
+                      OR p."projectUniqueId" ILIKE :search OR p."projectName" ILIKE :search
+                      OR b."name" ILIKE :search OR d."name" ILIKE :search OR s."name" ILIKE :search)`);
+    replacements.search = `%${escapeLike(term)}%`;
+  }
+
+  const [row] = await db.sequelize.query(
+    `WITH units AS (
+       SELECT pud."Id",
+              p."stateId",
+              p."projectTypeId",
+              EXISTS (SELECT 1 FROM "nirdprUnitAssignments" a
+                      WHERE a."projectUnitId" = pud."Id") AS allotted,
+              COALESCE(r."status", 'Not Started') AS "formStatus"
+       FROM "projectUnitDetails" pud
+       JOIN projects p          ON p."Id" = pud."projectId"
+       LEFT JOIN blocks b       ON b."Id" = pud."blockId"
+       LEFT JOIN districts d    ON d."Id" = pud."districtId"
+       LEFT JOIN states s       ON s."Id" = p."stateId"
+       LEFT JOIN "nirdprResponses" r ON r."Id" = pud."nirdprResponseId"
+       WHERE ${conditions.join(" AND ")}
+     ),
+     officers AS (
+       SELECT u."Id", u."isActive"
+       FROM users u
+       JOIN roles ro ON ro."Id" = u."roleId"
+       WHERE ro."name" = :officerRole
+         AND (u."isDeleted" IS NULL OR u."isDeleted" = 0)
+     )
+     SELECT
+       (SELECT COUNT(*) FROM units)                                        AS "totalUnits",
+       (SELECT COUNT(DISTINCT "stateId") FROM units)                       AS "states",
+       (SELECT COUNT(DISTINCT "projectTypeId") FROM units)                 AS "assetTypes",
+       (SELECT COUNT(*) FROM units WHERE allotted)                         AS "allotted",
+       (SELECT COUNT(*) FROM units WHERE allotted AND "formStatus" = 'Completed') AS "submitted",
+       (SELECT COUNT(*) FROM units WHERE allotted AND "formStatus" = 'In Draft')  AS "inDraft",
+       (SELECT COUNT(*) FROM units WHERE allotted
+                 AND "formStatus" NOT IN ('Completed', 'In Draft'))        AS "notStarted",
+       (SELECT COUNT(*) FROM officers)                                     AS "officers",
+       (SELECT COUNT(*) FROM officers WHERE "isActive" = true)             AS "activeOfficers",
+       (SELECT COUNT(DISTINCT a."userId")
+          FROM "nirdprUnitAssignments" a
+          JOIN units un ON un."Id" = a."projectUnitId"
+          JOIN officers o ON o."Id" = a."userId")                          AS "officersWithUnits"`,
+    { replacements, type: db.Sequelize.QueryTypes.SELECT }
+  );
+
+  const totalUnits = toCount(row.totalUnits);
+  const allotted = toCount(row.allotted);
+  const submitted = toCount(row.submitted);
+  const inDraft = toCount(row.inDraft);
+  const notStarted = toCount(row.notStarted);
+
+  return {
+    totalUnits: {
+      count: totalUnits,
+      states: toCount(row.states),
+      assetTypes: toCount(row.assetTypes),
+    },
+    allotted: { count: allotted, percentOfUnits: toPercent(allotted, totalUnits) },
+    notAllotted: { count: totalUnits - allotted },
+    officers: {
+      count: toCount(row.officers),
+      active: toCount(row.activeOfficers),
+      withUnits: toCount(row.officersWithUnits),
+    },
+    formsSubmitted: { count: submitted, percentOfAllotted: toPercent(submitted, allotted) },
+    yetToSubmit: { count: inDraft + notStarted, inDraft, notStarted },
+  };
+};
+
+/** Logged-in user's details for the NIRDPR dashboard header (names/email decrypted). */
+const getNirdprUserDetails = async (userId) => {
+  const id = String(userId || "").trim();
+  if (!id) return null;
+
+  const user = await db.users.findByPk(id, {
+    attributes: ["Id", "name", "firstName", "lastName", "username", "email", "designation", "isActive"],
+    include: [
+      { model: db.roles, as: "role", attributes: ["Id", "name", "label"], required: false },
+      { model: db.states, as: "state", attributes: ["Id", "name"], required: false },
+      { model: db.districts, as: "district", attributes: ["Id", "name"], required: false },
+    ],
+  });
+  if (!user) return null;
+
+  const plain = user.get({ plain: true });
+  const [name, firstName, lastName, username, email] = await Promise.all(
+    [plain.name, plain.firstName, plain.lastName, plain.username, plain.email].map(
+      (value) => userService.decryptFieldIfEncrypted(value)
+    )
+  );
+
+  return {
+    Id: plain.Id,
+    name: name || [firstName, lastName].filter(Boolean).join(" ") || null,
+    firstName: firstName || null,
+    lastName: lastName || null,
+    username: username || null,
+    email: email || null,
+    designation: plain.designation || null,
+    isActive: plain.isActive,
+    role: plain.role ? { Id: plain.role.Id, name: plain.role.name, label: plain.role.label } : null,
+    state: plain.state ? { Id: plain.state.Id, name: plain.state.name } : null,
+    district: plain.district ? { Id: plain.district.Id, name: plain.district.name } : null,
+  };
+};
+
 module.exports = {
+  getNirdprSummary,
+  getNirdprUserDetails,
   listNirdprUnits,
   getNirdprUnitById,
   getNirdprResponseById,

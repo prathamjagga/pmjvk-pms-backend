@@ -148,6 +148,91 @@ const getAllBlocks = async (req, res) => {
   }
 };
 
+const parseProgramLocationRequest = (req, res) => {
+  const rawPrograms = req.query.programs;
+  const programValues = Array.isArray(rawPrograms)
+    ? rawPrograms
+    : typeof rawPrograms === "string"
+      ? rawPrograms.split(",")
+      : [];
+  const programs = [
+    ...new Set(
+      programValues.map((program) => String(program).trim().toUpperCase())
+    ),
+  ];
+  const allowedPrograms = ["ABP", "ADP", "PMDDKY"];
+  const invalidPrograms = programs.filter(
+    (program) => !allowedPrograms.includes(program)
+  );
+
+  if (!programs.length || programs.some((program) => !program)) {
+    resReqError(
+      res,
+      "programs is required. Select ABP, ADP, and/or PMDDKY."
+    );
+    return null;
+  }
+  if (invalidPrograms.length) {
+    resReqError(
+      res,
+      `Unsupported program(s): ${invalidPrograms.join(", ")}.`
+    );
+    return null;
+  }
+
+  const { stateId: rawStateId, districtId: rawDistrictId } = req.query;
+  if (
+    (rawStateId !== undefined &&
+      (typeof rawStateId !== "string" || !rawStateId.trim())) ||
+    (rawDistrictId !== undefined &&
+      (typeof rawDistrictId !== "string" || !rawDistrictId.trim()))
+  ) {
+    resReqError(
+      res,
+      "stateId and districtId must each be a single non-empty value."
+    );
+    return null;
+  }
+
+  return {
+    programs,
+    filters: {
+      stateId: rawStateId?.trim(),
+      districtId: rawDistrictId?.trim(),
+    },
+  };
+};
+
+const getProgramLocations = async (req, res) => {
+  try {
+    const parsedRequest = parseProgramLocationRequest(req, res);
+    if (!parsedRequest) return;
+    const result = await masterDataService.getProgramLocationHierarchy(
+      parsedRequest.programs,
+      parsedRequest.filters
+    );
+    return resFound(res, result);
+  } catch (error) {
+    return resServerError(res, error);
+  }
+};
+
+const getProgramLocationsFlat = async (req, res) => {
+  try {
+    const parsedRequest = parseProgramLocationRequest(req, res);
+    if (!parsedRequest) return;
+    const result = await masterDataService.getProgramLocations(
+      parsedRequest.programs,
+      parsedRequest.filters
+    );
+    return resFound(res, result);
+  } catch (error) {
+    return resServerError(res, error);
+  }
+};
+
+const getProgramLocationHierarchy = getProgramLocations;
+
 const getAllFinancialYears = async (req, res) => {
   try {
     const result = await masterDataService.getAllFinancialYears();
@@ -235,6 +320,9 @@ module.exports = {
   updateStatePmjvkDetails,
   getAllDistricts,
   getAllBlocks,
+  getProgramLocations,
+  getProgramLocationsFlat,
+  getProgramLocationHierarchy,
   getAllFinancialYears,
   getAllOrganizationTypes,
   getAllLineMinisteries,

@@ -138,6 +138,8 @@ module.exports = (sequelize, DataTypes) => {
       priorityAction2: DataTypes.TEXT,
       fgdConducted: DataTypes.BOOLEAN,
       facilitatorSignature: DataTypes.BOOLEAN,
+      officialRecords: DataTypes.TEXT,
+      completionDate: DataTypes.DATEONLY,
       status: {
         type: DataTypes.STRING(50),
         allowNull: false,

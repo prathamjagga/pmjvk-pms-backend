@@ -798,8 +798,46 @@ const getNirdprSummary = async ({ stateId, projectTypeId, userId, search } = {})
   };
 };
 
+/** Logged-in user's details for the NIRDPR dashboard header (names/email decrypted). */
+const getNirdprUserDetails = async (userId) => {
+  const id = String(userId || "").trim();
+  if (!id) return null;
+
+  const user = await db.users.findByPk(id, {
+    attributes: ["Id", "name", "firstName", "lastName", "username", "email", "designation", "isActive"],
+    include: [
+      { model: db.roles, as: "role", attributes: ["Id", "name", "label"], required: false },
+      { model: db.states, as: "state", attributes: ["Id", "name"], required: false },
+      { model: db.districts, as: "district", attributes: ["Id", "name"], required: false },
+    ],
+  });
+  if (!user) return null;
+
+  const plain = user.get({ plain: true });
+  const [name, firstName, lastName, username, email] = await Promise.all(
+    [plain.name, plain.firstName, plain.lastName, plain.username, plain.email].map(
+      (value) => userService.decryptFieldIfEncrypted(value)
+    )
+  );
+
+  return {
+    Id: plain.Id,
+    name: name || [firstName, lastName].filter(Boolean).join(" ") || null,
+    firstName: firstName || null,
+    lastName: lastName || null,
+    username: username || null,
+    email: email || null,
+    designation: plain.designation || null,
+    isActive: plain.isActive,
+    role: plain.role ? { Id: plain.role.Id, name: plain.role.name, label: plain.role.label } : null,
+    state: plain.state ? { Id: plain.state.Id, name: plain.state.name } : null,
+    district: plain.district ? { Id: plain.district.Id, name: plain.district.name } : null,
+  };
+};
+
 module.exports = {
   getNirdprSummary,
+  getNirdprUserDetails,
   listNirdprUnits,
   getNirdprUnitById,
   getNirdprResponseById,

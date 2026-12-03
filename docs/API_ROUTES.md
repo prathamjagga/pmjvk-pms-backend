@@ -172,7 +172,8 @@ Before deploying, add the `gatishaktifetch` and `datatime` columns to
 ### UC reconciliation update
 
 `POST /api/internal/projects/:projectId/uc-update` accepts UC amounts in
-lakhs and a required multipart file field named `file`. The API saves that file
+lakhs and requires a valid user JWT (send it as `Authorization: Bearer <token>`).
+It also requires a multipart file field named `file`. The API saves that file
 under `UPLOAD_PATH/uc-reconciliation/` and stores its `/uploads/...` path.
 `remarks` is optional and limited to 500 characters. JSON callers may instead
 provide an already uploaded `ucDocument` URL/path.
@@ -183,15 +184,17 @@ current-value updates. In deployed environments, mount persistent storage at
 Apply pending migrations through
 `20261202134500-fix-uc-history-certificate-id-type.js` before using this route.
 
+The authenticated user's ID is saved as `updated_by`; `updatedBy` does not need
+to be sent in the request body.
+
 Example multipart request (PowerShell):
 
 ```powershell
 curl.exe --request POST "http://localhost:3000/api/internal/projects/<projectId>/uc-update" `
-  --header "x-service-key: <PMS_SERVICE_KEY>" `
+  --header "Authorization: Bearer <JWT>" `
   --form "centralUcAmount=5.34" `
   --form "stateUcAmount=0" `
   --form "remarks=Revised UC submission" `
-  --form "updatedBy=<user-id>" `
   --form "file=@C:\path\to\revised-certificate.pdf"
 ```
 

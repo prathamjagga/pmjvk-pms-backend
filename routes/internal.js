@@ -6,6 +6,7 @@ const db = require("../models");
 const masterRoutes = require("./master");
 const { NIGRANI_ATTACHMENT_ENTITY_TYPES } = require("../utils/nigraniMediaGate");
 const { getLocalUcDocumentUpload } = require("../middlewares/uploadFiles");
+const authMiddleware = require("../middlewares/authMiddleware");
 
 // Middleware to verify the shared inter-service secret key
 const verifyServiceKey = (req, res, next) => {
@@ -781,7 +782,7 @@ router.get("/projects/:projectId", verifyServiceKey, async (req, res) => {
 // Route: POST /api/internal/projects/:projectId/uc-update
 // Called by FMS on UC reconciliation submit to overwrite UC amounts (₹ Lakhs) on
 // projectFinancialDetails and the first active msdp_uc_certificate row.
-router.post("/projects/:projectId/uc-update", verifyServiceKey, getLocalUcDocumentUpload(), async (req, res) => {
+router.post("/projects/:projectId/uc-update", authMiddleware, getLocalUcDocumentUpload(), async (req, res) => {
   const transaction = await db.sequelize.transaction();
   try {
     const { projectId } = req.params;
@@ -789,10 +790,10 @@ router.post("/projects/:projectId/uc-update", verifyServiceKey, getLocalUcDocume
       centralUcAmount = 0,
       stateUcAmount = 0,
       reconciliationId,
-      updatedBy,
       projectUniqueId: bodyProjectUniqueId,
       remarks,
     } = req.body || {};
+    const updatedBy = req.user.userId;
     const ucDocument = req.file?.path || req.body?.ucDocument;
 
     const centralAdd = D(centralUcAmount);

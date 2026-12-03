@@ -1,0 +1,28 @@
+
+name: Deploy QA
+
+on:
+  push:
+    branches:
+      - qa
+
+jobs:
+  deploy:
+    name: Deploy to QA Server
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: SSH and Deploy
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.QA_HOST }}
+          username: ${{ secrets.QA_USERNAME }}
+          key: ${{ secrets.QA_SSH_PRIVATE_KEY }}
+          port: ${{ secrets.QA_SSH_PORT }}
+          script: |
+            cd pmjvk-pms-backend
+
+            git checkout qa
+            git pull origin qa
+
+            pm2 restart pms-backend

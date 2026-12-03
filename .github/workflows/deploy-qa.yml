@@ -17,7 +17,7 @@ jobs:
         with:
           host: ${{ secrets.QA_HOST }}
           username: ${{ secrets.QA_USERNAME }}
-          key: ${{ secrets.QA_SSH_PRIVATE_KEY }}
+          password: ${{ secrets.QA_PASSWORD }}
           port: ${{ secrets.QA_SSH_PORT }}
           script: |
             cd pmjvk-pms-backend

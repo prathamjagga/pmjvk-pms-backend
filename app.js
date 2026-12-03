@@ -213,7 +213,15 @@ app.use("/api/v1/pms/uploads", serveFromFileServer);
 const auditMiddleware = require("./middlewares/auditMiddleware");
 app.use(auditMiddleware);
 
-app.use("/api/internal", require("./routes/internal"));
+const internalRoutes = require("./routes/internal");
+app.use("/api/internal", internalRoutes);
+app.use("/api/v1/pms/internal", (req, res, next) => {
+  const isUcUpdateRoute =
+    req.method === "POST" && /^\/projects\/[^/]+\/uc-update\/?$/.test(req.path);
+
+  if (!isUcUpdateRoute) return next();
+  return internalRoutes(req, res, next);
+});
 app.use("/api/v1/pms/public", routes.public);
 app.use("/api/v1/pms/project", routes.projects);
 app.use("/api/v1/pms/files", routes.files);

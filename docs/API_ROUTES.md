@@ -1,6 +1,7 @@
 - `POST /api/internal/projects/batch`
 - `GET /api/internal/projects/all-financials`
 - `GET /api/internal/projects/:projectId`
+- `POST /api/v1/pms/internal/projects/:projectId/uc-update`
 - `POST /api/internal/projects/:projectId/uc-update`
 - `PATCH /api/internal/projects/:projectId/uc-reconciliation`
 - `PATCH /api/internal/projects/:projectId/billed-amount`
@@ -171,7 +172,7 @@ Before deploying, add the `gatishaktifetch` and `datatime` columns to
 
 ### UC reconciliation update
 
-`POST /api/internal/projects/:projectId/uc-update` accepts UC amounts in
+`POST /api/v1/pms/internal/projects/:projectId/uc-update` accepts UC amounts in
 lakhs and requires a valid user JWT (send it as `Authorization: Bearer <token>`).
 It also requires a multipart file field named `file`. The API saves that file
 under `UPLOAD_PATH/uc-reconciliation/` and stores its `/uploads/...` path.
@@ -190,7 +191,7 @@ to be sent in the request body.
 Example multipart request (PowerShell):
 
 ```powershell
-curl.exe --request POST "http://localhost:3000/api/internal/projects/<projectId>/uc-update" `
+curl.exe --request POST "http://localhost:3000/api/v1/pms/internal/projects/<projectId>/uc-update" `
   --header "Authorization: Bearer <JWT>" `
   --form "centralUcAmount=5.34" `
   --form "stateUcAmount=0" `
@@ -211,6 +212,8 @@ Existing clients may instead provide an already uploaded `ucDocument` URL/path:
 }
 ```
 
+The `/api/internal/projects/:projectId/uc-update` route is also retained for
+backward compatibility. The `/api/v1/pms/internal` prefix is exposed only for
+this `POST .../uc-update` endpoint; other internal routes are not mounted there.
 The existing `PATCH /api/internal/projects/:projectId/uc-reconciliation` endpoint
-is retained unchanged for backward compatibility. New UC form submissions should
-use `/uc-update`.
+is retained unchanged for backward compatibility.

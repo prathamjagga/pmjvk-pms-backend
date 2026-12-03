@@ -5,16 +5,30 @@ module.exports = {
   async up(queryInterface, Sequelize) {
     const tableDefinition = await queryInterface.describeTable("nirdprResponses");
 
-    if (!tableDefinition.officialRecords) {
-      await queryInterface.addColumn("nirdprResponses", "officialRecords", {
+    if (!tableDefinition.completeHandoverOfficialRecord) {
+      await queryInterface.addColumn("nirdprResponses", "completeHandoverOfficialRecord", {
         type: Sequelize.TEXT,
         allowNull: true,
       });
     }
 
-    if (!tableDefinition.completionDate) {
-      await queryInterface.addColumn("nirdprResponses", "completionDate", {
+    if (!tableDefinition.completeHandoverCompletionDate) {
+      await queryInterface.addColumn("nirdprResponses", "completeHandoverCompletionDate", {
         type: Sequelize.DATEONLY,
+        allowNull: true,
+      });
+    }
+
+    if (!tableDefinition.operationalFunctionalOfficialRecord) {
+      await queryInterface.addColumn("nirdprResponses", "operationalFunctionalOfficialRecord", {
+        type: Sequelize.TEXT,
+        allowNull: true,
+      });
+    }
+
+    if (!tableDefinition.responsibleDepartmentStatusSourceDocumentsChecked) {
+      await queryInterface.addColumn("nirdprResponses", "responsibleDepartmentStatusSourceDocumentsChecked", {
+        type: Sequelize.STRING(100),
         allowNull: true,
       });
     }
@@ -23,12 +37,19 @@ module.exports = {
   async down(queryInterface) {
     const tableDefinition = await queryInterface.describeTable("nirdprResponses");
 
-    if (tableDefinition.completionDate) {
-      await queryInterface.removeColumn("nirdprResponses", "completionDate");
+    if (tableDefinition.completeHandoverCompletionDate) {
+      await queryInterface.removeColumn("nirdprResponses", "completeHandoverCompletionDate");
     }
 
-    if (tableDefinition.officialRecords) {
-      await queryInterface.removeColumn("nirdprResponses", "officialRecords");
+    if (tableDefinition.completeHandoverOfficialRecord) {
+      await queryInterface.removeColumn("nirdprResponses", "completeHandoverOfficialRecord");
+    }
+
+    if (tableDefinition.operationalFunctionalOfficialRecord) {
+      await queryInterface.removeColumn("nirdprResponses", "operationalFunctionalOfficialRecord");
+    }
+    if (tableDefinition.responsibleDepartmentStatusSourceDocumentsChecked) {
+      await queryInterface.removeColumn("nirdprResponses", "responsibleDepartmentStatusSourceDocumentsChecked");
     }
   },
 };

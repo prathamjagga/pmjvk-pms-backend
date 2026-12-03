@@ -175,13 +175,13 @@ Before deploying, add the `gatishaktifetch` and `datatime` columns to
 `POST /api/v1/pms/internal/projects/:projectId/uc-update` accepts UC amounts in
 lakhs and requires a valid user JWT (send it as `Authorization: Bearer <token>`).
 It also requires a multipart file field named `file`. The API saves that file
-under `UPLOAD_PATH/uc-reconciliation/` and stores its `/uploads/...` path.
+using the project's existing file-server upload flow and stores the returned
+`/uploads/...` path.
 `remarks` is optional and limited to 500 characters. JSON callers may instead
 provide an already uploaded `ucDocument` URL/path.
 Each successful update records the previous and new Central/State UC values in
 `project_uc_reconciliation_history` in the same database transaction as the
-current-value updates. In deployed environments, mount persistent storage at
-`UPLOAD_PATH` so documents survive application restarts and deployments.
+current-value updates.
 Apply pending migrations through
 `20261202134500-fix-uc-history-certificate-id-type.js` before using this route.
 

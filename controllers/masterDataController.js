@@ -4,6 +4,7 @@ const {
   resServerError,
   resFound,
   resReqError,
+  resPaginationDoc,
 } = require("../utils/response");
 
 const getAllSectors = async (req, res) => {
@@ -194,11 +195,48 @@ const parseProgramLocationRequest = (req, res) => {
     return null;
   }
 
+  const rawPagination = req.query.pagination;
+  if (
+    rawPagination !== undefined &&
+    !["true", "false", "1", "0"].includes(
+      String(rawPagination).trim().toLowerCase()
+    )
+  ) {
+    resReqError(res, "pagination must be true or false.");
+    return null;
+  }
+
+  const parsePositiveInteger = (value, defaultValue, maximum) => {
+    if (value === undefined) return defaultValue;
+    const parsed = Number(value);
+    if (
+      !Number.isInteger(parsed) ||
+      parsed < 1 ||
+      (maximum !== undefined && parsed > maximum)
+    ) {
+      return null;
+    }
+    return parsed;
+  };
+  const page = parsePositiveInteger(req.query.page, 1);
+  const limit = parsePositiveInteger(req.query.limit, 10, 100);
+  if (page === null || limit === null) {
+    resReqError(res, "page must be a positive integer and limit must be between 1 and 100.");
+    return null;
+  }
+  const paginationRequested =
+    rawPagination === undefined
+      ? req.query.page !== undefined || req.query.limit !== undefined
+      : ["true", "1"].includes(String(rawPagination).trim().toLowerCase());
+
   return {
     programs,
     filters: {
       stateId: rawStateId?.trim(),
       districtId: rawDistrictId?.trim(),
+      pagination: paginationRequested,
+      page,
+      limit,
     },
   };
 };
@@ -211,6 +249,10 @@ const getProgramLocations = async (req, res) => {
       parsedRequest.programs,
       parsedRequest.filters
     );
+    if (result.pagination) {
+      const { pagination, ...data } = result;
+      return resPaginationDoc(res, data, pagination);
+    }
     return resFound(res, result);
   } catch (error) {
     return resServerError(res, error);

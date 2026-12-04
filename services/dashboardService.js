@@ -10,6 +10,13 @@ const {
   addLegacyYearFilter
 } = require("./dashboard/filterUtils");
 
+// excludeUtProjects / excludeToBeDroppedUnits apply to the PMJVK (non-Nigrani) dashboards
+// only. Removed before any isNigrani=true call so Nigrani figures never change with them.
+const withoutPmjvkOnlyFlags = (filters = {}) => {
+  const { excludeUtProjects, excludeToBeDroppedUnits, ...rest } = filters;
+  return rest;
+};
+
 // Import main dashboard engines
 const {
   getDashboard,
@@ -109,7 +116,7 @@ const withCaching = (fn, name, ttl = 86400) => {
 const getPmjvkDashboard = async (filters = {}) => {
   const isNigrani = parseIsNigrani(filters.isNigrani);
   if (isNigrani === true) {
-    return getNigraniLegacyDashboard(filters);
+    return getNigraniLegacyDashboard(withoutPmjvkOnlyFlags(filters));
   }
   const isMsdp = parseIsMsdp(filters.isMsdp);
   return getPmjvkLegacyDashboard(addLegacyYearFilter(filters, isMsdp));
@@ -118,7 +125,7 @@ const getPmjvkDashboard = async (filters = {}) => {
 const getPmjvkDashboardSectorWise = async (filters = {}) => {
   const isNigrani = parseIsNigrani(filters.isNigrani);
   if (isNigrani == true) {
-    return getNigraniLegacyDashboardSectorWise(filters);
+    return getNigraniLegacyDashboardSectorWise(withoutPmjvkOnlyFlags(filters));
   }
   const isMsdp = parseIsMsdp(filters.isMsdp);
   return getPmjvkLegacyDashboardSectorWise(addLegacyYearFilter(filters, isMsdp));
@@ -127,7 +134,7 @@ const getPmjvkDashboardSectorWise = async (filters = {}) => {
 const getPmjvkDashboardProjectUnitsPaginated = async (filters = {}) => {
   const isNigrani = parseIsNigrani(filters.isNigrani);
   if (isNigrani === true) {
-    return getNigraniLegacyDashboardProjectUnitsPaginated(filters);
+    return getNigraniLegacyDashboardProjectUnitsPaginated(withoutPmjvkOnlyFlags(filters));
   }
   const isMsdp = parseIsMsdp(filters.isMsdp);
   return getPmjvkLegacyDashboardProjectUnitsPaginated(addLegacyYearFilter(filters, isMsdp));
@@ -136,7 +143,7 @@ const getPmjvkDashboardProjectUnitsPaginated = async (filters = {}) => {
 const getPmjvkStatewiseStatusCounts = async (filters = {}) => {
   const isNigrani = parseIsNigrani(filters.isNigrani);
   if (isNigrani === true) {
-    return getNigraniLegacyStatewiseStatusCounts(filters);
+    return getNigraniLegacyStatewiseStatusCounts(withoutPmjvkOnlyFlags(filters));
   }
   const isMsdp = parseIsMsdp(filters.isMsdp);
   return getPmjvkLegacyStatewiseStatusCounts(addLegacyYearFilter(filters, isMsdp));
@@ -145,7 +152,7 @@ const getPmjvkStatewiseStatusCounts = async (filters = {}) => {
 const getPmjvkDistrictwiseStatusCounts = async (filters = {}) => {
   const isNigrani = parseIsNigrani(filters.isNigrani);
   if (isNigrani === true) {
-    return getNigraniLegacyDistrictwiseStatusCounts(filters);
+    return getNigraniLegacyDistrictwiseStatusCounts(withoutPmjvkOnlyFlags(filters));
   }
   const isMsdp = parseIsMsdp(filters.isMsdp);
   return getPmjvkLegacyDistrictwiseStatusCounts(addLegacyYearFilter(filters, isMsdp));
@@ -158,7 +165,7 @@ const getPmjvkStatewiseGeotaggedBreakdown = async (filters = {}) => {
     error.statusCode = 400;
     throw error;
   }
-  return getNigraniLegacyStatewiseGeotaggedBreakdown(filters);
+  return getNigraniLegacyStatewiseGeotaggedBreakdown(withoutPmjvkOnlyFlags(filters));
 };
 
 const getPmjvkStateDistrictBlockwiseGeotaggedBreakdown = async (filters = {}) => {
@@ -168,7 +175,7 @@ const getPmjvkStateDistrictBlockwiseGeotaggedBreakdown = async (filters = {}) =>
     error.statusCode = 400;
     throw error;
   }
-  return getNigraniLegacyStateDistrictBlockwiseGeotaggedBreakdown(filters);
+  return getNigraniLegacyStateDistrictBlockwiseGeotaggedBreakdown(withoutPmjvkOnlyFlags(filters));
 };
 
 const getPmjvkDistrictwiseGeotaggedBreakdown = async (filters = {}) => {
@@ -180,7 +187,7 @@ const getPmjvkDistrictwiseGeotaggedBreakdown = async (filters = {}) => {
 
   const isNigrani = parseIsNigrani(filters.isNigrani);
   if (isNigrani === true) {
-    return getNigraniLegacyDistrictwiseGeotaggedBreakdown(filters);
+    return getNigraniLegacyDistrictwiseGeotaggedBreakdown(withoutPmjvkOnlyFlags(filters));
   }
   const isMsdp = parseIsMsdp(filters.isMsdp);
   return getPmjvkLegacyDistrictwiseGeotaggedBreakdown(addLegacyYearFilter(filters, isMsdp));
@@ -189,7 +196,7 @@ const getPmjvkDistrictwiseGeotaggedBreakdown = async (filters = {}) => {
 const getPmjvkYearwiseStatusCounts = async (filters = {}) => {
   const isNigrani = parseIsNigrani(filters.isNigrani);
   if (isNigrani === true) {
-    return getNigraniLegacyYearwiseStatusCounts(filters);
+    return getNigraniLegacyYearwiseStatusCounts(withoutPmjvkOnlyFlags(filters));
   }
   const isMsdp = parseIsMsdp(filters.isMsdp);
   return getPmjvkLegacyYearwiseStatusCounts(addLegacyYearFilter(filters, isMsdp));
@@ -198,7 +205,7 @@ const getPmjvkYearwiseStatusCounts = async (filters = {}) => {
 const getPmjvkYearwiseUcStatus = async (filters = {}) => {
   const isNigrani = parseIsNigrani(filters.isNigrani);
   if (isNigrani === true) {
-    return getNigraniLegacyYearwiseUcStatus(filters);
+    return getNigraniLegacyYearwiseUcStatus(withoutPmjvkOnlyFlags(filters));
   }
   const isMsdp = parseIsMsdp(filters.isMsdp);
   const result = await getPmjvkLegacyYearwiseUcStatus(addLegacyYearFilter(filters, isMsdp));
@@ -236,7 +243,8 @@ const getPmjvkDashboardProjectUnitsPaginatedCached = withCaching(
 );
 
 module.exports = {
-  forEachNigraniExportUnitBatch,
+  forEachNigraniExportUnitBatch: (filters, onBatch) =>
+    forEachNigraniExportUnitBatch(withoutPmjvkOnlyFlags(filters), onBatch),
   getDashboard: withCaching(getDashboard, "getDashboard"),
   getFinancialSummary: withCaching(getFinancialSummary, "getFinancialSummary"),
   getProjectTypeStateSummary: withCaching(getProjectTypeStateSummary, "getProjectTypeStateSummary"),

@@ -201,7 +201,7 @@ const getProgramLocations = async (programs, { stateId, districtId } = {}) => {
 
 const getProgramLocationHierarchy = async (
   programs,
-  { stateId, districtId } = {}
+  { stateId, districtId, pagination = false, page = 1, limit = 10 } = {}
 ) => {
   const districtFlags = programs
     .filter((program) => program !== "ABP")
@@ -405,14 +405,11 @@ const getProgramLocationHierarchy = async (
       blocks: blocksById.size,
     },
     state: selectedStateTree,
-    states: selectedStateTree.map((state) => ({
-      Id: state.Id,
-      name: state.name,
-      counts: state.counts,
-    })),
   };
 
+  let pageTotal;
   if (districtId) {
+    pageTotal = selectedDistrict ? selectedDistrict.counts.blocks : 0;
     response.counts.totalBlocks = selectedDistrict
       ? selectedDistrict.counts.totalBlocks
       : 0;
@@ -427,7 +424,41 @@ const getProgramLocationHierarchy = async (
       : null;
     response.blocks = selectedDistrict ? selectedDistrict.blocks : [];
   } else if (stateId) {
+    pageTotal = selectedState ? selectedState.districts.length : 0;
     response.districts = selectedState ? selectedState.districts : [];
+  } else {
+    pageTotal = stateTree.length;
+  }
+
+  if (pagination) {
+    const offset = (page - 1) * limit;
+    if (districtId) {
+      response.blocks = response.blocks.slice(offset, offset + limit);
+      if (response.district) {
+        response.state = response.state.map((state) => ({
+          ...state,
+          districts: state.districts.map((district) => ({
+            ...district,
+            blocks: district.blocks.slice(offset, offset + limit),
+          })),
+        }));
+      }
+    } else if (stateId) {
+      response.districts = response.districts.slice(offset, offset + limit);
+      response.state = response.state.map((state) => ({
+        ...state,
+        districts: state.districts.slice(offset, offset + limit),
+      }));
+    } else {
+      response.state = response.state.slice(offset, offset + limit);
+    }
+
+    response.pagination = {
+      total: pageTotal,
+      page,
+      limit,
+      totalPages: pageTotal > 0 ? Math.ceil(pageTotal / limit) : 0,
+    };
   }
 
   return response;

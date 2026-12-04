@@ -51,6 +51,12 @@
 - `GET /api/v1/pms/project/getProjectByState`
 - `GET /api/v1/pms/project/unit-attachments`
 - `GET /api/v1/pms/project/unit-details/:id`
+- `GET /api/v1/pms/qpr/projects`
+- `POST /api/v1/pms/qpr/projects/:projectId/progress`
+- `GET /api/v1/pms/qpr/units`
+- `POST /api/v1/pms/qpr/units/physical-status/bulk`
+- `POST /api/v1/pms/qpr/units/:unitId/physical-status`
+- `GET /api/v1/pms/qpr/units/:unitId/history`
 - `GET /api/v1/pms/project/get/:id(*)`
 - `POST /api/v1/pms/files/upload`
 - `POST /api/v1/pms/login/login`

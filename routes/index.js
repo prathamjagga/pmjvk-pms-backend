@@ -21,5 +21,6 @@ router.auditLogs = require("./auditLogs");
 router.reports = require("./reports");
 router.nirdpr = require("./nirdpr");
 router.dmwo = require("./dmwo");
+router.qpr = require("./qpr");
 
 module.exports = router;

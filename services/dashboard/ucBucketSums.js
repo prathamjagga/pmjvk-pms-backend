@@ -9,6 +9,9 @@ const {
   parseTruthyQueryFlag,
   buildAllUnitsMeetMinUnitCostSql,
   resolveExpandedSectorIds,
+  shouldExcludeUtProjects,
+  shouldExcludeToBeDroppedUnits,
+  buildExcludeUtProjectsSql,
 } = require("./filterUtils");
 
 const resolveYearApprovalIds = async (filters = {}) => {
@@ -103,6 +106,30 @@ const buildPmjvkUcProjectScope = async (filters = {}, { excludeCgoProjects = fal
   }
   if (minUnitCost !== null) {
     conditions.push(buildAllUnitsMeetMinUnitCostSql(`p."Id"`, minUnitCost));
+  }
+
+  if (shouldExcludeUtProjects(filters)) {
+    conditions.push(buildExcludeUtProjectsSql(`p."stateId"`));
+  }
+
+  // excludeToBeDroppedUnits: like the base stats, a project whose every live unit is
+  // to be dropped leaves the set (UC money is per project, so partial projects stay).
+  if (shouldExcludeToBeDroppedUnits(filters)) {
+    conditions.push(`NOT (
+      EXISTS (
+        SELECT 1 FROM public."projectUnitDetails" u_tbd
+        WHERE u_tbd."projectId" = p."Id"
+          AND (u_tbd."isDeleted" IS NULL OR u_tbd."isDeleted" = '0')
+          AND COALESCE(u_tbd."noOfUnitsTobedropped", 0) > 0
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM public."projectUnitDetails" u_live
+        WHERE u_live."projectId" = p."Id"
+          AND (u_live."isDeleted" IS NULL OR u_live."isDeleted" = '0')
+          AND COALESCE(u_live."droppedUnit", 0) <= 0
+          AND COALESCE(u_live."noOfUnitsTobedropped", 0) <= 0
+      )
+    )`);
   }
 
   if (parseTruthyQueryFlag(filters.excludeCgoProjects)) {

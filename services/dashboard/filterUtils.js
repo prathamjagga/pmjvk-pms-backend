@@ -28,6 +28,38 @@ const parseTruthyQueryFlag = (value) => {
   return val === "true" || val === "1";
 };
 
+// States/UTs left out when excludeUtProjects=true (matched on states.name, case-insensitive).
+const UT_STATE_NAMES = [
+  "Andaman & Nicobar",
+  "CHANDIGARH",
+  "DADRA AND NAGAR HAVELI",
+  "DAMAN AND DIU",
+  "DELHI",
+  "LAKSHADWEEP",
+  "THE DADRA AND NAGAR HAVELI",
+  "LADAKH",
+  "PONDICHERRY",
+];
+
+const shouldExcludeUtProjects = (filters = {}) =>
+  parseTruthyQueryFlag(filters.excludeUtProjects);
+
+const shouldExcludeToBeDroppedUnits = (filters = {}) =>
+  parseTruthyQueryFlag(filters.excludeToBeDroppedUnits);
+
+/** SQL: the project's state is not one of UT_STATE_NAMES. stateIdExpr is e.g. `p."stateId"`. */
+const buildExcludeUtProjectsSql = (stateIdExpr) => `(
+  ${stateIdExpr} IS NULL
+  OR ${stateIdExpr} NOT IN (
+    SELECT s_ut."Id" FROM public.states s_ut
+    WHERE UPPER(TRIM(s_ut.name)) IN (${UT_STATE_NAMES.map((n) => db.sequelize.escape(n.toUpperCase())).join(", ")})
+  )
+)`;
+
+/** SQL: the unit row is not marked to be dropped. unitAlias is e.g. `"unitDetails"`. */
+const buildNotToBeDroppedUnitSql = (unitAlias) =>
+  `COALESCE(${unitAlias}."noOfUnitsTobedropped", 0) <= 0`;
+
 const DWS_RELATED_SECTOR_NAMES = ["DWS", "Drinking Water", "Sanitation"];
 const OTHER_COMMUNITY_INFRA_RELATED_SECTOR_NAMES = [
   "Other Community Infrastructure",
@@ -193,6 +225,10 @@ const buildPmjvkOrmFilters = async (filters = {}) => {
         buildAllUnitsMeetMinUnitCostSql(`"projects"."Id"`, resolvedMinUnitCost)
       )
     );
+  }
+  // excludeUtProjects=true: leave out projects of the UTs in UT_STATE_NAMES.
+  if (shouldExcludeUtProjects(filters)) {
+    costConds.push(db.sequelize.literal(buildExcludeUtProjectsSql(`"projects"."stateId"`)));
   }
   if (costConds.length) {
     const existingAnd = projectWhere[db.Sequelize.Op.and];
@@ -491,6 +527,11 @@ module.exports = {
   parseIsMsdp,
   parseIsNigrani,
   parseTruthyQueryFlag,
+  UT_STATE_NAMES,
+  shouldExcludeUtProjects,
+  shouldExcludeToBeDroppedUnits,
+  buildExcludeUtProjectsSql,
+  buildNotToBeDroppedUnitSql,
   parseProjectCostFilter,
   buildAllUnitsMeetMinUnitCostSql,
   buildPmjvkOrmFilters,

@@ -3,7 +3,7 @@
 const { filter } = require("pdfkit");
 const db = require("../../models");
 const { getPmjvkBaseStatsData, getNigraniBaseStatsData, getStatusAndScale } = require("./baseStats");
-const { EXCLUDED_CGO_ALLOCATION_IDS, STATE_EXECUTED_PROJECT_SQL, hasFilterValue, nigraniGeotaggedUnitWhere, nigraniSourcedUnitWhere, isNigraniStateOrganization, splitNigraniProjectsByOrganization, shouldExcludeNigraniCgo, buildNigraniProjectUnitTotals, getNigraniFinancialScale } = require("./filterUtils");
+const { EXCLUDED_CGO_ALLOCATION_IDS, STATE_EXECUTED_PROJECT_SQL, hasFilterValue, nigraniGeotaggedUnitWhere, nigraniSourcedUnitWhere, isNigraniStateOrganization, splitNigraniProjectsByOrganization, shouldExcludeNigraniCgo, buildNigraniProjectUnitTotals, getNigraniFinancialScale, shouldExcludeToBeDroppedUnits, buildNotToBeDroppedUnitSql } = require("./filterUtils");
 const { D, toNumber, add, div, rupeesToLakhs, accum, percent, pendingAmount, toFixedNumber, toTruncatedNumber } = require("../../utils/decimalMath");
 const { getPmjvkUcBucketSums, buildPmjvkUcProjectScope } = require("./ucBucketSums");
 
@@ -1102,6 +1102,8 @@ const getPmjvkUcApprovedByState = async (filters = {}) => {
     stateId: hasFilterValue(filters.stateId) ? String(filters.stateId).trim() : undefined,
     minUnitCost: filters.minUnitCost,
     excludeCgoProjects: filters.excludeCgoProjects,
+    excludeUtProjects: filters.excludeUtProjects,
+    excludeToBeDroppedUnits: filters.excludeToBeDroppedUnits,
   };
   const scope = await buildPmjvkUcProjectScope(scopeFilters, {
     excludeCgoProjects: true,
@@ -1214,6 +1216,8 @@ const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
     ...(stateId ? { stateId } : {}),
     minUnitCost: filters.minUnitCost,
     excludeCgoProjects: filters.excludeCgoProjects,
+    excludeUtProjects: filters.excludeUtProjects,
+    excludeToBeDroppedUnits: filters.excludeToBeDroppedUnits,
   };
   const [projects, stateScopedProjects] = await Promise.all([
     getPmjvkBaseStatsData(filters),
@@ -1629,7 +1633,11 @@ const getNigraniLegacyStatewiseStatusCounts = async (filters = {}) => {
 
 const getPmjvkLegacyDistrictwiseStatusCounts = async (filters = {}) => {
   const stateId = hasFilterValue(filters.stateId) ? String(filters.stateId).trim() : undefined;
-  const stateOnlyFilters = stateId ? { stateId } : {};
+  const stateOnlyFilters = {
+    ...(stateId ? { stateId } : {}),
+    excludeUtProjects: filters.excludeUtProjects,
+    excludeToBeDroppedUnits: filters.excludeToBeDroppedUnits,
+  };
   const [projects, stateScopedProjects, centralBilled, ucApproved] = await Promise.all([
     getPmjvkBaseStatsData(filters),
     getPmjvkBaseStatsData(stateOnlyFilters),
@@ -2978,6 +2986,9 @@ const getPmjvkLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
     // Dropped units must not appear as map pins (they look like "Not Started")
     db.sequelize.literal(`COALESCE("projectUnitDetails"."droppedUnit", 0) = 0`),
   ];
+  if (shouldExcludeToBeDroppedUnits(filters)) {
+    baseUnitWhereAnd.push(db.sequelize.literal(buildNotToBeDroppedUnitSql(`"projectUnitDetails"`)));
+  }
   if (hasFilterValue(filters.organization)) {
     baseUnitWhereAnd.push({ organization: String(filters.organization).trim() });
   }

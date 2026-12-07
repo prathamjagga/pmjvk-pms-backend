@@ -71,6 +71,15 @@ test("non-infra progress uses cumulative counts and rejects backward or inconsis
     }, 18),
     null
   );
+  assert.equal(
+    getProgressUpdateError(initial, {
+      notStarted: 4,
+      workStarted: 13,
+      completed: 9,
+      functional: 5,
+    }, 18),
+    "notStarted + workStarted must equal the updateable unit count (18); received 17"
+  );
   assert.match(
     getProgressUpdateError(initial, {
       notStarted: 6,

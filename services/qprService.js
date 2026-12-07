@@ -349,8 +349,8 @@ const listQprProjects = async ({
   }
 
   const statusFilter = requestedStatus
-    ? `WHERE ${PROJECT_STATUS_COLUMNS.get(requestedStatus)} > 0`
-    : "";
+    ? `${PROJECT_STATUS_COLUMNS.get(requestedStatus)} > 0`
+    : "TRUE";
   const pageClause = paginationDisabled
     ? ""
     : "LIMIT :limit OFFSET :offset";
@@ -517,29 +517,113 @@ const listQprProjects = async ({
         FROM project_unit_rows unit_rows
         GROUP BY unit_rows.project_id
       ),
+      project_status_totals AS (
+        SELECT
+          counts.*,
+          CASE
+            WHEN project.infrastructure_type = 'NON-INFRA'
+              AND project.sanctioned_units > 0
+              THEN GREATEST(
+                project.sanctioned_units
+                  - counts.dropped_units
+                  - counts.to_be_dropped_units,
+                0
+              )::int
+            ELSE counts.not_started_units
+              + counts.wip_units
+              + counts.completed_units
+              + counts.functional_units
+          END AS updateable_units
+        FROM project_status_counts counts
+        INNER JOIN eligible_projects project
+          ON project.project_id = counts.project_id
+      ),
       project_progress_counts AS (
         SELECT
           project.*,
           counts.dropped_units,
           counts.to_be_dropped_units,
+          counts.updateable_units,
           CASE
             WHEN project.infrastructure_type = 'NON-INFRA' AND progress."projectId" IS NOT NULL
               THEN progress."notStarted"
+            WHEN project.infrastructure_type = 'NON-INFRA'
+              AND project.sanctioned_units > 0
+              THEN GREATEST(
+                counts.updateable_units
+                  - LEAST(counts.functional_units, counts.updateable_units)
+                  - LEAST(
+                    counts.completed_units,
+                    GREATEST(
+                      counts.updateable_units
+                        - LEAST(counts.functional_units, counts.updateable_units),
+                      0
+                    )
+                  )
+                  - LEAST(
+                    counts.wip_units,
+                    GREATEST(
+                      counts.updateable_units
+                        - LEAST(counts.functional_units, counts.updateable_units)
+                        - LEAST(
+                          counts.completed_units,
+                          GREATEST(
+                            counts.updateable_units
+                              - LEAST(counts.functional_units, counts.updateable_units),
+                            0
+                          )
+                        ),
+                      0
+                    )
+                  ),
+                0
+              )
             ELSE counts.not_started_units
           END AS not_started_units,
           CASE
             WHEN project.infrastructure_type = 'NON-INFRA' AND progress."projectId" IS NOT NULL
               THEN progress."workStarted" - progress."completed"
+            WHEN project.infrastructure_type = 'NON-INFRA'
+              AND project.sanctioned_units > 0
+              THEN LEAST(
+                counts.wip_units,
+                GREATEST(
+                  counts.updateable_units
+                    - LEAST(counts.functional_units, counts.updateable_units)
+                    - LEAST(
+                      counts.completed_units,
+                      GREATEST(
+                        counts.updateable_units
+                          - LEAST(counts.functional_units, counts.updateable_units),
+                        0
+                      )
+                    ),
+                  0
+                )
+              )
             ELSE counts.wip_units
           END AS wip_units,
           CASE
             WHEN project.infrastructure_type = 'NON-INFRA' AND progress."projectId" IS NOT NULL
               THEN progress."completed" - progress."functional"
+            WHEN project.infrastructure_type = 'NON-INFRA'
+              AND project.sanctioned_units > 0
+              THEN LEAST(
+                counts.completed_units,
+                GREATEST(
+                  counts.updateable_units
+                    - LEAST(counts.functional_units, counts.updateable_units),
+                  0
+                )
+              )
             ELSE counts.completed_units
           END AS completed_units,
           CASE
             WHEN project.infrastructure_type = 'NON-INFRA' AND progress."projectId" IS NOT NULL
               THEN progress."functional"
+            WHEN project.infrastructure_type = 'NON-INFRA'
+              AND project.sanctioned_units > 0
+              THEN LEAST(counts.functional_units, counts.updateable_units)
             ELSE counts.functional_units
           END AS functional_units,
           progress."notStarted" AS saved_not_started,
@@ -550,7 +634,7 @@ const listQprProjects = async ({
           progress."updatedBy" AS progress_updated_by_id,
           progress."updatedAt" AS progress_updated_at
         FROM eligible_projects project
-        INNER JOIN project_status_counts counts
+        INNER JOIN project_status_totals counts
           ON counts.project_id = project.project_id
         LEFT JOIN latest_non_infra_progress progress
           ON progress."projectId" = project.project_id
@@ -598,9 +682,17 @@ const listQprProjects = async ({
           END AS stage
         FROM project_progress_counts progress_counts
       ),
-      filtered_projects AS (
+      visible_projects AS (
         SELECT * FROM project_data
-        ${statusFilter}
+        WHERE NOT (
+          units = 0
+          AND dropped_units > 0
+          AND to_be_dropped_units = 0
+        )
+      ),
+      filtered_projects AS (
+        SELECT * FROM visible_projects
+        WHERE ${statusFilter}
       ),
       summary AS (
         SELECT
@@ -612,7 +704,7 @@ const listQprProjects = async ({
           COALESCE(SUM(wip_units), 0)::int AS wip_units,
           COALESCE(SUM(completed_units), 0)::int AS completed_units,
           COALESCE(SUM(functional_units), 0)::int AS functional_units
-        FROM project_data
+        FROM visible_projects
       )
       SELECT
         (SELECT total_projects FROM summary) AS total_projects,
@@ -649,6 +741,7 @@ const listQprProjects = async ({
                 'totalCost', page.total_cost,
                 'centralShare', page.central_share,
                 'units', page.units,
+                'updateableUnits', page.units,
                 'droppedUnits', page.dropped_units,
                 'toBeDroppedUnits', page.to_be_dropped_units,
                 'unitStatusCounts', jsonb_build_object(
@@ -1025,7 +1118,7 @@ const updateQprNonInfraProgress = async ({
     const validationError = getProgressUpdateError(
       previous,
       next,
-      projectSummary.units
+      projectSummary.updateableUnits
     );
     if (validationError) throw createError(validationError, 400);
 

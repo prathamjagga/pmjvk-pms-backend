@@ -21,14 +21,18 @@ Optional query parameters:
 
 Returns project name/code, infrastructure type, location, approval year,
 sector, project type, sanctioned unit count, total cost (`totalCost`) and central share
-(`centralShare`) in Rupees, QPR-updatable unit count, per-status unit counts,
+(`centralShare`) in Rupees, QPR-updatable unit count (`units` and
+`updateableUnits`), per-status unit counts,
 and project stage (`Not Started`, `WIP`, `Completed`, `Functional`, `Mixed`, or
-`Dropped / To Be Dropped`). The response `meta.summary` contains totals for the
-selected state/search/project filters. With `pagination=false`, all matching
-projects are returned in `data` and the `paginate` property is omitted. Status
-counts use the legacy per-unit status counters, with QPR history transitions
-applied on top, and exclude Dropped and To Be Dropped units. Non-infra project
-rows also include cumulative `progress` counts and update audit details.
+`Dropped / To Be Dropped`). Projects whose units are all dropped are excluded
+from the response and summary; projects with units marked To Be Dropped remain
+included. The response `meta.summary` contains totals for the selected
+state/search/project filters. With
+`pagination=false`, all matching projects are returned in `data` and the
+`paginate` property is omitted. Status counts use the legacy per-unit status
+counters, with QPR history transitions applied on top, and exclude Dropped and
+To Be Dropped units. Non-infra project rows also include cumulative `progress`
+counts and update audit details.
 Use `GET /units?projectId=...` to load individual Infra units for unit-wise
 status updates.
 
@@ -52,7 +56,8 @@ Counts are cumulative as shown in the Non-infra progress screen:
 - `completed` = Completed + Functional
 - `functional` = Functional
 
-The counts must satisfy `notStarted + workStarted = updateable units`,
+The counts must satisfy `notStarted + workStarted = updateableUnits` from the
+project list response,
 `functional <= completed <= workStarted`, and may only move forward. Every
 accepted update is saved to progress history with timestamp and user details.
 

@@ -10,6 +10,7 @@ const {
 } = require("../utils/qprPhysicalStatus");
 const {
   getCumulativeProgress,
+  toCumulativeProgress,
   getProgressUpdateError,
 } = require("../utils/qprNonInfraProgress");
 
@@ -753,25 +754,8 @@ const listQprProjects = async ({
                 'progress', CASE
                   WHEN page.infrastructure_type = 'NON-INFRA' THEN jsonb_build_object(
                     'notStarted', page.not_started_units,
-                    'workStarted', page.wip_units + page.completed_units + page.functional_units,
-                    'completed', page.completed_units + page.functional_units,
-                    'functional', page.functional_units,
-                    'lastUpdatedAt', page.progress_updated_at,
-                    'lastUpdatedBy', CASE
-                      WHEN page.progress_updated_by_id IS NULL THEN NULL
-                      ELSE jsonb_build_object(
-                        'userId', page.progress_updated_by_id,
-                        'name', page.progress_updated_by
-                      )
-                    END
-                  )
-                  ELSE NULL
-                END,
-                'progress', CASE
-                  WHEN page.infrastructure_type = 'NON-INFRA' THEN jsonb_build_object(
-                    'notStarted', page.not_started_units,
-                    'workStarted', page.wip_units + page.completed_units + page.functional_units,
-                    'completed', page.completed_units + page.functional_units,
+                    'workStarted', page.wip_units,
+                    'completed', page.completed_units,
                     'functional', page.functional_units,
                     'lastUpdatedAt', page.progress_updated_at,
                     'lastUpdatedBy', page.progress_updated_by
@@ -1112,15 +1096,14 @@ const updateQprNonInfraProgress = async ({
       throw createError("Non-infra project progress could not be loaded", 404);
     }
 
-    const previous =
-      projectSummary.progress ||
-      getCumulativeProgress(projectSummary.unitStatusCounts);
+    const previous = getCumulativeProgress(projectSummary.unitStatusCounts);
     const validationError = getProgressUpdateError(
       previous,
       next,
       projectSummary.updateableUnits
     );
     if (validationError) throw createError(validationError, 400);
+    const cumulativeProgress = toCumulativeProgress(next);
 
     const user = await db.users.findByPk(actorId, {
       attributes: ["Id", "firstName", "lastName", "name", "username"],
@@ -1136,7 +1119,7 @@ const updateQprNonInfraProgress = async ({
     const record = await db.qprNonInfraProgressHistory.create(
       {
         projectId: project.Id,
-        ...next,
+        ...cumulativeProgress,
         updatedBy: user.Id,
         updatedByName,
       },
@@ -1148,8 +1131,8 @@ const updateQprNonInfraProgress = async ({
       progress: next,
       unitStatusCounts: {
         "Not Started": next.notStarted,
-        WIP: next.workStarted - next.completed,
-        Completed: next.completed - next.functional,
+        WIP: next.workStarted,
+        Completed: next.completed,
         Functional: next.functional,
       },
       lastUpdatedAt: record.updatedAt,

@@ -372,6 +372,43 @@ const getProgramLocationHierarchy = async (
       };
     });
 
+  const programCounts = {};
+  for (const program of programs) {
+    if (program === "ABP") {
+      const abpDistrictsById = new Map(
+        abpBlocks.map((block) => [String(block.district.Id), block.district])
+      );
+      programCounts.ABP = {
+        states: new Set(
+          [...abpDistrictsById.values()].map((district) =>
+            String(district.stateId)
+          )
+        ).size,
+        districts: abpDistrictsById.size,
+        blocks: new Set(abpBlocks.map((block) => String(block.Id))).size,
+      };
+      continue;
+    }
+
+    const flag = program === "ADP" ? "isADP" : "isPMDDKY";
+    const programDistricts = flaggedDistricts.filter(
+      (district) => Number(district[flag]) === 1
+    );
+    const programDistrictIds = new Set(
+      programDistricts.map((district) => String(district.Id))
+    );
+    programCounts[program] = {
+      states: new Set(
+        programDistricts.map((district) => String(district.stateId))
+      ).size,
+      districts: programDistrictIds.size,
+      blocks: [...programDistrictIds].reduce(
+        (total, id) => total + (blocksByDistrictId.get(id) || []).length,
+        0
+      ),
+    };
+  }
+
   const stateTree = stateSummaries.map((state) => ({
     ...state,
     districts: districtsByStateId.get(String(state.Id)) || [],
@@ -404,6 +441,7 @@ const getProgramLocationHierarchy = async (
       districts: districts.length,
       blocks: blocksById.size,
     },
+    programCounts,
     state: selectedStateTree,
   };
 

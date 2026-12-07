@@ -22,7 +22,7 @@ const getProgressUpdateError = (previous, next, totalUnits) => {
   }
 
   if (next.notStarted + next.workStarted !== totalUnits) {
-    return "notStarted and workStarted must add up to the updateable unit count";
+    return `notStarted + workStarted must equal the updateable unit count (${totalUnits}); received ${next.notStarted + next.workStarted}`;
   }
   if (next.completed > next.workStarted) {
     return "completed cannot exceed workStarted";

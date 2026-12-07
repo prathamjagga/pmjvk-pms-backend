@@ -10,6 +10,7 @@ const {
 } = require("../utils/qprPhysicalStatus");
 const {
   getCumulativeProgress,
+  toCumulativeProgress,
   getProgressUpdateError,
 } = require("../utils/qprNonInfraProgress");
 
@@ -49,7 +50,7 @@ test("legacy status counters initialize QPR units instead of defaulting complete
   assert.equal(getLegacyQprPhysicalStatus({}), "Not Started");
 });
 
-test("non-infra progress uses cumulative counts and rejects backward or inconsistent updates", () => {
+test("non-infra progress accepts status buckets and rejects backward or inconsistent updates", () => {
   const initial = getCumulativeProgress({
     "Not Started": 5,
     WIP: 5,
@@ -62,29 +63,43 @@ test("non-infra progress uses cumulative counts and rejects backward or inconsis
     completed: 8,
     functional: 4,
   });
-  assert.equal(
-    getProgressUpdateError(initial, {
+  assert.deepEqual(
+    toCumulativeProgress({
+      notStarted: 4,
+      workStarted: 5,
+      completed: 5,
+      functional: 4,
+    }),
+    {
       notStarted: 4,
       workStarted: 14,
       completed: 9,
-      functional: 5,
+      functional: 4,
+    }
+  );
+  assert.equal(
+    getProgressUpdateError(initial, {
+      notStarted: 4,
+      workStarted: 5,
+      completed: 5,
+      functional: 4,
     }, 18),
     null
   );
   assert.equal(
     getProgressUpdateError(initial, {
       notStarted: 4,
-      workStarted: 13,
-      completed: 9,
+      workStarted: 4,
+      completed: 4,
       functional: 5,
     }, 18),
-    "notStarted + workStarted must equal the updateable unit count (18); received 17"
+    "All status counts must add up to the updateable unit count (18); received 17"
   );
   assert.match(
     getProgressUpdateError(initial, {
       notStarted: 6,
-      workStarted: 12,
-      completed: 8,
+      workStarted: 4,
+      completed: 4,
       functional: 4,
     }, 18),
     /cannot increase/
@@ -92,19 +107,37 @@ test("non-infra progress uses cumulative counts and rejects backward or inconsis
   assert.match(
     getProgressUpdateError(initial, {
       notStarted: 4,
-      workStarted: 14,
-      completed: 9,
-      functional: 10,
+      workStarted: 7,
+      completed: 2,
+      functional: 5,
     }, 18),
-    /cannot exceed completed/
+    /completed units cannot decrease/
   );
   assert.match(
     getProgressUpdateError(initial, {
-      notStarted: 5,
-      workStarted: 13,
-      completed: 7,
-      functional: 4,
+      notStarted: 4,
+      workStarted: 5,
+      completed: 6,
+      functional: 3,
     }, 18),
-    /completed units cannot decrease/
+    /functional units cannot decrease/
+  );
+  assert.equal(
+    getProgressUpdateError(
+      getCumulativeProgress({
+        "Not Started": 0,
+        WIP: 0,
+        Completed: 72,
+        Functional: 0,
+      }),
+      {
+        notStarted: 0,
+        workStarted: 0,
+        completed: 71,
+        functional: 1,
+      },
+      72
+    ),
+    null
   );
 });

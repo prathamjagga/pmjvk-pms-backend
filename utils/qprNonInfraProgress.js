@@ -13,6 +13,13 @@ const getCumulativeProgress = (statusCounts) => {
   };
 };
 
+const toCumulativeProgress = (progress) => ({
+  notStarted: progress.notStarted,
+  workStarted: progress.workStarted + progress.completed + progress.functional,
+  completed: progress.completed + progress.functional,
+  functional: progress.functional,
+});
+
 const getProgressUpdateError = (previous, next, totalUnits) => {
   const fields = ["notStarted", "workStarted", "completed", "functional"];
   for (const field of fields) {
@@ -21,29 +28,32 @@ const getProgressUpdateError = (previous, next, totalUnits) => {
     }
   }
 
-  if (next.notStarted + next.workStarted !== totalUnits) {
-    return `notStarted + workStarted must equal the updateable unit count (${totalUnits}); received ${next.notStarted + next.workStarted}`;
+  const submittedTotal = fields.reduce((total, field) => total + next[field], 0);
+  if (submittedTotal !== totalUnits) {
+    return `All status counts must add up to the updateable unit count (${totalUnits}); received ${submittedTotal}`;
   }
-  if (next.completed > next.workStarted) {
+
+  const nextCumulative = toCumulativeProgress(next);
+  if (nextCumulative.completed > nextCumulative.workStarted) {
     return "completed cannot exceed workStarted";
   }
-  if (next.functional > next.completed) {
+  if (nextCumulative.functional > nextCumulative.completed) {
     return "functional cannot exceed completed";
   }
 
-  if (next.notStarted > previous.notStarted) {
+  if (nextCumulative.notStarted > previous.notStarted) {
     return "notStarted units cannot increase";
   }
-  if (next.workStarted < previous.workStarted) {
+  if (nextCumulative.workStarted < previous.workStarted) {
     return "workStarted units cannot decrease";
   }
-  if (next.completed < previous.completed) {
+  if (nextCumulative.completed < previous.completed) {
     return "completed units cannot decrease";
   }
-  if (next.functional < previous.functional) {
+  if (nextCumulative.functional < previous.functional) {
     return "functional units cannot decrease";
   }
-  if (fields.every((field) => next[field] === previous[field])) {
+  if (fields.every((field) => nextCumulative[field] === previous[field])) {
     return "At least one progress count must move forward";
   }
 
@@ -52,5 +62,6 @@ const getProgressUpdateError = (previous, next, totalUnits) => {
 
 module.exports = {
   getCumulativeProgress,
+  toCumulativeProgress,
   getProgressUpdateError,
 };

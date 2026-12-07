@@ -264,11 +264,14 @@ const getProgramLocationHierarchy = async (
   }
 
   const selectedDistrictIds = [...districtsById.keys()];
+  const flaggedDistrictIds = [
+    ...new Set(flaggedDistricts.map((district) => String(district.Id))),
+  ];
   const [districtBlocks, allBlocksInScope, states] = await Promise.all([
-    districtFlags.length && selectedDistrictIds.length
+    districtFlags.length && flaggedDistrictIds.length
       ? db.blocks.findAll({
           where: {
-            districtId: { [db.Sequelize.Op.in]: selectedDistrictIds },
+            districtId: { [db.Sequelize.Op.in]: flaggedDistrictIds },
           },
           order: [["name", "ASC"]],
         })

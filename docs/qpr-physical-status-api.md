@@ -31,8 +31,8 @@ state/search/project filters. With
 `pagination=false`, all matching projects are returned in `data` and the
 `paginate` property is omitted. Status counts use the legacy per-unit status
 counters, with QPR history transitions applied on top, and exclude Dropped and
-To Be Dropped units. Non-infra project rows also include cumulative `progress`
-counts and update audit details.
+To Be Dropped units. Non-infra project rows also include `progress`
+status-bucket counts and update audit details.
 Use `GET /units?projectId=...` to load individual Infra units for unit-wise
 status updates.
 
@@ -43,22 +43,22 @@ status updates.
 ```json
 {
   "notStarted": 4,
-  "workStarted": 14,
-  "completed": 9,
+  "workStarted": 5,
+  "completed": 4,
   "functional": 5
 }
 ```
 
-Counts are cumulative as shown in the Non-infra progress screen:
+These are separate status-bucket counts as shown in the Non-infra progress
+screen:
 
 - `notStarted` = units yet to begin
-- `workStarted` = WIP + Completed + Functional
-- `completed` = Completed + Functional
+- `workStarted` = WIP units
+- `completed` = Completed units, excluding Functional
 - `functional` = Functional
 
-The counts must satisfy `notStarted + workStarted = updateableUnits` from the
-project list response,
-`functional <= completed <= workStarted`, and may only move forward. Every
+All four counts must add up to `updateableUnits` from the project list response.
+Status progress is validated cumulatively to prevent backward movement. Every
 accepted update is saved to progress history with timestamp and user details.
 
 ## List MSDP units

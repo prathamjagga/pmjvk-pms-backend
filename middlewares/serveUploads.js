@@ -1,33 +1,76 @@
 "use strict";
 
-// UC reconciliation documents are served from UPLOAD_PATH; other /uploads/* files
-// continue to stream from the file-server microservice.
+// UC reconciliation documents and local DMWO uploads are served from UPLOAD_PATH;
+// live DMWO uploads and other /uploads/* files stream from the file server.
 
 const fs = require("fs");
 const path = require("path");
 const fileServerClient = require("../utils/fileServerClient");
 
-const getLocalUcDocumentPath = (relativePath) => {
-  if (!relativePath.startsWith("uc-reconciliation/")) return null;
+const isLocalEnvironment = () =>
+  ["local", "development", "test"].includes(
+    String(process.env.NODE_ENV || "development").toLowerCase()
+  );
+
+const getLocalUploadPath = (relativePath, prefix) => {
+  if (!relativePath.startsWith(prefix)) return null;
 
   const uploadRoot = path.resolve(
     process.cwd(),
     process.env.UPLOAD_PATH || "./uploads"
   );
-  const ucDocumentRoot = path.resolve(uploadRoot, "uc-reconciliation");
   const localPath = path.resolve(uploadRoot, relativePath);
-  const relativeToUcRoot = path.relative(ucDocumentRoot, localPath);
+  const relativeToRoot = path.relative(uploadRoot, localPath);
 
   if (
-    !relativeToUcRoot ||
-    relativeToUcRoot === ".." ||
-    relativeToUcRoot.startsWith(`..${path.sep}`) ||
-    path.isAbsolute(relativeToUcRoot)
+    !relativeToRoot ||
+    relativeToRoot === ".." ||
+    relativeToRoot.startsWith(`..${path.sep}`) ||
+    path.isAbsolute(relativeToRoot)
   ) {
     return null;
   }
 
   return localPath;
+};
+
+const getLocalUcDocumentPath = (relativePath) => {
+  return getLocalUploadPath(relativePath, "uc-reconciliation/");
+};
+
+const getLocalDmwoAssetVerificationPath = (relativePath) => {
+  if (!isLocalEnvironment()) return null;
+  return getLocalUploadPath(relativePath, "dmwo-asset-verification/");
+};
+
+const serveLocalUpload = async (req, res, localPath, label) => {
+  try {
+    const stats = await fs.promises.stat(localPath);
+    if (!stats.isFile()) {
+      return res.status(404).json({ statusCode: "404", statusMessage: "File not found" });
+    }
+
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Content-Disposition", "attachment");
+    res.setHeader("Content-Type", "application/octet-stream");
+    res.setHeader("Content-Length", stats.size);
+    res.setHeader("Cache-Control", "private, no-store");
+
+    if (req.method === "HEAD") return res.status(200).end();
+
+    const stream = fs.createReadStream(localPath);
+    stream.on("error", (err) => {
+      console.error(`[uploads] ${label} stream error:`, err.message);
+      res.destroy(err);
+    });
+    return stream.pipe(res);
+  } catch (error) {
+    if (error.code === "ENOENT") {
+      return res.status(404).json({ statusCode: "404", statusMessage: "File not found" });
+    }
+    console.error(`[uploads] ${label} read failed:`, error.message);
+    return res.status(500).json({ statusCode: "500", statusMessage: "Could not read the file." });
+  }
 };
 
 const serveFromFileServer = async (req, res, next) => {
@@ -43,39 +86,20 @@ const serveFromFileServer = async (req, res, next) => {
   // Daily API/DB logs (uploads/logs/) hold request bodies and personal data — never served publicly.
   if (/^logs(\/|$)/i.test(rel)) return res.status(404).json({ statusCode: "404", statusMessage: "File not found" });
 
+  if (rel.startsWith("dmwo-asset-verification/") && isLocalEnvironment()) {
+    const localPath = getLocalDmwoAssetVerificationPath(rel);
+    if (!localPath) {
+      return res.status(400).json({ statusCode: "400", statusMessage: "Invalid file path" });
+    }
+    return serveLocalUpload(req, res, localPath, "local DMWO asset verification file");
+  }
+
   const localUcDocumentPath = getLocalUcDocumentPath(rel);
   if (rel.startsWith("uc-reconciliation/")) {
     if (!localUcDocumentPath) {
       return res.status(400).json({ statusCode: "400", statusMessage: "Invalid file path" });
     }
-
-    try {
-      const stats = await fs.promises.stat(localUcDocumentPath);
-      if (!stats.isFile()) {
-        return res.status(404).json({ statusCode: "404", statusMessage: "File not found" });
-      }
-
-      res.setHeader("X-Content-Type-Options", "nosniff");
-      res.setHeader("Content-Disposition", "attachment");
-      res.setHeader("Content-Type", "application/octet-stream");
-      res.setHeader("Content-Length", stats.size);
-      res.setHeader("Cache-Control", "private, no-store");
-
-      if (req.method === "HEAD") return res.status(200).end();
-
-      const stream = fs.createReadStream(localUcDocumentPath);
-      stream.on("error", (err) => {
-        console.error("[uploads] local UC document stream error:", err.message);
-        res.destroy(err);
-      });
-      return stream.pipe(res);
-    } catch (error) {
-      if (error.code === "ENOENT") {
-        return res.status(404).json({ statusCode: "404", statusMessage: "File not found" });
-      }
-      console.error("[uploads] local UC document read failed:", error.message);
-      return res.status(500).json({ statusCode: "500", statusMessage: "Could not read the file." });
-    }
+    return serveLocalUpload(req, res, localUcDocumentPath, "local UC document");
   }
 
   try {

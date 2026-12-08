@@ -2741,29 +2741,32 @@ const getNigraniLegacyYearwiseUcStatus = async (filters = {}) => {
   };
 };
 
-/** Unit pin status — same rules as projectService.resolveUnitWorkStatusKey */
+/**
+ * Unit status for the PMJVK (non-Nigrani) units list, first match wins:
+ *   1 droppedUnit > 0                                   → Dropped
+ *   2 Completed / CompletedNotFunctional / Functional > 0 → Completed
+ *   3 noOfUnitsWorkInProgress > 0                       → WIP
+ *   4 noOfUnitsNotStarted > 0                           → Not Started
+ *   5 nigraniCurrentStatus = 'completed'                → Completed
+ *   6 nigraniCurrentStatus = 'wip'                      → WIP
+ *   7 nigraniCurrentStatus = 'notStarted'               → Not Started
+ *   otherwise                                           → Not Started
+ * Geotagging (isGeotagged, lat/lng, Bhuvan photos) does not change the status.
+ * buildUnitStatusWhere applies the same rule in SQL.
+ */
 const resolveUnitMapStatus = (unit) => {
   if (Number(unit.droppedUnit || 0) > 0) return "Dropped";
-  const completed =
-    Number(unit.noOfUnitsCompleted || 0) +
-    Number(unit.noOfUnitsCompletedNotFunctional || 0) +
-    Number(unit.noOfUnitsFunctional || 0);
-  const wip = Number(unit.noOfUnitsWorkInProgress || 0);
-  if (completed > 0) return "Completed";
-  if (wip > 0) return "WIP";
-  // Nigrani/geotagging: authoritative status from projectUnitDetails
+  if (
+    Number(unit.noOfUnitsCompleted || 0) > 0 ||
+    Number(unit.noOfUnitsCompletedNotFunctional || 0) > 0 ||
+    Number(unit.noOfUnitsFunctional || 0) > 0
+  ) return "Completed";
+  if (Number(unit.noOfUnitsWorkInProgress || 0) > 0) return "WIP";
+  if (Number(unit.noOfUnitsNotStarted || 0) > 0) return "Not Started";
   const nigraniStatus = String(unit.nigraniCurrentStatus || "").trim().toLowerCase();
   if (nigraniStatus === "completed") return "Completed";
-  if (
-    nigraniStatus === "wip" ||
-    Number(unit.isGeotagged || 0) > 0 ||
-    (unit.lat != null && unit.lng != null)  // lat/lng = field visited (consistent with getStatusAndScale geotaggedUnits)
-  ) return "WIP";
-  // Bhuvan geotagging: PHOTO1/PHOTO2 attachments confirm field work started
-  const hasBhuvanPhoto = (unit.attachments || []).some(
-    (a) => a.attachmentType === "PHOTO1" || a.attachmentType === "PHOTO2"
-  );
-  if (hasBhuvanPhoto) return "WIP";
+  if (nigraniStatus === "wip") return "WIP";
+  if (nigraniStatus === "notstarted") return "Not Started";
   return "Not Started";
 };
 
@@ -2778,41 +2781,29 @@ const resolveNigraniUnitMapStatus = (unit) => {
   return "Not Started";
 };
 
-const BHUVAN_ATTACH_EXISTS_SQL = `EXISTS (
-  SELECT 1 FROM "attachments" __bhu
-  WHERE __bhu."entityId" = "projectUnitDetails"."Id"
-  AND __bhu."attachmentType" IN ('PHOTO1', 'PHOTO2')
-)`;
-
 const buildUnitStatusWhere = (statusFilter) => {
   if (!statusFilter || statusFilter === "All") return null;
   const completedExpr = `(COALESCE("projectUnitDetails"."noOfUnitsCompleted", 0) + COALESCE("projectUnitDetails"."noOfUnitsCompletedNotFunctional", 0) + COALESCE("projectUnitDetails"."noOfUnitsFunctional", 0))`;
   const wipExpr = `COALESCE("projectUnitDetails"."noOfUnitsWorkInProgress", 0)`;
   const notDropped = `COALESCE("projectUnitDetails"."droppedUnit", 0) = 0`;
+  const notStartedExpr = `COALESCE("projectUnitDetails"."noOfUnitsNotStarted", 0)`;
+  const nigraniExpr = `LOWER(TRIM(COALESCE("projectUnitDetails"."nigraniCurrentStatus", '')))`;
+  // Same order as resolveUnitMapStatus, so a filtered list matches each row's status:
+  // the unit counts decide first; nigraniCurrentStatus only when all counts are 0.
+  const noCounts = `${completedExpr} = 0 AND ${wipExpr} = 0 AND ${notStartedExpr} = 0`;
   if (statusFilter === "Completed") {
-    return db.sequelize.literal(`${notDropped} AND ${completedExpr} > 0`);
+    return db.sequelize.literal(
+      `${notDropped} AND (${completedExpr} > 0 OR (${noCounts} AND ${nigraniExpr} = 'completed'))`
+    );
   }
   if (statusFilter === "WIP") {
-    // Include units with formal WIP counts OR Nigrani/geotagging/Bhuvan signals
-    // lat/lng check is consistent with getStatusAndScale geotaggedUnits (lat/lng based)
     return db.sequelize.literal(
-      `${notDropped} AND ${completedExpr} = 0 AND (` +
-      `  ${wipExpr} > 0` +
-      `  OR COALESCE("projectUnitDetails"."nigraniCurrentStatus",'') = 'wip'` +
-      `  OR COALESCE("projectUnitDetails"."isGeotagged", 0) > 0` +
-      `  OR ("projectUnitDetails"."lat" IS NOT NULL AND "projectUnitDetails"."lng" IS NOT NULL)` +
-      `  OR ${BHUVAN_ATTACH_EXISTS_SQL}` +
-      `)`
+      `${notDropped} AND ${completedExpr} = 0 AND (${wipExpr} > 0 OR (${noCounts} AND ${nigraniExpr} = 'wip'))`
     );
   }
   if (statusFilter === "Not Started") {
-    // Exclude units where any geotagging signal confirms field work has started
     return db.sequelize.literal(
-      `${notDropped} AND ${completedExpr} = 0 AND ${wipExpr} = 0` +
-      ` AND COALESCE("projectUnitDetails"."nigraniCurrentStatus",'') NOT IN ('wip','completed')` +
-      ` AND COALESCE("projectUnitDetails"."isGeotagged", 0) = 0` +
-      ` AND ("projectUnitDetails"."lat" IS NULL OR "projectUnitDetails"."lng" IS NULL)` +
-      ` AND NOT ${BHUVAN_ATTACH_EXISTS_SQL}`
+      `${notDropped} AND ${completedExpr} = 0 AND ${wipExpr} = 0 AND (${notStartedExpr} > 0 OR ${nigraniExpr} NOT IN ('completed', 'wip'))`
     );
   }
 
@@ -2907,43 +2898,11 @@ const getPmjvkLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
   // Base stats honor standard filters incl. minCost/maxCost/minUnitCost/excludeCgoProjects
   const projects = await getPmjvkBaseStatsData(filters);
 
-  // Apply project-level exclusions.
-  // When status is set we still restrict to projects that can contribute that bucket,
-  // then further filter individual units by unit-level progress (pin color source of truth).
-
-  // Pre-fetch projects with any WIP activity signal not captured in pmjvk_features base stats:
-  //   • isGeotagged = 1  (Nigrani CSV flag, independent of lat/lng)
-  //   • nigraniCurrentStatus IN ('wip','completed')  (Nigrani legacy status)
-  //   • Bhuvan photos (PHOTO1/PHOTO2 attachments)
-  // Used by getStatusAndScale to correctly classify WIP vs Not Started at project level.
-  let wipActivityProjectIds = null;
-  const allProjectIdsList = projects.map((p) => p.Id);
-  if (allProjectIdsList.length > 0) {
-    const needsCheck =
-      !filters.status ||
-      filters.status === "All" ||
-      filters.status === "WIP" ||
-      filters.status === "Not Started";
-    if (needsCheck) {
-      const wipActivityRows = await db.sequelize.query(
-        `SELECT DISTINCT pud."projectId"
-         FROM "projectUnitDetails" pud
-         WHERE pud."projectId" IN (:projectIds)
-           AND (pud."isDeleted" IS NULL OR pud."isDeleted" = '0')
-           AND (
-             COALESCE(pud."isGeotagged", 0) = 1
-             OR LOWER(COALESCE(pud."nigraniCurrentStatus", '')) IN ('wip', 'completed')
-             OR EXISTS (
-               SELECT 1 FROM "attachments" a
-               WHERE a."entityId" = pud."Id"
-               AND a."attachmentType" IN ('PHOTO1', 'PHOTO2')
-             )
-           )`,
-        { replacements: { projectIds: allProjectIdsList }, type: db.Sequelize.QueryTypes.SELECT }
-      );
-      wipActivityProjectIds = new Set(wipActivityRows.map((r) => r.projectId));
-    }
-  }
+  // Completed / WIP / Not Started are decided per unit (resolveUnitMapStatus, applied in SQL
+  // by buildUnitStatusWhere), so for them every project stays in and only the unit filter
+  // narrows the list. A project-level bucket here would drop projects whose units match.
+  // Other statuses (TBD, Overdue) have no unit rule and keep the project-level check.
+  const unitLevelStatus = ["Completed", "WIP", "Not Started"].includes(filters.status);
 
   const matchingProjectIds = [];
   const projectMap = {};
@@ -2953,8 +2912,10 @@ const getPmjvkLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
       continue;
     }
 
-    const { matchesFilter } = getStatusAndScale(p, filters.status, { wipActivityProjectIds });
-    if (!matchesFilter) continue;
+    if (!unitLevelStatus) {
+      const { matchesFilter } = getStatusAndScale(p, filters.status);
+      if (!matchesFilter) continue;
+    }
 
     // Filter 1 & 3: excludeIay / excludeCybergram
     const msdpItemsName = p.msdpItemsName || "";

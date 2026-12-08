@@ -9908,9 +9908,15 @@ const resolveUnitWorkStatusKey = (unit, project = null) => {
   // (The unit-attachments grouping shows these in a separate ToBeDropped bucket —
   // see isToBeDroppedUnit / groupUnitsByWorkStatus.)
   if (Number(unit.noOfUnitsTobedropped || 0) > 0) return "NotStarted";
+  // The unit's own Not Started count decides before Nigrani status or geotagging, the same
+  // order as the dashboard units list (statusCounts.resolveUnitMapStatus). Without this a
+  // geotagged unit with noOfUnitsNotStarted = 1 showed "Work In Progress" in the details
+  // panel while the map listed it as Not Started.
+  if (Number(unit.noOfUnitsNotStarted || 0) > 0) return "NotStarted";
 
-  const nigraniStatus = (unit.nigraniCurrentStatus || "").toLowerCase();
+  const nigraniStatus = (unit.nigraniCurrentStatus || "").trim().toLowerCase();
   if (nigraniStatus === "completed") return "Completed";
+  if (nigraniStatus === "notstarted") return "NotStarted";
   if (
     nigraniStatus === "wip" ||
     Number(unit.isGeotagged || 0) > 0 ||

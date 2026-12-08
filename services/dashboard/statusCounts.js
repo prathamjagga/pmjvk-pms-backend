@@ -2750,7 +2750,8 @@ const getNigraniLegacyYearwiseUcStatus = async (filters = {}) => {
  *   5 nigraniCurrentStatus = 'completed'                → Completed
  *   6 nigraniCurrentStatus = 'wip'                      → WIP
  *   7 nigraniCurrentStatus = 'notStarted'               → Not Started
- *   otherwise                                           → Not Started
+ *   otherwise (all counts 0, no matching Nigrani status) → null: such a unit appears
+ *   only under "All", not under the Completed / WIP / Not Started filters.
  * Geotagging (isGeotagged, lat/lng, Bhuvan photos) does not change the status.
  * buildUnitStatusWhere applies the same rule in SQL.
  */
@@ -2767,7 +2768,7 @@ const resolveUnitMapStatus = (unit) => {
   if (nigraniStatus === "completed") return "Completed";
   if (nigraniStatus === "wip") return "WIP";
   if (nigraniStatus === "notstarted") return "Not Started";
-  return "Not Started";
+  return null;
 };
 
 /** Nigrani map/list status from dedicated legacy column (not shared noOfUnits*). */
@@ -2803,7 +2804,7 @@ const buildUnitStatusWhere = (statusFilter) => {
   }
   if (statusFilter === "Not Started") {
     return db.sequelize.literal(
-      `${notDropped} AND ${completedExpr} = 0 AND ${wipExpr} = 0 AND (${notStartedExpr} > 0 OR ${nigraniExpr} NOT IN ('completed', 'wip'))`
+      `${notDropped} AND ${completedExpr} = 0 AND ${wipExpr} = 0 AND (${notStartedExpr} > 0 OR ${nigraniExpr} = 'notstarted')`
     );
   }
 

@@ -312,6 +312,8 @@ const getUnitsListByRole = async (req, res) => {
       hideNonInfraProjects = "false",
       hideCgoUnits,
       hideNonCgoUnits,
+      excludeUtUnits,
+      excludeToBeDroppedUnits,
       bypassRoleScope,
     } = req.query;
     const shouldBypassRoleScope =
@@ -360,7 +362,9 @@ const getUnitsListByRole = async (req, res) => {
       isGeotagged,
       listPagination.followsPagination,
       hideCgoUnits,
-      hideNonCgoUnits
+      hideNonCgoUnits,
+      excludeUtUnits,
+      excludeToBeDroppedUnits
     );
     if (result?.isExport) {
       return sendExportResponse(res, result);

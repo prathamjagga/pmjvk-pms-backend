@@ -1,7 +1,7 @@
 "use strict";
 
 const db = require("../../models");
-const { buildPmjvkOrmFilters, applyNigraniApprovalYearRangeFilter, getApprovedRefStatusInclude, buildNigraniGeotaggedUnitSql, buildNigraniNonGeotaggedUnitSql, buildUnitDetailsInclude, buildNigraniUnitDetailsInclude, buildPmjvkProjectExclusionHaving, parseProjectCostFilter } = require("./filterUtils");
+const { buildPmjvkOrmFilters, applyNigraniApprovalYearRangeFilter, getApprovedRefStatusInclude, buildNigraniGeotaggedUnitSql, buildNigraniNonGeotaggedUnitSql, buildUnitDetailsInclude, buildNigraniUnitDetailsInclude, buildPmjvkProjectExclusionHaving, parseProjectCostFilter, shouldExcludeToBeDroppedUnits, buildNotToBeDroppedUnitSql } = require("./filterUtils");
 const { D, toNumber, div, gt } = require("../../utils/decimalMath");
 const toInt = (value) => Math.round(Number(value) || 0);
 
@@ -67,6 +67,9 @@ const loadPmjvkBaseStatsData = async (filters = {}, options = {}) => {
   const hasProjectCostFilter =
     parseProjectCostFilter(filters.minCost) !== null ||
     parseProjectCostFilter(filters.maxCost) !== null;
+  const excludeTbd = shouldExcludeToBeDroppedUnits(filters);
+  // With excludeToBeDroppedUnits, a to-be-dropped unit is not counted as geotagged either.
+  const geotagTbdSql = excludeTbd ? ` AND ${buildNotToBeDroppedUnitSql(`"unitDetails"`)}` : "";
 
   const attributes = [
     "Id",
@@ -111,7 +114,7 @@ const loadPmjvkBaseStatsData = async (filters = {}, options = {}) => {
     [db.Sequelize.fn("SUM", db.Sequelize.col("unitDetails.noOfUnitsNotStarted")), "notStartedUnits"],
     [db.Sequelize.fn("SUM", db.Sequelize.col("unitDetails.noOfUnitsTobedropped")), "tbdUnits"],
     [db.Sequelize.fn("SUM", db.Sequelize.col("unitDetails.droppedUnit")), "droppedUnits"],
-    [db.Sequelize.fn("SUM", db.Sequelize.literal('CASE WHEN "unitDetails".lat IS NOT NULL AND "unitDetails".lng IS NOT NULL AND COALESCE("unitDetails"."droppedUnit", 0) = 0 THEN 1 ELSE 0 END')), "geotaggedUnits"],
+    [db.Sequelize.fn("SUM", db.Sequelize.literal(`CASE WHEN "unitDetails".lat IS NOT NULL AND "unitDetails".lng IS NOT NULL AND COALESCE("unitDetails"."droppedUnit", 0) = 0${geotagTbdSql} THEN 1 ELSE 0 END`)), "geotaggedUnits"],
     [db.Sequelize.fn("SUM", db.Sequelize.literal('CASE WHEN ("unitDetails".lat IS NULL OR "unitDetails".lng IS NULL) AND COALESCE("unitDetails"."droppedUnit", 0) = 0 THEN 1 ELSE 0 END')), "nonGeotaggedUnits"],
   ];
 
@@ -184,6 +187,15 @@ const loadPmjvkBaseStatsData = async (filters = {}, options = {}) => {
   // projects — that redistribution could mark a project "dropped" purely by proportional
   // allocation even when its actual units are geotagged, functional, and not dropped at all.
   for (const p of projects) {
+    // excludeToBeDroppedUnits=true: to-be-dropped units leave the project's unit count
+    // (SUM of noOfUnitsTobedropped, so a legacy row holding several units loses only
+    // its to-be-dropped ones). Their status flags are 0, so the status sums are unchanged.
+    if (excludeTbd) {
+      const tbd = toInt(p.tbdUnits);
+      p.excludedTbdUnits = tbd;
+      p.nUnits = Math.max(0, toInt(p.nUnits) - tbd);
+      p.tbdUnits = 0;
+    }
     // Keep the projects.droppedUnitsNumber column. The loop below replaces
     // droppedUnitsNumber with the unit-level drop sum for the other dashboard counts.
     p.projectDroppedUnitsNumber = p.droppedUnitsNumber;
@@ -205,6 +217,12 @@ const loadPmjvkBaseStatsData = async (filters = {}, options = {}) => {
     p.tbdUnits = toInt(p.tbdUnits);
   }
 
+  // A project left with no units once its to-be-dropped units are removed drops out entirely.
+  if (excludeTbd) {
+    return projects.filter(
+      (p) => !(p.excludedTbdUnits > 0 && toInt(p.nUnits) - toInt(p.droppedUnits) <= 0)
+    );
+  }
   return projects;
 };
 
@@ -259,6 +277,9 @@ const loadNigraniBaseStatsData = async (filters = {}, options = {}) => {
   delete projectFilters.minCost;
   delete projectFilters.maxCost;
   delete projectFilters.minUnitCost;
+  // PMJVK-only flags too: Nigrani figures do not change with them.
+  delete projectFilters.excludeUtProjects;
+  delete projectFilters.excludeToBeDroppedUnits;
   const projectWhere = await applyNigraniApprovalYearRangeFilter(
     await buildPmjvkOrmFilters(projectFilters),
     filters

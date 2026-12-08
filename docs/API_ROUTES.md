@@ -1,6 +1,8 @@
 - `POST /api/internal/projects/batch`
 - `GET /api/internal/projects/all-financials`
 - `GET /api/internal/projects/:projectId`
+- `POST /api/v1/pms/internal/projects/:projectId/uc-update`
+- `POST /api/internal/projects/:projectId/uc-update`
 - `PATCH /api/internal/projects/:projectId/uc-reconciliation`
 - `PATCH /api/internal/projects/:projectId/billed-amount`
 - `GET /api/internal/projects/:projectId/milestones/:milestoneId`
@@ -49,6 +51,12 @@
 - `GET /api/v1/pms/project/getProjectByState`
 - `GET /api/v1/pms/project/unit-attachments`
 - `GET /api/v1/pms/project/unit-details/:id`
+- `GET /api/v1/pms/qpr/projects`
+- `POST /api/v1/pms/qpr/projects/:projectId/progress`
+- `GET /api/v1/pms/qpr/units`
+- `POST /api/v1/pms/qpr/units/physical-status/bulk`
+- `POST /api/v1/pms/qpr/units/:unitId/physical-status`
+- `GET /api/v1/pms/qpr/units/:unitId/history`
 - `GET /api/v1/pms/project/get/:id(*)`
 - `POST /api/v1/pms/files/upload`
 - `POST /api/v1/pms/login/login`
@@ -167,3 +175,51 @@ If the API is behind a reverse proxy, set its IP in
 that header, preventing direct callers from spoofing it.
 Before deploying, add the `gatishaktifetch` and `datatime` columns to
 `projectUnitDetails` manually; no migration is provided for this change.
+
+### UC reconciliation update
+
+`POST /api/v1/pms/internal/projects/:projectId/uc-update` accepts UC amounts in
+lakhs and requires a valid user JWT (send it as `Authorization: Bearer <token>`).
+It also requires a multipart file field named `file`. The API saves that file
+using the project's existing file-server upload flow and stores the returned
+`/uploads/...` path.
+`remarks` is optional and limited to 500 characters. JSON callers may instead
+provide an already uploaded `ucDocument` URL/path.
+Each successful update records the previous and new Central/State UC values in
+`project_uc_reconciliation_history` in the same database transaction as the
+current-value updates.
+Apply pending migrations through
+`20261202134500-fix-uc-history-certificate-id-type.js` before using this route.
+
+The authenticated user's ID is saved as `updated_by`; `updatedBy` does not need
+to be sent in the request body.
+
+Example multipart request (PowerShell):
+
+```powershell
+curl.exe --request POST "http://localhost:3000/api/v1/pms/internal/projects/<projectId>/uc-update" `
+  --header "Authorization: Bearer <JWT>" `
+  --form "centralUcAmount=5.34" `
+  --form "stateUcAmount=0" `
+  --form "remarks=Revised UC submission" `
+  --form "file=@C:\path\to\revised-certificate.pdf"
+```
+
+Existing clients may instead provide an already uploaded `ucDocument` URL/path:
+
+```json
+{
+  "centralUcAmount": 5.34,
+  "stateUcAmount": 0,
+  "reconciliationId": "reconciliation-id",
+  "updatedBy": "user-id",
+  "remarks": "Revised UC submission",
+  "ucDocument": "/uploads/uc/revised-certificate.pdf"
+}
+```
+
+The `/api/internal/projects/:projectId/uc-update` route is also retained for
+backward compatibility. The `/api/v1/pms/internal` prefix is exposed only for
+this `POST .../uc-update` endpoint; other internal routes are not mounted there.
+The existing `PATCH /api/internal/projects/:projectId/uc-reconciliation` endpoint
+is retained unchanged for backward compatibility.

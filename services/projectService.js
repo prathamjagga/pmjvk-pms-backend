@@ -7,6 +7,7 @@ const { invalidateProjectCaches } = require("../utils/cacheInvalidation");
 const { generateProjectListByRoleExport } = require("../utils/projectListByRoleExport");
 const { generateUnitsListByRoleExport } = require("../utils/unitsListByRoleExport");
 const { formatExportDateTime } = require("../utils/exportFormat");
+const { UNION_TERRITORY_STATE_NAMES } = require("../utils/stateConstants");
 
 const invalidateProjectCache = invalidateProjectCaches;
 
@@ -4102,7 +4103,9 @@ const getUnitsListByRole = async (
   isGeotagged = null,
   exportFollowsPagination = false,
   hideCgoUnits = null,
-  hideNonCgoUnits = null
+  hideNonCgoUnits = null,
+  excludeUtUnits = null,
+  excludeToBeDroppedUnits = null
 ) => {
   const isExport = String(exportFlag).toLowerCase() === "true";
   const shouldOnlySelectIds = isTruthyFlag(onlySelectIds);
@@ -4112,6 +4115,8 @@ const getUnitsListByRole = async (
   const shouldHideNonInfraProjects = hideNonInfraProjects === "true";
   const resolvedHideCgoUnits = parseBooleanQueryFilter(hideCgoUnits);
   const resolvedHideNonCgoUnits = parseBooleanQueryFilter(hideNonCgoUnits);
+  const resolvedExcludeUtUnits = parseBooleanQueryFilter(excludeUtUnits);
+  const resolvedExcludeToBeDroppedUnits = parseBooleanQueryFilter(excludeToBeDroppedUnits);
   const resolvedMinCost = normalizeProjectCostFilter(minCost);
   const resolvedMaxCost = normalizeProjectCostFilter(maxCost);
   const resolvedMinUnitCost = normalizeProjectCostFilter(minUnitCost);
@@ -4140,7 +4145,7 @@ const getUnitsListByRole = async (
     throw error;
   }
 
-  const cacheKey = `pms:project:unitslistbyrole:v11:${search}:${page}:${limit}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${resolvedCgoIds.join(",")}:${billDate || ""}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${resolvedSectorIds.join(",")}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${minUnitCost ?? ""}:${maxUnitCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${isEligibleForGeotagging ?? ""}:${isNigrani ?? ""}:${isGeotagged ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}:${shouldHideNonInfraProjects}:${resolvedHideCgoUnits ?? ""}:${resolvedHideNonCgoUnits ?? ""}`;
+  const cacheKey = `pms:project:unitslistbyrole:v12:${search}:${page}:${limit}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${resolvedCgoIds.join(",")}:${billDate || ""}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${resolvedSectorIds.join(",")}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${minUnitCost ?? ""}:${maxUnitCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${isEligibleForGeotagging ?? ""}:${isNigrani ?? ""}:${isGeotagged ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}:${shouldHideNonInfraProjects}:${resolvedHideCgoUnits ?? ""}:${resolvedHideNonCgoUnits ?? ""}:${resolvedExcludeUtUnits ?? ""}:${resolvedExcludeToBeDroppedUnits ?? ""}`;
   let cached = null;
   if (!isExport && bypassCache !== "true") {
     cached = await redisService.get(cacheKey);
@@ -4342,7 +4347,11 @@ const getUnitsListByRole = async (
         model: db.states,
         as: "state",
         attributes: ["name"],
-        required: false,
+        required: resolvedExcludeUtUnits === true,
+        where:
+          resolvedExcludeUtUnits === true
+            ? { name: { [Op.notIn]: UNION_TERRITORY_STATE_NAMES } }
+            : undefined,
       },
       {
         model: db.blocks,
@@ -4410,6 +4419,14 @@ const getUnitsListByRole = async (
   };
   if (shouldOnlyIncludeGeoTagEligibleProjects) {
     unitWhere[Op.and].push({ isNigrani: 1 });
+  }
+  if (resolvedExcludeToBeDroppedUnits === true) {
+    unitWhere[Op.and].push({
+      [Op.or]: [
+        { noOfUnitsTobedropped: null },
+        { noOfUnitsTobedropped: { [Op.lte]: 0 } },
+      ],
+    });
   }
   if (resolvedMinUnitCost != null) {
     unitWhere[Op.and].push({ unitCost: { [Op.gte]: resolvedMinUnitCost } });
@@ -9891,9 +9908,15 @@ const resolveUnitWorkStatusKey = (unit, project = null) => {
   // (The unit-attachments grouping shows these in a separate ToBeDropped bucket —
   // see isToBeDroppedUnit / groupUnitsByWorkStatus.)
   if (Number(unit.noOfUnitsTobedropped || 0) > 0) return "NotStarted";
+  // The unit's own Not Started count decides before Nigrani status or geotagging, the same
+  // order as the dashboard units list (statusCounts.resolveUnitMapStatus). Without this a
+  // geotagged unit with noOfUnitsNotStarted = 1 showed "Work In Progress" in the details
+  // panel while the map listed it as Not Started.
+  if (Number(unit.noOfUnitsNotStarted || 0) > 0) return "NotStarted";
 
-  const nigraniStatus = (unit.nigraniCurrentStatus || "").toLowerCase();
+  const nigraniStatus = (unit.nigraniCurrentStatus || "").trim().toLowerCase();
   if (nigraniStatus === "completed") return "Completed";
+  if (nigraniStatus === "notstarted") return "NotStarted";
   if (
     nigraniStatus === "wip" ||
     Number(unit.isGeotagged || 0) > 0 ||

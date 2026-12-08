@@ -3,7 +3,7 @@
 const { Sequelize } = require("sequelize");
 const db = require("../../models");
 const { getPmjvkBaseStatsData, getNigraniBaseStatsData, getStatusAndScale } = require("./baseStats");
-const { EXCLUDED_CGO_ALLOCATION_IDS, PROJECT_OF_ORGANIZATION_SQL, STATE_EXECUTED_PROJECT_SQL, getApprovedRefStatusInclude, hasFilterValue, splitNigraniProjectsByOrganization, buildNigraniProjectUnitTotals, getNigraniFinancialScale } = require("./filterUtils");
+const { EXCLUDED_CGO_ALLOCATION_IDS, PROJECT_OF_ORGANIZATION_SQL, STATE_EXECUTED_PROJECT_SQL, getApprovedRefStatusInclude, hasFilterValue, splitNigraniProjectsByOrganization, buildNigraniProjectUnitTotals, getNigraniFinancialScale, shouldExcludeToBeDroppedUnits } = require("./filterUtils");
 const { D, toNumber, add, mul, div, max, rupeesToLakhs, accum, percent, pendingAmount, toTruncatedNumber, toFixedNumber } = require("../../utils/decimalMath");
 const { getPmjvkLegacyYearwiseUcStatus } = require("./statusCounts");
 const {
@@ -1906,18 +1906,25 @@ const getSummaryYearwiseTable = async (filters = {}) => {
     { excludeCgoProjects }
   );
 
+  // excludeToBeDroppedUnits: to-be-dropped units are taken out of sanctioned (and so net).
+  const sanctionedSql = shouldExcludeToBeDroppedUnits(filters)
+    ? `GREATEST(COALESCE(p."nUnits", 0) - COALESCE(d.tbd, 0), 0)`
+    : `COALESCE(p."nUnits", 0)`;
+
   const rows = await db.sequelize.query(
     `WITH drops AS (
-       SELECT pud."projectId", SUM(COALESCE(pud."droppedUnit", 0)) AS dropped
+       SELECT pud."projectId",
+         SUM(COALESCE(pud."droppedUnit", 0)) AS dropped,
+         SUM(COALESCE(pud."noOfUnitsTobedropped", 0)) AS tbd
        FROM public."projectUnitDetails" pud
        WHERE COALESCE(pud."isDeleted", 0) = 0
        GROUP BY pud."projectId"
      )
      SELECT
        COALESCE(fy.value, 'Unknown') AS year,
-       SUM(COALESCE(p."nUnits", 0)) AS sanctioned,
+       SUM(${sanctionedSql}) AS sanctioned,
        COALESCE(SUM(d.dropped), 0) AS dropped,
-       (SUM(COALESCE(p."nUnits", 0)) - COALESCE(SUM(d.dropped), 0)) AS net
+       (SUM(${sanctionedSql}) - COALESCE(SUM(d.dropped), 0)) AS net
      FROM public.projects p
      JOIN public."refStatuses" rs
        ON rs."Id" = p."refStatusId" AND rs.name = 'APPROVED'

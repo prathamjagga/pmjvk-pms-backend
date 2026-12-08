@@ -201,7 +201,7 @@ const getProgramLocations = async (programs, { stateId, districtId } = {}) => {
 
 const getProgramLocationHierarchy = async (
   programs,
-  { stateId, districtId } = {}
+  { stateId, districtId, pagination = false, page = 1, limit = 10 } = {}
 ) => {
   const districtFlags = programs
     .filter((program) => program !== "ABP")
@@ -264,11 +264,14 @@ const getProgramLocationHierarchy = async (
   }
 
   const selectedDistrictIds = [...districtsById.keys()];
+  const flaggedDistrictIds = [
+    ...new Set(flaggedDistricts.map((district) => String(district.Id))),
+  ];
   const [districtBlocks, allBlocksInScope, states] = await Promise.all([
-    districtFlags.length && selectedDistrictIds.length
+    districtFlags.length && flaggedDistrictIds.length
       ? db.blocks.findAll({
           where: {
-            districtId: { [db.Sequelize.Op.in]: selectedDistrictIds },
+            districtId: { [db.Sequelize.Op.in]: flaggedDistrictIds },
           },
           order: [["name", "ASC"]],
         })
@@ -372,6 +375,43 @@ const getProgramLocationHierarchy = async (
       };
     });
 
+  const programCounts = {};
+  for (const program of programs) {
+    if (program === "ABP") {
+      const abpDistrictsById = new Map(
+        abpBlocks.map((block) => [String(block.district.Id), block.district])
+      );
+      programCounts.ABP = {
+        states: new Set(
+          [...abpDistrictsById.values()].map((district) =>
+            String(district.stateId)
+          )
+        ).size,
+        districts: abpDistrictsById.size,
+        blocks: new Set(abpBlocks.map((block) => String(block.Id))).size,
+      };
+      continue;
+    }
+
+    const flag = program === "ADP" ? "isADP" : "isPMDDKY";
+    const programDistricts = flaggedDistricts.filter(
+      (district) => Number(district[flag]) === 1
+    );
+    const programDistrictIds = new Set(
+      programDistricts.map((district) => String(district.Id))
+    );
+    programCounts[program] = {
+      states: new Set(
+        programDistricts.map((district) => String(district.stateId))
+      ).size,
+      districts: programDistrictIds.size,
+      blocks: [...programDistrictIds].reduce(
+        (total, id) => total + (blocksByDistrictId.get(id) || []).length,
+        0
+      ),
+    };
+  }
+
   const stateTree = stateSummaries.map((state) => ({
     ...state,
     districts: districtsByStateId.get(String(state.Id)) || [],
@@ -404,15 +444,13 @@ const getProgramLocationHierarchy = async (
       districts: districts.length,
       blocks: blocksById.size,
     },
+    programCounts,
     state: selectedStateTree,
-    states: selectedStateTree.map((state) => ({
-      Id: state.Id,
-      name: state.name,
-      counts: state.counts,
-    })),
   };
 
+  let pageTotal;
   if (districtId) {
+    pageTotal = selectedDistrict ? selectedDistrict.counts.blocks : 0;
     response.counts.totalBlocks = selectedDistrict
       ? selectedDistrict.counts.totalBlocks
       : 0;
@@ -427,7 +465,41 @@ const getProgramLocationHierarchy = async (
       : null;
     response.blocks = selectedDistrict ? selectedDistrict.blocks : [];
   } else if (stateId) {
+    pageTotal = selectedState ? selectedState.districts.length : 0;
     response.districts = selectedState ? selectedState.districts : [];
+  } else {
+    pageTotal = stateTree.length;
+  }
+
+  if (pagination) {
+    const offset = (page - 1) * limit;
+    if (districtId) {
+      response.blocks = response.blocks.slice(offset, offset + limit);
+      if (response.district) {
+        response.state = response.state.map((state) => ({
+          ...state,
+          districts: state.districts.map((district) => ({
+            ...district,
+            blocks: district.blocks.slice(offset, offset + limit),
+          })),
+        }));
+      }
+    } else if (stateId) {
+      response.districts = response.districts.slice(offset, offset + limit);
+      response.state = response.state.map((state) => ({
+        ...state,
+        districts: state.districts.slice(offset, offset + limit),
+      }));
+    } else {
+      response.state = response.state.slice(offset, offset + limit);
+    }
+
+    response.pagination = {
+      total: pageTotal,
+      page,
+      limit,
+      totalPages: pageTotal > 0 ? Math.ceil(pageTotal / limit) : 0,
+    };
   }
 
   return response;

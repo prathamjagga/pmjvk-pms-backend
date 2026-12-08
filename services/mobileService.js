@@ -1128,14 +1128,28 @@ const getProjectsByStatus = async (userId, query, protocol, host) => {
             as: "project",
             required: true,
             where: projectWhere,
-            include:{
-              model: db.projectSubTypes,
-              as: "projectSubType",
-            }
+            include: [
+              {
+                model: db.projectSubTypes,
+                as: "projectSubType",
+              },
+              // Projects created in the new portal leave the legacy stateName/districtName/
+              // blockTownName text columns empty, so the names are read from the masters.
+              { model: db.states, as: "state", required: false, attributes: ["name"] },
+              { model: db.districts, as: "district", required: false, attributes: ["name"] },
+              { model: db.blocks, as: "block", required: false, attributes: ["name"] },
+              { model: db.sectors, as: "sector", required: false, attributes: ["name"] },
+            ],
           },
           {
             model: db.states,
             as: "state",
+            required: false,
+            attributes: ["name"],
+          },
+          {
+            model: db.districts,
+            as: "district",
             required: false,
             attributes: ["name"],
           },
@@ -1168,20 +1182,35 @@ const getProjectsByStatus = async (userId, query, protocol, host) => {
 
     if (!unit) return;
 
-    // Flat names placed right after blockId/stateId; drop the nested include objects
+    // Flat names placed right after blockId/districtId/stateId; drop the nested include objects
     const stateName = unit.state?.name || null;
+    const districtName = unit.district?.name || null;
     const blockName = unit.block?.name || null;
     const ordered = {};
     for (const [key, value] of Object.entries(unit.dataValues)) {
-      if (key === "state" || key === "block") continue;
+      if (key === "state" || key === "district" || key === "block") continue;
       ordered[key] = value;
       if (key === "blockId") ordered.blockName = blockName;
+      if (key === "districtId") ordered.districtName = districtName;
       if (key === "stateId") ordered.stateName = stateName;
     }
     unit.dataValues = ordered;
 
     if (unit.project) {
-      unit.project.setDataValue("sectorName", unit.project.sector?.name || null);
+      const project = unit.project;
+      const masterName = (key) => project[key]?.name || null;
+      const legacyName = (key) => {
+        const v = project.dataValues[key];
+        return v && String(v).trim() !== "" ? v : null;
+      };
+      // Same keys as before; the master name wins, the legacy text column is the fallback.
+      project.setDataValue("stateName", masterName("state") || legacyName("stateName"));
+      project.setDataValue("districtName", masterName("district") || legacyName("districtName"));
+      project.setDataValue("blockTownName", masterName("block") || legacyName("blockTownName"));
+      project.setDataValue("sectorName", masterName("sector"));
+      for (const key of ["state", "district", "block", "sector"]) {
+        delete project.dataValues[key];
+      }
     }
 
     const imageMap = {};

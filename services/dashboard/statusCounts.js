@@ -2,6 +2,7 @@
 
 const { filter } = require("pdfkit");
 const db = require("../../models");
+const { getProjectUnitCounterStatus } = require("../../utils/projectUnitStatus");
 const { getPmjvkBaseStatsData, getNigraniBaseStatsData, getStatusAndScale } = require("./baseStats");
 const { EXCLUDED_CGO_ALLOCATION_IDS, STATE_EXECUTED_PROJECT_SQL, hasFilterValue, buildPmjvkFocusAreaCondition, buildPmjvkFocusAreaStateIdsSql, normalizeFocusPrograms, nigraniGeotaggedUnitWhere, nigraniSourcedUnitWhere, isNigraniStateOrganization, splitNigraniProjectsByOrganization, shouldExcludeNigraniCgo, buildNigraniProjectUnitTotals, getNigraniFinancialScale, shouldExcludeToBeDroppedUnits, buildNotToBeDroppedUnitSql} = require("./filterUtils");
 const { D, toNumber, add, div, rupeesToLakhs, accum, percent, pendingAmount, toFixedNumber, toTruncatedNumber } = require("../../utils/decimalMath");
@@ -2767,26 +2768,21 @@ const getNigraniLegacyYearwiseUcStatus = async (filters = {}) => {
 /**
  * Unit status for the PMJVK (non-Nigrani) units list, first match wins:
  *   1 droppedUnit > 0                                   → Dropped
- *   2 Completed / CompletedNotFunctional / Functional > 0 → Completed
- *   3 noOfUnitsWorkInProgress > 0                       → WIP
- *   4 noOfUnitsNotStarted > 0                           → Not Started
- *   5 nigraniCurrentStatus = 'completed'                → Completed
- *   6 nigraniCurrentStatus = 'wip'                      → WIP
- *   7 nigraniCurrentStatus = 'notStarted'               → Not Started
+ *   2 noOfUnitsFunctional > 0                           → Functional
+ *   3 Completed / CompletedNotFunctional > 0            → Completed
+ *   4 noOfUnitsWorkInProgress > 0                       → WIP
+ *   5 noOfUnitsNotStarted > 0                           → Not Started
+ *   6 nigraniCurrentStatus = 'completed'                → Completed
+ *   7 nigraniCurrentStatus = 'wip'                      → WIP
+ *   8 nigraniCurrentStatus = 'notStarted'               → Not Started
  *   otherwise (all counts 0, no matching Nigrani status) → null: such a unit appears
- *   only under "All", not under the Completed / WIP / Not Started filters.
+ *   only under "All", not under a status-specific filter.
  * Geotagging (isGeotagged, lat/lng, Bhuvan photos) does not change the status.
  * buildUnitStatusWhere applies the same rule in SQL.
  */
 const resolveUnitMapStatus = (unit) => {
-  if (Number(unit.droppedUnit || 0) > 0) return "Dropped";
-  if (
-    Number(unit.noOfUnitsCompleted || 0) > 0 ||
-    Number(unit.noOfUnitsCompletedNotFunctional || 0) > 0 ||
-    Number(unit.noOfUnitsFunctional || 0) > 0
-  ) return "Completed";
-  if (Number(unit.noOfUnitsWorkInProgress || 0) > 0) return "WIP";
-  if (Number(unit.noOfUnitsNotStarted || 0) > 0) return "Not Started";
+  const counterStatus = getProjectUnitCounterStatus(unit);
+  if (counterStatus) return counterStatus;
   const nigraniStatus = String(unit.nigraniCurrentStatus || "").trim().toLowerCase();
   if (nigraniStatus === "completed") return "Completed";
   if (nigraniStatus === "wip") return "WIP";
@@ -2807,27 +2803,31 @@ const resolveNigraniUnitMapStatus = (unit) => {
 
 const buildUnitStatusWhere = (statusFilter) => {
   if (!statusFilter || statusFilter === "All") return null;
-  const completedExpr = `(COALESCE("projectUnitDetails"."noOfUnitsCompleted", 0) + COALESCE("projectUnitDetails"."noOfUnitsCompletedNotFunctional", 0) + COALESCE("projectUnitDetails"."noOfUnitsFunctional", 0))`;
+  const completedExpr = `(COALESCE("projectUnitDetails"."noOfUnitsCompleted", 0) + COALESCE("projectUnitDetails"."noOfUnitsCompletedNotFunctional", 0))`;
+  const functionalExpr = `COALESCE("projectUnitDetails"."noOfUnitsFunctional", 0)`;
   const wipExpr = `COALESCE("projectUnitDetails"."noOfUnitsWorkInProgress", 0)`;
   const notDropped = `COALESCE("projectUnitDetails"."droppedUnit", 0) = 0`;
   const notStartedExpr = `COALESCE("projectUnitDetails"."noOfUnitsNotStarted", 0)`;
   const nigraniExpr = `LOWER(TRIM(COALESCE("projectUnitDetails"."nigraniCurrentStatus", '')))`;
-  // Same order as resolveUnitMapStatus, so a filtered list matches each row's status:
-  // the unit counts decide first; nigraniCurrentStatus only when all counts are 0.
-  const noCounts = `${completedExpr} = 0 AND ${wipExpr} = 0 AND ${notStartedExpr} = 0`;
+  // Match resolveUnitMapStatus: functional is its own bucket and counter fields
+  // take precedence over nigraniCurrentStatus.
+  const noCounts = `${completedExpr} = 0 AND ${functionalExpr} = 0 AND ${wipExpr} = 0 AND ${notStartedExpr} = 0`;
+  if (statusFilter === "Functional") {
+    return db.sequelize.literal(`${notDropped} AND ${functionalExpr} > 0`);
+  }
   if (statusFilter === "Completed") {
     return db.sequelize.literal(
-      `${notDropped} AND (${completedExpr} > 0 OR (${noCounts} AND ${nigraniExpr} = 'completed'))`
+      `${notDropped} AND ${functionalExpr} = 0 AND (${completedExpr} > 0 OR (${noCounts} AND ${nigraniExpr} = 'completed'))`
     );
   }
   if (statusFilter === "WIP") {
     return db.sequelize.literal(
-      `${notDropped} AND ${completedExpr} = 0 AND (${wipExpr} > 0 OR (${noCounts} AND ${nigraniExpr} = 'wip'))`
+      `${notDropped} AND ${completedExpr} = 0 AND ${functionalExpr} = 0 AND (${wipExpr} > 0 OR (${noCounts} AND ${nigraniExpr} = 'wip'))`
     );
   }
   if (statusFilter === "Not Started") {
     return db.sequelize.literal(
-      `${notDropped} AND ${completedExpr} = 0 AND ${wipExpr} = 0 AND (${notStartedExpr} > 0 OR ${nigraniExpr} = 'notstarted')`
+      `${notDropped} AND ${completedExpr} = 0 AND ${functionalExpr} = 0 AND ${wipExpr} = 0 AND (${notStartedExpr} > 0 OR ${nigraniExpr} = 'notstarted')`
     );
   }
 
@@ -2926,7 +2926,7 @@ const getPmjvkLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
   // by buildUnitStatusWhere), so for them every project stays in and only the unit filter
   // narrows the list. A project-level bucket here would drop projects whose units match.
   // Other statuses (TBD, Overdue) have no unit rule and keep the project-level check.
-  const unitLevelStatus = ["Completed", "WIP", "Not Started"].includes(filters.status);
+  const unitLevelStatus = ["Completed", "Functional", "WIP", "Not Started"].includes(filters.status);
 
   const matchingProjectIds = [];
   const projectMap = {};
@@ -3832,6 +3832,7 @@ const getPmjvkYearwiseStatusProjects = async (filters = {}) => {
       // "Physical Status" column (e.g. WIP: 1 / Comp: 1); each count can open the units drill-down
       physicalStatus: {
         completed: parseFloat(p.unitsCompleted || 0),
+        functional: parseFloat(p.functionalUnits || 0),
         wip: parseFloat(p.wipUnits || 0),
         notStarted: parseFloat(p.notStartedUnits || 0),
         tbd: parseFloat(p.tbdUnits || 0),
@@ -3860,10 +3861,10 @@ const getPmjvkYearwiseStatusProjects = async (filters = {}) => {
   };
 };
 
-// Per-unit SQL for each status, matching the SUMs in baseStats so "Unit Number" adds up to
-// the project's statusUnits in getPmjvkYearwiseStatusProjects.
+// Per-unit drill-down counts, with Functional separated from Completed.
 const UNIT_STATUS_COUNT_SQL = {
-  Completed: `COALESCE("projectUnitDetails"."noOfUnitsCompleted", 0) + COALESCE("projectUnitDetails"."noOfUnitsCompletedNotFunctional", 0) + COALESCE("projectUnitDetails"."noOfUnitsFunctional", 0)`,
+  Completed: `COALESCE("projectUnitDetails"."noOfUnitsCompleted", 0) + COALESCE("projectUnitDetails"."noOfUnitsCompletedNotFunctional", 0)`,
+  Functional: `COALESCE("projectUnitDetails"."noOfUnitsFunctional", 0)`,
   WIP: `COALESCE("projectUnitDetails"."noOfUnitsWorkInProgress", 0)`,
   "Not Started": `COALESCE("projectUnitDetails"."noOfUnitsNotStarted", 0)`,
   TBD: `COALESCE("projectUnitDetails"."noOfUnitsTobedropped", 0)`,

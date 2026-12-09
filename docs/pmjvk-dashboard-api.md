@@ -40,10 +40,14 @@ These APIs aggregate **project units** (`projectUnitDetails`), not parent projec
 
 | Status | Condition |
 |--------|-----------|
-| **Completed** | `noOfUnitsCompleted > 0` |
-| **WIP** | Not completed **and** `noOfUnitsWorkInProgress > 0` |
-| **Not Started** | Neither completed nor WIP (`total - completed - wip`) |
+| **Functional** | `noOfUnitsFunctional > 0` |
+| **Completed** | `noOfUnitsCompleted > 0` or `noOfUnitsCompletedNotFunctional > 0`, excluding Functional units |
+| **WIP** | Not Functional/Completed **and** `noOfUnitsWorkInProgress > 0` |
+| **Not Started** | Neither Functional, Completed, nor WIP (`total - other statuses`) |
 | **Overdue** | Always `0` (placeholder in API) |
+
+PMJVK unit-list and project status drill-down endpoints support `status=Functional`;
+those units are not included in the Completed bucket.
 
 ### Infra vs non-infra
 
@@ -672,6 +676,7 @@ GET /api/v1/pms/dashboard/pmjvk-dashboard-block-counts?stateId=state001
 | `GET /pmjvk-dashboard-statewise-status-counts` | Common | State breakdown |
 | `GET /pmjvk-dashboard-districtwise-status-counts` | Common | District breakdown |
 | `GET /pmjvk-dashboard-yearwise-status-counts` | `stateId`, `year`, `isMsdp` | Year trend |
+| `GET /pmjvk-dashboard-project-status-units` | `projectId`, `status` | Project unit status drill-down (`Functional` supported) |
 | `GET /pmjvk-dashboard-statewise-aspirational-block-counts` | None | Aspirational blocks map |
 | `GET /pmjvk-dashboard-statewise-central-release` | `year`, `isMsdp` | Central release chart |
 | `GET /pmjvk-dashboard-statewise-utilization` | Common | UC utilization chart |

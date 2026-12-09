@@ -109,7 +109,8 @@ const loadPmjvkBaseStatsData = async (filters = {}, options = {}) => {
     [db.Sequelize.col("approvalFinancialYear.startYear"), "approvalFyStartYear"],
     [db.Sequelize.col("approvalFinancialYear.value"), "approvalFyValue"],
     [db.Sequelize.fn("MAX", db.Sequelize.col("unitDetails.organization")), "organization"],
-    [db.Sequelize.fn("SUM", db.Sequelize.literal('COALESCE("unitDetails"."noOfUnitsCompleted", 0) + COALESCE("unitDetails"."noOfUnitsCompletedNotFunctional", 0) + COALESCE("unitDetails"."noOfUnitsFunctional", 0)')), "unitsCompleted"],
+    [db.Sequelize.fn("SUM", db.Sequelize.literal('COALESCE("unitDetails"."noOfUnitsCompleted", 0) + COALESCE("unitDetails"."noOfUnitsCompletedNotFunctional", 0)')), "unitsCompleted"],
+    [db.Sequelize.fn("SUM", db.Sequelize.col("unitDetails.noOfUnitsFunctional")), "functionalUnits"],
     [db.Sequelize.fn("SUM", db.Sequelize.col("unitDetails.noOfUnitsWorkInProgress")), "wipUnits"],
     [db.Sequelize.fn("SUM", db.Sequelize.col("unitDetails.noOfUnitsNotStarted")), "notStartedUnits"],
     [db.Sequelize.fn("SUM", db.Sequelize.col("unitDetails.noOfUnitsTobedropped")), "tbdUnits"],
@@ -212,6 +213,7 @@ const loadPmjvkBaseStatsData = async (filters = {}, options = {}) => {
     p.nonGeotaggedUnits = Math.max(0, toInt(p.nUnits) - p.droppedUnits - geotag);
     p.fieldOfficerAssigned = toInt(p.fieldOfficerAssigned);
     p.unitsCompleted = toInt(p.unitsCompleted);
+    p.functionalUnits = toInt(p.functionalUnits);
     p.wipUnits = toInt(p.wipUnits);
     p.notStartedUnits = toInt(p.notStartedUnits);
     p.tbdUnits = toInt(p.tbdUnits);
@@ -379,7 +381,8 @@ const loadNigraniBaseStatsData = async (filters = {}, options = {}) => {
               AND a."attachmentType" = 'video'
           ) THEN 1 ELSE 0 END
         `)), "functionalNigraniUnits"],
-        [db.Sequelize.fn("SUM", db.Sequelize.literal('COALESCE("unitDetails"."noOfUnitsCompleted", 0) + COALESCE("unitDetails"."noOfUnitsCompletedNotFunctional", 0) + COALESCE("unitDetails"."noOfUnitsFunctional", 0)')), "unitsCompleted"],
+        [db.Sequelize.fn("SUM", db.Sequelize.literal('COALESCE("unitDetails"."noOfUnitsCompleted", 0) + COALESCE("unitDetails"."noOfUnitsCompletedNotFunctional", 0)')), "unitsCompleted"],
+        [db.Sequelize.fn("SUM", db.Sequelize.col("unitDetails.noOfUnitsFunctional")), "functionalUnits"],
         [db.Sequelize.fn("SUM", db.Sequelize.literal(`
         CASE WHEN EXISTS (
           SELECT 1
@@ -777,12 +780,13 @@ const getLegacyDropsIndiaWideTotal = async () => {
 const getStatusAndScale = (p, statusFilter, { wipActivityProjectIds = null } = {}) => {
   const nUnits = toNumber(p.nUnits);
   const unitsCompleted = toNumber(p.unitsCompleted);
+  const functionalUnits = toNumber(p.functionalUnits);
   const droppedUnits = toNumber(p.droppedUnits);
   const wipUnits = toNumber(p.wipUnits);
   const notStartedUnits = toNumber(p.notStartedUnits);
   const tbdUnits = toNumber(p.tbdUnits);
 
-  const isComplete = (nUnits === (unitsCompleted + droppedUnits));
+  const isComplete = (nUnits === (unitsCompleted + functionalUnits + droppedUnits));
   const physicalStatus = isComplete ? 'Complete' : 'Not Complete';
 
   const effectiveUnits = nUnits - droppedUnits;
@@ -804,7 +808,7 @@ const getStatusAndScale = (p, statusFilter, { wipActivityProjectIds = null } = {
   // const projectCompletedUnits = Math.max(0, effectiveUnits - wipUnitsMatched - notStartedUnitsMatched - tbdUnitsMatched);
   const projectCompletedUnits = Math.max(
     0,
-    effectiveUnits - wipUnits - notStartedUnits - tbdUnits
+    effectiveUnits - functionalUnits - wipUnits - notStartedUnits - tbdUnits
   );
   let matchesFilter = true;
   let statusUnits = effectiveUnits;
@@ -821,6 +825,10 @@ const getStatusAndScale = (p, statusFilter, { wipActivityProjectIds = null } = {
       matchesFilter = (projectCompletedUnits > 0);
       statusUnits = projectCompletedUnits;
       scale = gt(effectiveUnits, 0) ? div(projectCompletedUnits, effectiveUnits) : D(0);
+    } else if (statusFilter === 'Functional') {
+      matchesFilter = (functionalUnits > 0);
+      statusUnits = functionalUnits;
+      scale = gt(effectiveUnits, 0) ? div(functionalUnits, effectiveUnits) : D(0);
     } else if (statusFilter === 'WIP') {
       // Include projects with formal WIP units, lat/lng geotagged, or any extended WIP signal
       // (isGeotagged flag, nigraniCurrentStatus wip/completed, or Bhuvan photos)
@@ -832,11 +840,11 @@ const getStatusAndScale = (p, statusFilter, { wipActivityProjectIds = null } = {
       // A project is Not Started only if NO unit has any WIP signal:
       // formal counts, lat/lng geotagging, isGeotagged flag, nigraniCurrentStatus, or Bhuvan photos
       const hasWipActivity = wipActivityProjectIds != null && wipActivityProjectIds.has(p.Id);
-      matchesFilter = (physicalStatus === 'Not Complete' && unitsCompleted === 0 && wipUnits === 0 && notStartedUnits > 0 && geotaggedUnits === 0 && !hasWipActivity);
+      matchesFilter = (physicalStatus === 'Not Complete' && unitsCompleted === 0 && functionalUnits === 0 && wipUnits === 0 && notStartedUnits > 0 && geotaggedUnits === 0 && !hasWipActivity);
       statusUnits = notStartedUnits;
       scale = gt(effectiveUnits, 0) ? div(notStartedUnits, effectiveUnits) : D(0);
     } else if (statusFilter === 'TBD') {
-      matchesFilter = (physicalStatus === 'Not Complete' && unitsCompleted === 0 && wipUnits === 0 && tbdUnits > 0);
+      matchesFilter = (physicalStatus === 'Not Complete' && unitsCompleted === 0 && functionalUnits === 0 && wipUnits === 0 && tbdUnits > 0);
       statusUnits = tbdUnits;
       scale = gt(effectiveUnits, 0) ? div(tbdUnits, effectiveUnits) : D(0);
     } else if (statusFilter === 'Overdue') {

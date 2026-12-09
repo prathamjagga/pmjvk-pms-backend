@@ -10,6 +10,7 @@ const { formatExportDateTime } = require("../utils/exportFormat");
 const { UNION_TERRITORY_STATE_NAMES } = require("../utils/stateConstants");
 const { getQprUnitStatusCounters } = require("../utils/qprPhysicalStatus");
 const { getProjectPhysicalStatus } = require("../utils/projectPhysicalStatus");
+const { getProjectUnitCounterStatus } = require("../utils/projectUnitStatus");
 
 const invalidateProjectCache = invalidateProjectCaches;
 
@@ -9956,6 +9957,7 @@ const resolveUnitWorkStatusKey = (unit, project = null) => {
 
     // Only "Dropped" once every unit on this aggregate row has been dropped
     if (nUnits > 0 && dropped >= nUnits) return "Dropped";
+    if (getProjectUnitCounterStatus(unit) === "Functional") return "Functional";
     if (completed > 0) return "Completed";
     if (wip > 0) return "WIP";
 
@@ -9974,6 +9976,7 @@ const resolveUnitWorkStatusKey = (unit, project = null) => {
   const wip = Number(unit.noOfUnitsWorkInProgress || 0);
 
   if (Number(unit.droppedUnit || 0) > 0) return "Dropped";
+  if (getProjectUnitCounterStatus(unit) === "Functional") return "Functional";
   if (completed > 0) return "Completed";
   if (wip > 0) return "WIP";
   // A to-be-dropped unit has its own status: count it as Not Started, as the QPR drop
@@ -10037,6 +10040,7 @@ const resolveQprWorkStatusKey = (unit) => {
     Number(unit.noOfUnitsCompletedNotFunctional || 0) +
     Number(unit.noOfUnitsFunctional || 0);
   const wip = Number(unit.noOfUnitsWorkInProgress || 0);
+  if (Number(unit.noOfUnitsFunctional || 0) > 0) return "Functional";
   if (completed > 0) return "Completed";
   if (wip > 0) return "WIP";
   if (Number(unit.droppedUnit || 0) > 0) return "Dropped";

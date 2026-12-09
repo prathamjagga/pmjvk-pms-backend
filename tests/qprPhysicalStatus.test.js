@@ -7,6 +7,7 @@ const {
   getStatusTransitionError,
   isQprUnitUpdatable,
   getLegacyQprPhysicalStatus,
+  getQprUnitStatusCounters,
 } = require("../utils/qprPhysicalStatus");
 const {
   getCumulativeProgress,
@@ -48,6 +49,30 @@ test("legacy status counters initialize QPR units instead of defaulting complete
   );
   assert.equal(getLegacyQprPhysicalStatus({ noOfUnitsNotStarted: 1 }), "Not Started");
   assert.equal(getLegacyQprPhysicalStatus({}), "Not Started");
+});
+
+test("QPR status updates produce one exclusive legacy status counter", () => {
+  assert.deepEqual(getQprUnitStatusCounters("WIP"), {
+    noOfUnitsNotStarted: 0,
+    noOfUnitsWorkInProgress: 1,
+    noOfUnitsCompleted: 0,
+    noOfUnitsCompletedNotFunctional: 0,
+    noOfUnitsFunctional: 0,
+  });
+  assert.deepEqual(getQprUnitStatusCounters("Completed"), {
+    noOfUnitsNotStarted: 0,
+    noOfUnitsWorkInProgress: 0,
+    noOfUnitsCompleted: 1,
+    noOfUnitsCompletedNotFunctional: 0,
+    noOfUnitsFunctional: 0,
+  });
+  assert.deepEqual(getQprUnitStatusCounters("Functional"), {
+    noOfUnitsNotStarted: 0,
+    noOfUnitsWorkInProgress: 0,
+    noOfUnitsCompleted: 0,
+    noOfUnitsCompletedNotFunctional: 0,
+    noOfUnitsFunctional: 1,
+  });
 });
 
 test("non-infra progress accepts status buckets and rejects backward or inconsistent updates", () => {

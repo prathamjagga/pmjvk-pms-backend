@@ -5,6 +5,86 @@ const { div } = require("../../utils/decimalMath");
 const hasFilterValue = (value) =>
   value !== undefined && value !== null && String(value).trim() !== "";
 
+const normalizeFocusPrograms = (focusPrograms) => {
+  const values = Array.isArray(focusPrograms) ? focusPrograms : [focusPrograms];
+  return [...new Set(values
+    .flatMap((value) => String(value || "").split(","))
+    .map((value) => value.trim().toUpperCase())
+    .filter((value) => ["ABP", "ADP", "PMDDKY"].includes(value)))];
+};
+
+const buildPmjvkFocusAreaCondition = (alias, focusPrograms, includeProjectUnits = true) => {
+  const programs = normalizeFocusPrograms(focusPrograms);
+  if (!programs.length) return "";
+
+  const unitAlias = includeProjectUnits ? "focus_unit" : alias;
+  const programConditions = programs.map((program) => {
+    if (program === "ABP") {
+      const blockCondition = `${alias}."blockId" IN (
+        SELECT focus_block."Id"
+        FROM public.blocks focus_block
+        WHERE COALESCE(focus_block."isABP", 0) = 1
+      )`;
+      if (!includeProjectUnits) return blockCondition;
+      return `(${blockCondition} OR EXISTS (
+        SELECT 1
+        FROM public."projectUnitDetails" ${unitAlias}
+        JOIN public.blocks focus_unit_block ON focus_unit_block."Id" = ${unitAlias}."blockId"
+        WHERE ${unitAlias}."projectId" = ${alias}."Id"
+          AND COALESCE(focus_unit_block."isABP", 0) = 1
+          AND (${unitAlias}."isDeleted" IS NULL OR ${unitAlias}."isDeleted" = '0')
+      ))`;
+    }
+
+    const flag = program === "ADP" ? "isADP" : "isPMDDKY";
+    const districtCondition = `${alias}."districtId" IN (
+      SELECT focus_district."Id"
+      FROM public.districts focus_district
+      WHERE COALESCE(focus_district."${flag}", 0) = 1
+    )`;
+    if (!includeProjectUnits) return districtCondition;
+    return `(${districtCondition} OR EXISTS (
+      SELECT 1
+      FROM public."projectUnitDetails" ${unitAlias}
+      JOIN public.districts focus_unit_district
+        ON focus_unit_district."Id" = ${unitAlias}."districtId"
+      WHERE ${unitAlias}."projectId" = ${alias}."Id"
+        AND COALESCE(focus_unit_district."${flag}", 0) = 1
+        AND (${unitAlias}."isDeleted" IS NULL OR ${unitAlias}."isDeleted" = '0')
+    ))`;
+  });
+
+  return `(${programConditions.join(" OR ")})`;
+};
+
+const buildPmjvkFocusAreaStateIdsSql = (focusPrograms) => {
+  const programs = normalizeFocusPrograms(focusPrograms);
+  if (!programs.length) return "";
+
+  const stateConditions = programs.map((program) => {
+    if (program === "ABP") {
+      return `EXISTS (
+        SELECT 1
+        FROM public.blocks focus_block
+        JOIN public.districts focus_district
+          ON focus_district."Id" = focus_block."districtId"
+        WHERE focus_district."stateId" = focus_state."Id"
+          AND COALESCE(focus_block."isABP", 0) = 1
+      )`;
+    }
+    const flag = program === "ADP" ? "isADP" : "isPMDDKY";
+    return `EXISTS (
+      SELECT 1
+      FROM public.districts focus_district
+      WHERE focus_district."stateId" = focus_state."Id"
+        AND COALESCE(focus_district."${flag}", 0) = 1
+    )`;
+  });
+  return `SELECT focus_state."Id"
+    FROM public.states focus_state
+    WHERE ${stateConditions.map((condition) => `(${condition})`).join(" OR ")}`;
+};
+
 const parseIsMsdp = (isMsdp) => {
   if (!hasFilterValue(isMsdp)) return null;
   const val = String(isMsdp).toLowerCase().trim();
@@ -247,6 +327,18 @@ const buildPmjvkOrmFilters = async (filters = {}) => {
     projectWhere.cgoId = null;
   }
 
+  const focusAreaCondition = buildPmjvkFocusAreaCondition(
+    '"projects"',
+    filters.focusPrograms
+  );
+  if (focusAreaCondition) {
+    const existingAnd = projectWhere[db.Sequelize.Op.and];
+    projectWhere[db.Sequelize.Op.and] = [
+      ...(Array.isArray(existingAnd) ? existingAnd : existingAnd ? [existingAnd] : []),
+      db.sequelize.literal(focusAreaCondition),
+    ];
+  }
+
   return projectWhere;
 };
 
@@ -336,6 +428,7 @@ const nigraniGeotaggedUnitWhere = () => ({
 
 const buildUnitDetailsInclude = (filters = {}) => {
   const hasOrg = hasFilterValue(filters.organization);
+  const hasFocusPrograms = normalizeFocusPrograms(filters.focusPrograms).length > 0;
   const whereConditions = [
     db.sequelize.literal(
       `("unitDetails"."isDeleted" IS NULL OR "unitDetails"."isDeleted" = '0')`
@@ -344,11 +437,18 @@ const buildUnitDetailsInclude = (filters = {}) => {
   if (hasOrg) {
     whereConditions.push({ organization: String(filters.organization).trim() });
   }
+  if (hasFocusPrograms) {
+    whereConditions.push(
+      db.sequelize.literal(
+        buildPmjvkFocusAreaCondition('"unitDetails"', filters.focusPrograms, false)
+      )
+    );
+  }
   return {
     model: db.projectUnitDetails,
     as: "unitDetails",
     attributes: [],
-    required: hasOrg,
+    required: hasOrg || hasFocusPrograms,
     where:
       whereConditions.length === 1
         ? whereConditions[0]
@@ -524,6 +624,9 @@ module.exports = {
   STATE_EXECUTED_PROJECT_SQL,
   PROJECT_OF_ORGANIZATION_SQL,
   hasFilterValue,
+  normalizeFocusPrograms,
+  buildPmjvkFocusAreaCondition,
+  buildPmjvkFocusAreaStateIdsSql,
   parseIsMsdp,
   parseIsNigrani,
   parseTruthyQueryFlag,

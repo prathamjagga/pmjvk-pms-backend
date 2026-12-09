@@ -249,7 +249,7 @@ module.exports = {
   getFinancialSummary: withCaching(getFinancialSummary, "getFinancialSummary"),
   getProjectTypeStateSummary: withCaching(getProjectTypeStateSummary, "getProjectTypeStateSummary"),
   getHomepageData: withCaching(getHomepageData, "getHomepageData"),
-  getPmjvkDashboard: withCaching(getPmjvkDashboard, "getPmjvkDashboard:v5"),
+  getPmjvkDashboard: withCaching(getPmjvkDashboard, "getPmjvkDashboard:v6"),
   getPmjvkDashboardSectorWise: withCaching(
     getPmjvkDashboardSectorWise,
     "getPmjvkDashboardSectorWise:v3"

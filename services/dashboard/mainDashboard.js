@@ -38,18 +38,12 @@ const STATUS_UNIT_FIELDS = {
   TBD: "tbdUnits",
 };
 
-/** Approved units for one project, matching the dashboard units query. */
+/** All approved units still active after dropped units are excluded. */
 const unitsApprovedForProject = (p) => {
-  const effUnits = Math.max(
-    (Number(p.nUnits) || 0) - (Number(p.projectDroppedUnitsNumber) || 0),
+  return Math.max(
+    (Number(p.nUnits) || 0) - (Number(p.droppedUnits) || 0),
     0
   );
-  const trackedUnits =
-    (Number(p.unitsCompleted) || 0) +
-    (Number(p.wipUnits) || 0) +
-    (Number(p.notStartedUnits) || 0) +
-    (Number(p.tbdUnits) || 0);
-  return effUnits > 0 ? Math.min(trackedUnits, effUnits) : trackedUnits;
 };
 
 /** UC under evaluation by project: status=4, reconcile_status null, sum(total_uc_received) */
@@ -2135,6 +2129,7 @@ module.exports = {
   getHomepageData,
   getPmjvkLegacyDashboard,
   getNigraniLegacyDashboard,
+  unitsApprovedForProject,
   getPmjvkDashboardMotherSanction,
   getPfmsDataAggregates,
   getPmjvkDashboardSummaryCards,

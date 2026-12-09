@@ -9,6 +9,7 @@ const { generateUnitsListByRoleExport } = require("../utils/unitsListByRoleExpor
 const { formatExportDateTime } = require("../utils/exportFormat");
 const { UNION_TERRITORY_STATE_NAMES } = require("../utils/stateConstants");
 const { getQprUnitStatusCounters } = require("../utils/qprPhysicalStatus");
+const { getProjectPhysicalStatus } = require("../utils/projectPhysicalStatus");
 
 const invalidateProjectCache = invalidateProjectCaches;
 
@@ -622,11 +623,13 @@ const buildProjectListByRoleExportRows = (
     const unitStats = unitStatsByProjectId.get(project.Id) || {
       totalDroppedUnits: 0,
       totalCompletedUnits: 0,
+      totalFunctionalUnits: 0,
       totalWipUnits: 0,
       totalToBeDroppedUnits: 0,
     };
     const totalDroppedUnits = toNumber(unitStats.totalDroppedUnits);
     const totalCompletedUnits = toNumber(unitStats.totalCompletedUnits);
+    const totalFunctionalUnits = toNumber(unitStats.totalFunctionalUnits);
     const totalWipUnits = toNumber(unitStats.totalWipUnits);
     const totalToBeDroppedUnits = toNumber(unitStats.totalToBeDroppedUnits);
     const totalEffectiveUnits = toNumber(max(0, sub(totalUnits, totalDroppedUnits)));
@@ -653,14 +656,13 @@ const buildProjectListByRoleExportRows = (
     // Same Completed/WIP/Not Started rules as list-by-role physical-status filters
     // (completed/WIP unit sums only — no expensive attachment EXISTS scan). A project
     // with every unit dropped is "Dropped", as on the old portal.
-    const projectPhysicalStatus =
-      totalUnits > 0 && totalEffectiveUnits === 0
-        ? "Dropped"
-        : totalEffectiveUnits > 0 && totalCompletedUnits >= totalEffectiveUnits
-          ? "Completed"
-          : totalWipUnits > 0
-            ? "Work In Progress"
-            : "Not Started";
+    const projectPhysicalStatus = getProjectPhysicalStatus({
+      totalUnits,
+      totalEffectiveUnits,
+      totalFunctionalUnits,
+      totalCompletedUnits,
+      totalWipUnits,
+    });
     const legacyExpenditureLakh = legacyExpenditureByProjectId.get(project.Id);
 
     return {
@@ -2178,6 +2180,10 @@ const getProjectUnitStatsByProjectId = async (projectIds) => {
           ),
           "totalCompletedUnits",
         ],
+        [
+          db.sequelize.fn("SUM", db.sequelize.col("noOfUnitsFunctional")),
+          "totalFunctionalUnits",
+        ],
       ],
       where: {
         projectId: { [Op.in]: projectIds },
@@ -2237,7 +2243,14 @@ const getProjectUnitStatsByProjectId = async (projectIds) => {
   const statsByProjectId = new Map(
     projectIds.map((projectId) => [
       projectId,
-      { totalDroppedUnits: 0, totalCompletedUnits: 0, totalWipUnits: 0, unitsWithAttachments: 0, totalGeoTaggedUnits: 0 },
+      {
+        totalDroppedUnits: 0,
+        totalCompletedUnits: 0,
+        totalFunctionalUnits: 0,
+        totalWipUnits: 0,
+        unitsWithAttachments: 0,
+        totalGeoTaggedUnits: 0,
+      },
     ])
   );
 
@@ -2252,6 +2265,7 @@ const getProjectUnitStatsByProjectId = async (projectIds) => {
     const stats = statsByProjectId.get(row.projectId);
     if (stats) {
       stats.totalCompletedUnits = Number(row.totalCompletedUnits || 0);
+      stats.totalFunctionalUnits = Number(row.totalFunctionalUnits || 0);
     }
   }
 
@@ -2298,6 +2312,10 @@ const getProjectUnitStatsForExportByProjectId = async (projectIds) => {
         ),
         "totalCompletedUnits",
       ],
+      [
+        db.sequelize.fn("SUM", db.sequelize.col("noOfUnitsFunctional")),
+        "totalFunctionalUnits",
+      ],
       [db.sequelize.fn("SUM", db.sequelize.col("noOfUnitsWorkInProgress")), "totalWipUnits"],
       [db.sequelize.fn("SUM", db.sequelize.col("noOfUnitsTobedropped")), "totalToBeDroppedUnits"],
       // Unit cost as the old portal exported it; projects.unit_cost is unreliable.
@@ -2317,6 +2335,7 @@ const getProjectUnitStatsForExportByProjectId = async (projectIds) => {
       {
         totalDroppedUnits: 0,
         totalCompletedUnits: 0,
+        totalFunctionalUnits: 0,
         totalWipUnits: 0,
         totalToBeDroppedUnits: 0,
       },
@@ -2328,6 +2347,7 @@ const getProjectUnitStatsForExportByProjectId = async (projectIds) => {
     if (!stats) continue;
     stats.totalDroppedUnits = Number(row.totalDroppedUnits || 0);
     stats.totalCompletedUnits = Number(row.totalCompletedUnits || 0);
+    stats.totalFunctionalUnits = Number(row.totalFunctionalUnits || 0);
     stats.totalWipUnits = Number(row.totalWipUnits || 0);
     stats.totalToBeDroppedUnits = Number(row.totalToBeDroppedUnits || 0);
     stats.maxUnitCost = row.maxUnitCost;
@@ -2973,7 +2993,7 @@ const getProjectListByRole = async (
     throw error;
   }
 
-  const cacheKey = `pms:project:listbyrole:v28:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${resolvedCgoIds.join(",")}:${billDate || ""}:${amount || ""}:${fieldOfficerAssigned ?? ""}:${stateOfficerAssigned ?? ""}:${districtOfficerAssigned ?? ""}:${cgoFieldOfficerAssigned ?? ""}:${includeProjectAssignments}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${sectorId || ""}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${hideActivePostSnaUcProjects ?? ""}:${hideActiveUcReconciliationProjects ?? ""}:${hideActiveTenderReconciliationProjects ?? ""}:${hideActiveQprDropsProjects ?? ""}:${hideActiveSparshBillsProjects ?? ""}:${hideCgoProjects ?? ""}:${hideNonCgoProjects ?? ""}:${postSnaPage ?? ""}:${isGreaterThan150CrProject ?? ""}:${resolvedMajorInitiativeTypeIds.join(",")}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}`;
+  const cacheKey = `pms:project:listbyrole:v29:${search}:${page}:${limit}:${onlyIncludeEligibleAmtProjects}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${resolvedCgoIds.join(",")}:${billDate || ""}:${amount || ""}:${fieldOfficerAssigned ?? ""}:${stateOfficerAssigned ?? ""}:${districtOfficerAssigned ?? ""}:${cgoFieldOfficerAssigned ?? ""}:${includeProjectAssignments}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${sectorId || ""}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${hideActivePostSnaUcProjects ?? ""}:${hideActiveUcReconciliationProjects ?? ""}:${hideActiveTenderReconciliationProjects ?? ""}:${hideActiveQprDropsProjects ?? ""}:${hideActiveSparshBillsProjects ?? ""}:${hideCgoProjects ?? ""}:${hideNonCgoProjects ?? ""}:${postSnaPage ?? ""}:${isGreaterThan150CrProject ?? ""}:${resolvedMajorInitiativeTypeIds.join(",")}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}`;
   let cached = null;
   if (!isExport && bypassCache !== "true") {
     cached = await redisService.get(cacheKey);
@@ -3813,10 +3833,12 @@ const getProjectListByRole = async (
     const unitStats = unitStatsByProjectId.get(project.Id) || {
       totalDroppedUnits: 0,
       totalCompletedUnits: 0,
+      totalFunctionalUnits: 0,
       totalGeoTaggedUnits: 0,
     };
     const totalDroppedUnitsForProject = unitStats.totalDroppedUnits;
     const totalCompletedUnitsForProject = unitStats.totalCompletedUnits;
+    const totalFunctionalUnitsForProject = unitStats.totalFunctionalUnits;
     const totalWipUnitsForProject = unitStats.totalWipUnits;
     const totalAttachedUnitsForProject = unitStats.unitsWithAttachments;
 
@@ -3900,12 +3922,14 @@ const getProjectListByRole = async (
       totalWipUnits: totalWipUnitsForProject,
       totalGeoTaggedUnits: unitStats.totalGeoTaggedUnits,
       totalEffectiveUnits: totalEffectiveUnitsForProject,
-      projectPhysicalStatus:
-        totalEffectiveUnitsForProject > 0 && totalCompletedUnitsForProject >= totalEffectiveUnitsForProject
-          ? "Completed"
-          : totalWipUnitsForProject > 0 || totalAttachedUnitsForProject > 0
-          ? "Work In Progress"
-          : "Not Started",
+      projectPhysicalStatus: getProjectPhysicalStatus({
+        totalUnits,
+        totalEffectiveUnits: totalEffectiveUnitsForProject,
+        totalFunctionalUnits: totalFunctionalUnitsForProject,
+        totalCompletedUnits: totalCompletedUnitsForProject,
+        totalWipUnits: totalWipUnitsForProject,
+        totalAttachedUnits: totalAttachedUnitsForProject,
+      }),
       sharingRatio: sharingRatioStr,
       centralShare,
       stateShare,

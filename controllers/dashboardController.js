@@ -49,6 +49,20 @@ const getPmjvkQueryFilters = (query) => {
     minFirstVideoUploadDate,
     maxFirstVideoUploadDate,
   } = query;
+  const rawFocusPrograms = query.focusAreas ?? query.focusArea ?? query.programs;
+  const focusPrograms = rawFocusPrograms === undefined || rawFocusPrograms === null || String(rawFocusPrograms).trim() === ""
+    ? []
+    : (Array.isArray(rawFocusPrograms) ? rawFocusPrograms : [rawFocusPrograms])
+      .flatMap((value) => String(value).split(","))
+      .map((value) => value.trim().toUpperCase())
+      .filter(Boolean);
+  const supportedFocusPrograms = new Set(["ABP", "ADP", "PMDDKY"]);
+  const unsupportedFocusPrograms = focusPrograms.filter((program) => !supportedFocusPrograms.has(program));
+  if (unsupportedFocusPrograms.length) {
+    const error = new Error(`Unsupported focus area: ${unsupportedFocusPrograms.join(", ")}`);
+    error.statusCode = 400;
+    throw error;
+  }
 
   // Use isMsdp if provided; otherwise, fallback to isTrue
   const resolvedIsMsdp = (isMsdp !== undefined && isMsdp !== null && String(isMsdp).trim() !== "")
@@ -63,6 +77,7 @@ const getPmjvkQueryFilters = (query) => {
     year,
     status,
     aspirationalBlock,
+    focusPrograms: [...new Set(focusPrograms)],
     isMsdp: resolvedIsMsdp,
     isNigrani,
     minCost,
@@ -212,9 +227,14 @@ const getPmjvkDistrictwiseStatusCounts = async (req, res) => {
 const getPmjvkStatewiseAspirationalBlockCounts = async (req, res) => {
   try {
     const data =
-      await dashboardService.getPmjvkStatewiseAspirationalBlockCounts();
+      await dashboardService.getPmjvkStatewiseAspirationalBlockCounts(
+        getPmjvkQueryFilters(req.query)
+      );
     return resFound(res, data);
   } catch (error) {
+    if (error.statusCode === 400) {
+      return resReqError(res, error.message);
+    }
     return resServerError(res, error);
   }
 };
@@ -382,10 +402,14 @@ const getPmjvkDashboardMotherSanction = async (req, res) => {
 
 const getPfmsDataAggregates = async (req, res) => {
   try {
-    const { stateId } = req.query;
-    const data = await dashboardService.getPfmsDataAggregates({ stateId });
+    const data = await dashboardService.getPfmsDataAggregates(
+      getPmjvkQueryFilters(req.query)
+    );
     return resFound(res, data);
   } catch (error) {
+    if (error.statusCode === 400) {
+      return resReqError(res, error.message);
+    }
     return resServerError(res, error);
   }
 };

@@ -4,6 +4,7 @@ const { Sequelize } = require("sequelize");
 const db = require("../../models");
 const { getPmjvkBaseStatsData, getNigraniBaseStatsData, getStatusAndScale } = require("./baseStats");
 const { EXCLUDED_CGO_ALLOCATION_IDS, PROJECT_OF_ORGANIZATION_SQL, STATE_EXECUTED_PROJECT_SQL, getApprovedRefStatusInclude, hasFilterValue, splitNigraniProjectsByOrganization, buildNigraniProjectUnitTotals, getNigraniFinancialScale, shouldExcludeToBeDroppedUnits } = require("./filterUtils");
+const { EXCLUDED_CGO_ALLOCATION_IDS, PROJECT_OF_ORGANIZATION_SQL, STATE_EXECUTED_PROJECT_SQL, getApprovedRefStatusInclude, hasFilterValue, buildPmjvkFocusAreaCondition, buildPmjvkFocusAreaStateIdsSql, splitNigraniProjectsByOrganization, buildNigraniProjectUnitTotals, getNigraniFinancialScale } = require("./filterUtils");
 const { D, toNumber, add, mul, div, max, rupeesToLakhs, accum, percent, pendingAmount, toTruncatedNumber, toFixedNumber } = require("../../utils/decimalMath");
 const { getPmjvkLegacyYearwiseUcStatus } = require("./statusCounts");
 const {
@@ -1019,14 +1020,19 @@ const getPmjvkDashboardMotherSanction = async (filters = {}) => {
  */
 const getPfmsDataAggregates = async (filters = {}) => {
   const replacements = {};
+  const focusProjectCondition = buildPmjvkFocusAreaCondition("p", filters.focusPrograms);
+  const focusStateIdsSql = buildPmjvkFocusAreaStateIdsSql(filters.focusPrograms);
   const pfmsStateFilter = hasFilterValue(filters.stateId)
     ? `AND pf."stateId" = :stateId`
     : "";
   const pmjvkStateFilter = hasFilterValue(filters.stateId)
     ? `AND pb."state_code" = :stateId`
     : "";
-  const statesFilter = hasFilterValue(filters.stateId)
-    ? `WHERE s."Id" = :stateId`
+  const stateFilters = [];
+  if (hasFilterValue(filters.stateId)) stateFilters.push(`s."Id" = :stateId`);
+  if (focusStateIdsSql) stateFilters.push(`s."Id" IN (${focusStateIdsSql})`);
+  const statesFilter = stateFilters.length
+    ? `WHERE ${stateFilters.join(" AND ")}`
     : "";
 
   if (hasFilterValue(filters.stateId)) {
@@ -1039,14 +1045,18 @@ const getPfmsDataAggregates = async (filters = {}) => {
     JOIN public."refStatuses" rs
       ON rs."Id" = p."refStatusId" AND rs.name = 'APPROVED'
     WHERE COALESCE(p."isDeleted", 0) = 0
+      ${focusProjectCondition ? `AND ${focusProjectCondition}` : ""}
   )`;
 
+  const unlinkedProjectFilter = focusProjectCondition
+    ? ""
+    : `OR pf."projectId" IS NULL`;
   const pfmsWhere = `
     WHERE pf.status::text = '3'
       AND COALESCE(pf.old_approved_status::text, '') <> '3'
       AND (
         EXISTS (SELECT 1 FROM active a WHERE a.project_id = pf."projectId")
-        OR pf."projectId" IS NULL
+        ${unlinkedProjectFilter}
       )
       ${pfmsStateFilter}
   `;
@@ -1239,6 +1249,7 @@ const buildCentralReleaseScope = async (filters, replacements) => {
   let unitScopeFilter = "";
   let cgoReleaseScopeFilter = "";
   let cfiScopeFilter = "";
+  const focusStateIdsSql = buildPmjvkFocusAreaStateIdsSql(filters.focusPrograms);
   if (hasFilterValue(filters.organization)) {
     replacements.organization = String(filters.organization).trim();
     unitScopeFilter = `AND ${PROJECT_OF_ORGANIZATION_SQL}`;
@@ -1257,6 +1268,15 @@ const buildCentralReleaseScope = async (filters, replacements) => {
            AND ${STATE_EXECUTED_PROJECT_SQL}`;
     cgoReleaseScopeFilter = `AND c."stateId" = :stateId AND c."cgoId" IS NULL`;
     cfiScopeFilter = `AND c."stateId" = :stateId`;
+  }
+  if (focusStateIdsSql) {
+    const projectFocusCondition = buildPmjvkFocusAreaCondition("p", filters.focusPrograms);
+    const unitFocusCondition = buildPmjvkFocusAreaCondition("pud", filters.focusPrograms, false);
+    unitScopeFilter += `\n           AND ${projectFocusCondition}\n           AND ${unitFocusCondition}`;
+    cgoReleaseScopeFilter += `\n           AND c."stateId" IN (${focusStateIdsSql})`;
+    if (cfiScopeFilter !== null) {
+      cfiScopeFilter += `\n           AND c."stateId" IN (${focusStateIdsSql})`;
+    }
   }
   // isMsdp: unit releases by the project's approval year; CGO releases and CFI refunds by their own year
   unitScopeFilter += `\n           ${fyIdWindowSql(filters, `p."yearApproval"`, replacements)}`;
@@ -1421,6 +1441,10 @@ const getStateShareReleasedSum = async (filters = {}) => {
   const replacements = {};
   const hasState = hasFilterValue(filters.stateId);
   if (hasState) replacements.stateId = String(filters.stateId).trim();
+  const focusStateIdsSql = buildPmjvkFocusAreaStateIdsSql(filters.focusPrograms);
+  const focusStateFilter = focusStateIdsSql
+    ? `AND s."Id" IN (${focusStateIdsSql})`
+    : "";
   // isMsdp: by the fund row's own year ("YYYY-YY")
   const yearWindow = fyWindowSql(filters, "msf.year", replacements);
 
@@ -1431,10 +1455,16 @@ const getStateShareReleasedSum = async (filters = {}) => {
          JOIN "states" s ON s."legacyId" = msf.msdp_state_id
          WHERE COALESCE(msf.is_delete, 0) = 0
            AND s."Id" = :stateId
+           ${focusStateFilter}
            ${yearWindow}`
       : `SELECT COALESCE(SUM(COALESCE(msf.allocated_amount, 0)), 0) AS amt
          FROM msdp_state_fund msf
          WHERE COALESCE(msf.is_delete, 0) = 0
+           ${focusStateFilter ? `AND EXISTS (
+             SELECT 1 FROM "states" s
+             WHERE s."legacyId" = msf.msdp_state_id
+               AND s."Id" IN (${focusStateIdsSql})
+           )` : ""}
            ${yearWindow}`,
     { replacements, type: db.Sequelize.QueryTypes.SELECT }
   );
@@ -1451,6 +1481,8 @@ const getStateShareReleasedSum = async (filters = {}) => {
 const getMsdpStateFundReleaseSum = async (filters = {}) => {
   const replacements = {};
   const stateFilter = hasFilterValue(filters.stateId) ? `AND s."Id" = :stateId` : "";
+  const focusStateIdsSql = buildPmjvkFocusAreaStateIdsSql(filters.focusPrograms);
+  const focusStateFilter = focusStateIdsSql ? `AND s."Id" IN (${focusStateIdsSql})` : "";
   if (hasFilterValue(filters.stateId)) {
     replacements.stateId = String(filters.stateId).trim();
   }
@@ -1461,6 +1493,7 @@ const getMsdpStateFundReleaseSum = async (filters = {}) => {
      JOIN "states" s ON s."legacyId" = msf.msdp_state_id
      WHERE COALESCE(msf.is_delete, 0) = 0
        ${stateFilter}
+       ${focusStateFilter}
        ${fyWindowSql(filters, "msf.year", replacements)}`,
     { replacements, type: db.Sequelize.QueryTypes.SELECT }
   );
@@ -1507,7 +1540,10 @@ const getCentralBilledAmount = async (filters = {}) => {
   // isMsdp: bills follow their project's approval year; SPARSH rows with no project
   // (even through the FMS mapping) have no year, so they only count when no window is set
   const projectYearWindow = fyIdWindowSql(filters, `p."yearApproval"`, replacements);
-  const unlinkedSparshSql = hasFyWindow(filters) ? "" : `OR ${PFMS_RESOLVED_PROJECT_ID_SQL} IS NULL`;
+  const focusProjectCondition = buildPmjvkFocusAreaCondition("p", filters.focusPrograms);
+  const unlinkedSparshSql = hasFyWindow(filters) || focusProjectCondition
+    ? ""
+    : `OR ${PFMS_RESOLVED_PROJECT_ID_SQL} IS NULL`;
 
   const [row] = await db.sequelize.query(
     `WITH active AS (
@@ -1517,6 +1553,7 @@ const getCentralBilledAmount = async (filters = {}) => {
          ON rs."Id" = p."refStatusId" AND rs.name = 'APPROVED'
        WHERE COALESCE(p."isDeleted", 0) = 0
          ${projectYearWindow}
+         ${focusProjectCondition ? `AND ${focusProjectCondition}` : ""}
      )
      SELECT
        (
@@ -1580,7 +1617,10 @@ const getSparshBilledYearwiseDetails = async (filters = {}) => {
   const billStateFilter = hasState ? `AND b."state_code" = :stateId` : "";
   const sparshStateFilter = hasState ? `AND s."stateId" = :stateId` : "";
   const projectYearWindow = fyIdWindowSql(filters, `p."yearApproval"`, replacements);
-  const unlinkedSparshSql = hasFyWindow(filters) ? "" : `OR ${PFMS_RESOLVED_PROJECT_ID_SQL} IS NULL`;
+  const focusProjectCondition = buildPmjvkFocusAreaCondition("p", filters.focusPrograms);
+  const unlinkedSparshSql = hasFyWindow(filters) || focusProjectCondition
+    ? ""
+    : `OR ${PFMS_RESOLVED_PROJECT_ID_SQL} IS NULL`;
 
   const rows = await db.sequelize.query(
     `WITH active AS (
@@ -1590,6 +1630,7 @@ const getSparshBilledYearwiseDetails = async (filters = {}) => {
          ON rs."Id" = p."refStatusId" AND rs.name = 'APPROVED'
        WHERE COALESCE(p."isDeleted", 0) = 0
          ${projectYearWindow}
+         ${focusProjectCondition ? `AND ${focusProjectCondition}` : ""}
      ),
      billed AS (
        SELECT b.bill_date AS bill_date, COALESCE(b.bill_central_share, 0) AS amt

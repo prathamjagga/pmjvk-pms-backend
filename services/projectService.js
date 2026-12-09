@@ -8933,11 +8933,12 @@ const getProjectById = async (projectId) => {
       }
     }
     await applyProjectDisplayFallbacks(plainResult, { matchedUnitId: projectId });
-    if (!plainResult.status) {
-      plainResult.status = resolveOverallUnitStatus(
-        plainResult,
-        plainResult.unitDetails || []
-      );
+    const overallUnitStatus = resolveOverallUnitStatus(
+      plainResult,
+      plainResult.unitDetails || []
+    );
+    if (!plainResult.status || overallUnitStatus === "Functional") {
+      plainResult.status = overallUnitStatus;
     }
 
     // Same effectiveUnits / derivedShareValues as /unit-attachments.
@@ -10046,7 +10047,26 @@ const enrichUnitWorkStatus = (unit, project = null) => {
   return unit;
 };
 
-const resolveOverallUnitStatus = (project, units = []) => {
+const resolveOverallUnitStatus = (
+  project,
+  units = [],
+  functionalUnitIds = null
+) => {
+  const activeUnits = units.filter(
+    (unit) =>
+      (unit.isDeleted == null || Number(unit.isDeleted) === 0) &&
+      resolveUnitWorkStatusKey(unit, project) !== "Dropped"
+  );
+  const isFunctional = (unit) =>
+    functionalUnitIds
+      ? functionalUnitIds.has(unit.Id)
+      : Number(unit.noOfUnitsFunctional || 0) > 0 ||
+        String(unit.nigraniCurrentStatus || "").toLowerCase() === "functional";
+
+  if (activeUnits.length > 0 && activeUnits.every(isFunctional)) {
+    return formatUnitWorkStatusLabel("Functional");
+  }
+
   const fromProject = resolveProjectWorkStatusKey(project);
   if (fromProject) return formatUnitWorkStatusLabel(fromProject);
   if (units.length === 1) return resolveUnitWorkStatus(units[0]);
@@ -10738,8 +10758,13 @@ const buildProjectUnitAttachmentUsersPayload = async (projectId, options = {}) =
     ...project
   } = plainProject;
 
-  if (!project.status) {
-    project.status = resolveOverallUnitStatus(project, units);
+  const overallUnitStatus = resolveOverallUnitStatus(
+    project,
+    units,
+    functionalUnitIds
+  );
+  if (!project.status || overallUnitStatus === "Functional") {
+    project.status = overallUnitStatus;
   }
 
   const grouped = groupUnitsByWorkStatus(units, project, functionalUnitIds);

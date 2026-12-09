@@ -51,6 +51,14 @@ module.exports = (sequelize, DataTypes) => {
         type: DataTypes.DOUBLE,
         defaultValue: 0,
       },
+      // SPARSH top-up booked on bill close, in rupees, same as
+      // total_billed_amount and central_share_bill. PATCH /billed-amount adds
+      // topupShareRupees with no conversion. Tender reconciliation does not
+      // write this column.
+      topupBill: {
+        type: DataTypes.DOUBLE,
+        defaultValue: 0,
+      },
       isExtAidedProj: DataTypes.BOOLEAN,
       debtSupport: DataTypes.DECIMAL(20, 4),
       internalAccurals: DataTypes.DECIMAL(20, 4),

@@ -7,6 +7,7 @@ const { invalidateProjectCaches } = require("../utils/cacheInvalidation");
 const { generateProjectListByRoleExport } = require("../utils/projectListByRoleExport");
 const { generateUnitsListByRoleExport } = require("../utils/unitsListByRoleExport");
 const { formatExportDateTime } = require("../utils/exportFormat");
+const { getQprUnitStatusCounters } = require("../utils/qprPhysicalStatus");
 
 const invalidateProjectCache = invalidateProjectCaches;
 
@@ -8883,6 +8884,32 @@ const getProjectById = async (projectId) => {
   }
 
   if (plainResult) {
+    if (
+      Number(plainResult.isPmjvk) === 0 &&
+      String(plainResult.infrastructureType || "").toLowerCase() === "infra" &&
+      plainResult.unitDetails?.length
+    ) {
+      const unitIds = plainResult.unitDetails.map((unit) => unit.Id);
+      const statusHistory = await db.qprPhysicalStatusHistory.findAll({
+        where: { unitId: { [Op.in]: unitIds } },
+        attributes: ["unitId", "toStatus", "changedAt", "Id"],
+        order: [["changedAt", "DESC"], ["Id", "DESC"]],
+        raw: true,
+      });
+      const latestStatusByUnit = new Map();
+      for (const history of statusHistory) {
+        if (!latestStatusByUnit.has(history.unitId)) {
+          latestStatusByUnit.set(history.unitId, history.toStatus);
+        }
+      }
+      for (const unit of plainResult.unitDetails) {
+        const latestStatus = latestStatusByUnit.get(unit.Id);
+        if (latestStatus) {
+          Object.assign(unit, getQprUnitStatusCounters(latestStatus));
+        }
+      }
+    }
+
     if (plainResult.unitDetails?.length) {
       for (const unit of plainResult.unitDetails) {
         enrichUnitWorkStatus(unit, plainResult);

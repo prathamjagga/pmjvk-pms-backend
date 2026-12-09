@@ -3,7 +3,7 @@
 const { filter } = require("pdfkit");
 const db = require("../../models");
 const { getPmjvkBaseStatsData, getNigraniBaseStatsData, getStatusAndScale } = require("./baseStats");
-const { EXCLUDED_CGO_ALLOCATION_IDS, STATE_EXECUTED_PROJECT_SQL, hasFilterValue, nigraniGeotaggedUnitWhere, nigraniSourcedUnitWhere, isNigraniStateOrganization, splitNigraniProjectsByOrganization, shouldExcludeNigraniCgo, buildNigraniProjectUnitTotals, getNigraniFinancialScale } = require("./filterUtils");
+const { EXCLUDED_CGO_ALLOCATION_IDS, STATE_EXECUTED_PROJECT_SQL, hasFilterValue, buildPmjvkFocusAreaCondition, buildPmjvkFocusAreaStateIdsSql, normalizeFocusPrograms, nigraniGeotaggedUnitWhere, nigraniSourcedUnitWhere, isNigraniStateOrganization, splitNigraniProjectsByOrganization, shouldExcludeNigraniCgo, buildNigraniProjectUnitTotals, getNigraniFinancialScale } = require("./filterUtils");
 const { D, toNumber, add, div, rupeesToLakhs, accum, percent, pendingAmount, toFixedNumber, toTruncatedNumber } = require("../../utils/decimalMath");
 const { getPmjvkUcBucketSums, buildPmjvkUcProjectScope } = require("./ucBucketSums");
 
@@ -884,16 +884,25 @@ const createEmptyStateAcc = (stateName, stateId) => ({
  * Only stateId narrows it. A project is CGO when its unit organization is set
  * and is not "state".
  */
-const getCentralShareReleasedByState = async (stateId) => {
+const getCentralShareReleasedByState = async (filters = {}) => {
   const replacements = {
     approvedRefStatusId: "2e48cf2e570a4ba",
     fyFrom: "2023-24",
     excludedAllocationIds: EXCLUDED_CGO_ALLOCATION_IDS,
   };
-  const hasState = hasFilterValue(stateId);
-  if (hasState) replacements.stateId = String(stateId).trim();
+  const hasState = hasFilterValue(filters.stateId);
+  if (hasState) replacements.stateId = String(filters.stateId).trim();
   const unitStateFilter = hasState ? `AND p."stateId" = :stateId` : "";
-  const cgoStateFilter = hasState ? `AND c."stateId" = :stateId` : "";
+  const focusStateIdsSql = buildPmjvkFocusAreaStateIdsSql(filters.focusPrograms);
+  const projectFocusCondition = buildPmjvkFocusAreaCondition("p", filters.focusPrograms);
+  const unitFocusCondition = buildPmjvkFocusAreaCondition("pud", filters.focusPrograms, false);
+  const focusUnitFilter = projectFocusCondition
+    ? `AND ${projectFocusCondition}\n          AND ${unitFocusCondition}`
+    : "";
+  const focusCgoStateFilter = focusStateIdsSql
+    ? `AND c."stateId" IN (${focusStateIdsSql})`
+    : "";
+  const cgoStateFilter = `${hasState ? `AND c."stateId" = :stateId` : ""}\n          ${focusCgoStateFilter}`;
 
   const [unitRows, cgoRows] = await Promise.all([
     db.sequelize.query(
@@ -909,6 +918,7 @@ const getCentralShareReleasedByState = async (stateId) => {
          AND pud."pmjvkUcLegacyId" IS NOT NULL
          AND ${STATE_EXECUTED_PROJECT_SQL}
          ${unitStateFilter}
+         ${focusUnitFilter}
        GROUP BY p."stateId"`,
       { replacements, type: db.Sequelize.QueryTypes.SELECT }
     ),
@@ -947,12 +957,16 @@ const getCentralShareReleasedByState = async (stateId) => {
  * (status 3, not previously approved). Raw sum, no /100 and no rounding.
  * Only stateId narrows it, via pmjvk_bills.state_code and pfmsData.stateId.
  */
-const getCentralBilledAmountByState = async (stateId) => {
+const getCentralBilledAmountByState = async (filters = {}) => {
   const replacements = {};
-  const hasState = hasFilterValue(stateId);
-  if (hasState) replacements.stateId = String(stateId).trim();
+  const hasState = hasFilterValue(filters.stateId);
+  if (hasState) replacements.stateId = String(filters.stateId).trim();
   const billStateFilter = hasState ? `AND b."state_code" = :stateId` : "";
   const sparshStateFilter = hasState ? `AND s."stateId" = :stateId` : "";
+  const focusProjectCondition = buildPmjvkFocusAreaCondition("p", filters.focusPrograms);
+  const unlinkedProjectFilter = focusProjectCondition
+    ? ""
+    : `OR s."projectId" IS NULL`;
 
   const rows = await db.sequelize.query(
     `WITH active AS (
@@ -961,6 +975,7 @@ const getCentralBilledAmountByState = async (stateId) => {
        JOIN public."refStatuses" rs
          ON rs."Id" = p."refStatusId" AND rs.name = 'APPROVED'
        WHERE COALESCE(p."isDeleted", 0) = 0
+         ${focusProjectCondition ? `AND ${focusProjectCondition}` : ""}
      )
      SELECT state_id AS "stateId", COALESCE(SUM(amt), 0) AS amt
      FROM (
@@ -976,7 +991,7 @@ const getCentralBilledAmountByState = async (stateId) => {
          AND COALESCE(s.old_approved_status::text, '') <> '3'
          AND (
            EXISTS (SELECT 1 FROM active a WHERE a.project_id = s."projectId")
-           OR s."projectId" IS NULL
+           ${unlinkedProjectFilter}
          )
          ${sparshStateFilter}
      ) billed
@@ -1063,11 +1078,17 @@ const getCentralBilledAmountByDistrict = async (stateId) => {
  * remittedBackToCfi: cfiReturns.amount where legacyId is set. Raw sum,
  * no /100 and no rounding. Only stateId narrows it.
  */
-const getRemittedBackToCfiByState = async (stateId) => {
+const getRemittedBackToCfiByState = async (filters = {}) => {
   const replacements = {};
-  const hasState = hasFilterValue(stateId);
-  if (hasState) replacements.stateId = String(stateId).trim();
-  const stateFilter = hasState ? `AND "stateId" = :stateId` : "";
+  const hasState = hasFilterValue(filters.stateId);
+  if (hasState) replacements.stateId = String(filters.stateId).trim();
+  const focusStateIdsSql = buildPmjvkFocusAreaStateIdsSql(filters.focusPrograms);
+  const stateFilters = [];
+  if (hasState) stateFilters.push(`"stateId" = :stateId`);
+  if (focusStateIdsSql) stateFilters.push(`"stateId" IN (${focusStateIdsSql})`);
+  const stateFilter = stateFilters.length
+    ? `AND ${stateFilters.join(" AND ")}`
+    : "";
 
   const rows = await db.sequelize.query(
     `SELECT "stateId", COALESCE(SUM(amount), 0) AS amt
@@ -1102,6 +1123,7 @@ const getPmjvkUcApprovedByState = async (filters = {}) => {
     stateId: hasFilterValue(filters.stateId) ? String(filters.stateId).trim() : undefined,
     minUnitCost: filters.minUnitCost,
     excludeCgoProjects: filters.excludeCgoProjects,
+    focusPrograms: filters.focusPrograms,
   };
   const scope = await buildPmjvkUcProjectScope(scopeFilters, {
     excludeCgoProjects: true,
@@ -1214,6 +1236,7 @@ const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
     ...(stateId ? { stateId } : {}),
     minUnitCost: filters.minUnitCost,
     excludeCgoProjects: filters.excludeCgoProjects,
+    focusPrograms: filters.focusPrograms,
   };
   const [projects, stateScopedProjects] = await Promise.all([
     getPmjvkBaseStatsData(filters),
@@ -1257,9 +1280,9 @@ const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
   }
 
   const [centralRelease, centralBilled, remittedBackToCfi, ucApproved] = await Promise.all([
-    getCentralShareReleasedByState(stateId),
-    getCentralBilledAmountByState(stateId),
-    getRemittedBackToCfiByState(stateId),
+    getCentralShareReleasedByState(stateScopedFilters),
+    getCentralBilledAmountByState(stateScopedFilters),
+    getRemittedBackToCfiByState(stateScopedFilters),
     getPmjvkUcApprovedByState(stateScopedFilters),
   ]);
 
@@ -3662,7 +3685,34 @@ const forEachNigraniExportUnitBatch = async (filters, onBatch) => {
   }
 };
 
-const getPmjvkStatewiseAspirationalBlockCounts = async () => {
+const getPmjvkStatewiseAspirationalBlockCounts = async (filters = {}) => {
+  const focusPrograms = normalizeFocusPrograms(filters.focusPrograms);
+  if (focusPrograms.length) {
+    const focusConditions = focusPrograms.map((program) => {
+      if (program === "ABP") return `COALESCE(b."isABP", 0) = 1`;
+      const flag = program === "ADP" ? "isADP" : "isPMDDKY";
+      return `COALESCE(d."${flag}", 0) = 1`;
+    });
+    const rows = await db.sequelize.query(
+      `SELECT s."name" AS "stateName",
+         s."Id" AS "stateId",
+         COUNT(DISTINCT CASE
+           WHEN ${focusConditions.join(" OR ")} THEN b."Id"
+         END) AS "aspirationalBlockCount"
+       FROM public.states s
+       LEFT JOIN public.districts d ON d."stateId" = s."Id"
+       LEFT JOIN public.blocks b ON b."districtId" = d."Id"
+       GROUP BY s."Id", s."name"
+       ORDER BY s."name" ASC`,
+      { type: db.Sequelize.QueryTypes.SELECT }
+    );
+    return rows.map((row) => ({
+      stateName: row.stateName,
+      stateId: row.stateId,
+      aspirationalBlockCount: parseInt(row.aspirationalBlockCount || 0, 10),
+    }));
+  }
+
   const states = await db.states.findAll({
     attributes: [
       ["name", "stateName"],

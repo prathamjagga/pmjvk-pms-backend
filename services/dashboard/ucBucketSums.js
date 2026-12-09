@@ -8,6 +8,7 @@ const {
   parseProjectCostFilter,
   parseTruthyQueryFlag,
   buildAllUnitsMeetMinUnitCostSql,
+  buildPmjvkFocusAreaCondition,
   resolveExpandedSectorIds,
 } = require("./filterUtils");
 
@@ -68,6 +69,9 @@ const buildPmjvkUcProjectScope = async (filters = {}, { excludeCgoProjects = fal
     conditions.push(`p."blockId" = :blockId`);
     replacements.blockId = String(filters.blockId).trim();
   }
+
+  const focusAreaCondition = buildPmjvkFocusAreaCondition("p", filters.focusPrograms);
+  if (focusAreaCondition) conditions.push(focusAreaCondition);
 
   if (hasFilterValue(filters.sectorId)) {
     const sectorIds = await resolveExpandedSectorIds(filters.sectorId);

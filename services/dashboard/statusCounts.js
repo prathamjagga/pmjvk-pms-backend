@@ -3,7 +3,7 @@
 const { filter } = require("pdfkit");
 const db = require("../../models");
 const { getPmjvkBaseStatsData, getNigraniBaseStatsData, getStatusAndScale } = require("./baseStats");
-const { EXCLUDED_CGO_ALLOCATION_IDS, STATE_EXECUTED_PROJECT_SQL, hasFilterValue, nigraniGeotaggedUnitWhere, nigraniSourcedUnitWhere, isNigraniStateOrganization, splitNigraniProjectsByOrganization, shouldExcludeNigraniCgo, buildNigraniProjectUnitTotals, getNigraniFinancialScale } = require("./filterUtils");
+const { EXCLUDED_CGO_ALLOCATION_IDS, STATE_EXECUTED_PROJECT_SQL, hasFilterValue, buildPmjvkFocusAreaCondition, buildPmjvkFocusAreaStateIdsSql, normalizeFocusPrograms, nigraniGeotaggedUnitWhere, nigraniSourcedUnitWhere, isNigraniStateOrganization, splitNigraniProjectsByOrganization, shouldExcludeNigraniCgo, buildNigraniProjectUnitTotals, getNigraniFinancialScale, shouldExcludeToBeDroppedUnits, buildNotToBeDroppedUnitSql} = require("./filterUtils");
 const { D, toNumber, add, div, rupeesToLakhs, accum, percent, pendingAmount, toFixedNumber, toTruncatedNumber } = require("../../utils/decimalMath");
 const { getPmjvkUcBucketSums, buildPmjvkUcProjectScope } = require("./ucBucketSums");
 
@@ -1123,6 +1123,9 @@ const getPmjvkUcApprovedByState = async (filters = {}) => {
     stateId: hasFilterValue(filters.stateId) ? String(filters.stateId).trim() : undefined,
     minUnitCost: filters.minUnitCost,
     excludeCgoProjects: filters.excludeCgoProjects,
+    excludeUtProjects: filters.excludeUtProjects,
+    excludeToBeDroppedUnits: filters.excludeToBeDroppedUnits,
+    focusPrograms: filters.focusPrograms,
   };
   const scope = await buildPmjvkUcProjectScope(scopeFilters, {
     excludeCgoProjects: true,
@@ -1235,6 +1238,9 @@ const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
     ...(stateId ? { stateId } : {}),
     minUnitCost: filters.minUnitCost,
     excludeCgoProjects: filters.excludeCgoProjects,
+    excludeUtProjects: filters.excludeUtProjects,
+    excludeToBeDroppedUnits: filters.excludeToBeDroppedUnits,
+    focusPrograms: filters.focusPrograms,
   };
   const [projects, stateScopedProjects] = await Promise.all([
     getPmjvkBaseStatsData(filters),

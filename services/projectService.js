@@ -9223,6 +9223,28 @@ const applyProjectDisplayFallbacks = async (plainProject, { matchedUnitId = null
   const unitDetails = plainProject.unitDetails || [];
   let matchedUnit = null;
 
+  if (plainProject.unitsFunctional == null && unitDetails.length > 0) {
+    let functionalUnits = 0;
+    let hasFunctionalData = false;
+
+    for (const unit of unitDetails) {
+      if (unit.isDeleted != null && Number(unit.isDeleted) !== 0) continue;
+      if (unit.noOfUnitsFunctional == null || unit.noOfUnitsFunctional === "") {
+        continue;
+      }
+
+      const count = Number(unit.noOfUnitsFunctional);
+      if (!Number.isFinite(count)) continue;
+
+      functionalUnits += count;
+      hasFunctionalData = true;
+    }
+
+    if (hasFunctionalData) {
+      plainProject.unitsFunctional = functionalUnits;
+    }
+  }
+
   if (unitDetails.length > 0) {
     if (matchedUnitId) {
       matchedUnit = unitDetails.find(
@@ -9823,6 +9845,7 @@ const USER_PROJECT_OFFICER_INCLUDE = [
 
 const UNIT_WORK_STATUS_LABELS = {
   Completed: "Completed",
+  Functional: "Functional",
   WIP: "Work in progress",
   NotStarted: "Not Started",
   ToBeDropped: "To be dropped",
@@ -10017,6 +10040,7 @@ const emptyGroupedUnitsByStatus = () => ({
   NotStarted: { Units: [] },
   WIP: { Units: [] },
   Completed: { Units: [] },
+  Functional: { Units: [] },
   ToBeDropped: { Units: [] },
   Dropped: { Units: [] },
 });
@@ -10034,7 +10058,11 @@ const isToBeDroppedUnit = (unit, project = null) => {
 
 // Only the unit-attachments Units section separates to-be-dropped units into their own
 // bucket; everywhere else they keep the shared "Not Started" status.
-const groupUnitsByWorkStatus = (units, project = null) => {
+const groupUnitsByWorkStatus = (
+  units,
+  project = null,
+  functionalUnitIds = new Set()
+) => {
   const grouped = emptyGroupedUnitsByStatus();
 
   for (const unit of units) {
@@ -10044,7 +10072,12 @@ const groupUnitsByWorkStatus = (units, project = null) => {
       grouped.ToBeDropped.Units.push(unit);
       continue;
     }
-    const statusKey = resolveUnitWorkStatusKey(unit, project);
+    const resolvedStatusKey = resolveUnitWorkStatusKey(unit, project);
+    const statusKey =
+      functionalUnitIds.has(unit.Id) && resolvedStatusKey !== "Dropped"
+        ? "Functional"
+        : resolvedStatusKey;
+    unit.status = formatUnitWorkStatusLabel(statusKey);
     const bucket = grouped[statusKey] || grouped.NotStarted;
     bucket.Units.push(unit);
   }
@@ -10565,6 +10598,16 @@ const buildProjectUnitAttachmentUsersPayload = async (projectId, options = {}) =
     });
   }
 
+  const functionalUnitIds = new Set(
+    units
+      .filter(
+        (unit) =>
+          Number(unit.noOfUnitsFunctional || 0) > 0 ||
+          String(unit.nigraniCurrentStatus || "").toLowerCase() === "functional"
+      )
+      .map((unit) => unit.Id)
+  );
+
   for (const unit of units) {
     applyUnitDisplayFallbacks(unit, plainProject);
     enrichUnitWorkStatus(unit, plainProject);
@@ -10676,7 +10719,7 @@ const buildProjectUnitAttachmentUsersPayload = async (projectId, options = {}) =
     project.status = resolveOverallUnitStatus(project, units);
   }
 
-  const grouped = groupUnitsByWorkStatus(units, project);
+  const grouped = groupUnitsByWorkStatus(units, project, functionalUnitIds);
 
   // With every unit loaded, an infra project's live counts are the bucket sizes (one row =
   // one unit). The stored project columns can be stale (e.g. BRED20120087 stores
@@ -10685,7 +10728,9 @@ const buildProjectUnitAttachmentUsersPayload = async (projectId, options = {}) =
   const liveCounts =
     isInfraLike && parseIncludeAllUnits(options.includeAllUnits)
       ? {
-          unitsCompleted: grouped.Completed.Units.length,
+          unitsCompleted:
+            grouped.Completed.Units.length + grouped.Functional.Units.length,
+          unitsFunctional: grouped.Functional.Units.length,
           workInProgressUnits: grouped.WIP.Units.length,
           // To-be-dropped units still count as Not Started here, as before; their own
           // count is returned separately for the ToBeDropped bucket.
@@ -10772,7 +10817,14 @@ const getUnitDetailsById = async (unitId) => {
 
   if (!result) return null;
 
-  for (const key of ["NotStarted", "WIP", "Completed", "ToBeDropped", "Dropped"]) {
+  for (const key of [
+    "NotStarted",
+    "WIP",
+    "Completed",
+    "Functional",
+    "ToBeDropped",
+    "Dropped",
+  ]) {
     const unit = result[key]?.Units?.find((u) => u.Id === unitRecord.Id);
     if (unit) {
       // The ToBeDropped bucket exists only for the unit-attachments Units section;

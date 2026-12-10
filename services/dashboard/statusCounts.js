@@ -4,7 +4,7 @@ const { filter } = require("pdfkit");
 const db = require("../../models");
 const { getProjectUnitCounterStatus } = require("../../utils/projectUnitStatus");
 const { getPmjvkBaseStatsData, getNigraniBaseStatsData, getStatusAndScale } = require("./baseStats");
-const { EXCLUDED_CGO_ALLOCATION_IDS, STATE_EXECUTED_PROJECT_SQL, hasFilterValue, buildPmjvkFocusAreaCondition, buildPmjvkFocusAreaStateIdsSql, normalizeFocusPrograms, nigraniGeotaggedUnitWhere, nigraniNonGeotaggedUnitWhere, nigraniSourcedUnitWhere, nigraniBhuvanPhotoSql, nigraniEffectiveStatusSql, resolveNigraniEffectiveStatus, isNigraniStateOrganization, splitNigraniProjectsByOrganization, shouldExcludeNigraniCgo, buildNigraniProjectUnitTotals, getNigraniFinancialScale, shouldExcludeToBeDroppedUnits, buildNotToBeDroppedUnitSql} = require("./filterUtils");
+const { EXCLUDED_CGO_ALLOCATION_IDS, STATE_EXECUTED_PROJECT_SQL, hasFilterValue, buildPmjvkFocusAreaCondition, buildPmjvkFocusAreaStateIdsSql, normalizeFocusPrograms, nigraniGeotaggedUnitWhere, nigraniNonGeotaggedUnitWhere, nigraniSourcedUnitWhere, nigraniBhuvanPhotoSql, nigraniEffectiveStatusSql, resolveNigraniEffectiveStatus, isNigraniStateOrganization, splitNigraniProjectsByOrganization, shouldExcludeNigraniCgo, buildNigraniProjectUnitTotals, getNigraniFinancialScale, shouldExcludeToBeDroppedUnits, buildNotToBeDroppedUnitSql, getCpoAssignedProjectIds} = require("./filterUtils");
 const { D, toNumber, add, div, rupeesToLakhs, accum, percent, pendingAmount, toFixedNumber, toTruncatedNumber } = require("../../utils/decimalMath");
 const { getPmjvkUcBucketSums, buildPmjvkUcProjectScope } = require("./ucBucketSums");
 
@@ -2960,9 +2960,38 @@ const mapPmjvkUnitGeoRow = (
   };
 };
 
-const shouldExcludePmjvkUnitProjectType = (projectTypeName, isCPO) =>
-  isCPO !== true &&
-  ["Drinking Water", "HandPump", "Sanitation Projects"].includes(projectTypeName);
+const shouldExcludePmjvkUnitProject = (project = {}) => {
+  const msdpItemsName = project.msdpItemsName || "";
+  const refSubItemsName = project.refSubItemsName || "";
+  return (
+    msdpItemsName.toUpperCase() === "IAY" ||
+    refSubItemsName.toUpperCase() === "IAY" ||
+    refSubItemsName.toUpperCase() === "CYBERGRAM"
+  );
+};
+
+const buildPmjvkActiveUnitCondition = (
+  isCPO,
+  cpoAssignedProjectIds = []
+) => {
+  if (isCPO === true) {
+    return db.sequelize.literal(
+      `("projectUnitDetails"."isDeleted" IS NULL OR "projectUnitDetails"."isDeleted" = '0')`
+    );
+  }
+  if (cpoAssignedProjectIds.length === 0) return { isDeleted: 0 };
+
+  const projectIds = cpoAssignedProjectIds
+    .map((projectId) => db.sequelize.escape(projectId))
+    .join(", ");
+  return db.sequelize.literal(`(
+    "projectUnitDetails"."isDeleted" = '0'
+    OR (
+      "projectUnitDetails"."isDeleted" IS NULL
+      AND "projectUnitDetails"."projectId" IN (${projectIds})
+    )
+  )`);
+};
 
 const getPmjvkLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
   const page = Math.max(1, parseInt(filters.page, 10) || 1);
@@ -2971,6 +3000,9 @@ const getPmjvkLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
 
   // Base stats honor standard filters incl. minCost/maxCost/minUnitCost/excludeCgoProjects
   const projects = await getPmjvkBaseStatsData(filters);
+  const cpoAssignedProjectIdSet = new Set(
+    filters.isCPO === true ? [] : await getCpoAssignedProjectIds()
+  );
 
   // Completed / WIP / Not Started are decided per unit (resolveUnitMapStatus, applied in SQL
   // by buildUnitStatusWhere), so for them every project stays in and only the unit filter
@@ -2979,9 +3011,13 @@ const getPmjvkLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
   const unitLevelStatus = ["Completed", "Functional", "WIP", "Not Started"].includes(filters.status);
 
   const matchingProjectIds = [];
+  const matchingCpoProjectIds = [];
   const projectMap = {};
   const excludeCgoProjects = hasFilterValue(filters.stateId) && !hasFilterValue(filters.organization);
   for (const p of projects) {
+    const isCpoAssignedProject =
+      filters.isCPO === true || cpoAssignedProjectIdSet.has(p.Id);
+
     if (excludeCgoProjects && p.organization && !["state", "State", "STATE"].includes(String(p.organization).trim())) {
       continue;
     }
@@ -2991,17 +3027,10 @@ const getPmjvkLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
       if (!matchesFilter) continue;
     }
 
-    // Filter 1 & 3: excludeIay / excludeCybergram
-    const msdpItemsName = p.msdpItemsName || "";
-    const refSubItemsName = p.refSubItemsName || "";
-    if (msdpItemsName.toUpperCase() === "IAY" || refSubItemsName.toUpperCase() === "IAY") continue;
-    if (refSubItemsName.toUpperCase() === "CYBERGRAM") continue;
-
-    // Filter 2: excludePqProjectTypes
-    const pqName = p.pqProjectTypeName || "";
-    if (shouldExcludePmjvkUnitProjectType(pqName, filters.isCPO)) continue;
+    if (shouldExcludePmjvkUnitProject(p)) continue;
 
     matchingProjectIds.push(p.Id);
+    if (isCpoAssignedProject) matchingCpoProjectIds.push(p.Id);
     projectMap[p.Id] = p;
   }
 
@@ -3015,7 +3044,10 @@ const getPmjvkLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
   }
 
   const baseUnitWhereAnd = [
-    { isDeleted: 0 },
+    buildPmjvkActiveUnitCondition(
+      filters.isCPO,
+      matchingCpoProjectIds
+    ),
     { projectId: { [db.Sequelize.Op.in]: matchingProjectIds } },
     // Dropped units must not appear as map pins (they look like "Not Started")
     db.sequelize.literal(`COALESCE("projectUnitDetails"."droppedUnit", 0) = 0`),
@@ -3039,8 +3071,12 @@ const getPmjvkLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
     db.sequelize.literal(NIGRANI_CGO_ORG_SQL),
   ];
 
+  const fetchUnitsPage =
+    filters.isCPO === true
+      ? fetchCpoPmjvkUnitsPage
+      : fetchPmjvkUnitsPage;
   const [stateResult, cgoResult] = await Promise.all([
-    fetchPmjvkUnitsPage({
+    fetchUnitsPage({
       unitWhereConditions: stateWhere,
       projectMap,
       page,
@@ -3049,7 +3085,7 @@ const getPmjvkLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
       statusFilter: filters.status,
       includeProjectLocationIds: filters.isCPO === true,
     }),
-    fetchPmjvkUnitsPage({
+    fetchUnitsPage({
       unitWhereConditions: cgoWhere,
       projectMap,
       page,
@@ -3348,6 +3384,124 @@ const UNIT_LIST_ATTRIBUTES = [
 ];
 // Fields of mapAttachmentInstance (attachmentType is also read by resolveUnitMapStatus)
 const UNIT_ATTACHMENT_ATTRIBUTES = ["Id", "entityId", "entityType", "attachmentType", "name", "path"];
+
+const fetchCpoPmjvkUnitsPage = async ({
+  unitWhereConditions,
+  projectMap,
+  page,
+  size,
+  offset,
+  statusFilter = null,
+}) => {
+  const districtPartition =
+    `PARTITION BY "project"."stateId", "project"."districtId"`;
+  const rankedRows = await db.projectUnitDetails.findAll({
+    attributes: [
+      "Id",
+      "projectId",
+      [
+        db.Sequelize.literal(
+          `ROW_NUMBER() OVER (${districtPartition} ORDER BY "projectUnitDetails"."createdAt" DESC, "projectUnitDetails"."Id" ASC)`
+        ),
+        "districtRowNumber",
+      ],
+      [
+        db.Sequelize.literal(`COUNT(*) OVER (${districtPartition})`),
+        "districtTotal",
+      ],
+      [db.Sequelize.col("project.stateId"), "projectStateId"],
+      [db.Sequelize.col("project.districtId"), "projectDistrictId"],
+    ],
+    where: {
+      [db.Sequelize.Op.and]: unitWhereConditions,
+    },
+    include: [
+      {
+        model: db.projects,
+        as: "project",
+        attributes: [],
+        required: true,
+      },
+    ],
+    order: [
+      ["createdAt", "DESC"],
+      ["Id", "ASC"],
+    ],
+    raw: true,
+    subQuery: false,
+  });
+
+  const districtCounts = new Map();
+  for (const row of rankedRows) {
+    const stateId = row.projectStateId ?? null;
+    const districtId = row.projectDistrictId ?? null;
+    const key = `${stateId ?? "__null__"}:${districtId ?? "__null__"}`;
+    if (!districtCounts.has(key)) {
+      const project = projectMap[row.projectId] || {};
+      const total = Number(row.districtTotal || 0);
+      districtCounts.set(key, {
+        stateId,
+        districtId,
+        stateName: project.stateName || "Unknown",
+        districtName: project.districtName || "Unknown",
+        total,
+        page,
+        size,
+        totalPages: total > 0 ? Math.ceil(total / size) : 0,
+        returned: 0,
+      });
+    }
+  }
+
+  const selectedIds = [];
+  for (const row of rankedRows) {
+    const rowNumber = Number(row.districtRowNumber);
+    if (rowNumber > offset && rowNumber <= offset + size) {
+      selectedIds.push(row.Id);
+      const key = `${row.projectStateId ?? "__null__"}:${row.projectDistrictId ?? "__null__"}`;
+      const district = districtCounts.get(key);
+      if (district) district.returned += 1;
+    }
+  }
+
+  const pageResult = selectedIds.length
+    ? await fetchPmjvkUnitsPage({
+        unitWhereConditions: [
+          ...unitWhereConditions,
+          { Id: { [db.Sequelize.Op.in]: selectedIds } },
+        ],
+        projectMap,
+        page: 1,
+        size: selectedIds.length,
+        offset: 0,
+        statusFilter,
+        includeProjectLocationIds: true,
+      })
+    : {
+        unitsList: [],
+      };
+
+  const byDistrict = [...districtCounts.values()].sort(
+    (first, second) =>
+      first.stateName.localeCompare(second.stateName) ||
+      first.districtName.localeCompare(second.districtName)
+  );
+  const total = byDistrict.reduce((sum, district) => sum + district.total, 0);
+  return {
+    unitsList: pageResult.unitsList,
+    pagination: {
+      total,
+      page,
+      size,
+      totalPages: byDistrict.reduce(
+        (maximum, district) => Math.max(maximum, district.totalPages),
+        0
+      ),
+      returned: selectedIds.length,
+      byDistrict,
+    },
+  };
+};
 
 const fetchPmjvkUnitsPage = async ({
   unitWhereConditions,
@@ -4073,7 +4227,8 @@ module.exports = {
   getPmjvkLegacyDashboardSectorWise,
   getNigraniLegacyDashboardSectorWise,
   getPmjvkLegacyDashboardProjectUnitsPaginated,
-  shouldExcludePmjvkUnitProjectType,
+  buildPmjvkActiveUnitCondition,
+  shouldExcludePmjvkUnitProject,
   getNigraniLegacyDashboardProjectUnitsPaginated,
   forEachNigraniExportUnitBatch,
   getPmjvkLegacyStatewiseStatusCounts,

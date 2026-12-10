@@ -117,11 +117,50 @@ const attachCpoUnitDetails = (hierarchy, paginatedUnitDetails) => {
     district.unitDetails.push(unit);
   }
 
+  const paginationByDistrict = new Map();
+  const addDistrictPagination = (entries, key) => {
+    for (const entry of entries || []) {
+      const location = `${locationKey(entry.stateId)}:${locationKey(entry.districtId)}`;
+      if (!paginationByDistrict.has(location)) {
+        paginationByDistrict.set(location, {
+          stateId: entry.stateId,
+          districtId: entry.districtId,
+          stateName: entry.stateName,
+          districtName: entry.districtName,
+          unitsList: null,
+          cgoUnitsList: null,
+        });
+      }
+      const districtPagination = paginationByDistrict.get(location);
+      districtPagination[key] = {
+        total: entry.total,
+        page: entry.page,
+        size: entry.size,
+        totalPages: entry.totalPages,
+        returned: entry.returned,
+      };
+    }
+  };
+  const { byDistrict: unitsByDistrict = [], ...unitsPagination } =
+    paginatedUnitDetails.pagination || {};
+  const {
+    byDistrict: cgoUnitsByDistrict = [],
+    ...cgoUnitsPagination
+  } = paginatedUnitDetails.cgoUnitsPagination || {};
+  addDistrictPagination(unitsByDistrict, "unitsList");
+  addDistrictPagination(cgoUnitsByDistrict, "cgoUnitsList");
+
   return {
     ...hierarchy,
     unitDetailsPagination: {
-      unitsList: paginatedUnitDetails.pagination,
-      cgoUnitsList: paginatedUnitDetails.cgoUnitsPagination,
+      paginationMode: "perDistrict",
+      unitsList: unitsPagination,
+      cgoUnitsList: cgoUnitsPagination,
+      byDistrict: [...paginationByDistrict.values()].sort(
+        (first, second) =>
+          String(first.stateName || "").localeCompare(second.stateName || "") ||
+          String(first.districtName || "").localeCompare(second.districtName || "")
+      ),
     },
   };
 };

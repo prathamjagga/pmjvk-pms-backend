@@ -3,17 +3,24 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const {
-  shouldExcludePmjvkUnitProjectType,
+  shouldExcludePmjvkUnitProject,
 } = require("../services/dashboard/statusCounts");
 
-test("CPO unit details include drinking water, handpump, and sanitation projects", () => {
+test("paginated PMJVK unit list includes drinking water, handpump, and sanitation projects", () => {
   for (const projectType of ["Drinking Water", "HandPump", "Sanitation Projects"]) {
-    assert.equal(shouldExcludePmjvkUnitProjectType(projectType, true), false);
-    assert.equal(shouldExcludePmjvkUnitProjectType(projectType, false), true);
+    assert.equal(
+      shouldExcludePmjvkUnitProject({ pqProjectTypeName: projectType }),
+      false
+    );
   }
 });
 
-test("unit-detail project-type exclusion leaves other project types unchanged", () => {
-  assert.equal(shouldExcludePmjvkUnitProjectType("Education", true), false);
-  assert.equal(shouldExcludePmjvkUnitProjectType("Education", false), false);
+test("IAY and Cybergram project exclusions remain unchanged", () => {
+  assert.equal(shouldExcludePmjvkUnitProject({ msdpItemsName: "IAY" }), true);
+  assert.equal(shouldExcludePmjvkUnitProject({ refSubItemsName: "IAY" }), true);
+  assert.equal(
+    shouldExcludePmjvkUnitProject({ refSubItemsName: "CYBERGRAM" }),
+    true
+  );
+  assert.equal(shouldExcludePmjvkUnitProject({ pqProjectTypeName: "Education" }), false);
 });

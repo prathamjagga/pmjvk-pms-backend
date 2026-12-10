@@ -94,7 +94,9 @@ When `isCPO=true`, any authenticated user can request this mode; the caller
 does not need a CPO/CNO role. Results use the global set of active PMJVK
 projects assigned to active CPO users and having eligible Nigrani units.
 Optional `stateId` and `districtId` filters narrow that set. Requests without
-`isCPO=true` retain the existing behavior.
+`isCPO=true` retain the regular dashboard behavior. The paginated project-units
+endpoint is an exception: without `isCPO=true`, it returns the regular project
+set plus active CPO-assigned projects.
 
 For `pmjvk-dashboard`, CPO mode keeps the existing dashboard metrics and adds
 an India → state → district hierarchy under `data.state`, following the
@@ -103,10 +105,11 @@ an India → state → district hierarchy under `data.state`, following the
 dashboard, state, and district levels is the unit total for the assigned
 projects (net of dropped units); it includes all units in those projects, not
 only Nigrani-eligible units.
-Each district includes its page of unit records in `unitDetails`. Use `page`
-and `size` to page through them (defaults: page `1`, size `1000`; maximum
-size: `100000`). The page is global across districts; `data.unitDetailsPagination`
-contains separate pagination metadata for state and CGO unit records.
+Each district includes its page of unit records in `unitDetails`. In CPO mode,
+`page` and `size` apply independently to each project district (defaults: page
+`1`, size `1000`; maximum size: `100000`), so one district's records do not
+push another district's records onto a later page. Per-district state and CGO
+pagination metadata is in `data.unitDetailsPagination.byDistrict`.
 
 ```json
 {
@@ -140,8 +143,37 @@ district:
 ```json
 {
   "unitDetailsPagination": {
-    "unitsList": { "total": 6799, "page": 1, "size": 1000, "totalPages": 7 },
-    "cgoUnitsList": { "total": 4, "page": 1, "size": 1000, "totalPages": 1 }
+    "paginationMode": "perDistrict",
+    "unitsList": {
+      "total": 6799,
+      "page": 1,
+      "size": 1000,
+      "totalPages": 1,
+      "returned": 6799
+    },
+    "cgoUnitsList": {
+      "total": 4,
+      "page": 1,
+      "size": 1000,
+      "totalPages": 1,
+      "returned": 4
+    },
+    "byDistrict": [
+      {
+        "stateId": "state001",
+        "districtId": "district001",
+        "stateName": "State Y",
+        "districtName": "District X",
+        "unitsList": {
+          "total": 12,
+          "page": 1,
+          "size": 1000,
+          "totalPages": 1,
+          "returned": 12
+        },
+        "cgoUnitsList": null
+      }
+    ]
   },
   "state": [
     {
@@ -276,6 +308,12 @@ GET /api/v1/pms/dashboard/pmjvk-dashboard?stateId=state001&status=All&isMsdp=fal
 **`GET /pmjvk-dashboard-project-units-paginated`**
 
 Returns parent projects grouped with their unit details. Pagination `total` counts **units**, but the list is grouped by parent project.
+
+Without `isCPO=true`, this endpoint includes the regular PMJVK unit results
+plus units from active CPO-assigned projects. Drinking Water, HandPump, and
+Sanitation projects are included in this endpoint regardless of CPO assignment.
+The existing IAY and Cybergram exclusions remain. With `isCPO=true`, the
+endpoint returns only the active CPO-assigned project set.
 
 ### Query parameters
 

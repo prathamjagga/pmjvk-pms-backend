@@ -3,9 +3,10 @@
 const { Sequelize } = require("sequelize");
 const db = require("../../models");
 const { getPmjvkBaseStatsData, getNigraniBaseStatsData, getStatusAndScale } = require("./baseStats");
-const { EXCLUDED_CGO_ALLOCATION_IDS, PROJECT_OF_ORGANIZATION_SQL, STATE_EXECUTED_PROJECT_SQL, getApprovedRefStatusInclude, hasFilterValue, buildPmjvkFocusAreaCondition, buildPmjvkFocusAreaStateIdsSql, splitNigraniProjectsByOrganization, buildNigraniProjectUnitTotals, getNigraniFinancialScale, shouldExcludeToBeDroppedUnits } = require("./filterUtils");
+const { EXCLUDED_CGO_ALLOCATION_IDS, PROJECT_OF_ORGANIZATION_SQL, STATE_EXECUTED_PROJECT_SQL, CPO_ASSIGNED_PROJECT_IDS_SQL, getApprovedRefStatusInclude, hasFilterValue, buildPmjvkFocusAreaCondition, buildPmjvkFocusAreaStateIdsSql, splitNigraniProjectsByOrganization, buildNigraniProjectUnitTotals, getNigraniFinancialScale, shouldExcludeToBeDroppedUnits } = require("./filterUtils");
 const { D, toNumber, add, mul, div, max, rupeesToLakhs, accum, percent, pendingAmount, toTruncatedNumber, toFixedNumber } = require("../../utils/decimalMath");
 const { getPmjvkLegacyYearwiseUcStatus } = require("./statusCounts");
+const { buildCpoMapLocationHierarchy } = require("./cpoMapLocations");
 const {
   getPmjvkUcBucketSums,
   getPmjvkUcBucketSumsByProject,
@@ -563,6 +564,7 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
   let statusNetUnits = 0;
   let totalIncludingDropped = 0;
   let totalDropped = 0;
+  const cpoMapProjects = [];
 
   // A STATE's dashboard totals should reflect state-executed projects only — Central
   // Government Organization (CGO — e.g. Kendriya Vidyalaya Sangathan, CCRUM) projects
@@ -597,6 +599,15 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
     const summaryUnits = statusScoped
       ? (statusUnitField && p.yearApproval ? parseFloat(p[statusUnitField] || 0) : 0)
       : unitsApproved;
+    if (filters.isCPO === true) {
+      cpoMapProjects.push({
+        stateId: p.stateId,
+        stateName: p.stateName,
+        districtId: p.districtId,
+        districtName: p.districtName,
+        totalUnits: summaryUnits,
+      });
+    }
     const share = statusScoped
       ? (trackedUnits > 0 ? div(summaryUnits, trackedUnits) : D(0))
       : D(1);
@@ -641,6 +652,9 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
   const totalNonInfraProjectCostSum = toNumber(nonInfraProjectCostLakh);
   const totalProjectCostSum = toNumber(add(totalInfraProjectCostSum, totalNonInfraProjectCostSum));
   totalCentralSupport = add(totalInfraCentralShareSum, totalNonInfraCentralShareSum);
+  const cpoMapLocations = filters.isCPO === true
+    ? buildCpoMapLocationHierarchy(cpoMapProjects, filters)
+    : {};
 
   return {
     totalProjects,
@@ -661,6 +675,7 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
     totalUcApproved: statusScoped ? toNumber(ucApproved) : ucBuckets.totalUcApproved,
     totalUcUnderEvaluation: statusScoped ? toNumber(ucUnderEvaluation) : ucBuckets.totalUcUnderEvaluation,
     totalUcInDraft: statusScoped ? toNumber(ucInDraft) : ucBuckets.totalUcInDraft,
+    ...cpoMapLocations,
     statusCounts: {
       totalProjects: statusNetUnits,
       totalIncludingDropped,
@@ -874,6 +889,15 @@ const getPmjvkDashboardMotherSanction = async (filters = {}) => {
   if (hasFilterValue(filters.stateId)) {
     where.stateId = String(filters.stateId).trim();
   }
+  if (filters.isCPO === true) {
+    where[db.Sequelize.Op.and] = [
+      db.sequelize.literal(`"stateId" IN (
+        SELECT DISTINCT cpo_project."stateId"
+        FROM public.projects cpo_project
+        WHERE cpo_project."Id" IN (${CPO_ASSIGNED_PROJECT_IDS_SQL})
+      )`),
+    ];
+  }
   if (hasFilterValue(filters.yearId)) {
     where.financialYear = String(filters.yearId).trim();
   }
@@ -1021,6 +1045,9 @@ const getPfmsDataAggregates = async (filters = {}) => {
   const replacements = {};
   const focusProjectCondition = buildPmjvkFocusAreaCondition("p", filters.focusPrograms);
   const focusStateIdsSql = buildPmjvkFocusAreaStateIdsSql(filters.focusPrograms);
+  const cpoProjectCondition = filters.isCPO === true
+    ? `AND p."Id" IN (${CPO_ASSIGNED_PROJECT_IDS_SQL})`
+    : "";
   const pfmsStateFilter = hasFilterValue(filters.stateId)
     ? `AND pf."stateId" = :stateId`
     : "";
@@ -1030,6 +1057,13 @@ const getPfmsDataAggregates = async (filters = {}) => {
   const stateFilters = [];
   if (hasFilterValue(filters.stateId)) stateFilters.push(`s."Id" = :stateId`);
   if (focusStateIdsSql) stateFilters.push(`s."Id" IN (${focusStateIdsSql})`);
+  if (filters.isCPO === true) {
+    stateFilters.push(`s."Id" IN (
+      SELECT DISTINCT cpo_project."stateId"
+      FROM public.projects cpo_project
+      WHERE cpo_project."Id" IN (${CPO_ASSIGNED_PROJECT_IDS_SQL})
+    )`);
+  }
   const statesFilter = stateFilters.length
     ? `WHERE ${stateFilters.join(" AND ")}`
     : "";
@@ -1045,9 +1079,10 @@ const getPfmsDataAggregates = async (filters = {}) => {
       ON rs."Id" = p."refStatusId" AND rs.name = 'APPROVED'
     WHERE COALESCE(p."isDeleted", 0) = 0
       ${focusProjectCondition ? `AND ${focusProjectCondition}` : ""}
+      ${cpoProjectCondition}
   )`;
 
-  const unlinkedProjectFilter = focusProjectCondition
+  const unlinkedProjectFilter = focusProjectCondition || filters.isCPO === true
     ? ""
     : `OR pf."projectId" IS NULL`;
   const pfmsWhere = `

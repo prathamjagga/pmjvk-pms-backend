@@ -11,6 +11,7 @@ const { UNION_TERRITORY_STATE_NAMES } = require("../utils/stateConstants");
 const { getQprUnitStatusCounters } = require("../utils/qprPhysicalStatus");
 const { getProjectPhysicalStatus } = require("../utils/projectPhysicalStatus");
 const { getProjectUnitCounterStatus } = require("../utils/projectUnitStatus");
+const { buildCpoAssignedProjectFilterSql } = require("./dashboard/filterUtils");
 
 const invalidateProjectCache = invalidateProjectCaches;
 
@@ -3200,7 +3201,6 @@ const getProjectListByRole = async (
       db.sequelize.literal(GEO_TAG_ELIGIBLE_UNIT_EXISTS_SQL)
     );
   }
-
   const baseAndConditions = [...andConditions];
   const listAndConditions = [...baseAndConditions];
 
@@ -4131,9 +4131,11 @@ const getUnitsListByRole = async (
   hideCgoUnits = null,
   hideNonCgoUnits = null,
   excludeUtUnits = null,
-  excludeToBeDroppedUnits = null
+  excludeToBeDroppedUnits = null,
+  isCpoScope = false
 ) => {
   const isExport = String(exportFlag).toLowerCase() === "true";
+  const isCpoScoped = isCpoScope === true;
   const shouldOnlySelectIds = isTruthyFlag(onlySelectIds);
   const shouldFetchAllMatchingIds = isTruthyFlag(fetchAllMatchingIds);
   const shouldApplyRoleBasedListing = roleBasedListing === "true";
@@ -4171,7 +4173,7 @@ const getUnitsListByRole = async (
     throw error;
   }
 
-  const cacheKey = `pms:project:unitslistbyrole:v12:${search}:${page}:${limit}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${resolvedCgoIds.join(",")}:${billDate || ""}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${resolvedSectorIds.join(",")}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${minUnitCost ?? ""}:${maxUnitCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${isEligibleForGeotagging ?? ""}:${isNigrani ?? ""}:${isGeotagged ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}:${shouldHideNonInfraProjects}:${resolvedHideCgoUnits ?? ""}:${resolvedHideNonCgoUnits ?? ""}:${resolvedExcludeUtUnits ?? ""}:${resolvedExcludeToBeDroppedUnits ?? ""}`;
+  const cacheKey = `pms:project:unitslistbyrole:v13:${search}:${page}:${limit}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${resolvedCgoIds.join(",")}:${billDate || ""}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${resolvedSectorIds.join(",")}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${minUnitCost ?? ""}:${maxUnitCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${isEligibleForGeotagging ?? ""}:${isNigrani ?? ""}:${isGeotagged ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}:${shouldHideNonInfraProjects}:${resolvedHideCgoUnits ?? ""}:${resolvedHideNonCgoUnits ?? ""}:${resolvedExcludeUtUnits ?? ""}:${resolvedExcludeToBeDroppedUnits ?? ""}:${isCpoScoped}`;
   let cached = null;
   if (!isExport && bypassCache !== "true") {
     cached = await redisService.get(cacheKey);
@@ -4255,6 +4257,12 @@ const getUnitsListByRole = async (
         { whetherGirlsCentric: { [Op.ne]: "Yes" } },
       ],
     });
+  }
+
+  if (isCpoScoped) {
+    projectListConditions.push(
+      db.sequelize.literal(buildCpoAssignedProjectFilterSql('"project"."Id"'))
+    );
   }
 
   if (resolvedMinCost != null) {

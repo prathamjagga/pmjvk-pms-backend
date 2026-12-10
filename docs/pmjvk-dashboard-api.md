@@ -83,14 +83,67 @@ Used by most filtered endpoints unless noted otherwise.
 | `year` | number | No | Financial year **start year** of project approval (e.g. `2023`) |
 | `status` | string | No | Unit status filter. Allowed: `Completed`, `WIP`, `Not Started`, `Overdue`, `All` |
 | `aspirationalBlock` | string | No | `"true"` — only units in aspirational blocks |
-| `isMsdp` | string | No | `"false"` = MSDP (approval year ≤ 2017), `"true"` or omitted = PMJVK (approval year > 2017). **Default: PMJVK** |
+| `isMsdp` | string | No | `"true"` = MSDP (approval year ≤ 2017), `"false"` or omitted = PMJVK (approval year ≥ 2018). **Default: PMJVK** |
 | `greaterThan150Cr` | string | No | `"true"` — only projects with `totalProjectCost > 1500000000` |
 | `specialStatus` | string | No | `BDP`, `100 Days`, `PMO Monitored`, `Greater than 150cr` |
+| `isCPO` | string | No | `"true"` — scope supported dashboard and `/project/units-list-by-role` requests to active PMJVK projects assigned to active CPO users |
+
+When `isCPO=true`, any authenticated user can request this mode; the caller
+does not need a CPO/CNO role. Results use the global set of active PMJVK
+projects assigned to active CPO users and having eligible Nigrani units.
+Optional `stateId` and `districtId` filters narrow that set. Requests without
+`isCPO=true` retain the existing behavior.
+
+For `pmjvk-dashboard`, CPO mode keeps the existing dashboard metrics and adds
+an India → state → district hierarchy under `data.state`, following the
+`program-locations` response structure. `data.level` is `india`, `state`, or
+`district` according to the supplied location filters. `totalUnits` at the
+dashboard, state, and district levels is the unit total for the assigned
+projects (net of dropped units); it includes all units in those projects, not
+only Nigrani-eligible units.
+
+```json
+{
+  "level": "india",
+  "counts": { "states": 1, "districts": 1, "totalUnits": 120 },
+  "state": [
+    {
+      "Id": "state001",
+      "name": "State Y",
+      "counts": { "districts": 1, "projects": 8, "totalUnits": 120 },
+      "totalUnits": 120,
+      "districts": [
+        {
+          "Id": "district001",
+          "name": "District X",
+          "stateId": "state001",
+          "stateName": "State Y",
+          "totalUnits": 120,
+          "projectCount": 8,
+          "counts": { "projects": 8, "totalUnits": 120 }
+        }
+      ]
+    }
+  ]
+}
+```
 
 ### Example request (common filters)
 
 ```http
 GET /api/v1/pms/dashboard/pmjvk-dashboard?stateId=abc123&year=2023&status=WIP&isMsdp=false
+```
+
+To view the global CPO-assigned project set, send `isCPO=true` with any
+authenticated user's Bearer token:
+
+```http
+GET /api/v1/pms/dashboard/pmjvk-dashboard?isCPO=true&isMsdp=false
+```
+
+The existing project-unit list also accepts the same scope flag:
+```http
+GET /api/v1/pms/project/units-list-by-role?isCPO=true&page=1&limit=20&minUnitCost=500&excludeToBeDroppedUnits=true
 ```
 
 ---

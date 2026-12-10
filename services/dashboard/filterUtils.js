@@ -558,7 +558,10 @@ const buildNigraniUnitDetailsInclude = (filters = {}) => {
 };
 
 const buildPmjvkProjectExclusionHaving = (filters = {}) => {
-  if (hasFilterValue(filters.organization)) {
+  const isPmjvkMode =
+    !hasFilterValue(filters.isMsdp) || parseIsMsdp(filters.isMsdp) === false;
+
+  if (hasFilterValue(filters.organization) || isPmjvkMode) {
     return db.Sequelize.literal(`
       (
         "projects"."projectName" IS NOT NULL

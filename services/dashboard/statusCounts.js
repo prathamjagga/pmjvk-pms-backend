@@ -2905,7 +2905,12 @@ const resolveUnitListStatus = (row, statusFilter) => {
   return status;
 };
 
-const mapPmjvkUnitGeoRow = (row, projectRow = {}, statusFilter = null) => {
+const mapPmjvkUnitGeoRow = (
+  row,
+  projectRow = {},
+  statusFilter = null,
+  includeProjectLocationIds = false
+) => {
   const status = resolveUnitListStatus(row, statusFilter);
   return {
     Id: row.Id,
@@ -2941,11 +2946,21 @@ const mapPmjvkUnitGeoRow = (row, projectRow = {}, statusFilter = null) => {
       projectBlockName: projectRow.blockTownName || row.block?.name || null,
       projectDistrictName: projectRow.districtName || row.district?.name || null,
       projectStateName: projectRow.stateName || row.state?.name || null,
+      ...(includeProjectLocationIds
+        ? {
+            projectDistrictId: projectRow.districtId ?? null,
+            projectStateId: projectRow.stateId ?? null,
+          }
+        : {}),
       totalProjectCost: Number(projectRow.totalProjectCost || 0),
       status,
     },
   };
 };
+
+const shouldExcludePmjvkUnitProjectType = (projectTypeName, isCPO) =>
+  isCPO !== true &&
+  ["Drinking Water", "HandPump", "Sanitation Projects"].includes(projectTypeName);
 
 const getPmjvkLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
   const page = Math.max(1, parseInt(filters.page, 10) || 1);
@@ -2982,8 +2997,7 @@ const getPmjvkLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
 
     // Filter 2: excludePqProjectTypes
     const pqName = p.pqProjectTypeName || "";
-    const excludedLabels = ['Drinking Water', 'HandPump', 'Sanitation Projects'];
-    if (excludedLabels.includes(pqName)) continue;
+    if (shouldExcludePmjvkUnitProjectType(pqName, filters.isCPO)) continue;
 
     matchingProjectIds.push(p.Id);
     projectMap[p.Id] = p;
@@ -3031,6 +3045,7 @@ const getPmjvkLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
       size,
       offset,
       statusFilter: filters.status,
+      includeProjectLocationIds: filters.isCPO === true,
     }),
     fetchPmjvkUnitsPage({
       unitWhereConditions: cgoWhere,
@@ -3039,6 +3054,7 @@ const getPmjvkLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
       size,
       offset,
       statusFilter: filters.status,
+      includeProjectLocationIds: filters.isCPO === true,
     }),
   ]);
 
@@ -3338,6 +3354,7 @@ const fetchPmjvkUnitsPage = async ({
   size,
   offset,
   statusFilter = null,
+  includeProjectLocationIds = false,
 }) => {
   const { count, rows } = await db.projectUnitDetails.findAndCountAll({
     attributes: [...UNIT_LIST_ATTRIBUTES, firstImageUploadDateAttribute],
@@ -3352,6 +3369,7 @@ const fetchPmjvkUnitsPage = async ({
         model: db.attachments,
         as: "attachments",
         attributes: UNIT_ATTACHMENT_ATTRIBUTES,
+        separate: includeProjectLocationIds,
         required: false,
         where: {
           entityType: {
@@ -3369,7 +3387,12 @@ const fetchPmjvkUnitsPage = async ({
 
   return {
     unitsList: rows.map((row) =>
-      mapPmjvkUnitGeoRow(row, projectMap[row.projectId] || {}, statusFilter)
+      mapPmjvkUnitGeoRow(
+        row,
+        projectMap[row.projectId] || {},
+        statusFilter,
+        includeProjectLocationIds
+      )
     ),
     pagination: {
       total: count,
@@ -4041,6 +4064,7 @@ module.exports = {
   getPmjvkLegacyDashboardSectorWise,
   getNigraniLegacyDashboardSectorWise,
   getPmjvkLegacyDashboardProjectUnitsPaginated,
+  shouldExcludePmjvkUnitProjectType,
   getNigraniLegacyDashboardProjectUnitsPaginated,
   forEachNigraniExportUnitBatch,
   getPmjvkLegacyStatewiseStatusCounts,

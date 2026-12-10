@@ -267,15 +267,27 @@ const createInspection = async (req, res) => {
     );
 };
 
-const submitInspection = (req, res) =>
+const saveStaticInspectionDraft = (req, res) =>
     respond(
         res,
-        service.submitInspection(
-            getUserId(req),
-            getInspectionId(req)
-        ),
+        service.saveStaticInspectionDraft(getUserId(req), req.body),
+        "Questionnaire draft saved successfully"
+    );
+
+const submitInspection = (req, res) => {
+    if (!req.query.id && req.body?.assignmentId) {
+        return respond(
+            res,
+            service.submitStaticInspection(getUserId(req), req.body),
+            "Questionnaire submitted successfully"
+        );
+    }
+    return respond(
+        res,
+        service.submitInspection(getUserId(req), getInspectionId(req)),
         "Inspection submitted successfully"
     );
+};
 
 module.exports = {
     allocateProject,
@@ -292,6 +304,7 @@ module.exports = {
     listOfficers,
     listProjects,
     listQuestions,
+    saveStaticInspectionDraft,
     submitInspection,
     updateQuestion,
 };

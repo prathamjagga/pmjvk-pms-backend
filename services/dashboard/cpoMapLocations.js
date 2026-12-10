@@ -29,6 +29,7 @@ const buildCpoMapLocationHierarchy = (projects, filters = {}) => {
         stateName: state.name,
         totalUnits: 0,
         projectCount: 0,
+        unitDetails: [],
       });
     }
 
@@ -86,4 +87,43 @@ const buildCpoMapLocationHierarchy = (projects, filters = {}) => {
   return response;
 };
 
-module.exports = { buildCpoMapLocationHierarchy };
+const locationKey = (id) =>
+  id === null || id === undefined ? "__unknown__" : String(id);
+
+const attachCpoUnitDetails = (hierarchy, paginatedUnitDetails) => {
+  const districtsByLocation = new Map();
+  for (const state of hierarchy.state || []) {
+    for (const district of state.districts || []) {
+      districtsByLocation.set(
+        `${locationKey(state.Id)}:${locationKey(district.Id)}`,
+        district
+      );
+    }
+  }
+
+  const unitRows = [
+    ...(paginatedUnitDetails.unitsList || []),
+    ...(paginatedUnitDetails.cgoUnitsList || []),
+  ];
+  for (const unit of unitRows) {
+    const stateId = unit.project?.projectStateId;
+    const districtId = unit.project?.projectDistrictId;
+    const district = districtsByLocation.get(
+      `${locationKey(stateId)}:${locationKey(districtId)}`
+    );
+    if (!district) {
+      throw new Error(`Unable to place CPO unit ${unit.Id} in its project district`);
+    }
+    district.unitDetails.push(unit);
+  }
+
+  return {
+    ...hierarchy,
+    unitDetailsPagination: {
+      unitsList: paginatedUnitDetails.pagination,
+      cgoUnitsList: paginatedUnitDetails.cgoUnitsPagination,
+    },
+  };
+};
+
+module.exports = { buildCpoMapLocationHierarchy, attachCpoUnitDetails };

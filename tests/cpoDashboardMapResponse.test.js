@@ -2,7 +2,10 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { buildCpoMapLocationHierarchy } = require("../services/dashboard/cpoMapLocations");
+const {
+  attachCpoUnitDetails,
+  buildCpoMapLocationHierarchy,
+} = require("../services/dashboard/cpoMapLocations");
 
 const projectRows = [
   {
@@ -65,4 +68,32 @@ test("CPO map response reports the selected geographic level", () => {
   assert.equal(districtResponse.level, "district");
   assert.equal(districtResponse.district.Id, "district-1");
   assert.equal(districtResponse.district.totalUnits, 20);
+});
+
+test("CPO unit details are nested under their project district", () => {
+  const hierarchy = buildCpoMapLocationHierarchy(projectRows);
+  const response = attachCpoUnitDetails(hierarchy, {
+    unitsList: [
+      {
+        Id: "unit-1",
+        project: { projectStateId: "state-1", projectDistrictId: "district-1" },
+      },
+    ],
+    pagination: { total: 1, page: 1, size: 5, totalPages: 1 },
+    cgoUnitsList: [
+      {
+        Id: "unit-2",
+        project: { projectStateId: "state-1", projectDistrictId: "district-1" },
+      },
+    ],
+    cgoUnitsPagination: { total: 1, page: 1, size: 5, totalPages: 1 },
+  });
+
+  const northDistrict = response.state[0].districts[0];
+  assert.deepEqual(
+    northDistrict.unitDetails.map((unit) => unit.Id),
+    ["unit-1", "unit-2"]
+  );
+  assert.equal(Object.hasOwn(response, "unitDetails"), false);
+  assert.equal(response.unitDetailsPagination.unitsList.total, 1);
 });

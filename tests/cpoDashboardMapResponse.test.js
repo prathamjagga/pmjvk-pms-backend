@@ -79,14 +79,52 @@ test("CPO unit details are nested under their project district", () => {
         project: { projectStateId: "state-1", projectDistrictId: "district-1" },
       },
     ],
-    pagination: { total: 1, page: 1, size: 5, totalPages: 1 },
+    pagination: {
+      total: 1,
+      page: 1,
+      size: 5,
+      totalPages: 1,
+      returned: 1,
+      byDistrict: [
+        {
+          stateId: "state-1",
+          districtId: "district-1",
+          stateName: "Alpha",
+          districtName: "North",
+          total: 1,
+          page: 1,
+          size: 5,
+          totalPages: 1,
+          returned: 1,
+        },
+      ],
+    },
     cgoUnitsList: [
       {
         Id: "unit-2",
         project: { projectStateId: "state-1", projectDistrictId: "district-1" },
       },
     ],
-    cgoUnitsPagination: { total: 1, page: 1, size: 5, totalPages: 1 },
+    cgoUnitsPagination: {
+      total: 1,
+      page: 1,
+      size: 5,
+      totalPages: 1,
+      returned: 1,
+      byDistrict: [
+        {
+          stateId: "state-1",
+          districtId: "district-1",
+          stateName: "Alpha",
+          districtName: "North",
+          total: 1,
+          page: 1,
+          size: 5,
+          totalPages: 1,
+          returned: 1,
+        },
+      ],
+    },
   });
 
   const northDistrict = response.state[0].districts[0];
@@ -96,4 +134,25 @@ test("CPO unit details are nested under their project district", () => {
   );
   assert.equal(Object.hasOwn(response, "unitDetails"), false);
   assert.equal(response.unitDetailsPagination.unitsList.total, 1);
+  assert.equal(response.unitDetailsPagination.paginationMode, "perDistrict");
+  assert.deepEqual(response.unitDetailsPagination.byDistrict[0], {
+    stateId: "state-1",
+    districtId: "district-1",
+    stateName: "Alpha",
+    districtName: "North",
+    unitsList: {
+      total: 1,
+      page: 1,
+      size: 5,
+      totalPages: 1,
+      returned: 1,
+    },
+    cgoUnitsList: {
+      total: 1,
+      page: 1,
+      size: 5,
+      totalPages: 1,
+      returned: 1,
+    },
+  });
 });

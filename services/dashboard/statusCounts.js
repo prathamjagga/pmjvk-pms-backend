@@ -1250,7 +1250,7 @@ const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
   };
   const [projects, stateScopedProjects] = await Promise.all([
     getPmjvkBaseStatsData(filters),
-    getPmjvkBaseStatsData(stateScopedFilters),
+    getPmjvkBaseStatsData(stateScopedFilters, { financialsOnly: true }),
   ]);
   const stateScopedFinancials = accumulateStateExecutedFinancials(stateScopedProjects, "stateId");
 
@@ -1672,7 +1672,7 @@ const getPmjvkLegacyDistrictwiseStatusCounts = async (filters = {}) => {
   };
   const [projects, stateScopedProjects, centralBilled, ucApproved] = await Promise.all([
     getPmjvkBaseStatsData(filters),
-    getPmjvkBaseStatsData(stateOnlyFilters),
+    getPmjvkBaseStatsData(stateOnlyFilters, { financialsOnly: true }),
     getCentralBilledAmountByDistrict(stateId),
     getPmjvkUcApprovedByDistrict(stateId),
   ]);

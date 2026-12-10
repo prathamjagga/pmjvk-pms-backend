@@ -198,18 +198,33 @@ const parseProjectCostFilter = (value) => {
  * A unit with null unitCost fails the threshold.
  * projectIdExpr is the SQL expression for projects.Id (e.g. `"projects"."Id"` or `p."Id"`).
  */
-const buildAllUnitsMeetMinUnitCostSql = (projectIdExpr, minUnitCost) => {
+// Two forms of the same test (a project is excluded when any live unit fails the threshold):
+//  - uncorrelated: NOT IN (…) — the inner query runs once and is hashed. Used by base stats,
+//    which run with work_mem = 256MB: there the correlated form was re-run for every row of the
+//    project × unit join (~77s over all approval years), so statewise-status-counts timed out (504).
+//  - correlated (default): NOT EXISTS (…) — for queries at the default 4MB work_mem (UC scope),
+//    where NOT IN cannot be hashed and would be far slower.
+// projectId IS NOT NULL keeps NOT IN null-safe.
+const buildAllUnitsMeetMinUnitCostSql = (projectIdExpr, minUnitCost, { uncorrelated = false } = {}) => {
   const escaped = db.sequelize.escape(minUnitCost);
-  return `NOT EXISTS (
-    SELECT 1
-    FROM "projectUnitDetails" pud_muc
-    WHERE pud_muc."projectId" = ${projectIdExpr}
+  const failingUnit = `
       AND (pud_muc."isDeleted" IS NULL OR pud_muc."isDeleted" = 0 OR pud_muc."isDeleted" = '0')
       AND (pud_muc."droppedUnit" IS NULL OR pud_muc."droppedUnit" = 0)
       AND (
         pud_muc."unitCost" IS NULL
         OR CAST(pud_muc."unitCost" AS NUMERIC) < ${escaped}
-      )
+      )`;
+  if (uncorrelated) {
+    return `${projectIdExpr} NOT IN (
+    SELECT pud_muc."projectId"
+    FROM "projectUnitDetails" pud_muc
+    WHERE pud_muc."projectId" IS NOT NULL${failingUnit}
+  )`;
+  }
+  return `NOT EXISTS (
+    SELECT 1
+    FROM "projectUnitDetails" pud_muc
+    WHERE pud_muc."projectId" = ${projectIdExpr}${failingUnit}
   )`;
 };
 
@@ -302,7 +317,7 @@ const buildPmjvkOrmFilters = async (filters = {}) => {
   if (resolvedMinUnitCost !== null) {
     costConds.push(
       db.sequelize.literal(
-        buildAllUnitsMeetMinUnitCostSql(`"projects"."Id"`, resolvedMinUnitCost)
+        buildAllUnitsMeetMinUnitCostSql(`"projects"."Id"`, resolvedMinUnitCost, { uncorrelated: true })
       )
     );
   }

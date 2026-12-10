@@ -33,6 +33,7 @@ const isNonInfraProject = (p) =>
 /** Unit Status filter value → per-project unit count column from base stats. Overdue has none. */
 const STATUS_UNIT_FIELDS = {
   Completed: "unitsCompleted",
+  Functional: "functionalUnits",
   WIP: "wipUnits",
   "Not Started": "notStartedUnits",
   TBD: "tbdUnits",
@@ -555,6 +556,7 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
   let totalCentralSupport = 0;
 
   let completed = 0;
+  let functional = 0;
   let wip = 0;
   let notStarted = 0;
   let tbd = 0;
@@ -589,6 +591,8 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
     totalProjects += unitsApproved;
 
     // Same per-status units as statusCounts below (only projects with an approval year)
+    const functionalUnits = parseFloat(p.functionalUnits || 0);
+    // unitsCompleted already includes functionalUnits
     const trackedUnits = parseFloat(p.unitsCompleted || 0) + wipUnits + notStartedUnits + tbdUnits;
     const summaryUnits = statusScoped
       ? (statusUnitField && p.yearApproval ? parseFloat(p[statusUnitField] || 0) : 0)
@@ -626,6 +630,7 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
 
     if (p.yearApproval) {
       completed += parseFloat(p.unitsCompleted || 0);
+      functional += functionalUnits;
       wip += wipUnits;
       notStarted += notStartedUnits;
       tbd += tbdUnits;
@@ -661,6 +666,7 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
       totalIncludingDropped,
       totalDropped,
       Completed: completed,
+      Functional: functional,
       WIP: wip,
       "Not Started": notStarted,
       TBD: tbd,
@@ -2055,6 +2061,7 @@ const getPmjvkDashboardSummaryCards = async (filters = {}) => {
     year: y.year,
     completed: y.completed,
     completedPercentage: y.statusTableCompletedPercentage,
+    functional: y.functional,
     wip: y.wip,
     notStarted: y.notStarted,
     tbd: y.tbd,
@@ -2077,11 +2084,12 @@ const getPmjvkDashboardSummaryCards = async (filters = {}) => {
   currentStatusTable.push({
     year: "Total",
     completed: overall.completed,
-    // Same rule as the year rows: TBD units are not in the denominator
+    // Same rule as the year rows: TBD units are not in the denominator (Completed includes Functional)
     completedPercentage: toFixedNumber(
       percent(overall.completed, add(overall.completed, overall.wip, overall.notStarted)),
       2
     ),
+    functional: overall.functional,
     wip: overall.wip,
     notStarted: overall.notStarted,
     tbd: overall.tbd,

@@ -594,6 +594,7 @@ const getPmjvkLegacyDashboardSectorWise = async (filters = {}) => {
         sectorName,
         totalProjects: 0,
         completedProjects: 0,
+        functionalProjects: 0,
         totalCentralSupport: D(0),
         totalUcApproved: D(0),
       });
@@ -605,6 +606,7 @@ const getPmjvkLegacyDashboardSectorWise = async (filters = {}) => {
     acc.totalProjects += nUnits - droppedUnits;
     if (p.yearApproval) {
       acc.completedProjects += parseFloat(p.unitsCompleted || 0);
+      acc.functionalProjects += parseFloat(p.functionalUnits || 0);
     }
     acc.totalCentralSupport = add(acc.totalCentralSupport, p.centralSupport || 0);
   }
@@ -619,6 +621,7 @@ const getPmjvkLegacyDashboardSectorWise = async (filters = {}) => {
         sectorName,
         totalProjects: 0,
         completedProjects: 0,
+        functionalProjects: 0,
         totalCentralSupport: D(0),
         totalUcApproved: D(0),
       });
@@ -634,6 +637,7 @@ const getPmjvkLegacyDashboardSectorWise = async (filters = {}) => {
       sectorName: acc.sectorName,
       totalProjects: acc.totalProjects,
       completedProjects: acc.completedProjects,
+      functionalProjects: acc.functionalProjects,
       totalUcApproved: toNumber(acc.totalUcApproved),
       totalCentralSupport: toNumber(acc.totalCentralSupport),
     }))
@@ -868,6 +872,7 @@ const createEmptyStateAcc = (stateName, stateId) => ({
   stateId,
   totalProjects: 0,
   completedProjects: 0,
+  functionalProjects: 0,
   wipProjects: 0,
   notStartedProjects: 0,
   overdueProjects: 0,
@@ -1279,6 +1284,7 @@ const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
     acc.totalProjects += unitsApprovedForProject(p);
     if (p.yearApproval) {
       acc.completedProjects += parseFloat(p.unitsCompleted || 0);
+      acc.functionalProjects += parseFloat(p.functionalUnits || 0);
       acc.wipProjects += wipUnits;
       acc.notStartedProjects += notStartedUnits;
     }
@@ -1306,6 +1312,7 @@ const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
       stateId: acc.stateId,
       totalProjects: acc.totalProjects,
       completedProjects: acc.completedProjects,
+      functionalProjects: acc.functionalProjects,
       wipProjects: acc.wipProjects,
       notStartedProjects: acc.notStartedProjects,
       overdueProjects: 0,
@@ -1333,12 +1340,13 @@ const getPmjvkLegacyStatewiseStatusCounts = async (filters = {}) => {
     (acc, s) => {
       acc.totalProjects += s.totalProjects;
       acc.completedProjects += s.completedProjects;
+      acc.functionalProjects += s.functionalProjects;
       acc.wipProjects += s.wipProjects;
       acc.notStartedProjects += s.notStartedProjects;
       return acc;
     },
     {
-      totalProjects: 0, completedProjects: 0, wipProjects: 0, notStartedProjects: 0, overdueProjects: 0,
+      totalProjects: 0, completedProjects: 0, functionalProjects: 0, wipProjects: 0, notStartedProjects: 0, overdueProjects: 0,
       totalCentralRelease: 0, centralBilledAmount: 0, remittedBackToCfi: 0, totalUcApproved: 0,
       totalProjectCost: 0, totalCentralSupport: 0,
     }
@@ -1701,6 +1709,7 @@ const getPmjvkLegacyDistrictwiseStatusCounts = async (filters = {}) => {
         districtId: resolvedDistrictId,
         totalProjects: 0,
         completedProjects: 0,
+        functionalProjects: 0,
         wipProjects: 0,
         notStartedProjects: 0,
         overdueProjects: 0,
@@ -1714,6 +1723,7 @@ const getPmjvkLegacyDistrictwiseStatusCounts = async (filters = {}) => {
     acc.totalProjects += unitsApprovedForProject(p);
     if (p.yearApproval) {
       acc.completedProjects += parseFloat(p.unitsCompleted || 0);
+      acc.functionalProjects += parseFloat(p.functionalUnits || 0);
       acc.wipProjects += wipUnits;
       acc.notStartedProjects += notStartedUnits;
     }
@@ -1729,6 +1739,7 @@ const getPmjvkLegacyDistrictwiseStatusCounts = async (filters = {}) => {
       districtId: acc.districtId,
       totalProjects: acc.totalProjects,
       completedProjects: acc.completedProjects,
+      functionalProjects: acc.functionalProjects,
       wipProjects: acc.wipProjects,
       notStartedProjects: acc.notStartedProjects,
       overdueProjects: 0,
@@ -1837,6 +1848,7 @@ const getPmjvkLegacyYearwiseStatusCounts = async (filters = {}) => {
         year: yearVal,
         totalProjects: 0,
         completedProjects: 0,
+        functionalProjects: 0,
         wipProjects: 0,
         notStartedProjects: 0,
       });
@@ -1844,6 +1856,7 @@ const getPmjvkLegacyYearwiseStatusCounts = async (filters = {}) => {
 
     const nUnits = parseFloat(p.nUnits || 0);
     const completedUnits = parseFloat(p.unitsCompleted || 0);
+    const functionalUnits = parseFloat(p.functionalUnits || 0);
     const wipUnits = parseFloat(p.wipUnits || 0);
     const notStartedUnits = parseFloat(p.notStartedUnits || 0);
 
@@ -1853,6 +1866,7 @@ const getPmjvkLegacyYearwiseStatusCounts = async (filters = {}) => {
     // this project's own gross unit count (this function tracks totalProjects as gross
     // nUnits, not net of drops), or completedProjects can end up exceeding totalProjects.
     accum(acc, "completedProjects", Math.min(completedUnits, Math.max(0, nUnits)), scale);
+    accum(acc, "functionalProjects", Math.min(functionalUnits, Math.max(0, nUnits)), scale);
     accum(acc, "wipProjects", wipUnits, scale);
     accum(acc, "notStartedProjects", notStartedUnits, scale);
   }
@@ -1862,6 +1876,7 @@ const getPmjvkLegacyYearwiseStatusCounts = async (filters = {}) => {
       year: acc.year,
       totalProjects: toNumber(acc.totalProjects),
       completedProjects: toNumber(acc.completedProjects),
+      functionalProjects: toNumber(acc.functionalProjects),
       wipProjects: toNumber(acc.wipProjects),
       notStartedProjects: toNumber(acc.notStartedProjects),
       overdueProjects: 0,
@@ -1878,12 +1893,13 @@ const getPmjvkLegacyYearwiseStatusCounts = async (filters = {}) => {
     (acc, y) => {
       acc.totalProjects += y.totalProjects;
       acc.completedProjects += y.completedProjects;
+      acc.functionalProjects += y.functionalProjects;
       acc.wipProjects += y.wipProjects;
       acc.notStartedProjects += y.notStartedProjects;
       return acc;
     },
     {
-      totalProjects: 0, completedProjects: 0, wipProjects: 0,
+      totalProjects: 0, completedProjects: 0, functionalProjects: 0, wipProjects: 0,
       notStartedProjects: 0, overdueProjects: 0,
     }
   );
@@ -2304,6 +2320,7 @@ const getPmjvkLegacyYearwiseUcStatus = async (filters = {}, { excludeCgoProjects
         dropped: 0,
         net: 0,
         completedUnits: 0,
+        functional: 0,
         wip: 0,
         notStarted: 0,
         tbd: 0,
@@ -2337,6 +2354,7 @@ const getPmjvkLegacyYearwiseUcStatus = async (filters = {}, { excludeCgoProjects
     // WIP/completed units" here silently dropped a project's NS/TBD units whenever it also
     // had WIP or completed units, undercounting TBD/NS and skewing the derived Completed total.
     acc.completedUnits += parseFloat(p.unitsCompleted || 0);
+    acc.functional += parseFloat(p.functionalUnits || 0);
     acc.wip += wipUnits;
     acc.notStarted += notStartedUnits;
     acc.tbd += tbdUnits;
@@ -2420,6 +2438,7 @@ const getPmjvkLegacyYearwiseUcStatus = async (filters = {}, { excludeCgoProjects
       dropped: toNumber(acc.dropped),
       net: toNumber(net),
       completed: toNumber(completed),
+      functional: toNumber(acc.functional),
       wip: toNumber(acc.wip),
       notStarted: toNumber(acc.notStarted),
       tbd: toNumber(acc.tbd),
@@ -2454,6 +2473,7 @@ const getPmjvkLegacyYearwiseUcStatus = async (filters = {}, { excludeCgoProjects
       acc.dropped += row.dropped;
       acc.net += row.net;
       acc.completed += row.completed;
+      acc.functional += row.functional;
       acc.wip += row.wip;
       acc.notStarted += row.notStarted;
       acc.tbd += row.tbd;
@@ -2465,7 +2485,7 @@ const getPmjvkLegacyYearwiseUcStatus = async (filters = {}, { excludeCgoProjects
       return acc;
     },
     {
-      sanctioned: 0, dropped: 0, net: 0, completed: 0, wip: 0,
+      sanctioned: 0, dropped: 0, net: 0, completed: 0, functional: 0, wip: 0,
       notStarted: 0, tbd: 0, totalProjectCost: 0,
       totalCentralSupport: 0,
       totalCentralUcReceived: 0, totalCentralUcReceivedCertOnly: 0, totalStateUcReceived: 0,
@@ -2816,8 +2836,9 @@ const buildUnitStatusWhere = (statusFilter) => {
     return db.sequelize.literal(`${notDropped} AND ${functionalExpr} > 0`);
   }
   if (statusFilter === "Completed") {
+    // Completed includes Functional units (rows keep the finer "Functional" status label)
     return db.sequelize.literal(
-      `${notDropped} AND ${functionalExpr} = 0 AND (${completedExpr} > 0 OR (${noCounts} AND ${nigraniExpr} = 'completed'))`
+      `${notDropped} AND (${completedExpr} > 0 OR ${functionalExpr} > 0 OR (${noCounts} AND ${nigraniExpr} = 'completed'))`
     );
   }
   if (statusFilter === "WIP") {
@@ -2872,8 +2893,20 @@ const buildNigraniUnitStatusWhere = (statusFilter) => {
   return null;
 };
 
-const mapPmjvkUnitGeoRow = (row, projectRow = {}) => {
+/**
+ * Row status for the units list. A Functional unit is also a Completed unit, so:
+ *   ?status=Completed  → it is listed and labelled "Completed"
+ *   ?status=Functional → it is listed and labelled "Functional"
+ *   no status / All    → it keeps its own "Functional" label (counts show it under both)
+ */
+const resolveUnitListStatus = (row, statusFilter) => {
   const status = resolveUnitMapStatus(row);
+  if (status === "Functional" && statusFilter === "Completed") return "Completed";
+  return status;
+};
+
+const mapPmjvkUnitGeoRow = (row, projectRow = {}, statusFilter = null) => {
+  const status = resolveUnitListStatus(row, statusFilter);
   return {
     Id: row.Id,
     /* Prefer unitCode — unitId is often stale/mismatched in legacy data */
@@ -2997,6 +3030,7 @@ const getPmjvkLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
       page,
       size,
       offset,
+      statusFilter: filters.status,
     }),
     fetchPmjvkUnitsPage({
       unitWhereConditions: cgoWhere,
@@ -3004,6 +3038,7 @@ const getPmjvkLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
       page,
       size,
       offset,
+      statusFilter: filters.status,
     }),
   ]);
 
@@ -3302,6 +3337,7 @@ const fetchPmjvkUnitsPage = async ({
   page,
   size,
   offset,
+  statusFilter = null,
 }) => {
   const { count, rows } = await db.projectUnitDetails.findAndCountAll({
     attributes: [...UNIT_LIST_ATTRIBUTES, firstImageUploadDateAttribute],
@@ -3333,7 +3369,7 @@ const fetchPmjvkUnitsPage = async ({
 
   return {
     unitsList: rows.map((row) =>
-      mapPmjvkUnitGeoRow(row, projectMap[row.projectId] || {})
+      mapPmjvkUnitGeoRow(row, projectMap[row.projectId] || {}, statusFilter)
     ),
     pagination: {
       total: count,
@@ -3730,6 +3766,7 @@ const getPmjvkStatewiseAspirationalBlockCounts = async (filters = {}) => {
 // sum of this list's status units. Financial values are in Lakhs.
 const YEARWISE_STATUS_UNIT_FIELD = {
   Completed: "unitsCompleted",
+  Functional: "functionalUnits",
   WIP: "wipUnits",
   "Not Started": "notStartedUnits",
   TBD: "tbdUnits",
@@ -3782,12 +3819,13 @@ const getPmjvkYearwiseStatusProjects = async (filters = {}) => {
     (acc, p) => {
       acc.approved += parseFloat(p.nUnits || 0) - parseFloat(p.droppedUnits || 0);
       acc.completed += parseFloat(p.unitsCompleted || 0);
+      acc.functional += parseFloat(p.functionalUnits || 0);
       acc.wip += parseFloat(p.wipUnits || 0);
       acc.notStarted += parseFloat(p.notStartedUnits || 0);
       acc.tbd += parseFloat(p.tbdUnits || 0);
       return acc;
     },
-    { approved: 0, completed: 0, wip: 0, notStarted: 0, tbd: 0 }
+    { approved: 0, completed: 0, functional: 0, wip: 0, notStarted: 0, tbd: 0 }
   );
 
   let matching = isPending

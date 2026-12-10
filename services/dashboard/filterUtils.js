@@ -228,6 +228,72 @@ const buildAllUnitsMeetMinUnitCostSql = (projectIdExpr, minUnitCost, { uncorrela
   )`;
 };
 
+const CPO_ASSIGNED_PROJECT_IDS_SQL = `WITH active_cpo_projects AS MATERIALIZED (
+    SELECT cpo_assignment."projectId"
+    FROM public.cpo_cno_project_assignments cpo_assignment
+    JOIN public.users cpo_user ON cpo_user."Id" = cpo_assignment."userId"
+    JOIN public.roles cpo_role ON cpo_role."Id" = cpo_user."roleId"
+    JOIN public.projects cpo_project ON cpo_project."Id" = cpo_assignment."projectId"
+    WHERE cpo_assignment."status" = 'ASSIGNED'
+      AND cpo_assignment."isActive" = TRUE
+      AND cpo_role."name" = 'CPO'
+      AND COALESCE(cpo_user."isActive", FALSE) = TRUE
+      AND COALESCE(cpo_user."isDeleted", 0) = 0
+      AND COALESCE(cpo_project."isPmjvk", 0) = 1
+      AND COALESCE(cpo_project."isDeleted", 0) = 0
+  )
+  SELECT active_cpo_projects."projectId" AS "Id"
+  FROM active_cpo_projects
+  INTERSECT
+  SELECT cpo_unit."projectId" AS "Id"
+  FROM public."projectUnitDetails" cpo_unit
+  WHERE COALESCE(cpo_unit."isNigrani", 0) = 1
+    AND COALESCE(cpo_unit."isDeleted", 0) = 0
+    AND COALESCE(cpo_unit."droppedUnit", 0) <= 0
+    AND COALESCE(cpo_unit."noOfUnitsTobedropped", 0) <= 0`;
+
+const CPO_PROJECT_IDS_CACHE_TTL_MS = 60000;
+let cpoProjectIdsCache = { ids: [], expiresAt: 0 };
+let cpoProjectIdsPending = null;
+
+const getCpoAssignedProjectIds = async () => {
+  if (Date.now() < cpoProjectIdsCache.expiresAt) {
+    return cpoProjectIdsCache.ids;
+  }
+  if (cpoProjectIdsPending) return cpoProjectIdsPending;
+
+  const pending = db.sequelize
+    .query(CPO_ASSIGNED_PROJECT_IDS_SQL, {
+      type: db.Sequelize.QueryTypes.SELECT,
+    })
+    .then((rows) => {
+      const ids = rows.map((row) => row.Id).filter(Boolean);
+      cpoProjectIdsCache = {
+        ids,
+        expiresAt: Date.now() + CPO_PROJECT_IDS_CACHE_TTL_MS,
+      };
+      return ids;
+    })
+    .finally(() => {
+      if (cpoProjectIdsPending === pending) {
+        cpoProjectIdsPending = null;
+      }
+    });
+
+  cpoProjectIdsPending = pending;
+  return pending;
+};
+
+const buildCpoAssignedProjectFilterSql = (projectIdExpr = '"projects"."Id"') =>
+  `${projectIdExpr} IN (${CPO_ASSIGNED_PROJECT_IDS_SQL})`;
+
+const buildCpoAssignedDistrictFilterSql = (districtIdExpr = '"districts"."Id"') =>
+  `${districtIdExpr} IN (
+    SELECT DISTINCT cpo_project."districtId"
+    FROM public.projects cpo_project
+    WHERE cpo_project."Id" IN (${CPO_ASSIGNED_PROJECT_IDS_SQL})
+  )`;
+
 const buildPmjvkOrmFilters = async (filters = {}) => {
   const { stateId, districtId, blockId, sectorId, year, yearUpTo, yearFrom } = filters;
 
@@ -352,6 +418,13 @@ const buildPmjvkOrmFilters = async (filters = {}) => {
       ...(Array.isArray(existingAnd) ? existingAnd : existingAnd ? [existingAnd] : []),
       db.sequelize.literal(focusAreaCondition),
     ];
+  }
+
+  if (filters.isCPO === true) {
+    const cpoProjectIds = Array.isArray(filters.cpoProjectIds)
+      ? filters.cpoProjectIds
+      : await getCpoAssignedProjectIds();
+    projectWhere.Id = { [Op.in]: cpoProjectIds };
   }
 
   return projectWhere;
@@ -638,6 +711,10 @@ module.exports = {
   EXCLUDED_CGO_ALLOCATION_IDS,
   STATE_EXECUTED_PROJECT_SQL,
   PROJECT_OF_ORGANIZATION_SQL,
+  CPO_ASSIGNED_PROJECT_IDS_SQL,
+  getCpoAssignedProjectIds,
+  buildCpoAssignedProjectFilterSql,
+  buildCpoAssignedDistrictFilterSql,
   hasFilterValue,
   normalizeFocusPrograms,
   buildPmjvkFocusAreaCondition,

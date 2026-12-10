@@ -2,6 +2,7 @@ const projectController = require("../controllers/projectController");
 const routes = require("express").Router();
 const authMiddleware = require("../middlewares/authMiddleware");
 const checkPermission = require("../middlewares/permissionMiddleware");
+const cpoDashboardScope = require("../middlewares/cpoDashboardScope");
 
 routes.use(authMiddleware);
 
@@ -30,7 +31,11 @@ routes.post(
 routes.get("/dynamic-fields", projectController.getProjectDynamicFields);
 routes.get("/list", projectController.getProjectList);
 routes.get("/list-by-role", projectController.getProjectListByRole);
-routes.get("/units-list-by-role", projectController.getUnitsListByRole);
+routes.get(
+  "/units-list-by-role",
+  cpoDashboardScope,
+  projectController.getUnitsListByRole
+);
 routes.post("/mark-unmark-for-geotagging", projectController.markUnmarkForGeotagging);
 routes.get("/mark-unmark-activity", projectController.getMarkUnmarkActivity);
 routes.get(

@@ -320,7 +320,8 @@ const getUnitsListByRole = async (req, res) => {
       bypassRoleScope === true ||
       bypassRoleScope === "true" ||
       bypassRoleScope === "1";
-    const roleBasedListing = shouldBypassRoleScope ? "false" : "true";
+    const isCpoScoped = req.cpoDashboardScope?.isCPO === true;
+    const roleBasedListing = shouldBypassRoleScope || isCpoScoped ? "false" : "true";
     const actorId = resolveActorId(req);
     const result = await projectService.getUnitsListByRole(
       search,
@@ -364,7 +365,8 @@ const getUnitsListByRole = async (req, res) => {
       hideCgoUnits,
       hideNonCgoUnits,
       excludeUtUnits,
-      excludeToBeDroppedUnits
+      excludeToBeDroppedUnits,
+      isCpoScoped
     );
     if (result?.isExport) {
       return sendExportResponse(res, result);

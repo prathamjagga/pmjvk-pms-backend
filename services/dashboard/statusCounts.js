@@ -4,7 +4,7 @@ const { filter } = require("pdfkit");
 const db = require("../../models");
 const { getProjectUnitCounterStatus } = require("../../utils/projectUnitStatus");
 const { getPmjvkBaseStatsData, getNigraniBaseStatsData, getStatusAndScale } = require("./baseStats");
-const { EXCLUDED_CGO_ALLOCATION_IDS, STATE_EXECUTED_PROJECT_SQL, hasFilterValue, buildPmjvkFocusAreaCondition, buildPmjvkFocusAreaStateIdsSql, normalizeFocusPrograms, nigraniGeotaggedUnitWhere, nigraniSourcedUnitWhere, isNigraniStateOrganization, splitNigraniProjectsByOrganization, shouldExcludeNigraniCgo, buildNigraniProjectUnitTotals, getNigraniFinancialScale, shouldExcludeToBeDroppedUnits, buildNotToBeDroppedUnitSql} = require("./filterUtils");
+const { EXCLUDED_CGO_ALLOCATION_IDS, STATE_EXECUTED_PROJECT_SQL, hasFilterValue, buildPmjvkFocusAreaCondition, buildPmjvkFocusAreaStateIdsSql, buildCpoAssignedProjectFilterSql, buildCpoAssignedDistrictFilterSql, normalizeFocusPrograms, nigraniGeotaggedUnitWhere, nigraniSourcedUnitWhere, isNigraniStateOrganization, splitNigraniProjectsByOrganization, shouldExcludeNigraniCgo, buildNigraniProjectUnitTotals, getNigraniFinancialScale, shouldExcludeToBeDroppedUnits, buildNotToBeDroppedUnitSql} = require("./filterUtils");
 const { D, toNumber, add, div, rupeesToLakhs, accum, percent, pendingAmount, toFixedNumber, toTruncatedNumber } = require("../../utils/decimalMath");
 const { getPmjvkUcBucketSums, buildPmjvkUcProjectScope } = require("./ucBucketSums");
 
@@ -3696,12 +3696,29 @@ const forEachNigraniExportUnitBatch = async (filters, onBatch) => {
 
 const getPmjvkStatewiseAspirationalBlockCounts = async (filters = {}) => {
   const focusPrograms = normalizeFocusPrograms(filters.focusPrograms);
+  const isCpoScoped = filters.isCPO === true;
   if (focusPrograms.length) {
     const focusConditions = focusPrograms.map((program) => {
       if (program === "ABP") return `COALESCE(b."isABP", 0) = 1`;
       const flag = program === "ADP" ? "isADP" : "isPMDDKY";
       return `COALESCE(d."${flag}", 0) = 1`;
     });
+    const locationFilters = [];
+    const replacements = {};
+    if (isCpoScoped) {
+      locationFilters.push(buildCpoAssignedDistrictFilterSql('d."Id"'));
+      if (hasFilterValue(filters.stateId)) {
+        locationFilters.push('s."Id" = :stateId');
+        replacements.stateId = String(filters.stateId).trim();
+      }
+      if (hasFilterValue(filters.districtId)) {
+        locationFilters.push('d."Id" = :districtId');
+        replacements.districtId = String(filters.districtId).trim();
+      }
+    }
+    const locationConditions = locationFilters.length
+      ? `WHERE ${locationFilters.join(" AND ")}`
+      : "";
     const rows = await db.sequelize.query(
       `SELECT s."name" AS "stateName",
          s."Id" AS "stateId",
@@ -3711,9 +3728,13 @@ const getPmjvkStatewiseAspirationalBlockCounts = async (filters = {}) => {
        FROM public.states s
        LEFT JOIN public.districts d ON d."stateId" = s."Id"
        LEFT JOIN public.blocks b ON b."districtId" = d."Id"
+       ${locationConditions}
        GROUP BY s."Id", s."name"
        ORDER BY s."name" ASC`,
-      { type: db.Sequelize.QueryTypes.SELECT }
+      {
+        type: db.Sequelize.QueryTypes.SELECT,
+        replacements,
+      }
     );
     return rows.map((row) => ({
       stateName: row.stateName,
@@ -3723,6 +3744,9 @@ const getPmjvkStatewiseAspirationalBlockCounts = async (filters = {}) => {
   }
 
   const states = await db.states.findAll({
+    where: isCpoScoped && hasFilterValue(filters.stateId)
+      ? { Id: String(filters.stateId).trim() }
+      : undefined,
     attributes: [
       ["name", "stateName"],
       ["Id", "stateId"],
@@ -3736,7 +3760,19 @@ const getPmjvkStatewiseAspirationalBlockCounts = async (filters = {}) => {
         model: db.districts,
         as: "districts",
         attributes: [],
-        required: false,
+        required: isCpoScoped,
+        where: isCpoScoped
+          ? {
+              [db.Sequelize.Op.and]: [
+                db.sequelize.literal(
+                  buildCpoAssignedDistrictFilterSql('"districts"."Id"')
+                ),
+                ...(hasFilterValue(filters.districtId)
+                  ? [{ Id: String(filters.districtId).trim() }]
+                  : []),
+              ],
+            }
+          : undefined,
         include: [
           {
             model: db.blocks,
@@ -3925,8 +3961,22 @@ const getPmjvkProjectStatusUnits = async (filters = {}) => {
   }
 
   // Accept either the internal Id or the projectUniqueId shown on screen (e.g. BRHL20090019)
+  const projectWhere = {
+    [db.Sequelize.Op.or]: [{ Id: projectId }, { projectUniqueId: projectId }],
+  };
+  if (filters.isCPO === true) {
+    projectWhere[db.Sequelize.Op.and] = [
+      db.sequelize.literal(buildCpoAssignedProjectFilterSql()),
+    ];
+    if (hasFilterValue(filters.stateId)) {
+      projectWhere.stateId = filters.stateId;
+    }
+    if (hasFilterValue(filters.districtId)) {
+      projectWhere.districtId = filters.districtId;
+    }
+  }
   const project = await db.projects.findOne({
-    where: { [db.Sequelize.Op.or]: [{ Id: projectId }, { projectUniqueId: projectId }] },
+    where: projectWhere,
     attributes: ["Id", "projectUniqueId", "legacyId", "projectName", "stateName", "districtName"],
     include: [
       { model: db.projectFinancialDetails, as: "financialDetails", attributes: ["totalProjectCost"], required: false },

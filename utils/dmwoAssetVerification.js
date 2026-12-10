@@ -424,6 +424,7 @@ module.exports = {
   getRequiredMediaFields,
   isEligibleUnitCost,
   isQuestionActive,
+  isUploadReference,
   normalizeStoredAnswers,
   toQuestionApiResponse,
   validateAnswer,

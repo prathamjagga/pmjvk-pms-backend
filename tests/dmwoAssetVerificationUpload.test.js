@@ -97,6 +97,53 @@ test("Yes, its photo, and date can be submitted in one draft request", async (t)
   );
 });
 
+test("Yes path accepts uploaded file URL without multipart file", async (t) => {
+  const originalSaveAnswer = verificationService.saveAssetVerificationAnswer;
+  let savedPayload;
+  verificationService.saveAssetVerificationAnswer = async (payload) => {
+    savedPayload = payload;
+    return payload;
+  };
+  t.after(() => {
+    verificationService.saveAssetVerificationAnswer = originalSaveAnswer;
+  });
+
+  const res = {
+    status(statusCode) {
+      this.statusCode = statusCode;
+      return this;
+    },
+    json(body) {
+      this.body = body;
+      return body;
+    },
+  };
+  const photoUrl =
+    "http://localhost:3000/uploads/files/2026/03/handover.png";
+  await verificationController.saveAnswer(
+    {
+      query: { unitId: "unit-1" },
+      body: {
+        assessment: JSON.stringify([
+          { questionId: "handover", answer: "YES" },
+          { questionId: "handover_yes_photo", answer: photoUrl },
+          { questionId: "handover_yes_date", answer: "2026-12-01" },
+        ]),
+      },
+    },
+    res
+  );
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(savedPayload.answer, "YES");
+  assert.equal(
+    savedPayload.additionalAnswers.find(
+      ({ questionId }) => questionId === "handover_yes_photo"
+    ).answer,
+    photoUrl
+  );
+});
+
 test("verification responses expose answers only on their question entries", async (t) => {
   const originalUnitFindOne = db.projectUnitDetails.findOne;
   const originalVerificationFindOne = db.dmwoAssetVerifications.findOne;

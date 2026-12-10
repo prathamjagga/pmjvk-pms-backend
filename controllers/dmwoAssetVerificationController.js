@@ -6,6 +6,7 @@ const {
   getQuestionById,
   getImmediateMediaQuestion,
   getRequiredMediaFields,
+  isUploadReference,
 } = require("../utils/dmwoAssetVerification");
 const { errorResponse, successResponse } = require("../utils/cpoCnoResponse");
 
@@ -19,6 +20,15 @@ const toUploadedFileUrl = (req, filePath) => {
   const relativePath = String(filePath || "").split("uploads")[1];
   if (!relativePath) return filePath;
   return `${req.protocol}://${req.get("host")}/uploads${relativePath}`;
+};
+
+const hasMediaUrlAnswer = (mediaQuestion, answer, additionalAnswers = []) => {
+  if (!mediaQuestion) return false;
+  if (isUploadReference(answer)) return true;
+  const existing = additionalAnswers.find(
+    ({ questionId }) => questionId === mediaQuestion.id
+  );
+  return isUploadReference(existing?.answer);
 };
 
 const getVerification = (req, res) =>
@@ -170,8 +180,15 @@ const saveAnswer = async (req, res) => {
       error.statusCode = 400;
       throw error;
     }
-    if (uploadQuestion && uploadedFields.length === 0) {
-      const error = new Error("A file upload is required for this question");
+    // Media may come as multipart `file` or as an /uploads URL in the assessment.
+    if (
+      uploadQuestion &&
+      uploadedFields.length === 0 &&
+      !hasMediaUrlAnswer(uploadQuestion, answer, additionalAnswers)
+    ) {
+      const error = new Error(
+        "A file upload or uploaded file URL is required for this question"
+      );
       error.statusCode = 400;
       throw error;
     }

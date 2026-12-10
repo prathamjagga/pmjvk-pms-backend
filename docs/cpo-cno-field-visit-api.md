@@ -83,13 +83,70 @@ Assign a project:
 | GET | `/dashboard` | CPO/CNO dashboard summary, unit status, project map, and district heatmap |
 | GET | `/assignments/questionnaire?id=:assignmentId&current=1` | Read one complete questionnaire section and its questions |
 | POST | `/assignments/inspections?id=:assignmentId` | Create/resume a draft and save answers and question-linked media |
-| POST | `/inspections/submit?id=:inspectionId` | Validate and submit the inspection |
+| POST | `/inspections/submit?id=:inspectionId` | Validate and submit a database-questionnaire inspection |
+| POST | `/inspections/save` | Save or update a UI-owned static questionnaire draft |
+| POST | `/inspections/submit` | Finalize a static questionnaire draft |
 
-These are the only officer workflow endpoints. The assignment or inspection ID
-is passed as the `id` query parameter; IDs are not path parameters. All action
-endpoints use GET or POST. Start with `/my-projects`, fetch each questionnaire
-section with the assignment ID, save the draft through the POST endpoint, then
-submit using the inspection ID returned in the draft response.
+For the database-configured officer workflow, the assignment or inspection ID
+is passed as the `id` query parameter; IDs are not path parameters. Start with
+`/my-projects`, fetch each questionnaire section with the assignment ID, save
+the draft through `/assignments/inspections`, then submit using the inspection
+ID returned in the draft response.
+
+The static questionnaire endpoints are an alternative for a UI that defines
+its questions itself. They do not read or validate against `/admin/questions`
+and accept JSON answers keyed by the UI's question IDs. Save each step through
+`/inspections/save`; saves merge into the assignment's draft so previously
+saved steps remain editable. Final submission through `/inspections/submit`
+requires an existing draft and makes it read-only. The final request may
+include the last step's answers, or omit `answers` to submit the previously
+saved draft. The backend checks that the assignment belongs to the authenticated
+CPO/CNO and is active; the UI remains responsible for validating required
+static questions. This endpoint accepts JSON answers only; use the existing
+draft endpoint for question-linked media uploads.
+
+```http
+POST /api/v1/pms/cpo-cno/inspections/save
+Authorization: Bearer <access-token>
+Content-Type: application/json
+```
+
+```json
+{
+  "assignmentId": "ASSIGNMENT_ID_FROM_MY_PROJECTS",
+  "answers": {
+    "asset_condition": "GOOD",
+    "construction_complete": true,
+    "observations": "The facility is operational.",
+    "available_services": ["OPD", "MATERNITY"]
+  }
+}
+```
+
+The response returns the inspection with `status: "DRAFT"`. Repeat this request
+as the user advances through the form; send only changed answers in each step.
+
+To finalize after saving the draft:
+
+```http
+POST /api/v1/pms/cpo-cno/inspections/submit
+Authorization: Bearer <access-token>
+Content-Type: application/json
+```
+
+```json
+{
+  "assignmentId": "ASSIGNMENT_ID_FROM_MY_PROJECTS",
+  "answers": {
+    "last_step_question": "YES"
+  }
+}
+```
+
+`answers` is optional if all answers were saved in earlier steps. The response
+returns the inspection with `status: "SUBMITTED"`. The UI should retain
+`assignmentId` from `/my-projects`; the endpoint does not accept a project ID
+in its place. A second final submission returns `409`.
 
 `GET /dashboard` returns a CPO/CNO-only district dashboard:
 

@@ -29,6 +29,7 @@ const {
   getPfmsDataAggregates,
   getPmjvkDashboardSummaryCards,
 } = require("./dashboard/mainDashboard");
+const { attachCpoUnitDetails } = require("./dashboard/cpoMapLocations");
 
 // Import status counts, paginated units and breakdowns
 const {
@@ -115,11 +116,18 @@ const withCaching = (fn, name, ttl = 86400) => {
 
 const getPmjvkDashboard = async (filters = {}) => {
   const isNigrani = parseIsNigrani(filters.isNigrani);
+  let dashboard;
   if (isNigrani === true) {
-    return getNigraniLegacyDashboard(withoutPmjvkOnlyFlags(filters));
+    dashboard = await getNigraniLegacyDashboard(withoutPmjvkOnlyFlags(filters));
+  } else {
+    const isMsdp = parseIsMsdp(filters.isMsdp);
+    dashboard = await getPmjvkLegacyDashboard(addLegacyYearFilter(filters, isMsdp));
   }
-  const isMsdp = parseIsMsdp(filters.isMsdp);
-  return getPmjvkLegacyDashboard(addLegacyYearFilter(filters, isMsdp));
+
+  if (filters.isCPO !== true || isNigrani === true) return dashboard;
+
+  const unitDetails = await getPmjvkDashboardProjectUnitsPaginated(filters);
+  return attachCpoUnitDetails(dashboard, unitDetails);
 };
 
 const getPmjvkDashboardSectorWise = async (filters = {}) => {
@@ -249,7 +257,7 @@ module.exports = {
   getFinancialSummary: withCaching(getFinancialSummary, "getFinancialSummary"),
   getProjectTypeStateSummary: withCaching(getProjectTypeStateSummary, "getProjectTypeStateSummary"),
   getHomepageData: withCaching(getHomepageData, "getHomepageData"),
-  getPmjvkDashboard: withCaching(getPmjvkDashboard, "getPmjvkDashboard:v9"),
+  getPmjvkDashboard: withCaching(getPmjvkDashboard, "getPmjvkDashboard:v10"),
   getPmjvkDashboardSectorWise: withCaching(
     getPmjvkDashboardSectorWise,
     "getPmjvkDashboardSectorWise:v6"

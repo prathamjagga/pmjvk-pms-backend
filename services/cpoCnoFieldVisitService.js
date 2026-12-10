@@ -14,6 +14,9 @@ const {
     attachQuestionAnswers,
     paginateQuestionSections,
 } = require("../utils/cpoCnoQuestionnairePagination");
+const {
+    validateStaticInspectionSubmission,
+} = require("../utils/cpoCnoStaticSubmission");
 const dashboardService = require("./dashboardService");
 
 const REQUIRED_PHOTO_TYPES = [
@@ -1606,6 +1609,87 @@ const submitInspection = async (userId, inspectionId) => {
     return inspection;
 };
 
+const persistStaticInspection = async (
+    userId,
+    submission,
+    { submit = false } = {}
+) => {
+    const { assignmentId, answers: answerUpdates } =
+        validateStaticInspectionSubmission(submission, {
+            allowMissingAnswers: submit,
+        });
+    const assignment = await getOwnedAssignment(userId, assignmentId);
+
+    return db.sequelize.transaction(async (transaction) => {
+        const lockedAssignment = await db.cpoCnoProjectAssignments.findOne({
+            where: {
+                Id: assignment.Id,
+                userId,
+                isActive: true,
+                status: "ASSIGNED",
+            },
+            transaction,
+            lock: transaction.LOCK.UPDATE,
+        });
+        if (!lockedAssignment) {
+            throw createError("Active project assignment not found", 404);
+        }
+
+        let inspection = await db.cpoCnoInspections.findOne({
+            where: { assignmentId: lockedAssignment.Id },
+            transaction,
+            lock: transaction.LOCK.UPDATE,
+        });
+        if (submit && !inspection) {
+            throw createError("Save the questionnaire as a draft before submitting");
+        }
+        if (inspection && inspection.status !== "DRAFT") {
+            throw createError("Submitted inspections cannot be changed", 409);
+        }
+
+        const answers = {
+            ...(inspection?.answers || {}),
+            ...(answerUpdates || {}),
+        };
+        if (Object.keys(answers).length === 0) {
+            throw createError("Save questionnaire answers before submitting");
+        }
+
+        if (inspection) {
+            await inspection.update(
+                {
+                    answers,
+                    questionnaireSnapshot: null,
+                    status: submit ? "SUBMITTED" : "DRAFT",
+                    submittedAt: submit ? new Date() : null,
+                },
+                { transaction }
+            );
+        } else {
+            inspection = await db.cpoCnoInspections.create(
+                {
+                    Id: genrateUUI(),
+                    assignmentId: lockedAssignment.Id,
+                    userId,
+                    projectId: assignment.projectId,
+                    answers,
+                    questionnaireSnapshot: null,
+                    status: "DRAFT",
+                    submittedAt: null,
+                },
+                { transaction }
+            );
+        }
+        return inspection;
+    });
+};
+
+const saveStaticInspectionDraft = (userId, submission) =>
+    persistStaticInspection(userId, submission);
+
+const submitStaticInspection = (userId, submission) =>
+    persistStaticInspection(userId, submission, { submit: true });
+
 const adminInspectionIncludes = [
     {
         model: db.cpoCnoProjectAssignments,
@@ -1662,7 +1746,9 @@ module.exports = {
     listProjects,
     requireOfficer,
     saveDraft,
+    saveStaticInspectionDraft,
     saveAnswers,
+    submitStaticInspection,
     submitInspection,
     updateQuestion,
 };

@@ -4089,6 +4089,83 @@ if (shouldOnlyIncludeGeoTagEligibleProjects) {
   return result;
 };
 
+const DMWO_COST_FILTER_THRESHOLDS = [500, 300, 100, 50];
+
+/**
+ * Pick the highest DMWO minUnitCost tier that still has units under role scope
+ * (before optional list filters like isPmjvk / hideCgoUnits / search / page).
+ */
+const resolveDmwoCostFilterMinUnitCost = async ({
+  actorId = null,
+  shouldApplyRoleBasedListing = false,
+  isCpoScoped = false,
+} = {}) => {
+  const projectConditions = [
+    { [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }] },
+  ];
+
+  if (shouldApplyRoleBasedListing) {
+    const roleScopeWhere = {};
+    await applyRoleBasedListingScope(roleScopeWhere, actorId);
+    if (Object.keys(roleScopeWhere).length > 0) {
+      projectConditions.push(roleScopeWhere);
+    }
+  }
+
+  if (isCpoScoped) {
+    projectConditions.push(
+      db.sequelize.literal(buildCpoAssignedProjectFilterSql('"project"."Id"'))
+    );
+  }
+
+  const projectWhere =
+    projectConditions.length === 1
+      ? projectConditions[0]
+      : { [Op.and]: projectConditions };
+
+  const highestCostUnit = await db.projectUnitDetails.findOne({
+    attributes: ["unitCost"],
+    where: {
+      [Op.and]: [
+        { [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }] },
+        { [Op.or]: [{ droppedUnit: null }, { droppedUnit: 0 }] },
+        { unitCost: { [Op.ne]: null } },
+      ],
+    },
+    include: [
+      {
+        model: db.projects,
+        as: "project",
+        required: true,
+        attributes: [],
+        where: projectWhere,
+        include: [
+          {
+            model: db.refStatuses,
+            as: "refStatus",
+            required: true,
+            where: { name: "APPROVED" },
+            attributes: [],
+          },
+        ],
+      },
+    ],
+    order: [["unitCost", "DESC"]],
+    subQuery: false,
+  });
+
+  const maxUnitCost = toNumberOrNull(highestCostUnit?.unitCost);
+  if (maxUnitCost == null) {
+    return DMWO_COST_FILTER_THRESHOLDS[DMWO_COST_FILTER_THRESHOLDS.length - 1];
+  }
+
+  for (const threshold of DMWO_COST_FILTER_THRESHOLDS) {
+    if (maxUnitCost >= threshold) return threshold;
+  }
+
+  return DMWO_COST_FILTER_THRESHOLDS[DMWO_COST_FILTER_THRESHOLDS.length - 1];
+};
+
 const getUnitsListByRole = async (
   search = "",
   page = 1,
@@ -4132,7 +4209,8 @@ const getUnitsListByRole = async (
   hideNonCgoUnits = null,
   excludeUtUnits = null,
   excludeToBeDroppedUnits = null,
-  isCpoScope = false
+  isCpoScope = false,
+  dmwoCostFilter = null
 ) => {
   const isExport = String(exportFlag).toLowerCase() === "true";
   const isCpoScoped = isCpoScope === true;
@@ -4147,7 +4225,15 @@ const getUnitsListByRole = async (
   const resolvedExcludeToBeDroppedUnits = parseBooleanQueryFilter(excludeToBeDroppedUnits);
   const resolvedMinCost = normalizeProjectCostFilter(minCost);
   const resolvedMaxCost = normalizeProjectCostFilter(maxCost);
-  const resolvedMinUnitCost = normalizeProjectCostFilter(minUnitCost);
+  const resolvedDmwoCostFilter = parseBooleanQueryFilter(dmwoCostFilter) === true;
+  // dmwoCostFilter owns the min ladder; explicit minUnitCost is ignored when both are sent.
+  const resolvedMinUnitCost = resolvedDmwoCostFilter
+    ? await resolveDmwoCostFilterMinUnitCost({
+        actorId,
+        shouldApplyRoleBasedListing,
+        isCpoScoped,
+      })
+    : normalizeProjectCostFilter(minUnitCost);
   const resolvedMaxUnitCost = normalizeProjectCostFilter(maxUnitCost);
   const resolvedCentralUcPending = parseBooleanQueryFilter(centralUcPending);
   const resolvedStateUcPending = parseBooleanQueryFilter(stateUcPending);
@@ -4173,12 +4259,19 @@ const getUnitsListByRole = async (
     throw error;
   }
 
-  const cacheKey = `pms:project:unitslistbyrole:v13:${search}:${page}:${limit}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${resolvedCgoIds.join(",")}:${billDate || ""}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${resolvedSectorIds.join(",")}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${minUnitCost ?? ""}:${maxUnitCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${isEligibleForGeotagging ?? ""}:${isNigrani ?? ""}:${isGeotagged ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}:${shouldHideNonInfraProjects}:${resolvedHideCgoUnits ?? ""}:${resolvedHideNonCgoUnits ?? ""}:${resolvedExcludeUtUnits ?? ""}:${resolvedExcludeToBeDroppedUnits ?? ""}:${isCpoScoped}`;
+  const cacheKey = `pms:project:unitslistbyrole:v14:${search}:${page}:${limit}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${resolvedCgoIds.join(",")}:${billDate || ""}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${resolvedSectorIds.join(",")}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${resolvedMinUnitCost ?? ""}:${maxUnitCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${isEligibleForGeotagging ?? ""}:${isNigrani ?? ""}:${isGeotagged ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}:${shouldHideNonInfraProjects}:${resolvedHideCgoUnits ?? ""}:${resolvedHideNonCgoUnits ?? ""}:${resolvedExcludeUtUnits ?? ""}:${resolvedExcludeToBeDroppedUnits ?? ""}:${isCpoScoped}:${resolvedDmwoCostFilter}`;
   let cached = null;
   if (!isExport && bypassCache !== "true") {
     cached = await redisService.get(cacheKey);
   }
   if (cached) return cached;
+
+  const withDmwoCostMeta = (result) => {
+    if (resolvedDmwoCostFilter) {
+      result.dmwoCostFilterMinUnitCost = resolvedMinUnitCost;
+    }
+    return result;
+  };
 
   const pageNum = shouldFetchAllMatchingIds ? 1 : Math.max(1, parseInt(page, 10) || 1);
   const limitNum =
@@ -4556,13 +4649,13 @@ const getUnitsListByRole = async (
     };
     if (shouldFetchAllMatchingIds) {
       const rows = await db.projectUnitDetails.findAll(idQuery);
-      const result = {
+      const result = withDmwoCostMeta({
         data: rows.map((row) => row.Id),
         page: 1,
         limit: rows.length,
         total: rows.length,
         totalPages: rows.length > 0 ? 1 : 0,
-      };
+      });
       if (bypassCache !== "true") {
         await redisService.set(cacheKey, result, 3600);
       }
@@ -4571,13 +4664,13 @@ const getUnitsListByRole = async (
     idQuery.limit = limitNum;
     idQuery.offset = offset;
     const { count, rows } = await db.projectUnitDetails.findAndCountAll(idQuery);
-    const result = {
+    const result = withDmwoCostMeta({
       data: rows.map((row) => row.Id),
       page: pageNum,
       limit: limitNum,
       total: count,
       totalPages: Math.ceil(count / limitNum),
-    };
+    });
     if (bypassCache !== "true") {
       await redisService.set(cacheKey, result, 3600);
     }
@@ -4615,7 +4708,7 @@ const getUnitsListByRole = async (
     subQuery: false,
   });
 
-  const result = {
+  const result = withDmwoCostMeta({
     data: rows.map((row) => {
       const plain = row.get({ plain: true });
       return {
@@ -4642,7 +4735,7 @@ const getUnitsListByRole = async (
     limit: limitNum,
     total: count,
     totalPages: Math.ceil(count / limitNum),
-  };
+  });
   await redisService.set(cacheKey, result, 3600);
   return result;
 };

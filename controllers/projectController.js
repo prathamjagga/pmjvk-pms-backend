@@ -315,6 +315,7 @@ const getUnitsListByRole = async (req, res) => {
       excludeUtUnits,
       excludeToBeDroppedUnits,
       bypassRoleScope,
+      dmwoCostFilter,
     } = req.query;
     const shouldBypassRoleScope =
       bypassRoleScope === true ||
@@ -366,7 +367,8 @@ const getUnitsListByRole = async (req, res) => {
       hideNonCgoUnits,
       excludeUtUnits,
       excludeToBeDroppedUnits,
-      isCpoScoped
+      isCpoScoped,
+      dmwoCostFilter
     );
     if (result?.isExport) {
       return sendExportResponse(res, result);

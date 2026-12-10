@@ -14,6 +14,13 @@ const respond = (res, operation, message) =>
     .then((data) => successResponse(res, data, message))
     .catch((error) => errorResponse(res, error));
 
+// Same base as files/upload: protocol + host + /uploads + relative path.
+const toUploadedFileUrl = (req, filePath) => {
+  const relativePath = String(filePath || "").split("uploads")[1];
+  if (!relativePath) return filePath;
+  return `${req.protocol}://${req.get("host")}/uploads${relativePath}`;
+};
+
 const getVerification = (req, res) =>
   respond(
     res,
@@ -188,10 +195,11 @@ const saveAnswer = async (req, res) => {
         error.statusCode = 400;
         throw error;
       }
+      const fileUrl = toUploadedFileUrl(req, file.path);
       if (question.answerType === "YES_NO") {
         const mediaAnswer = {
           questionId: uploadQuestion.id,
-          answer: file.path,
+          answer: fileUrl,
         };
         const existingMediaAnswer = additionalAnswers.find(
           ({ questionId: id }) => id === uploadQuestion.id
@@ -202,7 +210,7 @@ const saveAnswer = async (req, res) => {
           additionalAnswers.push(mediaAnswer);
         }
       } else {
-        normalizedAnswer = file.path;
+        normalizedAnswer = fileUrl;
       }
     }
 

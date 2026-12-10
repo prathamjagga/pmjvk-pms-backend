@@ -63,6 +63,8 @@ test("Yes, its photo, and date can be submitted in one draft request", async (t)
   };
   await verificationController.saveAnswer(
     {
+      protocol: "http",
+      get: () => "localhost:3000",
       query: { unitId: "unit-1" },
       body: {
         assessment:
@@ -91,7 +93,7 @@ test("Yes, its photo, and date can be submitted in one draft request", async (t)
     savedPayload.additionalAnswers.find(
       ({ questionId }) => questionId === "handover_yes_photo"
     ).answer,
-    "/uploads/dmwo-asset-verification/handover.png"
+    "http://localhost:3000/uploads/dmwo-asset-verification/handover.png"
   );
 });
 

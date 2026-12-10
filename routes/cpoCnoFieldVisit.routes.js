@@ -87,6 +87,7 @@ router.get(
 );
 
 router.get("/my-projects", requireOfficer, controller.getMyProjects);
+router.get("/dashboard", requireOfficer, controller.getCpoDashboard);
 router.get(
     "/assignments/questionnaire",
     requireOfficer,

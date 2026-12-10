@@ -14,6 +14,7 @@ const {
     attachQuestionAnswers,
     paginateQuestionSections,
 } = require("../utils/cpoCnoQuestionnairePagination");
+const dashboardService = require("./dashboardService");
 
 const REQUIRED_PHOTO_TYPES = [
     "FRONT_BOARD",
@@ -233,10 +234,44 @@ const findProject = async (projectIdentifier) => {
             "blockTownName",
             "status",
             "unitCount",
+            "isPmjvk",
         ],
     });
     if (!project) {
         throw createError("Project not found", 404);
+    }
+    if (Number(project.isPmjvk) !== 1) {
+        throw createError("Only PMJVK projects can be assigned to CPO/CNO", 400);
+    }
+    const eligibleUnit = await db.projectUnitDetails.findOne({
+        where: {
+            projectId: project.Id,
+            isNigrani: 1,
+            [Op.and]: [
+                {
+                    [Op.or]: [
+                        { droppedUnit: null },
+                        { droppedUnit: { [Op.lte]: 0 } },
+                    ],
+                },
+                {
+                    [Op.or]: [
+                        { noOfUnitsTobedropped: null },
+                        { noOfUnitsTobedropped: { [Op.lte]: 0 } },
+                    ],
+                },
+                {
+                    [Op.or]: [
+                        { isDeleted: null },
+                        { isDeleted: 0 },
+                    ],
+                },
+            ],
+        },
+        attributes: ["Id"],
+    });
+    if (!eligibleUnit) {
+        throw createError("Project or its units are dropped and cannot be assigned", 400);
     }
     return project;
 };
@@ -343,6 +378,21 @@ const listOfficers = async ({ search = "" } = {}) => {
             {
                 model: db.projects,
                 as: "project",
+                required: true,
+                where: {
+                    isPmjvk: 1,
+                    [Op.and]: [
+                        db.sequelize.literal(`EXISTS (
+                            SELECT 1
+                            FROM "projectUnitDetails" AS pud
+                            WHERE pud."projectId" = "project"."Id"
+                              AND COALESCE(pud."isDeleted", 0) = 0
+                              AND COALESCE(pud."droppedUnit", 0) <= 0
+                              AND COALESCE(pud."noOfUnitsTobedropped", 0) <= 0
+                              AND pud."isNigrani" = 1
+                        )`),
+                    ],
+                },
                 attributes: [
                     "Id",
                     "projectUniqueId",
@@ -568,6 +618,21 @@ const getOwnedAssignment = async (userId, assignmentId) => {
             {
                 model: db.projects,
                 as: "project",
+                required: true,
+                where: {
+                    isPmjvk: 1,
+                    [Op.and]: [
+                        db.sequelize.literal(`EXISTS (
+                            SELECT 1
+                            FROM "projectUnitDetails" AS pud
+                            WHERE pud."projectId" = "project"."Id"
+                              AND COALESCE(pud."isDeleted", 0) = 0
+                              AND COALESCE(pud."droppedUnit", 0) <= 0
+                              AND COALESCE(pud."noOfUnitsTobedropped", 0) <= 0
+                              AND pud."isNigrani" = 1
+                        )`),
+                    ],
+                },
                 attributes: [
                     "Id",
                     "projectUniqueId",
@@ -586,8 +651,328 @@ const getOwnedAssignment = async (userId, assignmentId) => {
     return assignment;
 };
 
+const getCpoDashboard = async (userId) => {
+    const officer = await requireOfficer(userId);
+    const officerWithLocation = await db.users.findByPk(officer.Id, {
+        attributes: ["Id", "districtId", "stateId"],
+        include: [
+            {
+                model: db.districts,
+                as: "district",
+                attributes: ["Id", "name"],
+                required: false,
+            },
+            {
+                model: db.states,
+                as: "state",
+                attributes: ["Id", "name"],
+                required: false,
+            },
+        ],
+    });
+
+    const assignments = await db.cpoCnoProjectAssignments.findAll({
+        where: {
+            userId: officer.Id,
+            isActive: true,
+            status: "ASSIGNED",
+        },
+        include: [
+            {
+                model: db.projects,
+                as: "project",
+                required: true,
+                where: {
+                    isPmjvk: 1,
+                    [Op.and]: [
+                        db.sequelize.literal(`EXISTS (
+                            SELECT 1
+                            FROM "projectUnitDetails" AS pud
+                            WHERE pud."projectId" = "project"."Id"
+                              AND COALESCE(pud."isDeleted", 0) = 0
+                              AND COALESCE(pud."droppedUnit", 0) <= 0
+                              AND COALESCE(pud."noOfUnitsTobedropped", 0) <= 0
+                              AND pud."isNigrani" = 1
+                        )`),
+                    ],
+                },
+                attributes: [
+                    "Id",
+                    "projectUniqueId",
+                    "projectName",
+                    "stateName",
+                    "districtName",
+                    "blockTownName",
+                    "nUnits",
+                    "droppedUnitsNumber",
+                    "lat",
+                    "lng",
+                    "address",
+                    "status",
+                ],
+                include: [
+                    {
+                        model: db.projectUnitDetails,
+                        as: "unitDetails",
+                        required: false,
+                        where: {
+                            isNigrani: 1,
+                            [Op.and]: [
+                                {
+                                    [Op.or]: [
+                                        { isDeleted: null },
+                                        { isDeleted: 0 },
+                                    ],
+                                },
+                            ],
+                        },
+                        attributes: [
+                            "Id",
+                            "projectId",
+                            "titleOrProjectName",
+                            "address",
+                            "lat",
+                            "lng",
+                            "droppedUnit",
+                            "noOfUnitsTobedropped",
+                            "noOfUnitsCompleted",
+                            "noOfUnitsWorkInProgress",
+                            "noOfUnitsNotStarted",
+                            "noOfUnitsCompletedNotFunctional",
+                            "nigraniCurrentStatus",
+                            "isGeotagged",
+                        ],
+                    },
+                    {
+                        model: db.projectFinancialDetails,
+                        as: "financialDetails",
+                        required: false,
+                        attributes: [
+                            "totalProjectCost",
+                            "centralSupport",
+                            "central_share_bill",
+                            "state_share_bill",
+                            "total_billed_amount",
+                            "totalCentralUcReceived",
+                        ],
+                    },
+                ],
+            },
+        ],
+        order: [["assignedAt", "DESC"]],
+    });
+
+    const projectRows = assignments
+        .map((assignment) => assignment.project)
+        .filter(Boolean);
+    const projectIds = projectRows.map((project) => project.Id);
+
+    let unitsApproved = 0;
+    let totalProjectCost = 0;
+    let centralShare = 0;
+    let ucApproved = 0;
+    const unitStatus = {
+        all: 0,
+        completed: 0,
+        workInProgress: 0,
+        notStarted: 0,
+        toBeDropped: 0,
+        dropped: 0,
+    };
+    const districtMap = new Map();
+    const projectMap = [];
+
+    for (const project of projectRows) {
+        const plain = typeof project.toJSON === "function"
+            ? project.toJSON()
+            : project;
+        const units = Array.isArray(plain.unitDetails)
+            ? plain.unitDetails
+            : [];
+        const financial = plain.financialDetails || {};
+        let projectDropped = 0;
+        let projectToBeDropped = 0;
+
+        for (const unit of units) {
+            const dropped = Math.max(Number(unit.droppedUnit || 0), 0);
+            const toBeDropped = Math.max(
+                Number(unit.noOfUnitsTobedropped || 0),
+                0
+            );
+            projectDropped += dropped;
+            projectToBeDropped += toBeDropped;
+            unitStatus.dropped += dropped;
+            unitStatus.toBeDropped += toBeDropped;
+
+            const status = String(unit.nigraniCurrentStatus || "")
+                .trim()
+                .toLowerCase();
+            const completed =
+                Number(unit.noOfUnitsCompleted || 0) +
+                Number(unit.noOfUnitsCompletedNotFunctional || 0);
+            const wip = Number(unit.noOfUnitsWorkInProgress || 0);
+            const notStarted = Number(unit.noOfUnitsNotStarted || 0);
+            if (dropped > 0 || toBeDropped > 0) continue;
+            if (completed > 0 || status === "completed") {
+                unitStatus.completed += completed > 0 ? completed : 1;
+            } else if (wip > 0 || status === "wip") {
+                unitStatus.workInProgress += wip > 0 ? wip : 1;
+            } else if (notStarted > 0 || ["notstarted", "new"].includes(status)) {
+                unitStatus.notStarted += notStarted > 0 ? notStarted : 1;
+            }
+        }
+
+        const projectUnits = Math.max(
+            Number(plain.nUnits || 0),
+            units.length
+        );
+        const effectiveUnits = Math.max(
+            0,
+            projectUnits - projectDropped - projectToBeDropped
+        );
+        unitsApproved += effectiveUnits;
+        totalProjectCost += Number(financial.totalProjectCost || 0);
+        centralShare += Number(financial.centralSupport || 0);
+        ucApproved += Number(
+            financial.totalCentralUcReceived ||
+            financial.central_share_bill ||
+            0
+        );
+
+        const districtName = plain.districtName || "Unknown";
+        districtMap.set(
+            districtName,
+            (districtMap.get(districtName) || 0) + 1
+        );
+
+        const unitWithLocation = units.find(
+            (unit) => unit.lat !== null && unit.lat !== undefined &&
+                unit.lng !== null && unit.lng !== undefined
+        );
+        const latitude = plain.lat || unitWithLocation?.lat || null;
+        const longitude = plain.lng || unitWithLocation?.lng || null;
+        if (latitude !== null && longitude !== null) {
+            projectMap.push({
+                projectId: plain.Id,
+                projectUniqueId: plain.projectUniqueId,
+                projectName: plain.projectName,
+                stateName: plain.stateName,
+                districtName: plain.districtName,
+                blockTownName: plain.blockTownName,
+                latitude: Number(latitude),
+                longitude: Number(longitude),
+                status: plain.status,
+            });
+        }
+    }
+
+    unitStatus.all = unitsApproved;
+    const summary = await dashboardService.getPmjvkDashboardSummary({
+        stateId: officerWithLocation?.stateId,
+        districtId: officerWithLocation?.districtId,
+        isNigrani: false,
+        excludeToBeDroppedUnits: true,
+    });
+
+    return {
+        officer: {
+            Id: officer.Id,
+            name: officer.name,
+            state: officerWithLocation?.state?.name || null,
+            district: officerWithLocation?.district?.name || null,
+        },
+        assignedProjectCount: projectIds.length,
+        unitsApproved: summary.unitsApproved,
+        totalProjectCostCr: summary.totalProjectCostCr,
+        centralShareCr: summary.centralShareCr,
+        ucApproved: summary.totalUcApproved,
+        ucStatus: summary.ucStatus,
+        unitStatus,
+        projectMap,
+        stateHeatmap: [
+            ...districtMap.entries()
+        ].map(([districtName, projectCount]) => ({
+            stateName: officerWithLocation?.state?.name || null,
+            districtName,
+            projectCount,
+        })),
+        dashboard: summary,
+    };
+};
+
 const getMyProjects = async (userId) => {
     await requireOfficer(userId);
+    const officer = await db.users.findByPk(userId, {
+        attributes: ["Id", "districtId", "stateId"],
+        include: [
+            {
+                model: db.districts,
+                as: "district",
+                attributes: ["Id", "name"],
+                required: false,
+            },
+            {
+                model: db.states,
+                as: "state",
+                attributes: ["Id", "name"],
+                required: false,
+            },
+        ],
+    });
+
+    if (officer?.districtId) {
+        const districtProjectWhere = {
+            isPmjvk: 1,
+            districtId: officer.districtId,
+            [Op.and]: [
+                db.sequelize.literal(`EXISTS (
+                    SELECT 1
+                    FROM "projectUnitDetails" AS pud
+                    WHERE pud."projectId" = "projects"."Id"
+                      AND COALESCE(pud."isDeleted", 0) = 0
+                      AND COALESCE(pud."droppedUnit", 0) <= 0
+                      AND COALESCE(pud."noOfUnitsTobedropped", 0) <= 0
+                      AND pud."isNigrani" = 1
+                )`),
+            ],
+        };
+        if (officer.stateId) {
+            districtProjectWhere.stateId = officer.stateId;
+        }
+        const districtProjects = await db.projects.findAll({
+            where: districtProjectWhere,
+            attributes: ["Id"],
+        });
+
+        for (const project of districtProjects) {
+            const existing = await db.cpoCnoProjectAssignments.findOne({
+                where: {
+                    userId,
+                    projectId: project.Id,
+                    isActive: true,
+                    status: "ASSIGNED",
+                },
+            });
+            if (existing) continue;
+            try {
+                await db.cpoCnoProjectAssignments.create({
+                    Id: genrateUUI(),
+                    userId,
+                    projectId: project.Id,
+                    assignedBy: null,
+                    status: "ASSIGNED",
+                    isActive: true,
+                    assignedAt: new Date(),
+                    remarks: "Automatically assigned from CPO district",
+                });
+            } catch (error) {
+                if (error.name !== "SequelizeUniqueConstraintError") {
+                    throw error;
+                }
+            }
+        }
+    }
+
     const assignments = await db.cpoCnoProjectAssignments.findAll({
         where: {
             userId,
@@ -598,6 +983,21 @@ const getMyProjects = async (userId) => {
             {
                 model: db.projects,
                 as: "project",
+                required: true,
+                where: {
+                    isPmjvk: 1,
+                    [Op.and]: [
+                        db.sequelize.literal(`EXISTS (
+                            SELECT 1
+                            FROM "projectUnitDetails" AS pud
+                            WHERE pud."projectId" = "project"."Id"
+                              AND COALESCE(pud."isDeleted", 0) = 0
+                              AND COALESCE(pud."droppedUnit", 0) <= 0
+                              AND COALESCE(pud."noOfUnitsTobedropped", 0) <= 0
+                              AND pud."isNigrani" = 1
+                        )`),
+                    ],
+                },
                 attributes: [
                     "Id",
                     "projectUniqueId",
@@ -1252,6 +1652,7 @@ module.exports = {
     deleteQuestion,
     getAdminInspection,
     getAssignmentQuestionnaire,
+    getCpoDashboard,
     getMyProjects,
     getQuestionSet,
     getUserInspection,

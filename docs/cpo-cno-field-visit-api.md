@@ -80,6 +80,7 @@ Assign a project:
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `/my-projects` | List assigned projects with location and attached image/video paths |
+| GET | `/dashboard` | CPO/CNO dashboard summary, unit status, project map, and district heatmap |
 | GET | `/assignments/questionnaire?id=:assignmentId&current=1` | Read one complete questionnaire section and its questions |
 | POST | `/assignments/inspections?id=:assignmentId` | Create/resume a draft and save answers and question-linked media |
 | POST | `/inspections/submit?id=:inspectionId` | Validate and submit the inspection |
@@ -89,6 +90,51 @@ is passed as the `id` query parameter; IDs are not path parameters. All action
 endpoints use GET or POST. Start with `/my-projects`, fetch each questionnaire
 section with the assignment ID, save the draft through the POST endpoint, then
 submit using the inspection ID returned in the draft response.
+
+`GET /dashboard` returns a CPO/CNO-only district dashboard:
+
+```json
+{
+  "officer": {
+    "Id": "USER_ID",
+    "name": "Officer Name",
+    "state": "State",
+    "district": "District"
+  },
+  "assignedProjectCount": 0,
+  "unitsApproved": {
+    "total": 0,
+    "infrastructure": 0,
+    "nonInfrastructure": 0
+  },
+  "totalProjectCostCr": { "total": 0 },
+  "centralShareCr": { "total": 0 },
+  "ucApproved": 0,
+  "unitStatus": {
+    "all": 0,
+    "completed": 0,
+    "workInProgress": 0,
+    "notStarted": 0,
+    "toBeDropped": 0,
+    "dropped": 0
+  },
+  "projectMap": [],
+  "stateHeatmap": [],
+  "dashboard": {}
+}
+```
+
+`projectMap` contains project coordinates and details for map markers.
+`stateHeatmap` contains district/project-count data. `dashboard` contains the
+existing detailed PMJVK dashboard tables and UC/financial panels scoped to the
+logged-in CPO/CNO district.
+
+`/my-projects` uses the logged-in CPO/CNO user's existing `districtId` and
+`stateId`. It only returns projects with `isPmjvk = 1` and at least one eligible
+Nigrani unit whose `droppedUnit`, `noOfUnitsTobedropped`, and `isDeleted`
+values do not mark it as dropped/deleted. Matching district projects are
+automatically created as active CPO project assignments, without changing
+existing assignments or TPQC data.
 
 Save a draft using `application/json` when no media is being uploaded:
 

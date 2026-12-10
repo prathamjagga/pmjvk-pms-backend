@@ -122,6 +122,13 @@ const getMyProjects = (req, res) =>
         "Assigned projects fetched successfully"
     );
 
+const getCpoDashboard = (req, res) =>
+    respond(
+        res,
+        service.getCpoDashboard(getUserId(req)),
+        "CPO/CNO dashboard fetched successfully"
+    );
+
 const getAssignmentQuestionnaire = (req, res) => {
     const assignmentId = req.query.id || req.params.assignmentId;
     if (!assignmentId) {
@@ -278,6 +285,7 @@ module.exports = {
     deleteQuestion,
     getAdminInspection,
     getAssignmentQuestionnaire,
+    getCpoDashboard,
     getMyProjects,
     listAssignments,
     listInspections,

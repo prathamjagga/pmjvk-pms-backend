@@ -16,3 +16,11 @@ test("CPO unit details include active rows with a null isDeleted value", () => {
 test("non-CPO unit detail deletion filter remains unchanged", () => {
   assert.deepEqual(buildPmjvkActiveUnitCondition(false), { isDeleted: 0 });
 });
+
+test("combined PMJVK results allow null deletion markers only for assigned CPO projects", () => {
+  const condition = buildPmjvkActiveUnitCondition(false, ["cpo-project-1"]);
+
+  assert.match(condition.val, /"isDeleted" = '0'/);
+  assert.match(condition.val, /"isDeleted" IS NULL/);
+  assert.match(condition.val, /"projectId" IN \('cpo-project-1'\)/);
+});

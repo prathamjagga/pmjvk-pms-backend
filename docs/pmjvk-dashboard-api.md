@@ -94,7 +94,9 @@ When `isCPO=true`, any authenticated user can request this mode; the caller
 does not need a CPO/CNO role. Results use the global set of active PMJVK
 projects assigned to active CPO users and having eligible Nigrani units.
 Optional `stateId` and `districtId` filters narrow that set. Requests without
-`isCPO=true` retain the existing behavior.
+`isCPO=true` retain the regular dashboard behavior. The paginated project-units
+endpoint is an exception: without `isCPO=true`, it returns the regular project
+set plus active CPO-assigned projects.
 
 For `pmjvk-dashboard`, CPO mode keeps the existing dashboard metrics and adds
 an India → state → district hierarchy under `data.state`, following the
@@ -306,6 +308,12 @@ GET /api/v1/pms/dashboard/pmjvk-dashboard?stateId=state001&status=All&isMsdp=fal
 **`GET /pmjvk-dashboard-project-units-paginated`**
 
 Returns parent projects grouped with their unit details. Pagination `total` counts **units**, but the list is grouped by parent project.
+
+Without `isCPO=true`, this endpoint includes the regular PMJVK unit results
+plus units from active CPO-assigned projects. Drinking Water, HandPump, and
+Sanitation projects are included in this endpoint regardless of CPO assignment.
+The existing IAY and Cybergram exclusions remain. With `isCPO=true`, the
+endpoint returns only the active CPO-assigned project set.
 
 ### Query parameters
 

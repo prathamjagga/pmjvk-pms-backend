@@ -124,13 +124,27 @@ const loadPmjvkBaseStatsData = async (filters = {}, options = {}) => {
     attributes.push([FIELD_OFFICER_ASSIGNED_SUM, "fieldOfficerAssigned"]);
   }
 
+  // financialsOnly: callers that read only cost/support columns (statewise/districtwise
+  // state-scoped financials, which run over every approval year) skip the per-project
+  // correlated subqueries (UC certificates, bills, PFMS). Those ran once per project and
+  // made the all-years query take ~60s, so statewise-status-counts timed out (504) on a
+  // cache miss. Same joins and filters, so the project set is unchanged.
+  const SKIPPED_FOR_FINANCIALS_ONLY = new Set([
+    "certUcReceivedLakh",
+    "billsCentralShareRupees",
+    "pfmsCentralShareRupees",
+  ]);
+  const selectedAttributes = options.financialsOnly
+    ? attributes.filter((a) => !(Array.isArray(a) && SKIPPED_FOR_FINANCIALS_ONLY.has(a[1])))
+    : attributes;
+
   const projects = await db.sequelize.transaction(async (transaction) => {
     // Default work_mem is 4MB — this join+agg OOMs nationwide (35k projects / 400k units).
     await db.sequelize.query("SET LOCAL work_mem = '256MB'", { transaction });
     await db.sequelize.query("SET LOCAL hash_mem_multiplier = 2.0", { transaction }).catch(() => { });
 
     return db.projects.findAll({
-      attributes,
+      attributes: selectedAttributes,
       include: [
         getApprovedRefStatusInclude(),
         {

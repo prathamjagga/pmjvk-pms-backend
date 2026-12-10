@@ -18,21 +18,20 @@ const {
 
 const uploadUrl = "https://pms.example.gov/uploads/dmwo/handover.jpg";
 
-test("facility checks and their children are active only when functional is YES", () => {
-  const noFacilityChecks = getActiveQuestions({ functional: "NO" });
-  const yesFacilityChecks = getActiveQuestions({
-    functional: "YES",
+test("parent questions stay active regardless of functional answer", () => {
+  const withFunctionalNo = getActiveQuestions({ functional: "NO" });
+  const withElectricityYes = getActiveQuestions({
+    functional: "NO",
     electricity: "YES",
   });
 
-  assert.equal(noFacilityChecks.some((question) => question.id === "electricity"), false);
+  assert.equal(withFunctionalNo.some((question) => question.id === "electricity"), true);
   assert.equal(
-    noFacilityChecks.some((question) => question.id === "electricity_yes_photo"),
+    withFunctionalNo.some((question) => question.id === "electricity_yes_photo"),
     false
   );
-  assert.equal(yesFacilityChecks.some((question) => question.id === "electricity"), true);
   assert.equal(
-    yesFacilityChecks.some((question) => question.id === "electricity_yes_photo"),
+    withElectricityYes.some((question) => question.id === "electricity_yes_photo"),
     true
   );
   assert.equal(getNextQuestion({}).id, "handover");
@@ -95,14 +94,18 @@ test("conditional child questions use named parent IDs", () => {
 
 test("changing a parent answer clears saved answers from its hidden branches", () => {
   const answers = {
-    functional: "YES",
     electricity: "YES",
     electricity_yes_photo: uploadUrl,
+    electricity_no_remarks: "should be cleared with yes branch photo only via parent",
     water: "NO",
     water_no_remarks: "Connection unavailable",
   };
-  clearDescendantAnswers(answers, "functional");
-  assert.deepEqual(answers, { functional: "YES" });
+  clearDescendantAnswers(answers, "electricity");
+  assert.deepEqual(answers, {
+    electricity: "YES",
+    water: "NO",
+    water_no_remarks: "Connection unavailable",
+  });
 });
 
 test("the asset verification questionnaire requires a unit cost of 5 crore", () => {

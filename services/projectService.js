@@ -4259,7 +4259,7 @@ const getUnitsListByRole = async (
     throw error;
   }
 
-  const cacheKey = `pms:project:unitslistbyrole:v14:${search}:${page}:${limit}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${resolvedCgoIds.join(",")}:${billDate || ""}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${resolvedSectorIds.join(",")}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${resolvedMinUnitCost ?? ""}:${maxUnitCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${isEligibleForGeotagging ?? ""}:${isNigrani ?? ""}:${isGeotagged ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}:${shouldHideNonInfraProjects}:${resolvedHideCgoUnits ?? ""}:${resolvedHideNonCgoUnits ?? ""}:${resolvedExcludeUtUnits ?? ""}:${resolvedExcludeToBeDroppedUnits ?? ""}:${isCpoScoped}:${resolvedDmwoCostFilter}`;
+  const cacheKey = `pms:project:unitslistbyrole:v15:${search}:${page}:${limit}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${resolvedCgoIds.join(",")}:${billDate || ""}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${resolvedSectorIds.join(",")}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${resolvedMinUnitCost ?? ""}:${maxUnitCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${isEligibleForGeotagging ?? ""}:${isNigrani ?? ""}:${isGeotagged ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}:${shouldHideNonInfraProjects}:${resolvedHideCgoUnits ?? ""}:${resolvedHideNonCgoUnits ?? ""}:${resolvedExcludeUtUnits ?? ""}:${resolvedExcludeToBeDroppedUnits ?? ""}:${isCpoScoped}:${resolvedDmwoCostFilter}`;
   let cached = null;
   if (!isExport && bypassCache !== "true") {
     cached = await redisService.get(cacheKey);
@@ -4699,6 +4699,12 @@ const getUnitsListByRole = async (
         attributes: ["name"],
         required: false,
       },
+      {
+        model: db.dmwoAssetVerifications,
+        as: "dmwoAssetVerification",
+        attributes: ["status"],
+        required: false,
+      },
       projectInclude,
     ],
     order: listOrder,
@@ -4729,6 +4735,8 @@ const getUnitsListByRole = async (
         cgo: plain.project?.cgo
           ? { Id: plain.project.cgo.Id, name: plain.project.cgo.name }
           : null,
+        dmwoAssetVerificationStatus:
+          plain.dmwoAssetVerification?.status ?? null,
       };
     }),
     page: pageNum,

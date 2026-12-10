@@ -425,21 +425,86 @@ const addLegacyYearFilter = (filters, isMsdp) => {
   return filters; // "all" — no year filter
 };
 
-/** SQL fragment: unit is flagged as a Nigrani unit (isNigrani = 1). */
-const NIGRANI_SOURCED_UNIT_SQL = `COALESCE("unitDetails"."isNigrani", 0) = 1`;
+/*
+ * Nigrani unit rules (isNigrani=true dashboards, units list and export). `alias` is the SQL
+ * alias of the projectUnitDetails row, e.g. `"unitDetails"` or `"projectUnitDetails"`.
+ *  - Nigrani unit: isNigrani = 1 OR the unit has a Bhuvan photo (attachment PHOTO1/PHOTO2).
+ *  - Geotagged:    isGeotagged = 1 OR the unit has a Bhuvan photo.
+ *  - Status:       nigraniCurrentStatus when set; otherwise the unit's PMJVK counts
+ *                  (Completed/CompletedNotFunctional/Functional → completed, WIP → wip,
+ *                  Not Started → notStarted). Bhuvan-only units mostly have no Nigrani status.
+ */
+// Two forms of the Bhuvan photo test:
+//  - "unitDetails" (Nigrani base stats, run with work_mem = 128MB): IN (…) over the photo
+//    units, computed once and hashed. The test appears in ~10 aggregates per row, and as a
+//    correlated EXISTS it was re-run for each one (~27s for the India-wide dashboard).
+//  - any other alias (units list / export at the default 4MB work_mem): correlated EXISTS on
+//    the attachments_entity_idx index, since an unhashed IN would be far slower there.
+const nigraniBhuvanPhotoSql = (alias) => {
+  if (alias === `"unitDetails"`) {
+    return `${alias}."Id" IN (
+  SELECT __bhv."entityId" FROM attachments __bhv
+  WHERE __bhv."attachmentType" IN ('PHOTO1', 'PHOTO2') AND __bhv."entityId" IS NOT NULL
+)`;
+  }
+  return `EXISTS (
+  SELECT 1 FROM attachments __bhv
+  WHERE __bhv."entityId" = ${alias}."Id"
+    AND __bhv."attachmentType" IN ('PHOTO1', 'PHOTO2')
+)`;
+};
 
-/** Legacy CSV is source of truth: geotagged <=> isGeotagged = 1 (not lat/lng). */
+const nigraniUnitSql = (alias) =>
+  `(COALESCE(${alias}."isNigrani", 0) = 1 OR ${nigraniBhuvanPhotoSql(alias)})`;
+
+const nigraniGeotaggedSql = (alias) =>
+  `(COALESCE(${alias}."isGeotagged", 0) = 1 OR ${nigraniBhuvanPhotoSql(alias)})`;
+
+/** Effective Nigrani status: 'completed' | 'wip' | 'notStarted' | 'new' | '' (none). */
+const nigraniEffectiveStatusSql = (alias) => `(CASE
+  WHEN TRIM(COALESCE(${alias}."nigraniCurrentStatus", '')) <> '' THEN TRIM(${alias}."nigraniCurrentStatus")
+  WHEN COALESCE(${alias}."noOfUnitsCompleted", 0) + COALESCE(${alias}."noOfUnitsCompletedNotFunctional", 0) + COALESCE(${alias}."noOfUnitsFunctional", 0) > 0 THEN 'completed'
+  WHEN COALESCE(${alias}."noOfUnitsWorkInProgress", 0) > 0 THEN 'wip'
+  WHEN COALESCE(${alias}."noOfUnitsNotStarted", 0) > 0 THEN 'notStarted'
+  ELSE ''
+END)`;
+
+/** JS twin of nigraniEffectiveStatusSql for a loaded unit row. */
+const resolveNigraniEffectiveStatus = (unit = {}) => {
+  const raw = String(unit.nigraniCurrentStatus || "").trim();
+  if (raw) return raw;
+  if (
+    Number(unit.noOfUnitsCompleted || 0) +
+      Number(unit.noOfUnitsCompletedNotFunctional || 0) +
+      Number(unit.noOfUnitsFunctional || 0) > 0
+  ) return "completed";
+  if (Number(unit.noOfUnitsWorkInProgress || 0) > 0) return "wip";
+  if (Number(unit.noOfUnitsNotStarted || 0) > 0) return "notStarted";
+  return "";
+};
+
+/** SQL fragment: the unit is a Nigrani unit (see rules above). */
+const NIGRANI_SOURCED_UNIT_SQL = nigraniUnitSql(`"unitDetails"`);
+
+/** Geotagged <=> isGeotagged = 1 or a Bhuvan photo (not lat/lng). */
 const buildNigraniGeotaggedUnitSql = (activeUnitSql) =>
-  `${activeUnitSql} AND COALESCE("unitDetails"."isGeotagged", 0) = 1`;
+  `${activeUnitSql} AND ${nigraniGeotaggedSql(`"unitDetails"`)}`;
 
 const buildNigraniNonGeotaggedUnitSql = (activeUnitSql) =>
-  `${activeUnitSql} AND COALESCE("unitDetails"."isGeotagged", 0) = 0`;
+  `${activeUnitSql} AND NOT ${nigraniGeotaggedSql(`"unitDetails"`)}`;
 
-const nigraniSourcedUnitWhere = () => ({ isNigrani: 1 });
+/* Units list / export (root model projectUnitDetails) */
+const nigraniSourcedUnitWhere = () => db.sequelize.literal(nigraniUnitSql(`"projectUnitDetails"`));
 
-const nigraniGeotaggedUnitWhere = () => ({
-  [db.Sequelize.Op.and]: [{ isNigrani: 1 }, { isGeotagged: 1 }],
-});
+const nigraniGeotaggedUnitWhere = () =>
+  db.sequelize.literal(
+    `${nigraniUnitSql(`"projectUnitDetails"`)} AND ${nigraniGeotaggedSql(`"projectUnitDetails"`)}`
+  );
+
+const nigraniNonGeotaggedUnitWhere = () =>
+  db.sequelize.literal(
+    `${nigraniUnitSql(`"projectUnitDetails"`)} AND NOT ${nigraniGeotaggedSql(`"projectUnitDetails"`)}`
+  );
 
 const buildUnitDetailsInclude = (filters = {}) => {
   const hasOrg = hasFilterValue(filters.organization);
@@ -471,14 +536,14 @@ const buildUnitDetailsInclude = (filters = {}) => {
   };
 };
 
-/** Unit join for isNigrani=true dashboards: only isNigrani = 1 units, no other eligibility rules. */
+/** Unit join for isNigrani=true dashboards: Nigrani units (isNigrani = 1 or a Bhuvan photo), no other eligibility rules. */
 const buildNigraniUnitDetailsInclude = (filters = {}) => {
   const whereConditions = [
     db.sequelize.literal(
       `("unitDetails"."isDeleted" IS NULL OR "unitDetails"."isDeleted" = '0')`
     ),
-    { isNigrani: 1 },
-    { droppedUnit: 0 },
+    db.sequelize.literal(NIGRANI_SOURCED_UNIT_SQL),
+    db.sequelize.literal(`COALESCE("unitDetails"."droppedUnit", 0) = 0`),
   ];
   // Nigrani units can differ from project geography — filter on unit rows.
   if (hasFilterValue(filters.districtId)) {
@@ -666,6 +731,12 @@ module.exports = {
   buildNigraniNonGeotaggedUnitSql,
   nigraniSourcedUnitWhere,
   nigraniGeotaggedUnitWhere,
+  nigraniNonGeotaggedUnitWhere,
+  nigraniBhuvanPhotoSql,
+  nigraniUnitSql,
+  nigraniGeotaggedSql,
+  nigraniEffectiveStatusSql,
+  resolveNigraniEffectiveStatus,
   readNigraniProjectOrganization,
   isNigraniStateOrganization,
   splitNigraniProjectsByOrganization,

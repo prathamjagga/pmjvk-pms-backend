@@ -5,6 +5,86 @@ const { div } = require("../../utils/decimalMath");
 const hasFilterValue = (value) =>
   value !== undefined && value !== null && String(value).trim() !== "";
 
+const normalizeFocusPrograms = (focusPrograms) => {
+  const values = Array.isArray(focusPrograms) ? focusPrograms : [focusPrograms];
+  return [...new Set(values
+    .flatMap((value) => String(value || "").split(","))
+    .map((value) => value.trim().toUpperCase())
+    .filter((value) => ["ABP", "ADP", "PMDDKY"].includes(value)))];
+};
+
+const buildPmjvkFocusAreaCondition = (alias, focusPrograms, includeProjectUnits = true) => {
+  const programs = normalizeFocusPrograms(focusPrograms);
+  if (!programs.length) return "";
+
+  const unitAlias = includeProjectUnits ? "focus_unit" : alias;
+  const programConditions = programs.map((program) => {
+    if (program === "ABP") {
+      const blockCondition = `${alias}."blockId" IN (
+        SELECT focus_block."Id"
+        FROM public.blocks focus_block
+        WHERE COALESCE(focus_block."isABP", 0) = 1
+      )`;
+      if (!includeProjectUnits) return blockCondition;
+      return `(${blockCondition} OR EXISTS (
+        SELECT 1
+        FROM public."projectUnitDetails" ${unitAlias}
+        JOIN public.blocks focus_unit_block ON focus_unit_block."Id" = ${unitAlias}."blockId"
+        WHERE ${unitAlias}."projectId" = ${alias}."Id"
+          AND COALESCE(focus_unit_block."isABP", 0) = 1
+          AND (${unitAlias}."isDeleted" IS NULL OR ${unitAlias}."isDeleted" = '0')
+      ))`;
+    }
+
+    const flag = program === "ADP" ? "isADP" : "isPMDDKY";
+    const districtCondition = `${alias}."districtId" IN (
+      SELECT focus_district."Id"
+      FROM public.districts focus_district
+      WHERE COALESCE(focus_district."${flag}", 0) = 1
+    )`;
+    if (!includeProjectUnits) return districtCondition;
+    return `(${districtCondition} OR EXISTS (
+      SELECT 1
+      FROM public."projectUnitDetails" ${unitAlias}
+      JOIN public.districts focus_unit_district
+        ON focus_unit_district."Id" = ${unitAlias}."districtId"
+      WHERE ${unitAlias}."projectId" = ${alias}."Id"
+        AND COALESCE(focus_unit_district."${flag}", 0) = 1
+        AND (${unitAlias}."isDeleted" IS NULL OR ${unitAlias}."isDeleted" = '0')
+    ))`;
+  });
+
+  return `(${programConditions.join(" OR ")})`;
+};
+
+const buildPmjvkFocusAreaStateIdsSql = (focusPrograms) => {
+  const programs = normalizeFocusPrograms(focusPrograms);
+  if (!programs.length) return "";
+
+  const stateConditions = programs.map((program) => {
+    if (program === "ABP") {
+      return `EXISTS (
+        SELECT 1
+        FROM public.blocks focus_block
+        JOIN public.districts focus_district
+          ON focus_district."Id" = focus_block."districtId"
+        WHERE focus_district."stateId" = focus_state."Id"
+          AND COALESCE(focus_block."isABP", 0) = 1
+      )`;
+    }
+    const flag = program === "ADP" ? "isADP" : "isPMDDKY";
+    return `EXISTS (
+      SELECT 1
+      FROM public.districts focus_district
+      WHERE focus_district."stateId" = focus_state."Id"
+        AND COALESCE(focus_district."${flag}", 0) = 1
+    )`;
+  });
+  return `SELECT focus_state."Id"
+    FROM public.states focus_state
+    WHERE ${stateConditions.map((condition) => `(${condition})`).join(" OR ")}`;
+};
+
 const parseIsMsdp = (isMsdp) => {
   if (!hasFilterValue(isMsdp)) return null;
   const val = String(isMsdp).toLowerCase().trim();
@@ -118,20 +198,101 @@ const parseProjectCostFilter = (value) => {
  * A unit with null unitCost fails the threshold.
  * projectIdExpr is the SQL expression for projects.Id (e.g. `"projects"."Id"` or `p."Id"`).
  */
-const buildAllUnitsMeetMinUnitCostSql = (projectIdExpr, minUnitCost) => {
+// Two forms of the same test (a project is excluded when any live unit fails the threshold):
+//  - uncorrelated: NOT IN (…) — the inner query runs once and is hashed. Used by base stats,
+//    which run with work_mem = 256MB: there the correlated form was re-run for every row of the
+//    project × unit join (~77s over all approval years), so statewise-status-counts timed out (504).
+//  - correlated (default): NOT EXISTS (…) — for queries at the default 4MB work_mem (UC scope),
+//    where NOT IN cannot be hashed and would be far slower.
+// projectId IS NOT NULL keeps NOT IN null-safe.
+const buildAllUnitsMeetMinUnitCostSql = (projectIdExpr, minUnitCost, { uncorrelated = false } = {}) => {
   const escaped = db.sequelize.escape(minUnitCost);
-  return `NOT EXISTS (
-    SELECT 1
-    FROM "projectUnitDetails" pud_muc
-    WHERE pud_muc."projectId" = ${projectIdExpr}
+  const failingUnit = `
       AND (pud_muc."isDeleted" IS NULL OR pud_muc."isDeleted" = 0 OR pud_muc."isDeleted" = '0')
       AND (pud_muc."droppedUnit" IS NULL OR pud_muc."droppedUnit" = 0)
       AND (
         pud_muc."unitCost" IS NULL
         OR CAST(pud_muc."unitCost" AS NUMERIC) < ${escaped}
-      )
+      )`;
+  if (uncorrelated) {
+    return `${projectIdExpr} NOT IN (
+    SELECT pud_muc."projectId"
+    FROM "projectUnitDetails" pud_muc
+    WHERE pud_muc."projectId" IS NOT NULL${failingUnit}
+  )`;
+  }
+  return `NOT EXISTS (
+    SELECT 1
+    FROM "projectUnitDetails" pud_muc
+    WHERE pud_muc."projectId" = ${projectIdExpr}${failingUnit}
   )`;
 };
+
+const CPO_ASSIGNED_PROJECT_IDS_SQL = `WITH active_cpo_projects AS MATERIALIZED (
+    SELECT cpo_assignment."projectId"
+    FROM public.cpo_cno_project_assignments cpo_assignment
+    JOIN public.users cpo_user ON cpo_user."Id" = cpo_assignment."userId"
+    JOIN public.roles cpo_role ON cpo_role."Id" = cpo_user."roleId"
+    JOIN public.projects cpo_project ON cpo_project."Id" = cpo_assignment."projectId"
+    WHERE cpo_assignment."status" = 'ASSIGNED'
+      AND cpo_assignment."isActive" = TRUE
+      AND cpo_role."name" = 'CPO'
+      AND COALESCE(cpo_user."isActive", FALSE) = TRUE
+      AND COALESCE(cpo_user."isDeleted", 0) = 0
+      AND COALESCE(cpo_project."isPmjvk", 0) = 1
+      AND COALESCE(cpo_project."isDeleted", 0) = 0
+  )
+  SELECT active_cpo_projects."projectId" AS "Id"
+  FROM active_cpo_projects
+  INTERSECT
+  SELECT cpo_unit."projectId" AS "Id"
+  FROM public."projectUnitDetails" cpo_unit
+  WHERE COALESCE(cpo_unit."isNigrani", 0) = 1
+    AND COALESCE(cpo_unit."isDeleted", 0) = 0
+    AND COALESCE(cpo_unit."droppedUnit", 0) <= 0
+    AND COALESCE(cpo_unit."noOfUnitsTobedropped", 0) <= 0`;
+
+const CPO_PROJECT_IDS_CACHE_TTL_MS = 60000;
+let cpoProjectIdsCache = { ids: [], expiresAt: 0 };
+let cpoProjectIdsPending = null;
+
+const getCpoAssignedProjectIds = async () => {
+  if (Date.now() < cpoProjectIdsCache.expiresAt) {
+    return cpoProjectIdsCache.ids;
+  }
+  if (cpoProjectIdsPending) return cpoProjectIdsPending;
+
+  const pending = db.sequelize
+    .query(CPO_ASSIGNED_PROJECT_IDS_SQL, {
+      type: db.Sequelize.QueryTypes.SELECT,
+    })
+    .then((rows) => {
+      const ids = rows.map((row) => row.Id).filter(Boolean);
+      cpoProjectIdsCache = {
+        ids,
+        expiresAt: Date.now() + CPO_PROJECT_IDS_CACHE_TTL_MS,
+      };
+      return ids;
+    })
+    .finally(() => {
+      if (cpoProjectIdsPending === pending) {
+        cpoProjectIdsPending = null;
+      }
+    });
+
+  cpoProjectIdsPending = pending;
+  return pending;
+};
+
+const buildCpoAssignedProjectFilterSql = (projectIdExpr = '"projects"."Id"') =>
+  `${projectIdExpr} IN (${CPO_ASSIGNED_PROJECT_IDS_SQL})`;
+
+const buildCpoAssignedDistrictFilterSql = (districtIdExpr = '"districts"."Id"') =>
+  `${districtIdExpr} IN (
+    SELECT DISTINCT cpo_project."districtId"
+    FROM public.projects cpo_project
+    WHERE cpo_project."Id" IN (${CPO_ASSIGNED_PROJECT_IDS_SQL})
+  )`;
 
 const buildPmjvkOrmFilters = async (filters = {}) => {
   const { stateId, districtId, blockId, sectorId, year, yearUpTo, yearFrom } = filters;
@@ -222,7 +383,7 @@ const buildPmjvkOrmFilters = async (filters = {}) => {
   if (resolvedMinUnitCost !== null) {
     costConds.push(
       db.sequelize.literal(
-        buildAllUnitsMeetMinUnitCostSql(`"projects"."Id"`, resolvedMinUnitCost)
+        buildAllUnitsMeetMinUnitCostSql(`"projects"."Id"`, resolvedMinUnitCost, { uncorrelated: true })
       )
     );
   }
@@ -245,6 +406,25 @@ const buildPmjvkOrmFilters = async (filters = {}) => {
   // Separate from the state-dashboard organization-based CGO skip.
   if (parseTruthyQueryFlag(filters.excludeCgoProjects)) {
     projectWhere.cgoId = null;
+  }
+
+  const focusAreaCondition = buildPmjvkFocusAreaCondition(
+    '"projects"',
+    filters.focusPrograms
+  );
+  if (focusAreaCondition) {
+    const existingAnd = projectWhere[db.Sequelize.Op.and];
+    projectWhere[db.Sequelize.Op.and] = [
+      ...(Array.isArray(existingAnd) ? existingAnd : existingAnd ? [existingAnd] : []),
+      db.sequelize.literal(focusAreaCondition),
+    ];
+  }
+
+  if (filters.isCPO === true) {
+    const cpoProjectIds = Array.isArray(filters.cpoProjectIds)
+      ? filters.cpoProjectIds
+      : await getCpoAssignedProjectIds();
+    projectWhere.Id = { [Op.in]: cpoProjectIds };
   }
 
   return projectWhere;
@@ -318,24 +498,90 @@ const addLegacyYearFilter = (filters, isMsdp) => {
   return filters; // "all" — no year filter
 };
 
-/** SQL fragment: unit is flagged as a Nigrani unit (isNigrani = 1). */
-const NIGRANI_SOURCED_UNIT_SQL = `COALESCE("unitDetails"."isNigrani", 0) = 1`;
+/*
+ * Nigrani unit rules (isNigrani=true dashboards, units list and export). `alias` is the SQL
+ * alias of the projectUnitDetails row, e.g. `"unitDetails"` or `"projectUnitDetails"`.
+ *  - Nigrani unit: isNigrani = 1 OR the unit has a Bhuvan photo (attachment PHOTO1/PHOTO2).
+ *  - Geotagged:    isGeotagged = 1 OR the unit has a Bhuvan photo.
+ *  - Status:       nigraniCurrentStatus when set; otherwise the unit's PMJVK counts
+ *                  (Completed/CompletedNotFunctional/Functional → completed, WIP → wip,
+ *                  Not Started → notStarted). Bhuvan-only units mostly have no Nigrani status.
+ */
+// Two forms of the Bhuvan photo test:
+//  - "unitDetails" (Nigrani base stats, run with work_mem = 128MB): IN (…) over the photo
+//    units, computed once and hashed. The test appears in ~10 aggregates per row, and as a
+//    correlated EXISTS it was re-run for each one (~27s for the India-wide dashboard).
+//  - any other alias (units list / export at the default 4MB work_mem): correlated EXISTS on
+//    the attachments_entity_idx index, since an unhashed IN would be far slower there.
+const nigraniBhuvanPhotoSql = (alias) => {
+  if (alias === `"unitDetails"`) {
+    return `${alias}."Id" IN (
+  SELECT __bhv."entityId" FROM attachments __bhv
+  WHERE __bhv."attachmentType" IN ('PHOTO1', 'PHOTO2') AND __bhv."entityId" IS NOT NULL
+)`;
+  }
+  return `EXISTS (
+  SELECT 1 FROM attachments __bhv
+  WHERE __bhv."entityId" = ${alias}."Id"
+    AND __bhv."attachmentType" IN ('PHOTO1', 'PHOTO2')
+)`;
+};
 
-/** Legacy CSV is source of truth: geotagged <=> isGeotagged = 1 (not lat/lng). */
+const nigraniUnitSql = (alias) =>
+  `(COALESCE(${alias}."isNigrani", 0) = 1 OR ${nigraniBhuvanPhotoSql(alias)})`;
+
+const nigraniGeotaggedSql = (alias) =>
+  `(COALESCE(${alias}."isGeotagged", 0) = 1 OR ${nigraniBhuvanPhotoSql(alias)})`;
+
+/** Effective Nigrani status: 'completed' | 'wip' | 'notStarted' | 'new' | '' (none). */
+const nigraniEffectiveStatusSql = (alias) => `(CASE
+  WHEN TRIM(COALESCE(${alias}."nigraniCurrentStatus", '')) <> '' THEN TRIM(${alias}."nigraniCurrentStatus")
+  WHEN COALESCE(${alias}."noOfUnitsCompleted", 0) + COALESCE(${alias}."noOfUnitsCompletedNotFunctional", 0) + COALESCE(${alias}."noOfUnitsFunctional", 0) > 0 THEN 'completed'
+  WHEN COALESCE(${alias}."noOfUnitsWorkInProgress", 0) > 0 THEN 'wip'
+  WHEN COALESCE(${alias}."noOfUnitsNotStarted", 0) > 0 THEN 'notStarted'
+  ELSE ''
+END)`;
+
+/** JS twin of nigraniEffectiveStatusSql for a loaded unit row. */
+const resolveNigraniEffectiveStatus = (unit = {}) => {
+  const raw = String(unit.nigraniCurrentStatus || "").trim();
+  if (raw) return raw;
+  if (
+    Number(unit.noOfUnitsCompleted || 0) +
+      Number(unit.noOfUnitsCompletedNotFunctional || 0) +
+      Number(unit.noOfUnitsFunctional || 0) > 0
+  ) return "completed";
+  if (Number(unit.noOfUnitsWorkInProgress || 0) > 0) return "wip";
+  if (Number(unit.noOfUnitsNotStarted || 0) > 0) return "notStarted";
+  return "";
+};
+
+/** SQL fragment: the unit is a Nigrani unit (see rules above). */
+const NIGRANI_SOURCED_UNIT_SQL = nigraniUnitSql(`"unitDetails"`);
+
+/** Geotagged <=> isGeotagged = 1 or a Bhuvan photo (not lat/lng). */
 const buildNigraniGeotaggedUnitSql = (activeUnitSql) =>
-  `${activeUnitSql} AND COALESCE("unitDetails"."isGeotagged", 0) = 1`;
+  `${activeUnitSql} AND ${nigraniGeotaggedSql(`"unitDetails"`)}`;
 
 const buildNigraniNonGeotaggedUnitSql = (activeUnitSql) =>
-  `${activeUnitSql} AND COALESCE("unitDetails"."isGeotagged", 0) = 0`;
+  `${activeUnitSql} AND NOT ${nigraniGeotaggedSql(`"unitDetails"`)}`;
 
-const nigraniSourcedUnitWhere = () => ({ isNigrani: 1 });
+/* Units list / export (root model projectUnitDetails) */
+const nigraniSourcedUnitWhere = () => db.sequelize.literal(nigraniUnitSql(`"projectUnitDetails"`));
 
-const nigraniGeotaggedUnitWhere = () => ({
-  [db.Sequelize.Op.and]: [{ isNigrani: 1 }, { isGeotagged: 1 }],
-});
+const nigraniGeotaggedUnitWhere = () =>
+  db.sequelize.literal(
+    `${nigraniUnitSql(`"projectUnitDetails"`)} AND ${nigraniGeotaggedSql(`"projectUnitDetails"`)}`
+  );
+
+const nigraniNonGeotaggedUnitWhere = () =>
+  db.sequelize.literal(
+    `${nigraniUnitSql(`"projectUnitDetails"`)} AND NOT ${nigraniGeotaggedSql(`"projectUnitDetails"`)}`
+  );
 
 const buildUnitDetailsInclude = (filters = {}) => {
   const hasOrg = hasFilterValue(filters.organization);
+  const hasFocusPrograms = normalizeFocusPrograms(filters.focusPrograms).length > 0;
   const whereConditions = [
     db.sequelize.literal(
       `("unitDetails"."isDeleted" IS NULL OR "unitDetails"."isDeleted" = '0')`
@@ -344,11 +590,18 @@ const buildUnitDetailsInclude = (filters = {}) => {
   if (hasOrg) {
     whereConditions.push({ organization: String(filters.organization).trim() });
   }
+  if (hasFocusPrograms) {
+    whereConditions.push(
+      db.sequelize.literal(
+        buildPmjvkFocusAreaCondition('"unitDetails"', filters.focusPrograms, false)
+      )
+    );
+  }
   return {
     model: db.projectUnitDetails,
     as: "unitDetails",
     attributes: [],
-    required: hasOrg,
+    required: hasOrg || hasFocusPrograms,
     where:
       whereConditions.length === 1
         ? whereConditions[0]
@@ -356,14 +609,14 @@ const buildUnitDetailsInclude = (filters = {}) => {
   };
 };
 
-/** Unit join for isNigrani=true dashboards: only isNigrani = 1 units, no other eligibility rules. */
+/** Unit join for isNigrani=true dashboards: Nigrani units (isNigrani = 1 or a Bhuvan photo), no other eligibility rules. */
 const buildNigraniUnitDetailsInclude = (filters = {}) => {
   const whereConditions = [
     db.sequelize.literal(
       `("unitDetails"."isDeleted" IS NULL OR "unitDetails"."isDeleted" = '0')`
     ),
-    { isNigrani: 1 },
-    { droppedUnit: 0 },
+    db.sequelize.literal(NIGRANI_SOURCED_UNIT_SQL),
+    db.sequelize.literal(`COALESCE("unitDetails"."droppedUnit", 0) = 0`),
   ];
   // Nigrani units can differ from project geography — filter on unit rows.
   if (hasFilterValue(filters.districtId)) {
@@ -385,7 +638,10 @@ const buildNigraniUnitDetailsInclude = (filters = {}) => {
 };
 
 const buildPmjvkProjectExclusionHaving = (filters = {}) => {
-  if (hasFilterValue(filters.organization)) {
+  const isPmjvkMode =
+    !hasFilterValue(filters.isMsdp) || parseIsMsdp(filters.isMsdp) === false;
+
+  if (hasFilterValue(filters.organization) || isPmjvkMode) {
     return db.Sequelize.literal(`
       (
         "projects"."projectName" IS NOT NULL
@@ -523,7 +779,14 @@ module.exports = {
   EXCLUDED_CGO_ALLOCATION_IDS,
   STATE_EXECUTED_PROJECT_SQL,
   PROJECT_OF_ORGANIZATION_SQL,
+  CPO_ASSIGNED_PROJECT_IDS_SQL,
+  getCpoAssignedProjectIds,
+  buildCpoAssignedProjectFilterSql,
+  buildCpoAssignedDistrictFilterSql,
   hasFilterValue,
+  normalizeFocusPrograms,
+  buildPmjvkFocusAreaCondition,
+  buildPmjvkFocusAreaStateIdsSql,
   parseIsMsdp,
   parseIsNigrani,
   parseTruthyQueryFlag,
@@ -548,6 +811,12 @@ module.exports = {
   buildNigraniNonGeotaggedUnitSql,
   nigraniSourcedUnitWhere,
   nigraniGeotaggedUnitWhere,
+  nigraniNonGeotaggedUnitWhere,
+  nigraniBhuvanPhotoSql,
+  nigraniUnitSql,
+  nigraniGeotaggedSql,
+  nigraniEffectiveStatusSql,
+  resolveNigraniEffectiveStatus,
   readNigraniProjectOrganization,
   isNigraniStateOrganization,
   splitNigraniProjectsByOrganization,

@@ -29,6 +29,7 @@ const {
   getPfmsDataAggregates,
   getPmjvkDashboardSummaryCards,
 } = require("./dashboard/mainDashboard");
+const { attachCpoUnitDetails } = require("./dashboard/cpoMapLocations");
 
 // Import status counts, paginated units and breakdowns
 const {
@@ -115,11 +116,18 @@ const withCaching = (fn, name, ttl = 86400) => {
 
 const getPmjvkDashboard = async (filters = {}) => {
   const isNigrani = parseIsNigrani(filters.isNigrani);
+  let dashboard;
   if (isNigrani === true) {
-    return getNigraniLegacyDashboard(withoutPmjvkOnlyFlags(filters));
+    dashboard = await getNigraniLegacyDashboard(withoutPmjvkOnlyFlags(filters));
+  } else {
+    const isMsdp = parseIsMsdp(filters.isMsdp);
+    dashboard = await getPmjvkLegacyDashboard(addLegacyYearFilter(filters, isMsdp));
   }
-  const isMsdp = parseIsMsdp(filters.isMsdp);
-  return getPmjvkLegacyDashboard(addLegacyYearFilter(filters, isMsdp));
+
+  if (filters.isCPO !== true || isNigrani === true) return dashboard;
+
+  const unitDetails = await getPmjvkDashboardProjectUnitsPaginated(filters);
+  return attachCpoUnitDetails(dashboard, unitDetails);
 };
 
 const getPmjvkDashboardSectorWise = async (filters = {}) => {
@@ -239,7 +247,7 @@ const getPmjvkYearwiseStatusProjectsList = async (filters = {}) => {
 
 const getPmjvkDashboardProjectUnitsPaginatedCached = withCaching(
   getPmjvkDashboardProjectUnitsPaginated,
-  "getPmjvkDashboardProjectUnitsPaginated:v7"
+  "getPmjvkDashboardProjectUnitsPaginated:v13"
 );
 
 module.exports = {
@@ -249,10 +257,10 @@ module.exports = {
   getFinancialSummary: withCaching(getFinancialSummary, "getFinancialSummary"),
   getProjectTypeStateSummary: withCaching(getProjectTypeStateSummary, "getProjectTypeStateSummary"),
   getHomepageData: withCaching(getHomepageData, "getHomepageData"),
-  getPmjvkDashboard: withCaching(getPmjvkDashboard, "getPmjvkDashboard:v5"),
+  getPmjvkDashboard: withCaching(getPmjvkDashboard, "getPmjvkDashboard:v10"),
   getPmjvkDashboardSectorWise: withCaching(
     getPmjvkDashboardSectorWise,
-    "getPmjvkDashboardSectorWise:v3"
+    "getPmjvkDashboardSectorWise:v6"
   ),
   getPmjvkDashboardProjectUnitsPaginated: async (filters = {}) => {
     const isNigraniExport =
@@ -263,24 +271,24 @@ module.exports = {
     }
     return getPmjvkDashboardProjectUnitsPaginatedCached(filters);
   },
-  getPmjvkStatewiseStatusCounts: withCaching(getPmjvkStatewiseStatusCounts, "getPmjvkStatewiseStatusCounts:v5"),
-  getPmjvkDistrictwiseStatusCounts: withCaching(getPmjvkDistrictwiseStatusCounts, "getPmjvkDistrictwiseStatusCounts:v3"),
-  getPmjvkYearwiseStatusCounts: withCaching(getPmjvkYearwiseStatusCounts, "getPmjvkYearwiseStatusCounts:v2"),
+  getPmjvkStatewiseStatusCounts: withCaching(getPmjvkStatewiseStatusCounts, "getPmjvkStatewiseStatusCounts:v8"),
+  getPmjvkDistrictwiseStatusCounts: withCaching(getPmjvkDistrictwiseStatusCounts, "getPmjvkDistrictwiseStatusCounts:v6"),
+  getPmjvkYearwiseStatusCounts: withCaching(getPmjvkYearwiseStatusCounts, "getPmjvkYearwiseStatusCounts:v5"),
   getPmjvkStatewiseAspirationalBlockCounts: withCaching(getPmjvkStatewiseAspirationalBlockCounts, "getPmjvkStatewiseAspirationalBlockCounts"),
-  getPmjvkStatewiseGeotaggedBreakdown: withCaching(getPmjvkStatewiseGeotaggedBreakdown, "getPmjvkStatewiseGeotaggedBreakdown:v2"),
+  getPmjvkStatewiseGeotaggedBreakdown: withCaching(getPmjvkStatewiseGeotaggedBreakdown, "getPmjvkStatewiseGeotaggedBreakdown:v3"),
   getPmjvkStateDistrictBlockwiseGeotaggedBreakdown: withCaching(
     getPmjvkStateDistrictBlockwiseGeotaggedBreakdown,
-    "getPmjvkStateDistrictBlockwiseGeotaggedBreakdown:v3"
+    "getPmjvkStateDistrictBlockwiseGeotaggedBreakdown:v4"
   ),
-  getPmjvkDistrictwiseGeotaggedBreakdown: withCaching(getPmjvkDistrictwiseGeotaggedBreakdown, "getPmjvkDistrictwiseGeotaggedBreakdown:v2"),
-  getPmjvkYearwiseUcStatus: withCaching(getPmjvkYearwiseUcStatus, "getPmjvkYearwiseUcStatus:v2"),
+  getPmjvkDistrictwiseGeotaggedBreakdown: withCaching(getPmjvkDistrictwiseGeotaggedBreakdown, "getPmjvkDistrictwiseGeotaggedBreakdown:v3"),
+  getPmjvkYearwiseUcStatus: withCaching(getPmjvkYearwiseUcStatus, "getPmjvkYearwiseUcStatus:v5"),
   getPmjvkDashboardMotherSanction: withCaching(
     getPmjvkDashboardMotherSanction,
     "getPmjvkDashboardMotherSanction"
   ),
   getPfmsDataAggregates: withCaching(getPfmsDataAggregates, "getPfmsDataAggregates:v2"),
-  getPmjvkDashboardSummary: withCaching(getPmjvkDashboardSummary, "getPmjvkDashboardSummary:v6"),
-  getPmjvkYearwiseStatusProjects: withCaching(getPmjvkYearwiseStatusProjectsList, "getPmjvkYearwiseStatusProjects"),
+  getPmjvkDashboardSummary: withCaching(getPmjvkDashboardSummary, "getPmjvkDashboardSummary:v8"),
+  getPmjvkYearwiseStatusProjects: withCaching(getPmjvkYearwiseStatusProjectsList, "getPmjvkYearwiseStatusProjects:v3"),
   getPmjvkProjectStatusUnits: withCaching(getPmjvkProjectStatusUnits, "getPmjvkProjectStatusUnits"),
   VALID_PMJVK_STATUSES,
 };

@@ -49,7 +49,7 @@
 - `GET /api/v1/pms/project/project-assignments`
 - `GET /api/v1/pms/project/user-assignments`
 - `GET /api/v1/pms/project/getProjectByState`
-- `GET /api/v1/pms/project/unit-attachments`
+- `GET /api/v1/pms/project/unit-attachments` — returns units grouped by status, including `Functional.Units`.
 - `GET /api/v1/pms/project/unit-details/:id`
 - `GET /api/v1/pms/qpr/projects`
 - `POST /api/v1/pms/qpr/projects/:projectId/progress`
@@ -57,7 +57,7 @@
 - `POST /api/v1/pms/qpr/units/physical-status/bulk`
 - `POST /api/v1/pms/qpr/units/:unitId/physical-status`
 - `GET /api/v1/pms/qpr/units/:unitId/history`
-- `GET /api/v1/pms/project/get/:id(*)`
+- `GET /api/v1/pms/project/get/:id(*)` — includes `unitsFunctional`; when the project-level value is missing, it is derived from non-deleted unit details.
 - `POST /api/v1/pms/files/upload`
 - `POST /api/v1/pms/login/login`
 - `POST /api/v1/pms/login/webLogin`

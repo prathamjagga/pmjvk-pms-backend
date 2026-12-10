@@ -110,7 +110,10 @@ Allowed values: `Not Started`, `WIP`, `Completed`, `Functional`.
 The new status must rank later than the current status. Forward skips are
 accepted; repeated or backward transitions are rejected. Dropped and To Be
 Dropped units are rejected. The authenticated user ID/name and update time are
-saved with every accepted change.
+saved with every accepted change. Infra unit status counters are updated in the
+same transaction, so project details and progress summaries reflect the latest
+QPR status. Run the standard database migrations during deployment to backfill
+statuses saved before this behavior was added.
 
 ## Get a unit's status history
 

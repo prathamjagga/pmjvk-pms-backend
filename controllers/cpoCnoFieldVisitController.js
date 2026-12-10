@@ -122,6 +122,13 @@ const getMyProjects = (req, res) =>
         "Assigned projects fetched successfully"
     );
 
+const getCpoDashboard = (req, res) =>
+    respond(
+        res,
+        service.getCpoDashboard(getUserId(req)),
+        "CPO/CNO dashboard fetched successfully"
+    );
+
 const getAssignmentQuestionnaire = (req, res) => {
     const assignmentId = req.query.id || req.params.assignmentId;
     if (!assignmentId) {
@@ -260,15 +267,27 @@ const createInspection = async (req, res) => {
     );
 };
 
-const submitInspection = (req, res) =>
+const saveStaticInspectionDraft = (req, res) =>
     respond(
         res,
-        service.submitInspection(
-            getUserId(req),
-            getInspectionId(req)
-        ),
+        service.saveStaticInspectionDraft(getUserId(req), req.body),
+        "Questionnaire draft saved successfully"
+    );
+
+const submitInspection = (req, res) => {
+    if (!req.query.id && req.body?.assignmentId) {
+        return respond(
+            res,
+            service.submitStaticInspection(getUserId(req), req.body),
+            "Questionnaire submitted successfully"
+        );
+    }
+    return respond(
+        res,
+        service.submitInspection(getUserId(req), getInspectionId(req)),
         "Inspection submitted successfully"
     );
+};
 
 module.exports = {
     allocateProject,
@@ -278,12 +297,14 @@ module.exports = {
     deleteQuestion,
     getAdminInspection,
     getAssignmentQuestionnaire,
+    getCpoDashboard,
     getMyProjects,
     listAssignments,
     listInspections,
     listOfficers,
     listProjects,
     listQuestions,
+    saveStaticInspectionDraft,
     submitInspection,
     updateQuestion,
 };

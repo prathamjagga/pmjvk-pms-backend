@@ -42,9 +42,18 @@ const getLegacyQprPhysicalStatus = (unit) => {
   return "Not Started";
 };
 
+const getQprUnitStatusCounters = (status) => ({
+  noOfUnitsNotStarted: status === "Not Started" ? 1 : 0,
+  noOfUnitsWorkInProgress: status === "WIP" ? 1 : 0,
+  noOfUnitsCompleted: status === "Completed" ? 1 : 0,
+  noOfUnitsCompletedNotFunctional: 0,
+  noOfUnitsFunctional: status === "Functional" ? 1 : 0,
+});
+
 module.exports = {
   QPR_PHYSICAL_STATUSES,
   getStatusTransitionError,
   isQprUnitUpdatable,
   getLegacyQprPhysicalStatus,
+  getQprUnitStatusCounters,
 };

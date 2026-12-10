@@ -773,10 +773,89 @@ function getTpqcAnswerUpload() {
   return withFileServer(inner, "tpqc");
 }
 
+// DMWO questionnaire attachments are uploaded together with each saved answer.
+function getDmwoAssetVerificationUpload() {
+  const isLocalEnvironment = ["local", "development", "test"].includes(
+    String(process.env.NODE_ENV || "development").toLowerCase()
+  );
+  const uploadRoot = path.resolve(
+    process.cwd(),
+    process.env.UPLOAD_PATH || "./uploads"
+  );
+  const storage = isLocalEnvironment
+    ? multer.diskStorage({
+        destination: (req, file, cb) => {
+          const date = new Date();
+          const destination = path.join(
+            uploadRoot,
+            "dmwo-asset-verification",
+            String(date.getFullYear()),
+            String(date.getMonth() + 1).padStart(2, "0")
+          );
+          fs.mkdir(destination, { recursive: true }, (error) =>
+            cb(error, destination)
+          );
+        },
+        filename: (req, file, cb) => {
+          const ext = path.extname(file.originalname).toLowerCase();
+          cb(null, `${Date.now()}-${Math.round(Math.random() * 1e9)}${ext}`);
+        },
+      })
+    : multer.memoryStorage();
+  const inner = multer({
+    storage,
+    limits: {
+      fileSize: 20 * 1024 * 1024,
+      files: 1,
+      fields: 20,
+      parts: 21,
+    },
+    fileFilter: (req, file, cb) => {
+      if (file.fieldname === "file") {
+        const ext = path.extname(file.originalname).toLowerCase();
+        if (IMAGE_EXTS.has(ext)) {
+          return makeFileFilter(IMAGE_EXTS, IMAGE_MIMES)(req, file, cb);
+        }
+        if (DOC_EXTS.has(ext)) {
+          return makeFileFilter(DOC_EXTS, DOC_MIMES)(req, file, cb);
+        }
+        if (AUDIO_EXTS.has(ext)) {
+          return makeFileFilter(AUDIO_EXTS, AUDIO_MIMES)(req, file, cb);
+        }
+      }
+      return cb(new Error("Only one supported DMWO evidence file named file is allowed"));
+    },
+  }).fields([{ name: "file", maxCount: 1 }]);
+
+  if (isLocalEnvironment) {
+    const validated = withMagicValidation(inner);
+    return (req, res, next) =>
+      validated(req, res, (error) => {
+        if (error) return next(error);
+
+        for (const file of Object.values(req.files || {}).flat()) {
+          const relativePath = path.relative(uploadRoot, file.path);
+          if (
+            relativePath === ".." ||
+            relativePath.startsWith(`..${path.sep}`) ||
+            path.isAbsolute(relativePath)
+          ) {
+            return next(new Error("Invalid DMWO upload path"));
+          }
+          file.path = `/uploads/${relativePath.split(path.sep).join("/")}`;
+        }
+        return next();
+      });
+  }
+
+  return withFileServer(inner, "dmwo-asset-verification");
+}
+
 module.exports = {
   getMulterUpload,
   getProfileUpload,
   getGenericFileUpload,
   getDocumentUpload,
   getTpqcAnswerUpload,
+  getDmwoAssetVerificationUpload,
 };

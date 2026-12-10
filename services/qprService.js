@@ -7,7 +7,9 @@ const {
   getStatusTransitionError,
   isQprUnitUpdatable,
   getLegacyQprPhysicalStatus,
+  getQprUnitStatusCounters,
 } = require("../utils/qprPhysicalStatus");
+const { invalidateProjectCaches } = require("../utils/cacheInvalidation");
 const {
   getCumulativeProgress,
   toCumulativeProgress,
@@ -875,8 +877,10 @@ const updateQprPhysicalStatus = async ({ unitId, status, userId }) => {
   const actorId = String(userId || "").trim();
   if (!actorId) throw createError("Authenticated user is required", 401);
 
-  return db.sequelize.transaction(async (transaction) => {
+  let projectIdToInvalidate;
+  const result = await db.sequelize.transaction(async (transaction) => {
     const unit = await getQprUnit(unitId, transaction, true);
+    projectIdToInvalidate = unit.projectId;
     if (!isQprUnitUpdatable(unit)) {
       throw createError(
         "Dropped or To Be Dropped units cannot have physical status updates",
@@ -916,6 +920,7 @@ const updateQprPhysicalStatus = async ({ unitId, status, userId }) => {
       },
       { transaction }
     );
+    await unit.update(getQprUnitStatusCounters(requestedStatus), { transaction });
 
     return {
       unitId: unit.Id,
@@ -928,6 +933,8 @@ const updateQprPhysicalStatus = async ({ unitId, status, userId }) => {
       },
     };
   });
+  await invalidateProjectCaches(projectIdToInvalidate);
+  return result;
 };
 
 const updateQprPhysicalStatuses = async ({ unitIds, status, userId }) => {
@@ -950,7 +957,8 @@ const updateQprPhysicalStatuses = async ({ unitIds, status, userId }) => {
   const actorId = String(userId || "").trim();
   if (!actorId) throw createError("Authenticated user is required", 401);
 
-  return db.sequelize.transaction(async (transaction) => {
+  let projectIdsToInvalidate = [];
+  const result = await db.sequelize.transaction(async (transaction) => {
     const units = await db.projectUnitDetails.findAll({
       where: {
         Id: { [Op.in]: normalizedIds },
@@ -965,6 +973,7 @@ const updateQprPhysicalStatuses = async ({ unitIds, status, userId }) => {
     }
 
     const projectIds = [...new Set(units.map((unit) => unit.projectId))];
+    projectIdsToInvalidate = projectIds;
     const projects = await db.projects.findAll({
       where: {
         Id: { [Op.in]: projectIds },
@@ -1033,6 +1042,9 @@ const updateQprPhysicalStatuses = async ({ unitIds, status, userId }) => {
       transaction,
       returning: true,
     });
+    for (const unit of units) {
+      await unit.update(getQprUnitStatusCounters(requestedStatus), { transaction });
+    }
 
     return {
       updatedCount: historyRows.length,
@@ -1048,6 +1060,8 @@ const updateQprPhysicalStatuses = async ({ unitIds, status, userId }) => {
       })),
     };
   });
+  await invalidateProjectCaches(projectIdsToInvalidate);
+  return result;
 };
 
 const updateQprNonInfraProgress = async ({

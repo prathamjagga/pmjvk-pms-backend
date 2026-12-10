@@ -53,6 +53,10 @@ module.exports = (sequelize, DataTypes) => {
         foreignKey: "unitId",
         as: "dmwoResponse",
       });
+      projectUnitDetails.hasOne(models.dmwoAssetVerifications, {
+        foreignKey: "unitId",
+        as: "dmwoAssetVerification",
+      });
     }
   }
 

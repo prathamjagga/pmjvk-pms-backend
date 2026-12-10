@@ -8,7 +8,9 @@ const {
   parseProjectCostFilter,
   parseTruthyQueryFlag,
   buildAllUnitsMeetMinUnitCostSql,
+  buildPmjvkFocusAreaCondition,
   resolveExpandedSectorIds,
+  getCpoAssignedProjectIds,
   shouldExcludeUtProjects,
   shouldExcludeToBeDroppedUnits,
   buildExcludeUtProjectsSql,
@@ -54,10 +56,23 @@ const resolveYearApprovalIds = async (filters = {}) => {
  * (state, district, block, sector, year, cost, organization, and the
  * state-scoped CGO skip). Empty when nothing narrows the approved-project set.
  */
-const buildPmjvkUcProjectScope = async (filters = {}, { excludeCgoProjects = false } = {}) => {
+const buildPmjvkUcProjectScope = async (filters = {}, options = {}) => {
+  const { excludeCgoProjects = false, cpoProjectIds } = options;
   const conditions = [];
   const replacements = {};
   let financialJoin = "";
+
+  if (filters.isCPO === true) {
+    const assignedProjectIds = Array.isArray(cpoProjectIds)
+      ? cpoProjectIds
+      : await getCpoAssignedProjectIds();
+    if (assignedProjectIds.length) {
+      conditions.push(`p."Id" IN (:cpoProjectIds)`);
+      replacements.cpoProjectIds = assignedProjectIds;
+    } else {
+      conditions.push("FALSE");
+    }
+  }
 
   if (hasFilterValue(filters.stateId)) {
     conditions.push(`p."stateId" = :stateId`);
@@ -71,6 +86,9 @@ const buildPmjvkUcProjectScope = async (filters = {}, { excludeCgoProjects = fal
     conditions.push(`p."blockId" = :blockId`);
     replacements.blockId = String(filters.blockId).trim();
   }
+
+  const focusAreaCondition = buildPmjvkFocusAreaCondition("p", filters.focusPrograms);
+  if (focusAreaCondition) conditions.push(focusAreaCondition);
 
   if (hasFilterValue(filters.sectorId)) {
     const sectorIds = await resolveExpandedSectorIds(filters.sectorId);

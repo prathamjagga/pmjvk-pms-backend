@@ -40,10 +40,14 @@ These APIs aggregate **project units** (`projectUnitDetails`), not parent projec
 
 | Status | Condition |
 |--------|-----------|
-| **Completed** | `noOfUnitsCompleted > 0` |
-| **WIP** | Not completed **and** `noOfUnitsWorkInProgress > 0` |
-| **Not Started** | Neither completed nor WIP (`total - completed - wip`) |
+| **Functional** | `noOfUnitsFunctional > 0` |
+| **Completed** | `noOfUnitsCompleted > 0` or `noOfUnitsCompletedNotFunctional > 0`, excluding Functional units |
+| **WIP** | Not Functional/Completed **and** `noOfUnitsWorkInProgress > 0` |
+| **Not Started** | Neither Functional, Completed, nor WIP (`total - other statuses`) |
 | **Overdue** | Always `0` (placeholder in API) |
+
+PMJVK unit-list and project status drill-down endpoints support `status=Functional`;
+those units are not included in the Completed bucket.
 
 ### Infra vs non-infra
 
@@ -52,15 +56,17 @@ Split uses parent project `pqProjectTypeId`:
 - **Infra:** `pqProjectTypeId` is set and not `'22'`
 - **Non-infra:** `pqProjectTypeId = '22'`
 
-### Backend-only exclusions (always applied)
+### Backend-only unit-detail exclusions
 
-The following parent projects are excluded until UI filters exist:
+For non-CPO requests, the following parent projects are excluded until UI filters exist:
 
 - IAY (`msdpItemsName` or `refSubItemsName` = `IAY`)
 - Drinking water (`pqProjectTypeId = '17'`)
 - Hand pump (`pqProjectTypeId = '29'`)
 - Sanitation (`pqProjectTypeId = '20'`)
 - Cybergram (`refSubItemsName = 'Cybergram'`)
+
+CPO responses include Drinking Water, HandPump, and Sanitation project types in nested unit details. IAY and Cybergram remain excluded.
 
 ### Caching
 
@@ -79,14 +85,136 @@ Used by most filtered endpoints unless noted otherwise.
 | `year` | number | No | Financial year **start year** of project approval (e.g. `2023`) |
 | `status` | string | No | Unit status filter. Allowed: `Completed`, `WIP`, `Not Started`, `Overdue`, `All` |
 | `aspirationalBlock` | string | No | `"true"` — only units in aspirational blocks |
-| `isMsdp` | string | No | `"false"` = MSDP (approval year ≤ 2017), `"true"` or omitted = PMJVK (approval year > 2017). **Default: PMJVK** |
+| `isMsdp` | string | No | `"true"` = MSDP (approval year ≤ 2017), `"false"` or omitted = PMJVK (approval year ≥ 2018). **Default: PMJVK** |
 | `greaterThan150Cr` | string | No | `"true"` — only projects with `totalProjectCost > 1500000000` |
 | `specialStatus` | string | No | `BDP`, `100 Days`, `PMO Monitored`, `Greater than 150cr` |
+| `isCPO` | string | No | `"true"` — scope supported dashboard and `/project/units-list-by-role` requests to active PMJVK projects assigned to active CPO users |
+
+When `isCPO=true`, any authenticated user can request this mode; the caller
+does not need a CPO/CNO role. Results use the global set of active PMJVK
+projects assigned to active CPO users and having eligible Nigrani units.
+Optional `stateId` and `districtId` filters narrow that set. Requests without
+`isCPO=true` retain the regular dashboard behavior. The paginated project-units
+endpoint is an exception: without `isCPO=true`, it returns the regular project
+set plus active CPO-assigned projects.
+
+For `pmjvk-dashboard`, CPO mode keeps the existing dashboard metrics and adds
+an India → state → district hierarchy under `data.state`, following the
+`program-locations` response structure. `data.level` is `india`, `state`, or
+`district` according to the supplied location filters. `totalUnits` at the
+dashboard, state, and district levels is the unit total for the assigned
+projects (net of dropped units); it includes all units in those projects, not
+only Nigrani-eligible units.
+Each district includes its page of unit records in `unitDetails`. In CPO mode,
+`page` and `size` apply independently to each project district (defaults: page
+`1`, size `1000`; maximum size: `100000`), so one district's records do not
+push another district's records onto a later page. Per-district state and CGO
+pagination metadata is in `data.unitDetailsPagination.byDistrict`.
+
+```json
+{
+  "level": "india",
+  "counts": { "states": 1, "districts": 1, "totalUnits": 120 },
+  "state": [
+    {
+      "Id": "state001",
+      "name": "State Y",
+      "counts": { "districts": 1, "projects": 8, "totalUnits": 120 },
+      "totalUnits": 120,
+      "districts": [
+        {
+          "Id": "district001",
+          "name": "District X",
+          "stateId": "state001",
+          "stateName": "State Y",
+          "totalUnits": 120,
+          "projectCount": 8,
+          "counts": { "projects": 8, "totalUnits": 120 }
+        }
+      ]
+    }
+  ]
+}
+```
+
+For CPO dashboard responses, the unit records are nested under their project
+district:
+
+```json
+{
+  "unitDetailsPagination": {
+    "paginationMode": "perDistrict",
+    "unitsList": {
+      "total": 6799,
+      "page": 1,
+      "size": 1000,
+      "totalPages": 1,
+      "returned": 6799
+    },
+    "cgoUnitsList": {
+      "total": 4,
+      "page": 1,
+      "size": 1000,
+      "totalPages": 1,
+      "returned": 4
+    },
+    "byDistrict": [
+      {
+        "stateId": "state001",
+        "districtId": "district001",
+        "stateName": "State Y",
+        "districtName": "District X",
+        "unitsList": {
+          "total": 12,
+          "page": 1,
+          "size": 1000,
+          "totalPages": 1,
+          "returned": 12
+        },
+        "cgoUnitsList": null
+      }
+    ]
+  },
+  "state": [
+    {
+      "name": "State Y",
+      "districts": [
+        {
+          "name": "District X",
+          "unitDetails": [
+            {
+              "Id": "unit001",
+              "unitId": "U-001",
+              "lat": 28.6139,
+              "lng": 77.209,
+              "district": { "name": "District X" },
+              "state": { "name": "State Y" },
+              "status": "WIP"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
+```
 
 ### Example request (common filters)
 
 ```http
 GET /api/v1/pms/dashboard/pmjvk-dashboard?stateId=abc123&year=2023&status=WIP&isMsdp=false
+```
+
+To view the global CPO-assigned project set, send `isCPO=true` with any
+authenticated user's Bearer token:
+
+```http
+GET /api/v1/pms/dashboard/pmjvk-dashboard?isCPO=true&isMsdp=false
+```
+
+The existing project-unit list also accepts the same scope flag:
+```http
+GET /api/v1/pms/project/units-list-by-role?isCPO=true&page=1&limit=20&minUnitCost=500&excludeToBeDroppedUnits=true
 ```
 
 ---
@@ -181,6 +309,12 @@ GET /api/v1/pms/dashboard/pmjvk-dashboard?stateId=state001&status=All&isMsdp=fal
 
 Returns parent projects grouped with their unit details. Pagination `total` counts **units**, but the list is grouped by parent project.
 
+Without `isCPO=true`, this endpoint includes the regular PMJVK unit results
+plus units from active CPO-assigned projects. Drinking Water, HandPump, and
+Sanitation projects are included in this endpoint regardless of CPO assignment.
+The existing IAY and Cybergram exclusions remain. With `isCPO=true`, the
+endpoint returns only the active CPO-assigned project set.
+
 ### Query parameters
 
 All [common query parameters](#common-query-parameters), plus:
@@ -188,7 +322,7 @@ All [common query parameters](#common-query-parameters), plus:
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `page` | number | `1` | Page number (1-based) |
-| `size` | number | `1000000` | Page size (max `100000`) |
+| `size` | number | `1000` | Page size (max `100000`) |
 | `minCost` | number | - | Minimum `projectFinancialDetails.totalProjectCost` (non-Nigrani only; applied as-is) |
 | `maxCost` | number | - | Maximum `projectFinancialDetails.totalProjectCost` (non-Nigrani only; applied as-is) |
 
@@ -672,6 +806,7 @@ GET /api/v1/pms/dashboard/pmjvk-dashboard-block-counts?stateId=state001
 | `GET /pmjvk-dashboard-statewise-status-counts` | Common | State breakdown |
 | `GET /pmjvk-dashboard-districtwise-status-counts` | Common | District breakdown |
 | `GET /pmjvk-dashboard-yearwise-status-counts` | `stateId`, `year`, `isMsdp` | Year trend |
+| `GET /pmjvk-dashboard-project-status-units` | `projectId`, `status` | Project unit status drill-down (`Functional` supported) |
 | `GET /pmjvk-dashboard-statewise-aspirational-block-counts` | None | Aspirational blocks map |
 | `GET /pmjvk-dashboard-statewise-central-release` | `year`, `isMsdp` | Central release chart |
 | `GET /pmjvk-dashboard-statewise-utilization` | Common | UC utilization chart |

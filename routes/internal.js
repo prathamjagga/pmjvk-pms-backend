@@ -1296,7 +1296,13 @@ router.patch("/projects/:projectId/tender-reconciliation", verifyServiceKey, asy
 });
 
 // Route: PATCH /api/internal/projects/:projectId/billed-amount
-// Called by FMS when a SPARSH bill is approved by the ministry to update total_billed_amount
+// Called by FMS when a SPARSH bill is approved by the ministry.
+// billedAmountRupees / unholdAmountRupees are the shareable remainder (central
+// + state), not the gross bill. A bill that is entirely top-up sends 0 for
+// both and a positive topupShareRupees. topupShareRupees is added, in rupees,
+// onto projectFinancialDetails.topupBill only — it is not folded into
+// topupShare, totalProjectCost, total_billed_amount, the share-bill columns,
+// or the held amounts.
 router.patch("/projects/:projectId/billed-amount", verifyServiceKey, async (req, res) => {
   const transaction = await db.sequelize.transaction();
   try {
@@ -1311,10 +1317,11 @@ router.patch("/projects/:projectId/billed-amount", verifyServiceKey, async (req,
       // money that was actually the state's share.
       centralShareBilledRupees = 0,
       stateShareBilledRupees = 0,
-      // Optional: when a bill's netAmount was being held pending approval,
-      // PAO's final approval both adds it to billed AND releases the hold —
-      // done atomically in this same transaction so the two never drift out
-      // of sync relative to each other.
+      // Optional: when a bill's shareable remainder was being held pending
+      // approval, PAO's final approval both adds it to billed AND releases
+      // the hold — done atomically in this same transaction so the two never
+      // drift out of sync. The amount is that remainder, not the gross bill.
+      // A pure top-up close sends 0, which leaves the held columns unchanged.
       unholdAmountRupees = 0,
       // Optional: reverses a previous billed conversion — used when PAO
       // rejects a bill it had already approved (money was booked as billed
@@ -1324,6 +1331,9 @@ router.patch("/projects/:projectId/billed-amount", verifyServiceKey, async (req,
       // out of central_share_bill/state_share_bill symmetrically.
       centralShareUnbilledRupees = 0,
       stateShareUnbilledRupees = 0,
+      // Optional: SPARSH top-up portion of this close, in rupees. Added to
+      // topupBill as rupees, with no conversion, and nowhere else.
+      topupShareRupees = 0,
       updatedBy,
     } = req.body || {};
 
@@ -1334,12 +1344,13 @@ router.patch("/projects/:projectId/billed-amount", verifyServiceKey, async (req,
     const reverseRupees = D(unbillAmountRupees);
     const centralShareReverseRupees = D(centralShareUnbilledRupees);
     const stateShareReverseRupees = D(stateShareUnbilledRupees);
+    const topupRupees = D(topupShareRupees);
 
-    if (!gt(amountRupees, 0) && !gt(reverseRupees, 0)) {
+    if (!gt(amountRupees, 0) && !gt(reverseRupees, 0) && !gt(topupRupees, 0)) {
       await transaction.rollback();
       return res.status(400).json({
         status: "error",
-        statusMessage: "Either billedAmountRupees or unbillAmountRupees must be greater than 0",
+        statusMessage: "Either billedAmountRupees, unbillAmountRupees, or topupShareRupees must be greater than 0",
       });
     }
 
@@ -1411,6 +1422,14 @@ router.patch("/projects/:projectId/billed-amount", verifyServiceKey, async (req,
     const newHeldCentralRupees = gt(releaseRupees, 0) ? max(0, sub(previousHeldCentralRupees, centralShareAmountRupees)) : previousHeldCentralRupees;
     const newHeldCentralLakhs = gt(releaseRupees, 0) ? max(0, sub(previousHeldCentralLakhs, releaseCentralLakhs)) : previousHeldCentralLakhs;
 
+    // topupBill is rupees, same as total_billed_amount and the share-bill
+    // columns. FMS already sends rupees, so add that figure onto the existing
+    // value. topupShare stays in lakhs and is not written here.
+    const previousTopupBillRupees = D(fin.topupBill);
+    const newTopupBillRupees = gt(topupRupees, 0)
+      ? add(previousTopupBillRupees, topupRupees)
+      : previousTopupBillRupees;
+
     await fin.update(
       {
         total_billed_amount_rupees: toNumber(newRupees),
@@ -1421,6 +1440,7 @@ router.patch("/projects/:projectId/billed-amount", verifyServiceKey, async (req,
         held_amount: toNumber(newHeldLakhs),
         held_amount_central_rupees: toNumber(newHeldCentralRupees),
         held_amount_central: toNumber(newHeldCentralLakhs),
+        ...(gt(topupRupees, 0) ? { topupBill: toNumber(newTopupBillRupees) } : {}),
         updatedBy: updatedBy || null,
       },
       { transaction }
@@ -1448,6 +1468,9 @@ router.patch("/projects/:projectId/billed-amount", verifyServiceKey, async (req,
         newHeldRupees: toNumber(newHeldRupees),
         previousHeldLakhs: toNumber(previousHeldLakhs),
         newHeldLakhs: toNumber(newHeldLakhs),
+        previousTopupBillRupees: toNumber(previousTopupBillRupees),
+        newTopupBillRupees: toNumber(newTopupBillRupees),
+        addedTopupShareRupees: toNumber(topupRupees),
       },
     });
   } catch (error) {

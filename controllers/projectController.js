@@ -315,12 +315,14 @@ const getUnitsListByRole = async (req, res) => {
       excludeUtUnits,
       excludeToBeDroppedUnits,
       bypassRoleScope,
+      dmwoCostFilter,
     } = req.query;
     const shouldBypassRoleScope =
       bypassRoleScope === true ||
       bypassRoleScope === "true" ||
       bypassRoleScope === "1";
-    const roleBasedListing = shouldBypassRoleScope ? "false" : "true";
+    const isCpoScoped = req.cpoDashboardScope?.isCPO === true;
+    const roleBasedListing = shouldBypassRoleScope || isCpoScoped ? "false" : "true";
     const actorId = resolveActorId(req);
     const result = await projectService.getUnitsListByRole(
       search,
@@ -364,7 +366,9 @@ const getUnitsListByRole = async (req, res) => {
       hideCgoUnits,
       hideNonCgoUnits,
       excludeUtUnits,
-      excludeToBeDroppedUnits
+      excludeToBeDroppedUnits,
+      isCpoScoped,
+      dmwoCostFilter
     );
     if (result?.isExport) {
       return sendExportResponse(res, result);

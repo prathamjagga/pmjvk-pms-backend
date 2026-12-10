@@ -37,6 +37,21 @@ const requireRequestIds = (...parameterNames) => (req, res, next) => {
     return next();
 };
 
+const requireInspectionSubmissionTarget = (req, res, next) => {
+    if (
+        req.query.id ||
+        req.params.inspectionId ||
+        (typeof req.body?.assignmentId === "string" &&
+            req.body.assignmentId.trim())
+    ) {
+        return next();
+    }
+    return res.status(400).json({
+        success: false,
+        message: "Inspection id or assignmentId is required",
+    });
+};
+
 const manageQuestions = requirePermission("CPO_CNO_QUESTION_MANAGE");
 const manageAssignments = requirePermission("CPO_CNO_PROJECT_ASSIGN");
 const viewInspections = requirePermission("CPO_CNO_INSPECTION_VIEW");
@@ -87,6 +102,7 @@ router.get(
 );
 
 router.get("/my-projects", requireOfficer, controller.getMyProjects);
+router.get("/dashboard", requireOfficer, controller.getCpoDashboard);
 router.get(
     "/assignments/questionnaire",
     requireOfficer,
@@ -102,8 +118,9 @@ router.post(
 router.post(
     "/inspections/submit",
     requireOfficer,
-    requireRequestIds("id"),
+    requireInspectionSubmissionTarget,
     controller.submitInspection
 );
+router.post("/inspections/save", requireOfficer, controller.saveStaticInspectionDraft);
 
 module.exports = router;

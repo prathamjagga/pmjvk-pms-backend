@@ -1,7 +1,7 @@
 "use strict";
 
 const db = require("../../models");
-const { buildPmjvkOrmFilters, applyNigraniApprovalYearRangeFilter, getApprovedRefStatusInclude, buildNigraniGeotaggedUnitSql, buildNigraniNonGeotaggedUnitSql, buildUnitDetailsInclude, buildNigraniUnitDetailsInclude, buildPmjvkProjectExclusionHaving, parseProjectCostFilter, shouldExcludeToBeDroppedUnits, buildNotToBeDroppedUnitSql } = require("./filterUtils");
+const { buildPmjvkOrmFilters, applyNigraniApprovalYearRangeFilter, getApprovedRefStatusInclude, buildNigraniGeotaggedUnitSql, buildNigraniNonGeotaggedUnitSql, buildUnitDetailsInclude, buildNigraniUnitDetailsInclude, buildPmjvkProjectExclusionHaving, parseProjectCostFilter, shouldExcludeToBeDroppedUnits, buildNotToBeDroppedUnitSql, nigraniEffectiveStatusSql, nigraniUnitSql, nigraniGeotaggedSql } = require("./filterUtils");
 const { D, toNumber, div, gt } = require("../../utils/decimalMath");
 const toInt = (value) => Math.round(Number(value) || 0);
 
@@ -109,7 +109,9 @@ const loadPmjvkBaseStatsData = async (filters = {}, options = {}) => {
     [db.Sequelize.col("approvalFinancialYear.startYear"), "approvalFyStartYear"],
     [db.Sequelize.col("approvalFinancialYear.value"), "approvalFyValue"],
     [db.Sequelize.fn("MAX", db.Sequelize.col("unitDetails.organization")), "organization"],
+    // unitsCompleted includes Functional units; functionalUnits is the Functional part of it
     [db.Sequelize.fn("SUM", db.Sequelize.literal('COALESCE("unitDetails"."noOfUnitsCompleted", 0) + COALESCE("unitDetails"."noOfUnitsCompletedNotFunctional", 0) + COALESCE("unitDetails"."noOfUnitsFunctional", 0)')), "unitsCompleted"],
+    [db.Sequelize.fn("SUM", db.Sequelize.col("unitDetails.noOfUnitsFunctional")), "functionalUnits"],
     [db.Sequelize.fn("SUM", db.Sequelize.col("unitDetails.noOfUnitsWorkInProgress")), "wipUnits"],
     [db.Sequelize.fn("SUM", db.Sequelize.col("unitDetails.noOfUnitsNotStarted")), "notStartedUnits"],
     [db.Sequelize.fn("SUM", db.Sequelize.col("unitDetails.noOfUnitsTobedropped")), "tbdUnits"],
@@ -122,13 +124,27 @@ const loadPmjvkBaseStatsData = async (filters = {}, options = {}) => {
     attributes.push([FIELD_OFFICER_ASSIGNED_SUM, "fieldOfficerAssigned"]);
   }
 
+  // financialsOnly: callers that read only cost/support columns (statewise/districtwise
+  // state-scoped financials, which run over every approval year) skip the per-project
+  // correlated subqueries (UC certificates, bills, PFMS). Those ran once per project and
+  // made the all-years query take ~60s, so statewise-status-counts timed out (504) on a
+  // cache miss. Same joins and filters, so the project set is unchanged.
+  const SKIPPED_FOR_FINANCIALS_ONLY = new Set([
+    "certUcReceivedLakh",
+    "billsCentralShareRupees",
+    "pfmsCentralShareRupees",
+  ]);
+  const selectedAttributes = options.financialsOnly
+    ? attributes.filter((a) => !(Array.isArray(a) && SKIPPED_FOR_FINANCIALS_ONLY.has(a[1])))
+    : attributes;
+
   const projects = await db.sequelize.transaction(async (transaction) => {
     // Default work_mem is 4MB — this join+agg OOMs nationwide (35k projects / 400k units).
     await db.sequelize.query("SET LOCAL work_mem = '256MB'", { transaction });
     await db.sequelize.query("SET LOCAL hash_mem_multiplier = 2.0", { transaction }).catch(() => { });
 
     return db.projects.findAll({
-      attributes,
+      attributes: selectedAttributes,
       include: [
         getApprovedRefStatusInclude(),
         {
@@ -212,6 +228,7 @@ const loadPmjvkBaseStatsData = async (filters = {}, options = {}) => {
     p.nonGeotaggedUnits = Math.max(0, toInt(p.nUnits) - p.droppedUnits - geotag);
     p.fieldOfficerAssigned = toInt(p.fieldOfficerAssigned);
     p.unitsCompleted = toInt(p.unitsCompleted);
+    p.functionalUnits = toInt(p.functionalUnits);
     p.wipUnits = toInt(p.wipUnits);
     p.notStartedUnits = toInt(p.notStartedUnits);
     p.tbdUnits = toInt(p.tbdUnits);
@@ -287,13 +304,16 @@ const loadNigraniBaseStatsData = async (filters = {}, options = {}) => {
   const activeUnit = '("unitDetails"."isDeleted" IS NULL OR "unitDetails"."isDeleted" = \'0\')';
   const geotaggedUnit = buildNigraniGeotaggedUnitSql(activeUnit);
   const nonGeotaggedUnit = buildNigraniNonGeotaggedUnitSql(activeUnit);
-  // Legacy CSV Current Status lives in nigraniCurrentStatus (not shared noOfUnits* flags).
+  // Status: nigraniCurrentStatus when set, otherwise the unit's PMJVK counts (Bhuvan-photo
+  // units mostly have no Nigrani status) — see nigraniEffectiveStatusSql.
   // Values: completed | wip | notStarted | new  ("New" is kept separate from Not Started).
-  // isGeotagged = 1 overrides notStarted/new → WIP (geotagging means work has started).
-  const nigraniCompletedUnit = `"unitDetails"."nigraniCurrentStatus" = 'completed'`;
-  const nigraniWipUnit = `("unitDetails"."nigraniCurrentStatus" = 'wip' OR COALESCE("unitDetails"."isGeotagged", 0) = 1) AND "unitDetails"."nigraniCurrentStatus" != 'completed'`;
-  const nigraniNotStartedUnit = `"unitDetails"."nigraniCurrentStatus" = 'notStarted' AND COALESCE("unitDetails"."isGeotagged", 0) = 0`;
-  const nigraniNewUnit = `"unitDetails"."nigraniCurrentStatus" = 'new' AND COALESCE("unitDetails"."isGeotagged", 0) = 0`;
+  // isGeotagged = 1 overrides notStarted/new → WIP (geotagging means work has started). A
+  // Bhuvan photo alone counts as geotagged but does not trigger that override.
+  const nigraniStatus = nigraniEffectiveStatusSql(`"unitDetails"`);
+  const nigraniCompletedUnit = `${nigraniStatus} = 'completed'`;
+  const nigraniWipUnit = `(${nigraniStatus} = 'wip' OR COALESCE("unitDetails"."isGeotagged", 0) = 1) AND ${nigraniStatus} <> 'completed'`;
+  const nigraniNotStartedUnit = `${nigraniStatus} = 'notStarted' AND COALESCE("unitDetails"."isGeotagged", 0) = 0`;
+  const nigraniNewUnit = `${nigraniStatus} = 'new' AND COALESCE("unitDetails"."isGeotagged", 0) = 0`;
   // When true, each project×organization pair is a row so State vs CGO units split correctly.
   const groupByOrganization = options.groupByOrganization === true;
   // When true, bucket by unitDetails geography (units may differ from project geo).
@@ -379,7 +399,9 @@ const loadNigraniBaseStatsData = async (filters = {}, options = {}) => {
               AND a."attachmentType" = 'video'
           ) THEN 1 ELSE 0 END
         `)), "functionalNigraniUnits"],
-        [db.Sequelize.fn("SUM", db.Sequelize.literal('COALESCE("unitDetails"."noOfUnitsCompleted", 0) + COALESCE("unitDetails"."noOfUnitsCompletedNotFunctional", 0) + COALESCE("unitDetails"."noOfUnitsFunctional", 0)')), "unitsCompleted"],
+        // unitsCompleted includes Functional units; functionalUnits is the Functional part of it
+    [db.Sequelize.fn("SUM", db.Sequelize.literal('COALESCE("unitDetails"."noOfUnitsCompleted", 0) + COALESCE("unitDetails"."noOfUnitsCompletedNotFunctional", 0) + COALESCE("unitDetails"."noOfUnitsFunctional", 0)')), "unitsCompleted"],
+        [db.Sequelize.fn("SUM", db.Sequelize.col("unitDetails.noOfUnitsFunctional")), "functionalUnits"],
         [db.Sequelize.fn("SUM", db.Sequelize.literal(`
         CASE WHEN EXISTS (
           SELECT 1
@@ -447,7 +469,7 @@ const loadNigraniBaseStatsData = async (filters = {}, options = {}) => {
 };
 
 /**
- * Counts geo-tagged isNigrani = 1 units via legacy isGeotagged flag (CSV source of truth).
+ * Counts geo-tagged Nigrani units (isNigrani = 1 or Bhuvan photo; geotagged = isGeotagged = 1 or Bhuvan photo).
  * Returns { overall, byStateId, byDistrictId }.
  */
 const getNigraniGeoCounts = async (filters = {}) => {
@@ -465,8 +487,8 @@ const getNigraniGeoCounts = async (filters = {}) => {
   const conditions = [
     `(p."isDeleted" IS NULL OR p."isDeleted" = '0')`,
     `(ud."isDeleted" IS NULL OR ud."isDeleted" = '0')`,
-    `COALESCE(ud."isNigrani", 0) = 1`,
-    `COALESCE(ud."isGeotagged", 0) = 1`,
+    nigraniUnitSql(`ud`),
+    nigraniGeotaggedSql(`ud`),
   ];
 
   const replacements = {};
@@ -777,11 +799,13 @@ const getLegacyDropsIndiaWideTotal = async () => {
 const getStatusAndScale = (p, statusFilter, { wipActivityProjectIds = null } = {}) => {
   const nUnits = toNumber(p.nUnits);
   const unitsCompleted = toNumber(p.unitsCompleted);
+  const functionalUnits = toNumber(p.functionalUnits);
   const droppedUnits = toNumber(p.droppedUnits);
   const wipUnits = toNumber(p.wipUnits);
   const notStartedUnits = toNumber(p.notStartedUnits);
   const tbdUnits = toNumber(p.tbdUnits);
 
+  // unitsCompleted already includes functionalUnits
   const isComplete = (nUnits === (unitsCompleted + droppedUnits));
   const physicalStatus = isComplete ? 'Complete' : 'Not Complete';
 
@@ -821,6 +845,10 @@ const getStatusAndScale = (p, statusFilter, { wipActivityProjectIds = null } = {
       matchesFilter = (projectCompletedUnits > 0);
       statusUnits = projectCompletedUnits;
       scale = gt(effectiveUnits, 0) ? div(projectCompletedUnits, effectiveUnits) : D(0);
+    } else if (statusFilter === 'Functional') {
+      matchesFilter = (functionalUnits > 0);
+      statusUnits = functionalUnits;
+      scale = gt(effectiveUnits, 0) ? div(functionalUnits, effectiveUnits) : D(0);
     } else if (statusFilter === 'WIP') {
       // Include projects with formal WIP units, lat/lng geotagged, or any extended WIP signal
       // (isGeotagged flag, nigraniCurrentStatus wip/completed, or Bhuvan photos)
@@ -832,11 +860,11 @@ const getStatusAndScale = (p, statusFilter, { wipActivityProjectIds = null } = {
       // A project is Not Started only if NO unit has any WIP signal:
       // formal counts, lat/lng geotagging, isGeotagged flag, nigraniCurrentStatus, or Bhuvan photos
       const hasWipActivity = wipActivityProjectIds != null && wipActivityProjectIds.has(p.Id);
-      matchesFilter = (physicalStatus === 'Not Complete' && unitsCompleted === 0 && wipUnits === 0 && notStartedUnits > 0 && geotaggedUnits === 0 && !hasWipActivity);
+      matchesFilter = (physicalStatus === 'Not Complete' && unitsCompleted === 0 && functionalUnits === 0 && wipUnits === 0 && notStartedUnits > 0 && geotaggedUnits === 0 && !hasWipActivity);
       statusUnits = notStartedUnits;
       scale = gt(effectiveUnits, 0) ? div(notStartedUnits, effectiveUnits) : D(0);
     } else if (statusFilter === 'TBD') {
-      matchesFilter = (physicalStatus === 'Not Complete' && unitsCompleted === 0 && wipUnits === 0 && tbdUnits > 0);
+      matchesFilter = (physicalStatus === 'Not Complete' && unitsCompleted === 0 && functionalUnits === 0 && wipUnits === 0 && tbdUnits > 0);
       statusUnits = tbdUnits;
       scale = gt(effectiveUnits, 0) ? div(tbdUnits, effectiveUnits) : D(0);
     } else if (statusFilter === 'Overdue') {

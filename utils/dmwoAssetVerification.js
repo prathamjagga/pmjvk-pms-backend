@@ -159,7 +159,7 @@ const CHILD_FIELD_METADATA = {
   tentativeDate: { questionType: "DATE", text: "Tentative date" },
 };
 
-const getChildQuestions = (parent, branch, fields, inheritedConditions) =>
+const getChildQuestions = (parent, branch, fields) =>
   fields.map((field) => {
     const metadata = CHILD_FIELD_METADATA[field];
     return {
@@ -169,49 +169,29 @@ const getChildQuestions = (parent, branch, fields, inheritedConditions) =>
       text: `${parent.text} - ${metadata.text}`,
       answerType: metadata.questionType,
       required: field !== "tentativeDate",
-      visibleWhen: [
-        ...inheritedConditions,
-        { key: parent.id, value: branch },
-      ],
+      // Children are gated only by their parent YES/NO branch — not by other parents.
+      visibleWhen: [{ key: parent.id, value: branch }],
     };
   });
 
 let displayOrder = 0;
 const QUESTIONS = PARENT_QUESTIONS.flatMap((parent) => {
-  const inheritedConditions = parent.facilityCheck
-    ? [{ key: "functional", value: "YES" }]
-    : [];
   const questions = [
     {
       ...parent,
       displayOrder: ++displayOrder,
-      visibleWhen: inheritedConditions.length ? inheritedConditions : null,
+      visibleWhen: null,
     },
   ];
 
   if (parent.answerType === "YES_NO") {
     questions.push(
-      ...getChildQuestions(
-        parent,
-        "YES",
-        parent.evidence.yes,
-        inheritedConditions
-      ),
-      ...getChildQuestions(
-        parent,
-        "NO",
-        parent.evidence.no,
-        inheritedConditions
-      )
+      ...getChildQuestions(parent, "YES", parent.evidence.yes),
+      ...getChildQuestions(parent, "NO", parent.evidence.no)
     );
     if (parent.optionalFields) {
       questions.push(
-        ...getChildQuestions(
-          parent,
-          "NO",
-          parent.optionalFields.no,
-          inheritedConditions
-        )
+        ...getChildQuestions(parent, "NO", parent.optionalFields.no)
       );
     }
   }

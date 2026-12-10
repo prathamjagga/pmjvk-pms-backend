@@ -40,10 +40,11 @@ test("completed counts exclude functional units but include completed-not-functi
   );
 });
 
-test("dashboard project status counts Functional separately from Completed", () => {
+test("dashboard Completed includes Functional units; Functional is its own count too", () => {
+  // unitsCompleted = Completed + CompletedNotFunctional + Functional (71 + 1)
   const project = {
     nUnits: 72,
-    unitsCompleted: 71,
+    unitsCompleted: 72,
     functionalUnits: 1,
     droppedUnits: 0,
     wipUnits: 0,
@@ -51,6 +52,6 @@ test("dashboard project status counts Functional separately from Completed", () 
     tbdUnits: 0,
   };
 
-  assert.equal(getStatusAndScale(project, "Completed").statusUnits, 71);
+  assert.equal(getStatusAndScale(project, "Completed").statusUnits, 72);
   assert.equal(getStatusAndScale(project, "Functional").statusUnits, 1);
 });

@@ -109,7 +109,8 @@ const loadPmjvkBaseStatsData = async (filters = {}, options = {}) => {
     [db.Sequelize.col("approvalFinancialYear.startYear"), "approvalFyStartYear"],
     [db.Sequelize.col("approvalFinancialYear.value"), "approvalFyValue"],
     [db.Sequelize.fn("MAX", db.Sequelize.col("unitDetails.organization")), "organization"],
-    [db.Sequelize.fn("SUM", db.Sequelize.literal('COALESCE("unitDetails"."noOfUnitsCompleted", 0) + COALESCE("unitDetails"."noOfUnitsCompletedNotFunctional", 0)')), "unitsCompleted"],
+    // unitsCompleted includes Functional units; functionalUnits is the Functional part of it
+    [db.Sequelize.fn("SUM", db.Sequelize.literal('COALESCE("unitDetails"."noOfUnitsCompleted", 0) + COALESCE("unitDetails"."noOfUnitsCompletedNotFunctional", 0) + COALESCE("unitDetails"."noOfUnitsFunctional", 0)')), "unitsCompleted"],
     [db.Sequelize.fn("SUM", db.Sequelize.col("unitDetails.noOfUnitsFunctional")), "functionalUnits"],
     [db.Sequelize.fn("SUM", db.Sequelize.col("unitDetails.noOfUnitsWorkInProgress")), "wipUnits"],
     [db.Sequelize.fn("SUM", db.Sequelize.col("unitDetails.noOfUnitsNotStarted")), "notStartedUnits"],
@@ -381,7 +382,8 @@ const loadNigraniBaseStatsData = async (filters = {}, options = {}) => {
               AND a."attachmentType" = 'video'
           ) THEN 1 ELSE 0 END
         `)), "functionalNigraniUnits"],
-        [db.Sequelize.fn("SUM", db.Sequelize.literal('COALESCE("unitDetails"."noOfUnitsCompleted", 0) + COALESCE("unitDetails"."noOfUnitsCompletedNotFunctional", 0)')), "unitsCompleted"],
+        // unitsCompleted includes Functional units; functionalUnits is the Functional part of it
+    [db.Sequelize.fn("SUM", db.Sequelize.literal('COALESCE("unitDetails"."noOfUnitsCompleted", 0) + COALESCE("unitDetails"."noOfUnitsCompletedNotFunctional", 0) + COALESCE("unitDetails"."noOfUnitsFunctional", 0)')), "unitsCompleted"],
         [db.Sequelize.fn("SUM", db.Sequelize.col("unitDetails.noOfUnitsFunctional")), "functionalUnits"],
         [db.Sequelize.fn("SUM", db.Sequelize.literal(`
         CASE WHEN EXISTS (
@@ -786,7 +788,8 @@ const getStatusAndScale = (p, statusFilter, { wipActivityProjectIds = null } = {
   const notStartedUnits = toNumber(p.notStartedUnits);
   const tbdUnits = toNumber(p.tbdUnits);
 
-  const isComplete = (nUnits === (unitsCompleted + functionalUnits + droppedUnits));
+  // unitsCompleted already includes functionalUnits
+  const isComplete = (nUnits === (unitsCompleted + droppedUnits));
   const physicalStatus = isComplete ? 'Complete' : 'Not Complete';
 
   const effectiveUnits = nUnits - droppedUnits;
@@ -808,7 +811,7 @@ const getStatusAndScale = (p, statusFilter, { wipActivityProjectIds = null } = {
   // const projectCompletedUnits = Math.max(0, effectiveUnits - wipUnitsMatched - notStartedUnitsMatched - tbdUnitsMatched);
   const projectCompletedUnits = Math.max(
     0,
-    effectiveUnits - functionalUnits - wipUnits - notStartedUnits - tbdUnits
+    effectiveUnits - wipUnits - notStartedUnits - tbdUnits
   );
   let matchesFilter = true;
   let statusUnits = effectiveUnits;

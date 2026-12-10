@@ -4,7 +4,7 @@ const { filter } = require("pdfkit");
 const db = require("../../models");
 const { getProjectUnitCounterStatus } = require("../../utils/projectUnitStatus");
 const { getPmjvkBaseStatsData, getNigraniBaseStatsData, getStatusAndScale } = require("./baseStats");
-const { EXCLUDED_CGO_ALLOCATION_IDS, STATE_EXECUTED_PROJECT_SQL, hasFilterValue, buildPmjvkFocusAreaCondition, buildPmjvkFocusAreaStateIdsSql, buildCpoAssignedProjectFilterSql, buildCpoAssignedDistrictFilterSql, normalizeFocusPrograms, nigraniGeotaggedUnitWhere, nigraniSourcedUnitWhere, isNigraniStateOrganization, splitNigraniProjectsByOrganization, shouldExcludeNigraniCgo, buildNigraniProjectUnitTotals, getNigraniFinancialScale, shouldExcludeToBeDroppedUnits, buildNotToBeDroppedUnitSql} = require("./filterUtils");
+const { EXCLUDED_CGO_ALLOCATION_IDS, STATE_EXECUTED_PROJECT_SQL, hasFilterValue, buildPmjvkFocusAreaCondition, buildPmjvkFocusAreaStateIdsSql, normalizeFocusPrograms, nigraniGeotaggedUnitWhere, nigraniNonGeotaggedUnitWhere, nigraniSourcedUnitWhere, nigraniBhuvanPhotoSql, nigraniEffectiveStatusSql, resolveNigraniEffectiveStatus, isNigraniStateOrganization, splitNigraniProjectsByOrganization, shouldExcludeNigraniCgo, buildNigraniProjectUnitTotals, getNigraniFinancialScale, shouldExcludeToBeDroppedUnits, buildNotToBeDroppedUnitSql} = require("./filterUtils");
 const { D, toNumber, add, div, rupeesToLakhs, accum, percent, pendingAmount, toFixedNumber, toTruncatedNumber } = require("../../utils/decimalMath");
 const { getPmjvkUcBucketSums, buildPmjvkUcProjectScope } = require("./ucBucketSums");
 
@@ -2810,10 +2810,10 @@ const resolveUnitMapStatus = (unit) => {
   return null;
 };
 
-/** Nigrani map/list status from dedicated legacy column (not shared noOfUnits*). */
+/** Nigrani map/list status: nigraniCurrentStatus, else the unit's PMJVK counts (Bhuvan-photo units). */
 const resolveNigraniUnitMapStatus = (unit) => {
   if (Number(unit.droppedUnit || 0) > 0) return "Dropped";
-  const status = String(unit.nigraniCurrentStatus || "").trim().toLowerCase();
+  const status = resolveNigraniEffectiveStatus(unit).toLowerCase();
   if (status === "completed") return "Completed";
   if (status === "wip") return "WIP";
   if (status === "new") return "New";
@@ -2867,24 +2867,26 @@ const buildUnitStatusWhere = (statusFilter) => {
 const buildNigraniUnitStatusWhere = (statusFilter) => {
   if (!statusFilter || statusFilter === "All") return null;
   const notDropped = `COALESCE("projectUnitDetails"."droppedUnit", 0) = 0`;
+  // nigraniCurrentStatus, else the unit's PMJVK counts — same as the dashboard counts
+  const nigraniStatus = nigraniEffectiveStatusSql(`"projectUnitDetails"`);
   if (statusFilter === "Completed") {
     return db.sequelize.literal(
-      `${notDropped} AND "projectUnitDetails"."nigraniCurrentStatus" = 'completed'`
+      `${notDropped} AND ${nigraniStatus} = 'completed'`
     );
   }
   if (statusFilter === "WIP") {
     return db.sequelize.literal(
-      `${notDropped} AND ("projectUnitDetails"."nigraniCurrentStatus" = 'wip' OR COALESCE("projectUnitDetails"."isGeotagged", 0) = 1) AND "projectUnitDetails"."nigraniCurrentStatus" != 'completed'`
+      `${notDropped} AND (${nigraniStatus} = 'wip' OR COALESCE("projectUnitDetails"."isGeotagged", 0) = 1) AND ${nigraniStatus} <> 'completed'`
     );
   }
   if (statusFilter === "Not Started") {
     return db.sequelize.literal(
-      `${notDropped} AND "projectUnitDetails"."nigraniCurrentStatus" = 'notStarted' AND COALESCE("projectUnitDetails"."isGeotagged", 0) = 0`
+      `${notDropped} AND ${nigraniStatus} = 'notStarted' AND COALESCE("projectUnitDetails"."isGeotagged", 0) = 0`
     );
   }
   if (statusFilter === "New") {
     return db.sequelize.literal(
-      `${notDropped} AND "projectUnitDetails"."nigraniCurrentStatus" = 'new' AND COALESCE("projectUnitDetails"."isGeotagged", 0) = 0`
+      `${notDropped} AND ${nigraniStatus} = 'new' AND COALESCE("projectUnitDetails"."isGeotagged", 0) = 0`
     );
   }
   if (statusFilter === "Overdue") {
@@ -3257,7 +3259,7 @@ const mapNigraniUnitGeoRow = (row, projectRow = {}) => {
     unitBlockName: row.block?.name ?? null,
     unitDistrictName: row.district?.name ?? null,
     unitStateName: row.state?.name ?? null,
-    isGeoTagged: Number(row.isGeotagged) === 1,
+    isGeoTagged: Number(row.isGeotagged) === 1 || row.hasBhuvanPhoto === true || row.hasBhuvanPhoto === "true" || row.get?.("hasBhuvanPhoto") === true,
     departmentName:
       row.departmentName ||
       row.organization ||
@@ -3388,7 +3390,11 @@ const fetchNigraniUnitsPage = async ({
   offset,
 }) => {
   const query = {
-    attributes: [...UNIT_LIST_ATTRIBUTES, ...nigraniUnitMediaAttributes],
+    attributes: [
+      ...UNIT_LIST_ATTRIBUTES,
+      ...nigraniUnitMediaAttributes,
+      [db.sequelize.literal(nigraniBhuvanPhotoSql(`"projectUnitDetails"`)), "hasBhuvanPhoto"],
+    ],
     where: {
       [db.Sequelize.Op.and]: unitWhereConditions,
     },
@@ -3514,7 +3520,7 @@ const buildNigraniUnitsScope = async (filters = {}) => {
   if (filters.isGeotagged === "true") {
     baseUnitWhereConditions.push(nigraniGeotaggedUnitWhere());
   } else if (filters.isGeotagged === "false") {
-    baseUnitWhereConditions.push({ isNigrani: 1, isGeotagged: 0 });
+    baseUnitWhereConditions.push(nigraniNonGeotaggedUnitWhere());
   }
 
   appendFirstImageUploadDateFilter(baseUnitWhereConditions, filters);
@@ -3650,6 +3656,9 @@ const forEachNigraniExportUnitBatch = async (filters, onBatch) => {
         attributes: [
           "Id", "projectId", "unitCode", "unitId", "titleOrProjectName", "unitCost",
           "lat", "lng", "isGeotagged", "nigraniCurrentStatus", "droppedUnit", "createdAt",
+          "noOfUnitsCompleted", "noOfUnitsCompletedNotFunctional", "noOfUnitsFunctional",
+          "noOfUnitsWorkInProgress", "noOfUnitsNotStarted",
+          [db.sequelize.literal(nigraniBhuvanPhotoSql(`"projectUnitDetails"`)), "hasBhuvanPhoto"],
         ],
         where: { [db.Sequelize.Op.and]: [...where, ...after] },
         include: [

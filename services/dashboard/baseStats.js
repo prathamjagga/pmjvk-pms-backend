@@ -1,7 +1,7 @@
 "use strict";
 
 const db = require("../../models");
-const { buildPmjvkOrmFilters, applyNigraniApprovalYearRangeFilter, getApprovedRefStatusInclude, buildNigraniGeotaggedUnitSql, buildNigraniNonGeotaggedUnitSql, buildUnitDetailsInclude, buildNigraniUnitDetailsInclude, buildPmjvkProjectExclusionHaving, parseProjectCostFilter, shouldExcludeToBeDroppedUnits, buildNotToBeDroppedUnitSql } = require("./filterUtils");
+const { buildPmjvkOrmFilters, applyNigraniApprovalYearRangeFilter, getApprovedRefStatusInclude, buildNigraniGeotaggedUnitSql, buildNigraniNonGeotaggedUnitSql, buildUnitDetailsInclude, buildNigraniUnitDetailsInclude, buildPmjvkProjectExclusionHaving, parseProjectCostFilter, shouldExcludeToBeDroppedUnits, buildNotToBeDroppedUnitSql, nigraniEffectiveStatusSql, nigraniUnitSql, nigraniGeotaggedSql } = require("./filterUtils");
 const { D, toNumber, div, gt } = require("../../utils/decimalMath");
 const toInt = (value) => Math.round(Number(value) || 0);
 
@@ -304,13 +304,16 @@ const loadNigraniBaseStatsData = async (filters = {}, options = {}) => {
   const activeUnit = '("unitDetails"."isDeleted" IS NULL OR "unitDetails"."isDeleted" = \'0\')';
   const geotaggedUnit = buildNigraniGeotaggedUnitSql(activeUnit);
   const nonGeotaggedUnit = buildNigraniNonGeotaggedUnitSql(activeUnit);
-  // Legacy CSV Current Status lives in nigraniCurrentStatus (not shared noOfUnits* flags).
+  // Status: nigraniCurrentStatus when set, otherwise the unit's PMJVK counts (Bhuvan-photo
+  // units mostly have no Nigrani status) — see nigraniEffectiveStatusSql.
   // Values: completed | wip | notStarted | new  ("New" is kept separate from Not Started).
-  // isGeotagged = 1 overrides notStarted/new → WIP (geotagging means work has started).
-  const nigraniCompletedUnit = `"unitDetails"."nigraniCurrentStatus" = 'completed'`;
-  const nigraniWipUnit = `("unitDetails"."nigraniCurrentStatus" = 'wip' OR COALESCE("unitDetails"."isGeotagged", 0) = 1) AND "unitDetails"."nigraniCurrentStatus" != 'completed'`;
-  const nigraniNotStartedUnit = `"unitDetails"."nigraniCurrentStatus" = 'notStarted' AND COALESCE("unitDetails"."isGeotagged", 0) = 0`;
-  const nigraniNewUnit = `"unitDetails"."nigraniCurrentStatus" = 'new' AND COALESCE("unitDetails"."isGeotagged", 0) = 0`;
+  // isGeotagged = 1 overrides notStarted/new → WIP (geotagging means work has started). A
+  // Bhuvan photo alone counts as geotagged but does not trigger that override.
+  const nigraniStatus = nigraniEffectiveStatusSql(`"unitDetails"`);
+  const nigraniCompletedUnit = `${nigraniStatus} = 'completed'`;
+  const nigraniWipUnit = `(${nigraniStatus} = 'wip' OR COALESCE("unitDetails"."isGeotagged", 0) = 1) AND ${nigraniStatus} <> 'completed'`;
+  const nigraniNotStartedUnit = `${nigraniStatus} = 'notStarted' AND COALESCE("unitDetails"."isGeotagged", 0) = 0`;
+  const nigraniNewUnit = `${nigraniStatus} = 'new' AND COALESCE("unitDetails"."isGeotagged", 0) = 0`;
   // When true, each project×organization pair is a row so State vs CGO units split correctly.
   const groupByOrganization = options.groupByOrganization === true;
   // When true, bucket by unitDetails geography (units may differ from project geo).
@@ -466,7 +469,7 @@ const loadNigraniBaseStatsData = async (filters = {}, options = {}) => {
 };
 
 /**
- * Counts geo-tagged isNigrani = 1 units via legacy isGeotagged flag (CSV source of truth).
+ * Counts geo-tagged Nigrani units (isNigrani = 1 or Bhuvan photo; geotagged = isGeotagged = 1 or Bhuvan photo).
  * Returns { overall, byStateId, byDistrictId }.
  */
 const getNigraniGeoCounts = async (filters = {}) => {
@@ -484,8 +487,8 @@ const getNigraniGeoCounts = async (filters = {}) => {
   const conditions = [
     `(p."isDeleted" IS NULL OR p."isDeleted" = '0')`,
     `(ud."isDeleted" IS NULL OR ud."isDeleted" = '0')`,
-    `COALESCE(ud."isNigrani", 0) = 1`,
-    `COALESCE(ud."isGeotagged", 0) = 1`,
+    nigraniUnitSql(`ud`),
+    nigraniGeotaggedSql(`ud`),
   ];
 
   const replacements = {};

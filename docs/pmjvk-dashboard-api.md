@@ -56,15 +56,17 @@ Split uses parent project `pqProjectTypeId`:
 - **Infra:** `pqProjectTypeId` is set and not `'22'`
 - **Non-infra:** `pqProjectTypeId = '22'`
 
-### Backend-only exclusions (always applied)
+### Backend-only unit-detail exclusions
 
-The following parent projects are excluded until UI filters exist:
+For non-CPO requests, the following parent projects are excluded until UI filters exist:
 
 - IAY (`msdpItemsName` or `refSubItemsName` = `IAY`)
 - Drinking water (`pqProjectTypeId = '17'`)
 - Hand pump (`pqProjectTypeId = '29'`)
 - Sanitation (`pqProjectTypeId = '20'`)
 - Cybergram (`refSubItemsName = 'Cybergram'`)
+
+CPO responses include Drinking Water, HandPump, and Sanitation project types in nested unit details. IAY and Cybergram remain excluded.
 
 ### Caching
 
@@ -101,6 +103,10 @@ an India → state → district hierarchy under `data.state`, following the
 dashboard, state, and district levels is the unit total for the assigned
 projects (net of dropped units); it includes all units in those projects, not
 only Nigrani-eligible units.
+Each district includes its page of unit records in `unitDetails`. Use `page`
+and `size` to page through them (defaults: page `1`, size `1000`; maximum
+size: `100000`). The page is global across districts; `data.unitDetailsPagination`
+contains separate pagination metadata for state and CGO unit records.
 
 ```json
 {
@@ -121,6 +127,39 @@ only Nigrani-eligible units.
           "totalUnits": 120,
           "projectCount": 8,
           "counts": { "projects": 8, "totalUnits": 120 }
+        }
+      ]
+    }
+  ]
+}
+```
+
+For CPO dashboard responses, the unit records are nested under their project
+district:
+
+```json
+{
+  "unitDetailsPagination": {
+    "unitsList": { "total": 6799, "page": 1, "size": 1000, "totalPages": 7 },
+    "cgoUnitsList": { "total": 4, "page": 1, "size": 1000, "totalPages": 1 }
+  },
+  "state": [
+    {
+      "name": "State Y",
+      "districts": [
+        {
+          "name": "District X",
+          "unitDetails": [
+            {
+              "Id": "unit001",
+              "unitId": "U-001",
+              "lat": 28.6139,
+              "lng": 77.209,
+              "district": { "name": "District X" },
+              "state": { "name": "State Y" },
+              "status": "WIP"
+            }
+          ]
         }
       ]
     }
@@ -245,7 +284,7 @@ All [common query parameters](#common-query-parameters), plus:
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `page` | number | `1` | Page number (1-based) |
-| `size` | number | `1000000` | Page size (max `100000`) |
+| `size` | number | `1000` | Page size (max `100000`) |
 | `minCost` | number | - | Minimum `projectFinancialDetails.totalProjectCost` (non-Nigrani only; applied as-is) |
 | `maxCost` | number | - | Maximum `projectFinancialDetails.totalProjectCost` (non-Nigrani only; applied as-is) |
 

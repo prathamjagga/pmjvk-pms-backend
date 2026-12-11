@@ -7,6 +7,7 @@ const {
     isEmptyAnswer,
     isQuestionVisible,
     normalizeQuestionPayload,
+    shouldRequireGeoTaggedPhotos,
     validateAnswer,
 } = require("../utils/cpoCnoQuestionValidation");
 const {
@@ -1166,7 +1167,11 @@ const getAssignmentQuestionnaire = async (
             inspection?.photos || []
         ),
         inspection,
-        requiredPhotoTypes: REQUIRED_PHOTO_TYPES,
+        requiredPhotoTypes: shouldRequireGeoTaggedPhotos(
+            inspection?.answers || {}
+        )
+            ? REQUIRED_PHOTO_TYPES
+            : [],
     };
 };
 
@@ -1572,27 +1577,18 @@ const submitInspection = async (userId, inspectionId) => {
         }
     }
 
-    if (
-        questions.some(
-            (question) =>
-                question.questionKey === "geotagged_photos_taken"
-        ) &&
-        String(answers.geotagged_photos_taken || "").toUpperCase() !== "YES"
-    ) {
-        throw createError(
-            "Select YES for the geo-tagged photographs question and upload the required photos"
+    if (shouldRequireGeoTaggedPhotos(answers)) {
+        const photoTypes = new Set(
+            (inspection.photos || []).map((photo) => photo.photoType)
         );
-    }
-    const photoTypes = new Set(
-        (inspection.photos || []).map((photo) => photo.photoType)
-    );
-    const missingPhotoTypes = REQUIRED_PHOTO_TYPES.filter(
-        (photoType) => !photoTypes.has(photoType)
-    );
-    if (missingPhotoTypes.length > 0) {
-        throw createError(
-            `Upload one geo-tagged photo for each required view: ${missingPhotoTypes.join(", ")}`
+        const missingPhotoTypes = REQUIRED_PHOTO_TYPES.filter(
+            (photoType) => !photoTypes.has(photoType)
         );
+        if (missingPhotoTypes.length > 0) {
+            throw createError(
+                `Upload one geo-tagged photo for each required view: ${missingPhotoTypes.join(", ")}`
+            );
+        }
     }
 
     const allQuestions = getFixedQuestions();

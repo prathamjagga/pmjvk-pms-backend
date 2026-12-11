@@ -246,6 +246,10 @@ app.use("/api/v1/pms/qpr", routes.qpr);
 app.use("/api/v1/pms", routes.financeAdmin);
 
 
+app.use(
+  "/api/v1/pms/cpo-cno/app",
+  require("./routes/cpoCnoAppQuestionnaire.routes")
+);
 // CPO/CNO field visits
 app.use(
   "/api/v1/pms/cpo-cno",

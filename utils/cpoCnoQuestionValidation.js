@@ -179,6 +179,11 @@ const isEmptyAnswer = (value) =>
     value === "" ||
     (Array.isArray(value) && value.length === 0);
 
+const shouldRequireGeoTaggedPhotos = (answers = {}) =>
+    String(answers.geotagged_photos_taken || "")
+        .trim()
+        .toUpperCase() === "YES";
+
 const isQuestionVisible = (question, answers) => {
     const condition = question.visibleWhen;
     if (!condition) {
@@ -272,5 +277,6 @@ module.exports = {
     isEmptyAnswer,
     isQuestionVisible,
     normalizeQuestionPayload,
+    shouldRequireGeoTaggedPhotos,
     validateAnswer,
 };

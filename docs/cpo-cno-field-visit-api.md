@@ -178,6 +178,42 @@ returns the inspection with `status: "SUBMITTED"`. The UI should retain
 `assignmentId` from `/my-projects`; the endpoint does not accept a project ID
 in its place. A second final submission returns `409`.
 
+## CPO/CNO app questionnaire
+
+The mobile app uses a separate six-page presentation backed by the existing
+CPO/CNO inspection and photo tables. App submissions therefore appear in the
+existing web/admin inspection records and use the same draft/submission state.
+
+| Method | App path | Purpose |
+| --- | --- | --- |
+| GET | `/app/assignments/questionnaire?id=:assignmentId&current=1` | Fetch one of six app pages |
+| POST | `/app/assignments/inspections?id=:assignmentId` | Save app answers and question-linked photos |
+| POST | `/app/inspections/submit?id=:inspectionId` | Submit the app questionnaire |
+
+The app flow always has six pages:
+
+1. Asset details, with project and authenticated-officer values prefilled.
+2. Physical progress, including work-in-progress and one stipulated DPR date.
+3. Civil work and basic utilities ratings; `Satisfactory` requires image upload.
+4. PMS-prefilled sanctioned cost and funds released.
+5. Utility functionality; `YES` requires image upload.
+6. Geo-tagged photos; `YES` requires front board, interior, and utility block
+   photos, with up to eight optional additional photos.
+
+Save app JSON answers:
+
+```powershell
+curl.exe --location "http://localhost:3000/api/v1/pms/cpo-cno/app/assignments/inspections?id=<ASSIGNMENT_ID>" --header "Authorization: Bearer <TOKEN>" --header "Content-Type: application/json" --data-raw '{"answers":{"construction_completed":"NO","work_in_progress":"YES","stipulated_completion_date":"2026-12-31"}}'
+```
+
+Upload app photos with `multipart/form-data` and a field name based on the
+question key, for example `media_photo_front_board`. Multiple photos may be
+uploaded using `media_<questionKey>` fields. Save the final page and submit:
+
+```powershell
+curl.exe --location "http://localhost:3000/api/v1/pms/cpo-cno/app/inspections/submit?id=<INSPECTION_ID>" --header "Authorization: Bearer <TOKEN>" --header "Content-Type: application/json" --data-raw '{}'
+```
+
 `GET /dashboard` returns a CPO/CNO-only district dashboard:
 
 ```json
@@ -273,10 +309,12 @@ media for the same question; omitted media questions keep their current files.
 Use `removeMedia` to remove files without uploading replacements.
 The initial questionnaire provides four required geotagged PHOTO questions
 (front board, interior, utility block, and interaction) and a conditional VIDEO
-question shown when `community_feedback_video_captured` is `YES`. Submission
-requires an affirmative geo-tagged-photo answer and all four required photo
-views. Submitted reports are read-only and retain a snapshot of the questions
-shown at submission time.
+question shown when `community_feedback_video_captured` is `YES`. The four
+geotagged photos are required only when `geotagged_photos_taken` is `YES`; when
+the answer is `NO`, photo uploads are not required. The questionnaire response
+includes an empty `requiredPhotoTypes` array until the answer is `YES`.
+Submitted reports are read-only and retain a snapshot of the questions shown
+at submission time.
 
 The query-based questionnaire endpoint expects the assignment ID in `id` and
 returns the fixed seeded questionnaire, not admin-created question rows.

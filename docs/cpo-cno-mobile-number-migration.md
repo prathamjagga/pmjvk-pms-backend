@@ -22,10 +22,13 @@ Run the new migration:
 npx sequelize-cli db:migrate --to 20261211170000-sync-cpo-user-mobile-numbers.js
 ```
 
-The migration validates the CPO role, the 82 marked district accounts, unique
-district matches, and conflicts with other active users before updating. It is
-intentionally irreversible; restore the prior user fields from the database
-backup if rollback is required.
+The migration validates the CPO role, the 82 marked district accounts, and
+unique district matches. If a mapped mobile number belongs to another active
+user, all CPO accounts using that number are skipped to avoid a login collision;
+the skipped count is logged without exposing phone numbers. Those accounts
+remain null until the conflict is resolved. The migration is intentionally
+irreversible; restore the prior user fields from the database backup if
+rollback is required.
 
 Verify non-null values for the active client cohort. Fields are encrypted at
 rest, so check counts rather than reading plaintext phone numbers in SQL:

@@ -465,6 +465,19 @@ const decryptStoredValue = async (value, privateKey) => {
     return decryptStringWithPrivateKey(stored, privateKey);
 };
 
+const filterConflictingMobileTargets = (targets, conflictingPhones) => {
+    const safeTargets = [];
+    let skippedCount = 0;
+    for (const target of targets) {
+        if (conflictingPhones.has(target.phoneNumber)) {
+            skippedCount += 1;
+            continue;
+        }
+        safeTargets.push(target);
+    }
+    return { safeTargets, skippedCount };
+};
+
 module.exports = {
     async up(queryInterface, Sequelize) {
         const publicKey = process.env.LOGIN_CREDENTIALS_ENCRYPTION_PUBLIC_KEY;
@@ -595,19 +608,20 @@ module.exports = {
                     transaction,
                 }
             );
+            const conflictingPhones = new Set();
             for (const user of otherUsers) {
                 const phoneNumber = normalizePhone(
                     await decryptStoredValue(user.phoneNumber, privateKey)
                 );
                 if (mappedPhones.has(phoneNumber)) {
-                    throw new Error(
-                        "A CPO mobile number conflicts with another active user; migration aborted"
-                    );
+                    conflictingPhones.add(phoneNumber);
                 }
             }
+            const { safeTargets, skippedCount } =
+                filterConflictingMobileTargets(targets, conflictingPhones);
 
             const updates = [];
-            for (const { user, phoneNumber } of targets) {
+            for (const { user, phoneNumber } of safeTargets) {
                 const currentPhone = normalizePhone(
                     await decryptStoredValue(user.phoneNumber, privateKey)
                 );
@@ -644,7 +658,7 @@ module.exports = {
             }
             await transaction.commit();
             console.info(
-                `CPO mobile migration updated ${updates.length} user records`
+                `CPO mobile migration updated ${updates.length} user records; skipped ${skippedCount} records with existing active-user phone conflicts`
             );
         } catch (error) {
             await transaction.rollback();
@@ -658,4 +672,5 @@ module.exports = {
         );
     },
     districtCandidates,
+    filterConflictingMobileTargets,
 };

@@ -1,42 +1,34 @@
 # CPO mobile-number migration
 
-The district-officer provisioning migration creates CPO users but does not
-contain client mobile numbers. This forward migration uses the client workbook
-to update matched CPO users' encrypted `phoneNumber` and `username` fields.
-When a phone number changes, it also increments `tokenVersion` to invalidate
-existing login tokens. It does not change account status or project assignments.
+The district-officer provisioning migration did not populate client mobile
+numbers. This forward migration contains the approved district-to-mobile
+mapping, so the workbook is **not required on the deployment server**.
 
-Do not commit the workbook or its phone-number data. Back up the live database
-and run the dry-run sync first from the repository root in an environment
-configured for the intended database:
+The migration updates matched CPO users' encrypted `phoneNumber` and `username`
+fields. If a phone number changes, it increments `tokenVersion` to invalidate
+existing login tokens. It does not change account status or project
+assignments. The approved hold for TENKASI remains unchanged; ADILABAD has no
+valid workbook mobile and remains null.
 
-```powershell
-$env:CPO_CLIENT_WORKBOOK_PATH = "D:\secure-data\CPO-client-workbook.xlsx"
-node scripts\syncCpoClientWorkbook.js $env:CPO_CLIENT_WORKBOOK_PATH
-```
+The migration contains sensitive contact data. Keep the migration and
+repository private; do not publish or copy the mapping into logs. Back up the
+live database, then ensure the deployment environment has the database
+configuration and both `LOGIN_CREDENTIALS_ENCRYPTION_PUBLIC_KEY` and
+`LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY`.
 
-Check that the summary reports the expected phone-number updates and only the
-known accounts without a valid workbook number. The sync requires the database
-configuration, `LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY`, and
-`LOGIN_CREDENTIALS_ENCRYPTION_PUBLIC_KEY`.
-
-Then run the forward migration:
+Run the new migration:
 
 ```powershell
 npx sequelize-cli db:migrate --to 20261211170000-sync-cpo-user-mobile-numbers.js
 ```
 
-The migration reuses the workbook sync's strict CPO cohort validation and
-updates only matched phone/username fields (plus `tokenVersion` when needed).
-The migration is intentionally irreversible; restore from the database backup
-if a rollback is required. Remove the workbook path from the shell afterward:
+The migration validates the CPO role, the 82 marked district accounts, unique
+district matches, and conflicts with other active users before updating. It is
+intentionally irreversible; restore the prior user fields from the database
+backup if rollback is required.
 
-```powershell
-Remove-Item Env:CPO_CLIENT_WORKBOOK_PATH
-```
-
-Verify non-null values for the client cohort. The fields are encrypted at rest,
-so SQL should be used to check nullness/counts, not to read plaintext numbers:
+Verify non-null values for the active client cohort. Fields are encrypted at
+rest, so check counts rather than reading plaintext phone numbers in SQL:
 
 ```sql
 SELECT
@@ -48,6 +40,3 @@ WHERE "nodelOfficerName" = 'CPO Appointment Order 09.12.2026'
   AND COALESCE("isActive", FALSE) = TRUE
   AND COALESCE("isDeleted", 0) = 0;
 ```
-
-Accounts without a valid mobile number in the workbook remain null; do not
-invent or infer phone numbers for them.

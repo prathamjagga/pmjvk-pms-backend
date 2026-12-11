@@ -451,6 +451,7 @@ const normalize = (value) =>
         .replace(/\s+/g, " ");
 
 module.exports = {
+    QUESTIONS,
     async up(queryInterface, Sequelize) {
         const transaction = await queryInterface.sequelize.transaction();
 

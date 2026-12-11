@@ -10,6 +10,11 @@ All endpoints require the existing authenticated login. The migration creates
 the `CPO` and `CNO` roles if they do not already exist. Administrators assign
 projects to active users with either role.
 
+The officer questionnaire is the fixed question set shipped with the CPO/CNO
+field-visit migrations. The admin question endpoints remain available, but
+questions added, edited, or deactivated there do not change the questionnaire
+shown to CPO/CNO officers.
+
 ## Admin endpoints
 
 | Method | Path | Purpose |
@@ -83,27 +88,52 @@ Assign a project:
 | GET | `/dashboard` | CPO/CNO dashboard summary, unit status, project map, and district heatmap |
 | GET | `/assignments/questionnaire?id=:assignmentId&current=1` | Read one complete questionnaire section and its questions |
 | POST | `/assignments/inspections?id=:assignmentId` | Create/resume a draft and save answers and question-linked media |
-| POST | `/inspections/submit?id=:inspectionId` | Validate and submit a database-questionnaire inspection |
+| POST | `/inspections/submit?id=:inspectionId` | Validate and submit the fixed CPO/CNO questionnaire |
 | POST | `/inspections/save` | Save or update a UI-owned static questionnaire draft |
 | POST | `/inspections/submit` | Finalize a static questionnaire draft |
 
-For the database-configured officer workflow, the assignment or inspection ID
-is passed as the `id` query parameter; IDs are not path parameters. Start with
-`/my-projects`, fetch each questionnaire section with the assignment ID, save
-the draft through `/assignments/inspections`, then submit using the inspection
-ID returned in the draft response.
+For the fixed officer workflow, start with `/my-projects` and use its
+`assignmentId`. Fetch each section from `/assignments/questionnaire`; save
+answers and media through `/assignments/inspections?id=:assignmentId`; then
+submit with `/inspections/submit?id=:inspectionId`, using the inspection ID
+returned by the draft response. Admin question changes do not affect this flow.
 
-The static questionnaire endpoints are an alternative for a UI that defines
-its questions itself. They do not read or validate against `/admin/questions`
-and accept JSON answers keyed by the UI's question IDs. Save each step through
-`/inspections/save`; saves merge into the assignment's draft so previously
-saved steps remain editable. Final submission through `/inspections/submit`
-requires an existing draft and makes it read-only. The final request may
-include the last step's answers, or omit `answers` to submit the previously
-saved draft. The backend checks that the assignment belongs to the authenticated
-CPO/CNO and is active; the UI remains responsible for validating required
-static questions. This endpoint accepts JSON answers only; use the existing
-draft endpoint for question-linked media uploads.
+Example requests (replace `<TOKEN>`, `<ASSIGNMENT_ID>`, and
+`<INSPECTION_ID>` with values from the responses):
+
+```powershell
+curl.exe --location "http://localhost:3000/api/v1/pms/cpo-cno/assignments/questionnaire?id=<ASSIGNMENT_ID>&current=1" --header "Authorization: Bearer <TOKEN>"
+```
+
+Save or update answers as the officer proceeds. Each request merges its answers
+into the existing draft:
+
+```powershell
+curl.exe --location "http://localhost:3000/api/v1/pms/cpo-cno/assignments/inspections?id=<ASSIGNMENT_ID>" --header "Authorization: Bearer <TOKEN>" --header "Content-Type: application/json" --data-raw '{"answers":{"visit_date":"2026-12-11","asset_present":"YES","construction_completed":"NO"}}'
+```
+
+After the final page is completed, submit the inspection ID returned by the
+draft response. Save the final page's answers through the same draft endpoint
+before submitting:
+
+```powershell
+curl.exe --location "http://localhost:3000/api/v1/pms/cpo-cno/assignments/inspections?id=<ASSIGNMENT_ID>" --header "Authorization: Bearer <TOKEN>" --header "Content-Type: application/json" --data-raw '{"answers":{"brief_remarks":"Visit completed.","issue_requiring_attention":""}}'
+```
+
+```powershell
+curl.exe --location "http://localhost:3000/api/v1/pms/cpo-cno/inspections/submit?id=<INSPECTION_ID>" --header "Authorization: Bearer <TOKEN>" --header "Content-Type: application/json" --data-raw '{}'
+```
+
+The questionnaire response includes `isLastPage` and `hasNextPage`. On the
+final page, `isLastPage` is `true`, `hasNextPage` is `false`, and `nextpage` is
+`null`; show Submit instead of Next. `isnextlast` is retained for compatibility
+and means that the *next* page is the final page.
+
+The UI-owned static questionnaire endpoints below are retained for existing
+clients, but are not the fixed officer questionnaire flow. They accept
+frontend-defined answer keys, do not fetch or validate the fixed question set,
+and support JSON answers only. Use `/assignments/inspections` for the fixed
+questionnaire, including question-linked media and required-answer validation.
 
 ```http
 POST /api/v1/pms/cpo-cno/inspections/save
@@ -248,16 +278,17 @@ requires an affirmative geo-tagged-photo answer and all four required photo
 views. Submitted reports are read-only and retain a snapshot of the questions
 shown at submission time.
 
-The query-based questionnaire endpoint expects the assignment ID in `id`.
+The query-based questionnaire endpoint expects the assignment ID in `id` and
+returns the fixed seeded questionnaire, not admin-created question rows.
 `current` is a 1-based page number and defaults to `1`. Each page contains one
 complete section/title and all of its questions; a section is never split
 between pages. In the response, `data` is directly an array of question
 objects; section/group fields are omitted from those objects. The current
 section title is returned as top-level `sectionName` without its letter prefix,
-with `current`, `nextpage`
-(or `null`), `isnextlast` (`true` when the next page is the final page), and
-`totalPages` as top-level pagination metadata. Inspection and required-photo
-metadata, when present, are also top-level and are not included in `data`.
+with `current`, `nextpage` (or `null`), `hasNextPage`, `isLastPage`,
+`isnextlast` (`true` when the next page is the final page), and `totalPages` as
+top-level pagination metadata. Inspection and required-photo metadata, when
+present, are also top-level and are not included in `data`.
 Assignment and project objects are not included in this response. Use the
 returned `nextpage` as `current` in the next GET request.
 Each question includes an `answer` property: it is `null` when unanswered,
@@ -267,8 +298,8 @@ uploaded media details for PHOTO/VIDEO questions when files have been saved.
 Each question includes a `disabled` boolean. Project-derived fields
 (`asset_id`, `asset_name_type`, and `state_ut_district_block_town`) are
 auto-populated in the inspection draft and disabled; the API rejects attempts
-to change their values. Question visibility remains configured per question
-with `visibleWhen` when the question is created or updated.
+to change their values. Conditional visibility uses the fixed question
+definitions and is not changed by the admin question endpoints.
 
 For example, show a follow-up only when its parent question is answered `YES`:
 
@@ -291,5 +322,5 @@ For example, show a follow-up only when its parent question is answered `YES`:
 The migration seeds the Annexure fields from the attached letter: asset details;
 physical progress, milestone tracking, and bottlenecks; quality and safety;
 financial progress; utilization and handover; workmanship; beneficiary coverage
-and feedback; geo-tagging; and remarks. Administrators can add, edit, or
-deactivate fields through the admin endpoints.
+and feedback; geo-tagging; and remarks. Admin-managed questions are maintained
+separately and do not alter this officer questionnaire.

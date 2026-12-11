@@ -2970,6 +2970,9 @@ const shouldExcludePmjvkUnitProject = (project = {}) => {
   );
 };
 
+const shouldExcludePmjvkToBeDroppedUnits = (filters = {}) =>
+  filters.isCPO === true || shouldExcludeToBeDroppedUnits(filters);
+
 const buildPmjvkActiveUnitCondition = (
   isCPO,
   cpoAssignedProjectIds = []
@@ -3052,7 +3055,7 @@ const getPmjvkLegacyDashboardProjectUnitsPaginated = async (filters = {}) => {
     // Dropped units must not appear as map pins (they look like "Not Started")
     db.sequelize.literal(`COALESCE("projectUnitDetails"."droppedUnit", 0) = 0`),
   ];
-  if (shouldExcludeToBeDroppedUnits(filters)) {
+  if (shouldExcludePmjvkToBeDroppedUnits(filters)) {
     baseUnitWhereAnd.push(db.sequelize.literal(buildNotToBeDroppedUnitSql(`"projectUnitDetails"`)));
   }
   if (hasFilterValue(filters.organization)) {
@@ -3892,7 +3895,9 @@ const getPmjvkStatewiseAspirationalBlockCounts = async (filters = {}) => {
     const locationFilters = [];
     const replacements = {};
     if (isCpoScoped) {
-      locationFilters.push(buildCpoAssignedDistrictFilterSql('d."Id"'));
+      locationFilters.push(
+        buildCpoAssignedDistrictFilterSql('d."Id"', filters.cpoProjectIds)
+      );
       if (hasFilterValue(filters.stateId)) {
         locationFilters.push('s."Id" = :stateId');
         replacements.stateId = String(filters.stateId).trim();
@@ -3951,7 +3956,10 @@ const getPmjvkStatewiseAspirationalBlockCounts = async (filters = {}) => {
           ? {
               [db.Sequelize.Op.and]: [
                 db.sequelize.literal(
-                  buildCpoAssignedDistrictFilterSql('"districts"."Id"')
+                  buildCpoAssignedDistrictFilterSql(
+                    '"districts"."Id"',
+                    filters.cpoProjectIds
+                  )
                 ),
                 ...(hasFilterValue(filters.districtId)
                   ? [{ Id: String(filters.districtId).trim() }]
@@ -4152,7 +4160,12 @@ const getPmjvkProjectStatusUnits = async (filters = {}) => {
   };
   if (filters.isCPO === true) {
     projectWhere[db.Sequelize.Op.and] = [
-      db.sequelize.literal(buildCpoAssignedProjectFilterSql()),
+      db.sequelize.literal(
+        buildCpoAssignedProjectFilterSql(
+          '"projects"."Id"',
+          filters.cpoProjectIds
+        )
+      ),
     ];
     if (hasFilterValue(filters.stateId)) {
       projectWhere.stateId = filters.stateId;
@@ -4229,6 +4242,7 @@ module.exports = {
   getPmjvkLegacyDashboardProjectUnitsPaginated,
   buildPmjvkActiveUnitCondition,
   shouldExcludePmjvkUnitProject,
+  shouldExcludePmjvkToBeDroppedUnits,
   getNigraniLegacyDashboardProjectUnitsPaginated,
   forEachNigraniExportUnitBatch,
   getPmjvkLegacyStatewiseStatusCounts,

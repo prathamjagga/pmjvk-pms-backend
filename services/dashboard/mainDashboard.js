@@ -3,7 +3,7 @@
 const { Sequelize } = require("sequelize");
 const db = require("../../models");
 const { getPmjvkBaseStatsData, getNigraniBaseStatsData, getStatusAndScale } = require("./baseStats");
-const { EXCLUDED_CGO_ALLOCATION_IDS, PROJECT_OF_ORGANIZATION_SQL, STATE_EXECUTED_PROJECT_SQL, CPO_ASSIGNED_PROJECT_IDS_SQL, getApprovedRefStatusInclude, hasFilterValue, buildPmjvkFocusAreaCondition, buildPmjvkFocusAreaStateIdsSql, splitNigraniProjectsByOrganization, buildNigraniProjectUnitTotals, getNigraniFinancialScale, shouldExcludeToBeDroppedUnits } = require("./filterUtils");
+const { EXCLUDED_CGO_ALLOCATION_IDS, PROJECT_OF_ORGANIZATION_SQL, STATE_EXECUTED_PROJECT_SQL, buildCpoAssignedProjectFilterSql, buildCpoAssignedStateFilterSql, getApprovedRefStatusInclude, hasFilterValue, buildPmjvkFocusAreaCondition, buildPmjvkFocusAreaStateIdsSql, splitNigraniProjectsByOrganization, buildNigraniProjectUnitTotals, getNigraniFinancialScale, shouldExcludeToBeDroppedUnits } = require("./filterUtils");
 const { D, toNumber, add, mul, div, max, rupeesToLakhs, accum, percent, pendingAmount, toTruncatedNumber, toFixedNumber } = require("../../utils/decimalMath");
 const { getPmjvkLegacyYearwiseUcStatus } = require("./statusCounts");
 const { buildCpoMapLocationHierarchy } = require("./cpoMapLocations");
@@ -891,11 +891,9 @@ const getPmjvkDashboardMotherSanction = async (filters = {}) => {
   }
   if (filters.isCPO === true) {
     where[db.Sequelize.Op.and] = [
-      db.sequelize.literal(`"stateId" IN (
-        SELECT DISTINCT cpo_project."stateId"
-        FROM public.projects cpo_project
-        WHERE cpo_project."Id" IN (${CPO_ASSIGNED_PROJECT_IDS_SQL})
-      )`),
+      db.sequelize.literal(
+        buildCpoAssignedStateFilterSql('"stateId"', filters.cpoProjectIds)
+      ),
     ];
   }
   if (hasFilterValue(filters.yearId)) {
@@ -1046,7 +1044,10 @@ const getPfmsDataAggregates = async (filters = {}) => {
   const focusProjectCondition = buildPmjvkFocusAreaCondition("p", filters.focusPrograms);
   const focusStateIdsSql = buildPmjvkFocusAreaStateIdsSql(filters.focusPrograms);
   const cpoProjectCondition = filters.isCPO === true
-    ? `AND p."Id" IN (${CPO_ASSIGNED_PROJECT_IDS_SQL})`
+    ? `AND ${buildCpoAssignedProjectFilterSql(
+        'p."Id"',
+        filters.cpoProjectIds
+      )}`
     : "";
   const pfmsStateFilter = hasFilterValue(filters.stateId)
     ? `AND pf."stateId" = :stateId`
@@ -1058,11 +1059,9 @@ const getPfmsDataAggregates = async (filters = {}) => {
   if (hasFilterValue(filters.stateId)) stateFilters.push(`s."Id" = :stateId`);
   if (focusStateIdsSql) stateFilters.push(`s."Id" IN (${focusStateIdsSql})`);
   if (filters.isCPO === true) {
-    stateFilters.push(`s."Id" IN (
-      SELECT DISTINCT cpo_project."stateId"
-      FROM public.projects cpo_project
-      WHERE cpo_project."Id" IN (${CPO_ASSIGNED_PROJECT_IDS_SQL})
-    )`);
+    stateFilters.push(
+      buildCpoAssignedStateFilterSql('s."Id"', filters.cpoProjectIds)
+    );
   }
   const statesFilter = stateFilters.length
     ? `WHERE ${stateFilters.join(" AND ")}`
@@ -1284,7 +1283,21 @@ const buildCentralReleaseScope = async (filters, replacements) => {
   let cgoReleaseScopeFilter = "";
   let cfiScopeFilter = "";
   const focusStateIdsSql = buildPmjvkFocusAreaStateIdsSql(filters.focusPrograms);
-  if (hasFilterValue(filters.organization)) {
+  if (filters.isCPO === true && Array.isArray(filters.cpoProjectIds)) {
+    unitScopeFilter = `AND ${buildCpoAssignedProjectFilterSql(
+      'p."Id"',
+      filters.cpoProjectIds
+    )}`;
+    cgoReleaseScopeFilter = "AND FALSE";
+    cfiScopeFilter = `AND ${buildCpoAssignedStateFilterSql(
+      'c."stateId"',
+      filters.cpoProjectIds
+    )}`;
+    if (hasFilterValue(filters.organization)) {
+      replacements.organization = String(filters.organization).trim();
+      unitScopeFilter += `\n           AND ${PROJECT_OF_ORGANIZATION_SQL}`;
+    }
+  } else if (hasFilterValue(filters.organization)) {
     replacements.organization = String(filters.organization).trim();
     unitScopeFilter = `AND ${PROJECT_OF_ORGANIZATION_SQL}`;
     const cgoId = await resolveCgoIdByOrganization(filters.organization);
@@ -1475,6 +1488,13 @@ const getStateShareReleasedSum = async (filters = {}) => {
   const replacements = {};
   const hasState = hasFilterValue(filters.stateId);
   if (hasState) replacements.stateId = String(filters.stateId).trim();
+  const cpoStateFilter =
+    filters.isCPO === true && Array.isArray(filters.cpoProjectIds)
+      ? `AND ${buildCpoAssignedStateFilterSql(
+          's."Id"',
+          filters.cpoProjectIds
+        )}`
+      : "";
   const focusStateIdsSql = buildPmjvkFocusAreaStateIdsSql(filters.focusPrograms);
   const focusStateFilter = focusStateIdsSql
     ? `AND s."Id" IN (${focusStateIdsSql})`
@@ -1489,11 +1509,17 @@ const getStateShareReleasedSum = async (filters = {}) => {
          JOIN "states" s ON s."legacyId" = msf.msdp_state_id
          WHERE COALESCE(msf.is_delete, 0) = 0
            AND s."Id" = :stateId
+           ${cpoStateFilter}
            ${focusStateFilter}
            ${yearWindow}`
       : `SELECT COALESCE(SUM(COALESCE(msf.allocated_amount, 0)), 0) AS amt
          FROM msdp_state_fund msf
          WHERE COALESCE(msf.is_delete, 0) = 0
+           ${cpoStateFilter ? `AND EXISTS (
+             SELECT 1 FROM "states" s
+             WHERE s."legacyId" = msf.msdp_state_id
+               ${cpoStateFilter}
+           )` : ""}
            ${focusStateFilter ? `AND EXISTS (
              SELECT 1 FROM "states" s
              WHERE s."legacyId" = msf.msdp_state_id
@@ -1575,7 +1601,14 @@ const getCentralBilledAmount = async (filters = {}) => {
   // (even through the FMS mapping) have no year, so they only count when no window is set
   const projectYearWindow = fyIdWindowSql(filters, `p."yearApproval"`, replacements);
   const focusProjectCondition = buildPmjvkFocusAreaCondition("p", filters.focusPrograms);
+  const cpoProjectCondition = filters.isCPO === true
+    ? `AND ${buildCpoAssignedProjectFilterSql(
+        'p."Id"',
+        filters.cpoProjectIds
+      )}`
+    : "";
   const unlinkedSparshSql = hasFyWindow(filters) || focusProjectCondition
+    || filters.isCPO === true
     ? ""
     : `OR ${PFMS_RESOLVED_PROJECT_ID_SQL} IS NULL`;
 
@@ -1588,6 +1621,7 @@ const getCentralBilledAmount = async (filters = {}) => {
        WHERE COALESCE(p."isDeleted", 0) = 0
          ${projectYearWindow}
          ${focusProjectCondition ? `AND ${focusProjectCondition}` : ""}
+         ${cpoProjectCondition}
      )
      SELECT
        (

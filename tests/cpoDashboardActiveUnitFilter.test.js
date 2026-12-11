@@ -4,6 +4,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const {
   buildPmjvkActiveUnitCondition,
+  shouldExcludePmjvkToBeDroppedUnits,
 } = require("../services/dashboard/statusCounts");
 
 test("CPO unit details include active rows with a null isDeleted value", () => {
@@ -23,4 +24,13 @@ test("combined PMJVK results allow null deletion markers only for assigned CPO p
   assert.match(condition.val, /"isDeleted" = '0'/);
   assert.match(condition.val, /"isDeleted" IS NULL/);
   assert.match(condition.val, /"projectId" IN \('cpo-project-1'\)/);
+});
+
+test("CPO requests always exclude to-be-dropped units", () => {
+  assert.equal(shouldExcludePmjvkToBeDroppedUnits({ isCPO: true }), true);
+  assert.equal(shouldExcludePmjvkToBeDroppedUnits({ isCPO: false }), false);
+  assert.equal(
+    shouldExcludePmjvkToBeDroppedUnits({ excludeToBeDroppedUnits: true }),
+    true
+  );
 });

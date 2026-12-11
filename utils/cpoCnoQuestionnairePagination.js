@@ -34,6 +34,8 @@ const paginateQuestionSections = (sections, current) => {
         current,
         nextpage,
         isnextlast: nextpage !== null && nextpage === totalPages,
+        hasNextPage: nextpage !== null,
+        isLastPage: nextpage === null,
         totalPages,
     };
 };

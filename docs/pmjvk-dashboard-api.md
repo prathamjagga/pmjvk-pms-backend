@@ -90,13 +90,25 @@ Used by most filtered endpoints unless noted otherwise.
 | `specialStatus` | string | No | `BDP`, `100 Days`, `PMO Monitored`, `Greater than 150cr` |
 | `isCPO` | string | No | `"true"` — scope supported dashboard and `/project/units-list-by-role` requests to active PMJVK projects assigned to active CPO users |
 
-When `isCPO=true`, any authenticated user can request this mode; the caller
+When `isCPO=true`, a non-CPO authenticated user can request this mode; the caller
 does not need a CPO/CNO role. Results use the global set of active PMJVK
-projects assigned to active CPO users and having eligible Nigrani units.
-Optional `stateId` and `districtId` filters narrow that set. Requests without
-`isCPO=true` retain the regular dashboard behavior. The paginated project-units
-endpoint is an exception: without `isCPO=true`, it returns the regular project
-set plus active CPO-assigned projects.
+projects assigned to active CPO users, located in districts marked `isCPO=true`,
+and having eligible Nigrani units.
+
+An authenticated CPO account is always restricted to its own active CPO project
+assignments on the supported dashboard endpoints, even if `isCPO` is omitted or
+set to `false`. The account's assigned projects are intersected with the
+eligible set above (including PMJVK, non-deleted projects in CPO-marked
+districts with eligible Nigrani units); CPO dashboard responses also exclude
+CGO projects and dropped/to-be-dropped units. Assignments may cover more than
+one district; the dashboard and map include only eligible assigned projects.
+`stateId` and `districtId` filters can narrow this set but cannot widen it. For
+accounts whose eligible assigned projects are in one district, the server
+enforces that project location. For other roles, optional `stateId` and
+`districtId` filters narrow the requested global CPO set. Requests without
+`isCPO=true` retain the regular dashboard behavior for other roles. The
+paginated project-units endpoint is an exception: without `isCPO=true`, it
+returns the regular project set plus active CPO-assigned projects.
 
 For `pmjvk-dashboard`, CPO mode keeps the existing dashboard metrics and adds
 an India → state → district hierarchy under `data.state`, following the
@@ -104,7 +116,9 @@ an India → state → district hierarchy under `data.state`, following the
 `district` according to the supplied location filters. `totalUnits` at the
 dashboard, state, and district levels is the unit total for the assigned
 projects (net of dropped units); it includes all units in those projects, not
-only Nigrani-eligible units.
+only Nigrani-eligible units. In CPO mode, to-be-dropped units are also excluded
+from dashboard unit totals and nested `unitDetails`, and CGO projects are
+excluded.
 Each district includes its page of unit records in `unitDetails`. In CPO mode,
 `page` and `size` apply independently to each project district (defaults: page
 `1`, size `1000`; maximum size: `100000`), so one district's records do not
@@ -205,8 +219,8 @@ district:
 GET /api/v1/pms/dashboard/pmjvk-dashboard?stateId=abc123&year=2023&status=WIP&isMsdp=false
 ```
 
-To view the global CPO-assigned project set, send `isCPO=true` with any
-authenticated user's Bearer token:
+To view the global CPO-assigned project set, a non-CPO user can send
+`isCPO=true` with an authenticated Bearer token:
 
 ```http
 GET /api/v1/pms/dashboard/pmjvk-dashboard?isCPO=true&isMsdp=false
@@ -313,7 +327,8 @@ Without `isCPO=true`, this endpoint includes the regular PMJVK unit results
 plus units from active CPO-assigned projects. Drinking Water, HandPump, and
 Sanitation projects are included in this endpoint regardless of CPO assignment.
 The existing IAY and Cybergram exclusions remain. With `isCPO=true`, the
-endpoint returns only the active CPO-assigned project set.
+endpoint returns only active CPO-assigned non-CGO projects and excludes
+dropped and to-be-dropped units.
 
 ### Query parameters
 

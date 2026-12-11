@@ -49,6 +49,11 @@ module.exports = (sequelize, DataTypes) => {
             type: DataTypes.INTEGER,
             isADP: DataTypes.INTEGER,
             isPMDDKY: DataTypes.INTEGER,
+            isCPO: {
+                type: DataTypes.BOOLEAN,
+                allowNull: false,
+                defaultValue: false,
+            },
             lat: DataTypes.DECIMAL(9, 6),
             lng: DataTypes.DECIMAL(9, 6),
             legacyId: DataTypes.INTEGER,

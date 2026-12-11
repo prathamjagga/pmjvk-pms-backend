@@ -213,7 +213,7 @@ const getProgramLocationHierarchy = async (
   const districtInclude = {
     model: db.districts,
     as: "district",
-    attributes: ["Id", "name", "stateId", "isADP", "isPMDDKY"],
+    attributes: ["Id", "name", "stateId", "isADP", "isPMDDKY", "isCPO"],
     required: true,
     where: districtFilter,
     include: [
@@ -233,7 +233,7 @@ const getProgramLocationHierarchy = async (
             [db.Sequelize.Op.or]: districtFlags.map((flag) => ({ [flag]: 1 })),
             ...districtFilter,
           },
-          attributes: ["Id", "name", "stateId", "isADP", "isPMDDKY"],
+          attributes: ["Id", "name", "stateId", "isADP", "isPMDDKY", "isCPO"],
           include: [
             {
               model: db.states,
@@ -324,6 +324,7 @@ const getProgramLocationHierarchy = async (
         name: district.name,
         stateId: district.stateId,
         stateName: district.state?.name || null,
+        isCPO: district.isCPO ?? false,
         counts: {
           blocks: districtBlocksForProgram.length,
           totalBlocks:
@@ -583,7 +584,7 @@ module.exports = {
   getAllAreaTypes: withMasterDataCaching(getAllAreaTypes, "area_types"),
   getAllStates: withMasterDataCaching(getAllStates, "states"),
   getAllValidStates: withMasterDataCaching(getAllValidStates, "valid_states"),
-  getAllDistricts: withMasterDataCaching(getAllDistricts, "districts"),
+  getAllDistricts: withMasterDataCaching(getAllDistricts, "districts:v2"),
   getAllBlocks: withMasterDataCaching(getAllBlocks, "blocks"),
   getProgramLocations,
   getProgramLocationHierarchy,

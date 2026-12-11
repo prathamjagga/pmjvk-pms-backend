@@ -429,6 +429,26 @@ const normalizeName = (value) =>
         .toUpperCase()
         .replace(/[^A-Z0-9]/g, "");
 
+const districtCandidates = (value) => {
+    const raw = String(value || "");
+    const candidates = [
+        raw,
+        raw.replace(/\s*\([^)]*\)\s*/g, " ").trim(),
+        ...Array.from(raw.matchAll(/\(([^)]*)\)/g), (match) => match[1]),
+    ]
+        .map(normalizeName)
+        .filter(Boolean);
+
+    return new Set(
+        candidates
+            .flatMap((candidate) => [
+                candidate,
+                DISTRICT_ALIASES.get(candidate),
+            ])
+            .filter(Boolean)
+    );
+};
+
 const normalizePhone = (value) => {
     const digits = String(value || "").trim().replace(/\D/g, "");
     return digits.length > 10 && digits.length <= 15
@@ -530,15 +550,11 @@ module.exports = {
                     );
                 }
                 const state = stateMatches[0];
-                const districtName = normalizeName(mapping.district);
-                const districtAlias = DISTRICT_ALIASES.get(districtName);
+                const districtNames = districtCandidates(mapping.district);
                 const districtMatches = districts.filter(
                     (district) =>
                         String(district.stateId) === String(state.Id) &&
-                        (normalizeName(district.name) === districtName ||
-                            (districtAlias &&
-                                normalizeName(district.name) ===
-                                    districtAlias))
+                        districtNames.has(normalizeName(district.name))
                 );
                 if (districtMatches.length !== 1) {
                     throw new Error(
@@ -641,4 +657,5 @@ module.exports = {
             "CPO mobile-number sync is irreversible; restore the prior user fields from a database backup if needed"
         );
     },
+    districtCandidates,
 };

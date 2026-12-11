@@ -110,6 +110,62 @@ const sanitizeUserForResponse = async (userOrJson) => {
   return userData;
 };
 
+/** Distinct districts of projects actively assigned to a CPO officer. */
+const getCpoAssignedDistricts = async (userId) => {
+  if (!userId) return [];
+
+  const assignments = await db.cpoCnoProjectAssignments.findAll({
+    where: {
+      userId,
+      isActive: true,
+      status: "ASSIGNED",
+    },
+    attributes: ["projectId"],
+    include: [
+      {
+        model: db.projects,
+        as: "project",
+        required: true,
+        attributes: ["districtId"],
+        include: [
+          {
+            model: db.districts,
+            as: "district",
+            required: true,
+            attributes: ["Id", "name", "stateId"],
+            include: [
+              {
+                model: db.states,
+                as: "state",
+                required: false,
+                attributes: ["Id", "name"],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  });
+
+  const districtsById = new Map();
+  for (const assignment of assignments) {
+    const district = assignment.project?.district;
+    if (!district?.Id || districtsById.has(district.Id)) continue;
+    districtsById.set(district.Id, {
+      Id: district.Id,
+      name: district.name ?? null,
+      stateId: district.stateId ?? district.state?.Id ?? null,
+      state: district.state
+        ? { Id: district.state.Id, name: district.state.name ?? null }
+        : null,
+    });
+  }
+
+  return [...districtsById.values()].sort((a, b) =>
+    String(a.name || "").localeCompare(String(b.name || ""))
+  );
+};
+
 // --- Case II: per-phone OTP rate limiting helpers ---
 
 const checkOtpRequestRateLimit = async (phoneNumber) => {
@@ -537,7 +593,15 @@ const webLogin = async (req, res) => {
     auditLog("LOGIN_SUCCESS", { userId: user.Id, ip: req.ip });
     // Case I: token goes into httpOnly cookie, not the response body.
     setAuthCookie(res, token);
-    return resFound(res, { message: "Login successful", user: userData, requiresProfileCompletion });
+    const loginPayload = {
+      message: "Login successful",
+      user: userData,
+      requiresProfileCompletion,
+    };
+    if (user.role?.name === "CPO") {
+      loginPayload.assignedDistricts = await getCpoAssignedDistricts(user.Id);
+    }
+    return resFound(res, loginPayload);
   } catch (error) {
     console.error(error);
     return resServerError(res, error);

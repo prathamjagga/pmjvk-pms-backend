@@ -939,7 +939,9 @@ if (require.main === module) {
 module.exports = {
     districtCandidates,
     buildAssignmentsForUserPlans,
+    buildSyncPlan,
     compareAssignmentSets,
+    closeDatabase: () => db.sequelize.close(),
     getObsoleteAssignments,
     normalizeName,
     normalizePhone,

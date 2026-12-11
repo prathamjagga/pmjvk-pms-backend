@@ -188,6 +188,14 @@ const main = async () => {
             const username = usernameFor(name, stateName, districtName);
 
             if (run) {
+                await db.districts.update(
+                    { isCPO: true },
+                    {
+                        where: { Id: district.Id, stateId: state.Id },
+                        transaction,
+                    }
+                );
+
                 if (user) {
                     await user.update({
                         firstName,

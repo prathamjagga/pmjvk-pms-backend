@@ -7,7 +7,8 @@ const {
   parseIsMsdp,
   parseIsNigrani,
   hasFilterValue,
-  addLegacyYearFilter
+  addLegacyYearFilter,
+  applyCpoPmjvkExclusions,
 } = require("./dashboard/filterUtils");
 
 // excludeUtProjects / excludeToBeDroppedUnits apply to the PMJVK (non-Nigrani) dashboards
@@ -67,17 +68,19 @@ const VALID_PMJVK_STATUSES = [
 // fields the caller's filter object happens to list (the controllers send ~25 fields,
 // the startup cache warm-up sends 10 — with every key included they never matched).
 const getCacheKey = (prefix, params = {}) => {
+  const cacheNamespace =
+    params.isCPO === true ? `${prefix}:cpo-scope-v2` : prefix;
   const keys = Object.keys(params || {}).filter(
     (key) => params[key] !== undefined && params[key] !== null && String(params[key]).trim() !== ""
   );
   if (keys.length === 0) {
-    return `pms:dashboard:${prefix}:all`;
+    return `pms:dashboard:${cacheNamespace}:all`;
   }
   const sortedParams = keys
     .sort()
     .map(key => `${key}:${params[key] ?? ""}`)
     .join(":");
-  return `pms:dashboard:${prefix}:${sortedParams}`;
+  return `pms:dashboard:${cacheNamespace}:${sortedParams}`;
 };
 
 // Cache misses being computed right now, by cache key. When the cache is cold (deploy,
@@ -120,14 +123,21 @@ const getPmjvkDashboard = async (filters = {}) => {
   if (isNigrani === true) {
     dashboard = await getNigraniLegacyDashboard(withoutPmjvkOnlyFlags(filters));
   } else {
+    const dashboardFilters = applyCpoPmjvkExclusions(filters);
     const isMsdp = parseIsMsdp(filters.isMsdp);
-    dashboard = await getPmjvkLegacyDashboard(addLegacyYearFilter(filters, isMsdp));
+    dashboard = await getPmjvkLegacyDashboard(
+      addLegacyYearFilter(dashboardFilters, isMsdp)
+    );
+
+    if (filters.isCPO === true) {
+      const unitDetails = await getPmjvkDashboardProjectUnitsPaginated(
+        dashboardFilters
+      );
+      return attachCpoUnitDetails(dashboard, unitDetails);
+    }
   }
 
-  if (filters.isCPO !== true || isNigrani === true) return dashboard;
-
-  const unitDetails = await getPmjvkDashboardProjectUnitsPaginated(filters);
-  return attachCpoUnitDetails(dashboard, unitDetails);
+  return dashboard;
 };
 
 const getPmjvkDashboardSectorWise = async (filters = {}) => {
@@ -247,7 +257,7 @@ const getPmjvkYearwiseStatusProjectsList = async (filters = {}) => {
 
 const getPmjvkDashboardProjectUnitsPaginatedCached = withCaching(
   getPmjvkDashboardProjectUnitsPaginated,
-  "getPmjvkDashboardProjectUnitsPaginated:v13"
+  "getPmjvkDashboardProjectUnitsPaginated:v16"
 );
 
 module.exports = {
@@ -257,10 +267,10 @@ module.exports = {
   getFinancialSummary: withCaching(getFinancialSummary, "getFinancialSummary"),
   getProjectTypeStateSummary: withCaching(getProjectTypeStateSummary, "getProjectTypeStateSummary"),
   getHomepageData: withCaching(getHomepageData, "getHomepageData"),
-  getPmjvkDashboard: withCaching(getPmjvkDashboard, "getPmjvkDashboard:v10"),
+  getPmjvkDashboard: withCaching(getPmjvkDashboard, "getPmjvkDashboard:v13"),
   getPmjvkDashboardSectorWise: withCaching(
     getPmjvkDashboardSectorWise,
-    "getPmjvkDashboardSectorWise:v6"
+    "getPmjvkDashboardSectorWise:v7"
   ),
   getPmjvkDashboardProjectUnitsPaginated: async (filters = {}) => {
     const isNigraniExport =
@@ -269,26 +279,32 @@ module.exports = {
     if (isNigraniExport) {
       return getPmjvkDashboardProjectUnitsPaginated(filters);
     }
-    return getPmjvkDashboardProjectUnitsPaginatedCached(filters);
+    const unitFilters =
+      parseIsNigrani(filters.isNigrani) === true
+        ? filters
+        : applyCpoPmjvkExclusions(filters);
+    return getPmjvkDashboardProjectUnitsPaginatedCached(
+      unitFilters
+    );
   },
-  getPmjvkStatewiseStatusCounts: withCaching(getPmjvkStatewiseStatusCounts, "getPmjvkStatewiseStatusCounts:v8"),
-  getPmjvkDistrictwiseStatusCounts: withCaching(getPmjvkDistrictwiseStatusCounts, "getPmjvkDistrictwiseStatusCounts:v6"),
-  getPmjvkYearwiseStatusCounts: withCaching(getPmjvkYearwiseStatusCounts, "getPmjvkYearwiseStatusCounts:v5"),
-  getPmjvkStatewiseAspirationalBlockCounts: withCaching(getPmjvkStatewiseAspirationalBlockCounts, "getPmjvkStatewiseAspirationalBlockCounts"),
-  getPmjvkStatewiseGeotaggedBreakdown: withCaching(getPmjvkStatewiseGeotaggedBreakdown, "getPmjvkStatewiseGeotaggedBreakdown:v3"),
+  getPmjvkStatewiseStatusCounts: withCaching(getPmjvkStatewiseStatusCounts, "getPmjvkStatewiseStatusCounts:v9"),
+  getPmjvkDistrictwiseStatusCounts: withCaching(getPmjvkDistrictwiseStatusCounts, "getPmjvkDistrictwiseStatusCounts:v7"),
+  getPmjvkYearwiseStatusCounts: withCaching(getPmjvkYearwiseStatusCounts, "getPmjvkYearwiseStatusCounts:v6"),
+  getPmjvkStatewiseAspirationalBlockCounts: withCaching(getPmjvkStatewiseAspirationalBlockCounts, "getPmjvkStatewiseAspirationalBlockCounts:v2"),
+  getPmjvkStatewiseGeotaggedBreakdown: withCaching(getPmjvkStatewiseGeotaggedBreakdown, "getPmjvkStatewiseGeotaggedBreakdown:v4"),
   getPmjvkStateDistrictBlockwiseGeotaggedBreakdown: withCaching(
     getPmjvkStateDistrictBlockwiseGeotaggedBreakdown,
-    "getPmjvkStateDistrictBlockwiseGeotaggedBreakdown:v4"
+    "getPmjvkStateDistrictBlockwiseGeotaggedBreakdown:v5"
   ),
-  getPmjvkDistrictwiseGeotaggedBreakdown: withCaching(getPmjvkDistrictwiseGeotaggedBreakdown, "getPmjvkDistrictwiseGeotaggedBreakdown:v3"),
-  getPmjvkYearwiseUcStatus: withCaching(getPmjvkYearwiseUcStatus, "getPmjvkYearwiseUcStatus:v5"),
+  getPmjvkDistrictwiseGeotaggedBreakdown: withCaching(getPmjvkDistrictwiseGeotaggedBreakdown, "getPmjvkDistrictwiseGeotaggedBreakdown:v4"),
+  getPmjvkYearwiseUcStatus: withCaching(getPmjvkYearwiseUcStatus, "getPmjvkYearwiseUcStatus:v6"),
   getPmjvkDashboardMotherSanction: withCaching(
     getPmjvkDashboardMotherSanction,
     "getPmjvkDashboardMotherSanction"
   ),
   getPfmsDataAggregates: withCaching(getPfmsDataAggregates, "getPfmsDataAggregates:v2"),
-  getPmjvkDashboardSummary: withCaching(getPmjvkDashboardSummary, "getPmjvkDashboardSummary:v8"),
-  getPmjvkYearwiseStatusProjects: withCaching(getPmjvkYearwiseStatusProjectsList, "getPmjvkYearwiseStatusProjects:v3"),
-  getPmjvkProjectStatusUnits: withCaching(getPmjvkProjectStatusUnits, "getPmjvkProjectStatusUnits"),
+  getPmjvkDashboardSummary: withCaching(getPmjvkDashboardSummary, "getPmjvkDashboardSummary:v9"),
+  getPmjvkYearwiseStatusProjects: withCaching(getPmjvkYearwiseStatusProjectsList, "getPmjvkYearwiseStatusProjects:v4"),
+  getPmjvkProjectStatusUnits: withCaching(getPmjvkProjectStatusUnits, "getPmjvkProjectStatusUnits:v2"),
   VALID_PMJVK_STATUSES,
 };

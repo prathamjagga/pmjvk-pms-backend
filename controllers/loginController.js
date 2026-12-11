@@ -208,6 +208,7 @@ const MOBILE_ALLOWED_ROLES = new Set(
     "CGO District Officer",
     "CGO State Officer",
     "NIRDPR Officer",
+    "CPO",
   ].map(normaliseRoleName)
 );
 
@@ -223,7 +224,7 @@ const isRoleAllowedOnMobile = (user) => {
 const resMobileRoleForbidden = (res) =>
   res.status(403).json({
     statusCode: "403",
-    statusMessage: "Mobile app access is only available for Field, District and State Officers (including CGO officers). Please use the web portal.",
+    statusMessage: "Mobile app access is only available for Field, District, State, CGO, NIRDPR and CPO officers. Please use the web portal.",
     error: "Role not permitted on mobile",
   });
 
@@ -1173,5 +1174,6 @@ module.exports = {
   getLoginNonce,
   getMe,
   findUserByDecryptedField,
-  seedActivityKey
+  seedActivityKey,
+  isRoleAllowedOnMobile,
 };

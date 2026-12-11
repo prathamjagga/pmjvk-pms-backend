@@ -398,11 +398,12 @@ const getNigraniGeotagSyncStatusHandler = async (req, res) => {
 const getPmjvkDashboardMotherSanction = async (req, res) => {
   try {
     const { stateId, yearId } = req.query;
-    const data = await dashboardService.getPmjvkDashboardMotherSanction({
-      stateId,
-      yearId,
-      isCPO: req.cpoDashboardScope?.isCPO === true,
-    });
+    const data = await dashboardService.getPmjvkDashboardMotherSanction(
+      mergeCpoDashboardFilters(
+        { stateId, yearId },
+        req.cpoDashboardScope
+      )
+    );
     return resFound(res, data);
   } catch (error) {
     return resServerError(res, error);

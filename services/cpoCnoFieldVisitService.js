@@ -15,6 +15,10 @@ const {
     paginateQuestionSections,
 } = require("../utils/cpoCnoQuestionnairePagination");
 const {
+    getFixedQuestionSet,
+    getFixedQuestions,
+} = require("../utils/cpoCnoQuestionnaireDefinition");
+const {
     validateStaticInspectionSubmission,
 } = require("../utils/cpoCnoStaticSubmission");
 const dashboardService = require("./dashboardService");
@@ -156,6 +160,8 @@ const getQuestionSet = async ({
         current: page.current,
         nextpage: page.nextpage,
         isnextlast: page.isnextlast,
+        hasNextPage: page.hasNextPage,
+        isLastPage: page.isLastPage,
         totalPages: page.totalPages,
     };
 };
@@ -1140,7 +1146,7 @@ const getAssignmentQuestionnaire = async (
 ) => {
     const assignment = await getOwnedAssignment(userId, assignmentId);
     const [questionnaire, inspection] = await Promise.all([
-        getQuestionSet({ current }),
+        getFixedQuestionSet({ current }),
         db.cpoCnoInspections.findOne({
             where: { assignmentId },
             include: [
@@ -1247,9 +1253,7 @@ const saveAnswers = async (userId, inspectionId, newAnswers) => {
         throw createError("answers must be an object keyed by questionKey");
     }
     const inspection = await getOwnedInspection(userId, inspectionId);
-    const questions = await db.cpoCnoQuestions.findAll({
-        where: { isActive: true },
-    });
+    const questions = getFixedQuestions();
     const questionsByKey = new Map(
         questions.map((question) => [question.questionKey, question])
     );
@@ -1413,11 +1417,9 @@ const saveDraft = async (
         return { inspection, replacedFilePaths: [] };
     }
 
-    const questions = await db.cpoCnoQuestions.findAll({
-        where: {
-            questionKey: { [Op.in]: questionKeys },
-        },
-    });
+    const questions = getFixedQuestions().filter((question) =>
+        questionKeys.includes(question.questionKey)
+    );
     const questionsByKey = new Map(
         questions.map((question) => [question.questionKey, question])
     );
@@ -1528,9 +1530,7 @@ const saveDraft = async (
 
 const submitInspection = async (userId, inspectionId) => {
     const inspection = await getOwnedInspection(userId, inspectionId);
-    const questions = await db.cpoCnoQuestions.findAll({
-        where: { isActive: true },
-    });
+    const questions = getFixedQuestions();
     const answers = inspection.answers || {};
     for (const question of questions) {
         if (!isQuestionVisible(question, answers)) {
@@ -1595,12 +1595,7 @@ const submitInspection = async (userId, inspectionId) => {
         );
     }
 
-    const allQuestions = await db.cpoCnoQuestions.findAll({
-        order: [
-            ["sectionOrder", "ASC"],
-            ["displayOrder", "ASC"],
-        ],
-    });
+    const allQuestions = getFixedQuestions();
     await inspection.update({
         status: "SUBMITTED",
         submittedAt: new Date(),

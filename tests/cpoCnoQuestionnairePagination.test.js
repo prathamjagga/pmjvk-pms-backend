@@ -45,12 +45,16 @@ test("questionnaire pagination keeps each section together and marks the last ne
     assert.equal(firstPage.current, 1);
     assert.equal(firstPage.nextpage, 2);
     assert.equal(firstPage.isnextlast, false);
+    assert.equal(firstPage.hasNextPage, true);
+    assert.equal(firstPage.isLastPage, false);
 
     const secondPage = paginateQuestionSections(sections, 2);
     assert.equal(secondPage.sectionName, "Progress");
     assert.deepEqual(secondPage.questions, [{ questionKey: "b1", disabled: false }]);
     assert.equal(secondPage.nextpage, 3);
     assert.equal(secondPage.isnextlast, true);
+    assert.equal(secondPage.hasNextPage, true);
+    assert.equal(secondPage.isLastPage, false);
 
     const lastPage = paginateQuestionSections(sections, 3);
     assert.equal(lastPage.sectionName, "Remarks");
@@ -60,6 +64,8 @@ test("questionnaire pagination keeps each section together and marks the last ne
     ]);
     assert.equal(lastPage.nextpage, null);
     assert.equal(lastPage.isnextlast, false);
+    assert.equal(lastPage.hasNextPage, false);
+    assert.equal(lastPage.isLastPage, true);
 });
 
 test("question responses include saved answers or null, with media attached to media questions", () => {

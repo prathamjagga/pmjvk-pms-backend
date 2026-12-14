@@ -288,10 +288,12 @@ const validateEmbeddedData = () => {
     return {
         contactCount: contactsByDistrict.size,
         projectCount,
-        assignedProjectCount: projectCount - EXCLUDED_PROJECT_IDS.size,
         uniquePhoneCount: seenPhones.size,
     };
 };
+
+const shouldExcludeProjectFromCpoAssignments = (projectId, isPmjvk) =>
+    EXCLUDED_PROJECT_IDS.has(projectId) || Number(isPmjvk) !== 1;
 
 const splitName = (name) => {
     const parts = String(name).trim().split(/\s+/).filter(Boolean);
@@ -528,12 +530,14 @@ module.exports = {
                             `Client project is assigned to a different district: ${projectId}`
                         );
                     }
-                    if (EXCLUDED_PROJECT_IDS.has(projectId)) {
+                    if (
+                        shouldExcludeProjectFromCpoAssignments(
+                            projectId,
+                            project.isPmjvk
+                        )
+                    ) {
                         excludedProjectCount += 1;
                         continue;
-                    }
-                    if (Number(project.isPmjvk) !== 1) {
-                        throw new Error(`Client project is not marked PMJVK: ${projectId}`);
                     }
                     if (!project.hasEligibleUnit) {
                         throw new Error(
@@ -548,7 +552,7 @@ module.exports = {
             }
             if (excludedProjectCount > 0) {
                 console.warn(
-                    `Excluded ${excludedProjectCount} client-listed project(s) from CPO assignments because they are explicitly excluded`
+                    `Excluded ${excludedProjectCount} client-listed project(s) from CPO assignments because they are excluded or not marked PMJVK`
                 );
             }
 
@@ -712,4 +716,5 @@ module.exports = {
     districtKey,
     filterConflictingMobileContacts,
     EXCLUDED_PROJECT_IDS,
+    shouldExcludeProjectFromCpoAssignments,
 };

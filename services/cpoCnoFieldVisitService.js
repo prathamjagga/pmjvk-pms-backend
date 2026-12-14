@@ -59,6 +59,14 @@ const isOfficerRole = (role) =>
     (OFFICER_ROLE_NAMES.has(normalizeRoleName(role.name)) ||
         OFFICER_ROLE_NAMES.has(normalizeRoleName(role.label)));
 
+const isCpoRole = (role) =>
+    role &&
+    ["cpo", "central prabhari officer"].some(
+        (name) =>
+            normalizeRoleName(role.name) === normalizeRoleName(name) ||
+            normalizeRoleName(role.label) === normalizeRoleName(name)
+    );
+
 const requireOfficer = async (userId) => {
     if (!userId) {
         throw createError("Authenticated user ID is missing", 401);
@@ -880,6 +888,8 @@ const getCpoDashboard = async (userId) => {
     const summary = await dashboardService.getPmjvkDashboardSummary({
         stateId: officerWithLocation?.stateId,
         districtId: officerWithLocation?.districtId,
+        isCPO: true,
+        cpoProjectIds: projectIds,
         isNigrani: false,
         excludeToBeDroppedUnits: true,
     });
@@ -892,7 +902,7 @@ const getCpoDashboard = async (userId) => {
             district: officerWithLocation?.district?.name || null,
         },
         assignedProjectCount: projectIds.length,
-        unitsApproved: summary.unitsApproved,
+        unitsApproved,
         totalProjectCostCr: summary.totalProjectCostCr,
         centralShareCr: summary.centralShareCr,
         ucApproved: summary.totalUcApproved,
@@ -935,7 +945,7 @@ const getMyProjectsStatusCounts = (assignments) =>
     );
 
 const getMyProjects = async (userId) => {
-    await requireOfficer(userId);
+    const authenticatedOfficer = await requireOfficer(userId);
     const officer = await db.users.findByPk(userId, {
         attributes: [
             "Id",
@@ -961,7 +971,7 @@ const getMyProjects = async (userId) => {
         ],
     });
 
-    if (officer?.districtId) {
+    if (!isCpoRole(authenticatedOfficer.role) && officer?.districtId) {
         const districtProjectWhere = {
             isPmjvk: 1,
             districtId: officer.districtId,

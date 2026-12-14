@@ -49,6 +49,22 @@ synced. The skipped count is logged without exposing phone numbers. The
 migration is intentionally irreversible; restore the prior user fields and
 assignments from the database backup if rollback is required.
 
+The follow-up migration
+`20261214172000-correct-cpo-project-scope-and-duplicate-account.js` disables
+the active Keshav Kumar CPO account with a null phone number only when exactly
+one same-district account with a phone number is present. It also deallocates
+legacy CPO assignments created automatically from the officer's district.
+These assignments are not the client-approved project mapping. Apply the
+follow-up after deploying the matching application code:
+
+```powershell
+npx sequelize-cli db:migrate --to 20261214172000-correct-cpo-project-scope-and-duplicate-account.js
+```
+
+The duplicate account is soft-deleted rather than physically removed so
+historical records remain intact. The cleanup is irreversible; back up the
+database before applying it.
+
 Verify non-null values for the active client cohort. Fields are encrypted at
 rest, so check counts rather than reading plaintext phone numbers in SQL:
 

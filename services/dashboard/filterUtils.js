@@ -613,19 +613,30 @@ const nigraniUnitSql = (alias) =>
 const nigraniGeotaggedSql = (alias) =>
   `(COALESCE(${alias}."isGeotagged", 0) = 1 OR ${nigraniBhuvanPhotoSql(alias)})`;
 
-/** Effective Nigrani status: 'completed' | 'wip' | 'notStarted' | 'new' | '' (none). */
+/**
+ * Effective Nigrani status: 'completed' | 'wip' | 'notStarted' | 'new' | '' (none).
+ * 1. nigraniCurrentStatus when set and not 'new' (Nigrani has reported on the unit).
+ * 2. Otherwise the unit's PMJVK counts: Completed/CNF/Functional > 0 → completed,
+ *    WIP > 0 → wip, Not Started > 0 → notStarted.
+ * 3. Otherwise 'new' when nigraniCurrentStatus is 'new', else '' (no status).
+ * 'new' only means Nigrani has not reported yet, so until it does the unit keeps its
+ * original PMJVK status; once Nigrani updates nigraniCurrentStatus, that takes priority.
+ */
 const nigraniEffectiveStatusSql = (alias) => `(CASE
-  WHEN TRIM(COALESCE(${alias}."nigraniCurrentStatus", '')) <> '' THEN TRIM(${alias}."nigraniCurrentStatus")
+  WHEN TRIM(COALESCE(${alias}."nigraniCurrentStatus", '')) <> ''
+   AND LOWER(TRIM(${alias}."nigraniCurrentStatus")) <> 'new' THEN TRIM(${alias}."nigraniCurrentStatus")
   WHEN COALESCE(${alias}."noOfUnitsCompleted", 0) + COALESCE(${alias}."noOfUnitsCompletedNotFunctional", 0) + COALESCE(${alias}."noOfUnitsFunctional", 0) > 0 THEN 'completed'
   WHEN COALESCE(${alias}."noOfUnitsWorkInProgress", 0) > 0 THEN 'wip'
   WHEN COALESCE(${alias}."noOfUnitsNotStarted", 0) > 0 THEN 'notStarted'
+  WHEN LOWER(TRIM(COALESCE(${alias}."nigraniCurrentStatus", ''))) = 'new' THEN 'new'
   ELSE ''
 END)`;
 
 /** JS twin of nigraniEffectiveStatusSql for a loaded unit row. */
 const resolveNigraniEffectiveStatus = (unit = {}) => {
   const raw = String(unit.nigraniCurrentStatus || "").trim();
-  if (raw) return raw;
+  const isNew = raw.toLowerCase() === "new";
+  if (raw && !isNew) return raw;
   if (
     Number(unit.noOfUnitsCompleted || 0) +
       Number(unit.noOfUnitsCompletedNotFunctional || 0) +
@@ -633,7 +644,7 @@ const resolveNigraniEffectiveStatus = (unit = {}) => {
   ) return "completed";
   if (Number(unit.noOfUnitsWorkInProgress || 0) > 0) return "wip";
   if (Number(unit.noOfUnitsNotStarted || 0) > 0) return "notStarted";
-  return "";
+  return isNew ? "new" : "";
 };
 
 /** SQL fragment: the unit is a Nigrani unit (see rules above). */

@@ -2912,7 +2912,8 @@ const resolveNigraniUnitMapStatus = (unit) => {
   if (Number(unit.droppedUnit || 0) > 0) return "Dropped";
   const status = resolveNigraniEffectiveStatus(unit).toLowerCase();
   if (status === "completed") return "Completed";
-  if (status === "wip") return "WIP";
+  // isGeotagged = 1 means work has started: WIP, same as the dashboard counts
+  if (status === "wip" || Number(unit.isGeotagged || 0) === 1) return "WIP";
   if (status === "new") return "New";
   if (status === "notstarted") return "Not Started";
   return "Not Started";
@@ -3713,15 +3714,41 @@ const fetchNigraniUnitsPage = async ({
         },
       },
     ],
-    order: [["createdAt", "DESC"]],
+    order: [["createdAt", "DESC"], ["Id", "DESC"]],
     distinct: true,
     subQuery: false,
   };
+
+  let count;
+  let rows;
   if (size != null) {
-    query.limit = size;
-    query.offset = offset;
+    // Pick the page's unit Ids first, on the unit table alone, then load just those units
+    // with their attachments. Paging the full query applied LIMIT to unit × attachment rows
+    // (a page could hold fewer units than its size) and computed the first-image/video
+    // subqueries for every matching unit before sorting: the Completed list took over 3 min
+    // and hit the statement timeout. The where conditions only use projectUnitDetails columns.
+    const where = query.where;
+    const [total, pageIds] = await Promise.all([
+      db.projectUnitDetails.count({ where }),
+      db.projectUnitDetails.findAll({
+        attributes: ["Id"],
+        where,
+        order: query.order,
+        limit: size,
+        offset,
+        raw: true,
+      }),
+    ]);
+    count = total;
+    rows = pageIds.length
+      ? await db.projectUnitDetails.findAll({
+          ...query,
+          where: { Id: { [db.Sequelize.Op.in]: pageIds.map((r) => r.Id) } },
+        })
+      : [];
+  } else {
+    ({ count, rows } = await db.projectUnitDetails.findAndCountAll(query));
   }
-  const { count, rows } = await db.projectUnitDetails.findAndCountAll(query);
 
   return {
     unitsList: rows.map((row) =>

@@ -127,6 +127,15 @@ const shouldExcludeUtProjects = (filters = {}) =>
 const shouldExcludeToBeDroppedUnits = (filters = {}) =>
   parseTruthyQueryFlag(filters.excludeToBeDroppedUnits);
 
+const applyCpoPmjvkExclusions = (filters = {}) =>
+  filters.isCPO === true
+    ? {
+        ...filters,
+        excludeToBeDroppedUnits: true,
+        excludeCgoProjects: true,
+      }
+    : filters;
+
 /** SQL: the project's state is not one of UT_STATE_NAMES. stateIdExpr is e.g. `p."stateId"`. */
 const buildExcludeUtProjectsSql = (stateIdExpr) => `(
   ${stateIdExpr} IS NULL
@@ -228,12 +237,16 @@ const buildAllUnitsMeetMinUnitCostSql = (projectIdExpr, minUnitCost, { uncorrela
   )`;
 };
 
-const CPO_ASSIGNED_PROJECT_IDS_SQL = `WITH active_cpo_projects AS MATERIALIZED (
+const buildCpoAssignedProjectIdsSql = (userFilter = "") => `WITH active_cpo_projects AS MATERIALIZED (
     SELECT cpo_assignment."projectId"
     FROM public.cpo_cno_project_assignments cpo_assignment
     JOIN public.users cpo_user ON cpo_user."Id" = cpo_assignment."userId"
     JOIN public.roles cpo_role ON cpo_role."Id" = cpo_user."roleId"
     JOIN public.projects cpo_project ON cpo_project."Id" = cpo_assignment."projectId"
+    JOIN public.districts cpo_district
+      ON cpo_district."Id" = cpo_project."districtId"
+     AND cpo_district."stateId" = cpo_project."stateId"
+     AND cpo_district."isCPO" = TRUE
     WHERE cpo_assignment."status" = 'ASSIGNED'
       AND cpo_assignment."isActive" = TRUE
       AND cpo_role."name" = 'CPO'
@@ -241,6 +254,7 @@ const CPO_ASSIGNED_PROJECT_IDS_SQL = `WITH active_cpo_projects AS MATERIALIZED (
       AND COALESCE(cpo_user."isDeleted", 0) = 0
       AND COALESCE(cpo_project."isPmjvk", 0) = 1
       AND COALESCE(cpo_project."isDeleted", 0) = 0
+      ${userFilter}
   )
   SELECT active_cpo_projects."projectId" AS "Id"
   FROM active_cpo_projects
@@ -252,9 +266,12 @@ const CPO_ASSIGNED_PROJECT_IDS_SQL = `WITH active_cpo_projects AS MATERIALIZED (
     AND COALESCE(cpo_unit."droppedUnit", 0) <= 0
     AND COALESCE(cpo_unit."noOfUnitsTobedropped", 0) <= 0`;
 
+const CPO_ASSIGNED_PROJECT_IDS_SQL = buildCpoAssignedProjectIdsSql();
 const CPO_PROJECT_IDS_CACHE_TTL_MS = 60000;
 let cpoProjectIdsCache = { ids: [], expiresAt: 0 };
 let cpoProjectIdsPending = null;
+const cpoUserProjectIdsCache = new Map();
+const cpoUserProjectIdsPending = new Map();
 
 const getCpoAssignedProjectIds = async () => {
   if (Date.now() < cpoProjectIdsCache.expiresAt) {
@@ -284,14 +301,77 @@ const getCpoAssignedProjectIds = async () => {
   return pending;
 };
 
-const buildCpoAssignedProjectFilterSql = (projectIdExpr = '"projects"."Id"') =>
-  `${projectIdExpr} IN (${CPO_ASSIGNED_PROJECT_IDS_SQL})`;
+const getCpoAssignedProjectIdsForUser = async (userId) => {
+  const key = String(userId || "").trim();
+  if (!key) return [];
 
-const buildCpoAssignedDistrictFilterSql = (districtIdExpr = '"districts"."Id"') =>
+  const cached = cpoUserProjectIdsCache.get(key);
+  if (cached && Date.now() < cached.expiresAt) return cached.ids;
+
+  const pending = cpoUserProjectIdsPending.get(key);
+  if (pending) return pending;
+
+  const request = db.sequelize
+    .query(
+      buildCpoAssignedProjectIdsSql(
+        'AND cpo_user."Id" = :cpoUserId AND cpo_project."cgoId" IS NULL'
+      ),
+      {
+      replacements: { cpoUserId: key },
+      type: db.Sequelize.QueryTypes.SELECT,
+      }
+    )
+    .then((rows) => {
+      const ids = [...new Set(rows.map((row) => row.Id).filter(Boolean))];
+      cpoUserProjectIdsCache.set(key, {
+        ids,
+        expiresAt: Date.now() + CPO_PROJECT_IDS_CACHE_TTL_MS,
+      });
+      return ids;
+    })
+    .finally(() => {
+      if (cpoUserProjectIdsPending.get(key) === request) {
+        cpoUserProjectIdsPending.delete(key);
+      }
+    });
+
+  cpoUserProjectIdsPending.set(key, request);
+  return request;
+};
+
+const buildCpoProjectIdListSql = (projectIds) => {
+  if (!Array.isArray(projectIds)) return null;
+  if (projectIds.length === 0) return "FALSE";
+  return projectIds.map((id) => db.sequelize.escape(String(id))).join(", ");
+};
+
+const buildCpoAssignedProjectFilterSql = (
+  projectIdExpr = '"projects"."Id"',
+  projectIds
+) => {
+  const projectIdListSql = buildCpoProjectIdListSql(projectIds);
+  return projectIdListSql === null
+    ? `${projectIdExpr} IN (${CPO_ASSIGNED_PROJECT_IDS_SQL})`
+    : projectIdListSql === "FALSE"
+      ? "FALSE"
+      : `${projectIdExpr} IN (${projectIdListSql})`;
+};
+
+const buildCpoAssignedDistrictFilterSql = (
+  districtIdExpr = '"districts"."Id"',
+  projectIds
+) =>
   `${districtIdExpr} IN (
     SELECT DISTINCT cpo_project."districtId"
     FROM public.projects cpo_project
-    WHERE cpo_project."Id" IN (${CPO_ASSIGNED_PROJECT_IDS_SQL})
+    WHERE ${buildCpoAssignedProjectFilterSql('cpo_project."Id"', projectIds)}
+  )`;
+
+const buildCpoAssignedStateFilterSql = (stateIdExpr = '"states"."Id"', projectIds) =>
+  `${stateIdExpr} IN (
+    SELECT DISTINCT cpo_project."stateId"
+    FROM public.projects cpo_project
+    WHERE ${buildCpoAssignedProjectFilterSql('cpo_project."Id"', projectIds)}
   )`;
 
 const buildPmjvkOrmFilters = async (filters = {}) => {
@@ -781,8 +861,10 @@ module.exports = {
   PROJECT_OF_ORGANIZATION_SQL,
   CPO_ASSIGNED_PROJECT_IDS_SQL,
   getCpoAssignedProjectIds,
+  getCpoAssignedProjectIdsForUser,
   buildCpoAssignedProjectFilterSql,
   buildCpoAssignedDistrictFilterSql,
+  buildCpoAssignedStateFilterSql,
   hasFilterValue,
   normalizeFocusPrograms,
   buildPmjvkFocusAreaCondition,
@@ -793,6 +875,7 @@ module.exports = {
   UT_STATE_NAMES,
   shouldExcludeUtProjects,
   shouldExcludeToBeDroppedUnits,
+  applyCpoPmjvkExclusions,
   buildExcludeUtProjectsSql,
   buildNotToBeDroppedUnitSql,
   parseProjectCostFilter,

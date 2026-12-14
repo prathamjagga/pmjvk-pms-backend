@@ -63,9 +63,11 @@ const buildPmjvkUcProjectScope = async (filters = {}, options = {}) => {
   let financialJoin = "";
 
   if (filters.isCPO === true) {
-    const assignedProjectIds = Array.isArray(cpoProjectIds)
-      ? cpoProjectIds
-      : await getCpoAssignedProjectIds();
+    const assignedProjectIds = Array.isArray(filters.cpoProjectIds)
+      ? filters.cpoProjectIds
+      : Array.isArray(cpoProjectIds)
+        ? cpoProjectIds
+        : await getCpoAssignedProjectIds();
     if (assignedProjectIds.length) {
       conditions.push(`p."Id" IN (:cpoProjectIds)`);
       replacements.cpoProjectIds = assignedProjectIds;

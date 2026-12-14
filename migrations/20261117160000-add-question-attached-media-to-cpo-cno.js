@@ -77,6 +77,7 @@ const MEDIA_QUESTIONS = [
 ];
 
 module.exports = {
+    MEDIA_QUESTIONS,
     async up(queryInterface, Sequelize) {
         const transaction = await queryInterface.sequelize.transaction();
         try {

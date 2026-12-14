@@ -5,6 +5,7 @@ const assert = require("node:assert/strict");
 const {
     isQuestionVisible,
     normalizeQuestionPayload,
+    shouldRequireGeoTaggedPhotos,
     validateAnswer,
 } = require("../utils/cpoCnoQuestionValidation");
 
@@ -158,4 +159,20 @@ test("conditional questions are required only when their parent answer matches",
         validateAnswer(followUp, undefined, { enforceRequired: true }),
         "This answer is required"
     );
+});
+
+test("geo-tagged photos are required only when the officer answers YES", () => {
+    assert.equal(
+        shouldRequireGeoTaggedPhotos({ geotagged_photos_taken: "YES" }),
+        true
+    );
+    assert.equal(
+        shouldRequireGeoTaggedPhotos({ geotagged_photos_taken: "yes" }),
+        true
+    );
+    assert.equal(
+        shouldRequireGeoTaggedPhotos({ geotagged_photos_taken: "NO" }),
+        false
+    );
+    assert.equal(shouldRequireGeoTaggedPhotos({}), false);
 });

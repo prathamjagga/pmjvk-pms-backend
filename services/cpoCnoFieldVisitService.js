@@ -7,6 +7,7 @@ const {
     isEmptyAnswer,
     isQuestionVisible,
     normalizeQuestionPayload,
+    shouldRequireGeoTaggedPhotos,
     validateAnswer,
 } = require("../utils/cpoCnoQuestionValidation");
 const {
@@ -14,6 +15,10 @@ const {
     attachQuestionAnswers,
     paginateQuestionSections,
 } = require("../utils/cpoCnoQuestionnairePagination");
+const {
+    getFixedQuestionSet,
+    getFixedQuestions,
+} = require("../utils/cpoCnoQuestionnaireDefinition");
 const {
     validateStaticInspectionSubmission,
 } = require("../utils/cpoCnoStaticSubmission");
@@ -156,6 +161,8 @@ const getQuestionSet = async ({
         current: page.current,
         nextpage: page.nextpage,
         isnextlast: page.isnextlast,
+        hasNextPage: page.hasNextPage,
+        isLastPage: page.isLastPage,
         totalPages: page.totalPages,
     };
 };
@@ -1140,7 +1147,7 @@ const getAssignmentQuestionnaire = async (
 ) => {
     const assignment = await getOwnedAssignment(userId, assignmentId);
     const [questionnaire, inspection] = await Promise.all([
-        getQuestionSet({ current }),
+        getFixedQuestionSet({ current }),
         db.cpoCnoInspections.findOne({
             where: { assignmentId },
             include: [
@@ -1160,7 +1167,11 @@ const getAssignmentQuestionnaire = async (
             inspection?.photos || []
         ),
         inspection,
-        requiredPhotoTypes: REQUIRED_PHOTO_TYPES,
+        requiredPhotoTypes: shouldRequireGeoTaggedPhotos(
+            inspection?.answers || {}
+        )
+            ? REQUIRED_PHOTO_TYPES
+            : [],
     };
 };
 
@@ -1247,9 +1258,7 @@ const saveAnswers = async (userId, inspectionId, newAnswers) => {
         throw createError("answers must be an object keyed by questionKey");
     }
     const inspection = await getOwnedInspection(userId, inspectionId);
-    const questions = await db.cpoCnoQuestions.findAll({
-        where: { isActive: true },
-    });
+    const questions = getFixedQuestions();
     const questionsByKey = new Map(
         questions.map((question) => [question.questionKey, question])
     );
@@ -1413,11 +1422,9 @@ const saveDraft = async (
         return { inspection, replacedFilePaths: [] };
     }
 
-    const questions = await db.cpoCnoQuestions.findAll({
-        where: {
-            questionKey: { [Op.in]: questionKeys },
-        },
-    });
+    const questions = getFixedQuestions().filter((question) =>
+        questionKeys.includes(question.questionKey)
+    );
     const questionsByKey = new Map(
         questions.map((question) => [question.questionKey, question])
     );
@@ -1528,9 +1535,7 @@ const saveDraft = async (
 
 const submitInspection = async (userId, inspectionId) => {
     const inspection = await getOwnedInspection(userId, inspectionId);
-    const questions = await db.cpoCnoQuestions.findAll({
-        where: { isActive: true },
-    });
+    const questions = getFixedQuestions();
     const answers = inspection.answers || {};
     for (const question of questions) {
         if (!isQuestionVisible(question, answers)) {
@@ -1572,35 +1577,21 @@ const submitInspection = async (userId, inspectionId) => {
         }
     }
 
-    if (
-        questions.some(
-            (question) =>
-                question.questionKey === "geotagged_photos_taken"
-        ) &&
-        String(answers.geotagged_photos_taken || "").toUpperCase() !== "YES"
-    ) {
-        throw createError(
-            "Select YES for the geo-tagged photographs question and upload the required photos"
+    if (shouldRequireGeoTaggedPhotos(answers)) {
+        const photoTypes = new Set(
+            (inspection.photos || []).map((photo) => photo.photoType)
         );
-    }
-    const photoTypes = new Set(
-        (inspection.photos || []).map((photo) => photo.photoType)
-    );
-    const missingPhotoTypes = REQUIRED_PHOTO_TYPES.filter(
-        (photoType) => !photoTypes.has(photoType)
-    );
-    if (missingPhotoTypes.length > 0) {
-        throw createError(
-            `Upload one geo-tagged photo for each required view: ${missingPhotoTypes.join(", ")}`
+        const missingPhotoTypes = REQUIRED_PHOTO_TYPES.filter(
+            (photoType) => !photoTypes.has(photoType)
         );
+        if (missingPhotoTypes.length > 0) {
+            throw createError(
+                `Upload one geo-tagged photo for each required view: ${missingPhotoTypes.join(", ")}`
+            );
+        }
     }
 
-    const allQuestions = await db.cpoCnoQuestions.findAll({
-        order: [
-            ["sectionOrder", "ASC"],
-            ["displayOrder", "ASC"],
-        ],
-    });
+    const allQuestions = getFixedQuestions();
     await inspection.update({
         status: "SUBMITTED",
         submittedAt: new Date(),

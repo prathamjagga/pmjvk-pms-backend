@@ -11,6 +11,7 @@ const { genrateUUI } = require("../utils/generateUniqueId");
 const CPO_MARKER = "CPO Appointment Order 09.12.2026";
 const EXPECTED_CPO_COUNT = 82;
 const EXPECTED_PROJECT_COUNT = 175;
+const EXCLUDED_PROJECT_IDS = new Set(["JHOT20170271"]);
 const KNOWN_CONFLICTING_MOBILE_NUMBERS = new Set(["9498950555"]);
 
 // This client contact list contains personal information; keep this migration private.
@@ -269,7 +270,8 @@ const validateEmbeddedData = () => {
     if (
         PROJECTS_BY_NORMALIZED_DISTRICT.size !== EXPECTED_CPO_COUNT ||
         projectCount !== EXPECTED_PROJECT_COUNT ||
-        uniqueProjectIds.size !== EXPECTED_PROJECT_COUNT
+        uniqueProjectIds.size !== EXPECTED_PROJECT_COUNT ||
+        [...EXCLUDED_PROJECT_IDS].some((projectId) => !uniqueProjectIds.has(projectId))
     ) {
         throw new Error("Embedded final CPO project list is incomplete or contains duplicates");
     }
@@ -286,6 +288,7 @@ const validateEmbeddedData = () => {
     return {
         contactCount: contactsByDistrict.size,
         projectCount,
+        assignedProjectCount: projectCount - EXCLUDED_PROJECT_IDS.size,
         uniquePhoneCount: seenPhones.size,
     };
 };
@@ -495,6 +498,7 @@ module.exports = {
             }
 
             const plannedAssignments = [];
+            let excludedProjectCount = 0;
             for (const [stateName, districtName] of CONTACTS) {
                 const location = [...locationsByDistrict.values()].find(
                     ({ state, district }) =>
@@ -524,6 +528,10 @@ module.exports = {
                             `Client project is assigned to a different district: ${projectId}`
                         );
                     }
+                    if (EXCLUDED_PROJECT_IDS.has(projectId)) {
+                        excludedProjectCount += 1;
+                        continue;
+                    }
                     if (Number(project.isPmjvk) !== 1) {
                         throw new Error(`Client project is not marked PMJVK: ${projectId}`);
                     }
@@ -537,6 +545,11 @@ module.exports = {
                         projectId: project.Id,
                     });
                 }
+            }
+            if (excludedProjectCount > 0) {
+                console.warn(
+                    `Excluded ${excludedProjectCount} client-listed project(s) from CPO assignments because they are explicitly excluded`
+                );
             }
 
             const desiredPairs = new Set(
@@ -698,4 +711,5 @@ module.exports = {
     districtCandidates,
     districtKey,
     filterConflictingMobileContacts,
+    EXCLUDED_PROJECT_IDS,
 };

@@ -18,15 +18,18 @@ configuration and both `LOGIN_CREDENTIALS_ENCRYPTION_PUBLIC_KEY` and
 
 The final client workbook supersedes this initial contact sync. Apply
 `20261214130000-sync-final-cpo-contacts-and-projects.js` after the older
-migrations to update all 82 officer profiles and the exact 175 project
-assignments. Each officer account is kept in one district, and its active
-assignments are restricted to that district's client-listed projects. The
-duplicate number in the final workbook is retained only for Pratapgarh; the
-Chamba account's phone and username are left unset to avoid a duplicate mobile
-login. The Tenkasi mobile already owned by another active user is also excluded
-from CPO phone/username fields; the Tenkasi profile and its project assignments
-are still synced. The migration is self-contained and does not need the workbook
-on the deployment server.
+migrations to update all 82 officer profiles and sync the 175 client project
+records (174 are eligible for assignment). Each officer account is kept in one
+district, and its active assignments are restricted to that district's
+client-listed projects. The
+client-listed JHOT20170271 project is excluded from CPO assignments because
+the database does not mark it PMJVK; the migration leaves its global project
+status unchanged. The duplicate number in the final workbook is retained only
+for Pratapgarh; the Chamba account's phone and username are left unset to avoid
+a duplicate mobile login. The Tenkasi mobile already owned by another active
+user is also excluded from CPO phone/username fields; the Tenkasi profile and
+its project assignments are still synced. The migration is self-contained and
+does not need the workbook on the deployment server.
 
 Run the final client sync migration:
 

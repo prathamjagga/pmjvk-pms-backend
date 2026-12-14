@@ -5,7 +5,9 @@ const { Op } = require("sequelize");
 const { genrateUUI } = require("../utils/generateUniqueId");
 const { APP_QUESTIONS, getAppQuestionSet } = require("../utils/cpoCnoAppQuestionnaireDefinition");
 const { isVisible, validateAppAnswer } = require("../utils/cpoCnoAppQuestionnaireValidation");
-const { getFixedQuestions } = require("../utils/cpoCnoQuestionnaireDefinition");
+
+const isPhotoQuestion = (question) =>
+    question.inputType === "PHOTO" || question.inputType === "MULTI_PHOTO";
 
 const createError = (message, statusCode = 400) =>
     Object.assign(new Error(message), { statusCode });
@@ -65,6 +67,44 @@ const getInitialAnswers = async (officer, assignment) => {
     };
 };
 
+const restoreMissingPrefilledAnswers = async (
+    inspection,
+    officer,
+    assignment
+) => {
+    const answers = { ...(inspection.answers || {}) };
+    const initialAnswers = await getInitialAnswers(officer, assignment);
+    let changed = false;
+    for (const question of APP_QUESTIONS) {
+        if (!question.disabled) continue;
+        const key = question.questionKey;
+        if (
+            answers[key] !== null &&
+            answers[key] !== undefined &&
+            answers[key] !== ""
+        ) {
+            continue;
+        }
+        const value = initialAnswers[key];
+        if (value === null || value === undefined || value === "") continue;
+        answers[key] = value;
+        changed = true;
+    }
+    if (changed) {
+        await inspection.update({ answers });
+        await inspection.reload({
+            include: [
+                {
+                    model: db.cpoCnoInspectionPhotos,
+                    as: "photos",
+                    required: false,
+                },
+            ],
+        });
+    }
+    return inspection;
+};
+
 const attachAnswers = (questions, answers, media) => {
     const mediaByQuestion = new Map();
     for (const row of media) {
@@ -84,8 +124,13 @@ const attachAnswers = (questions, answers, media) => {
         mediaByQuestion.set(item.questionKey, list);
     }
     return questions.map((question) =>
-        question.inputType === "PHOTO"
-            ? { ...question, answer: mediaByQuestion.get(question.questionKey) || null }
+        isPhotoQuestion(question)
+            ? {
+                  ...question,
+                  answer:
+                      mediaByQuestion.get(question.questionKey) ||
+                      (question.inputType === "MULTI_PHOTO" ? [] : null),
+              }
             : { ...question, answer: answers?.[question.questionKey] ?? null }
     );
 };
@@ -107,10 +152,20 @@ const getAppAssignmentQuestionnaire = async (userId, assignmentId, { current = 1
             answers:initialAnswers,
             status:"DRAFT",
         });
+    } else if (inspection.status === "DRAFT") {
+        inspection = await restoreMissingPrefilledAnswers(
+            inspection,
+            officer,
+            assignment
+        );
     }
     return {
         ...questionnaire,
-        questions:attachAnswers(questionnaire.questions, inspection.answers || {}, inspection.photos || []),
+        questions:attachAnswers(
+            questionnaire.questions,
+            inspection.answers || {},
+            inspection.photos || []
+        ),
         inspection,
         requiredPhotoTypes: String(inspection.answers?.geotagged_photos_taken || "").toUpperCase() === "YES"
             ? ["FRONT_BOARD","INTERIOR","UTILITY_BLOCK"]
@@ -147,55 +202,142 @@ const saveAppDraftAnswers = async (userId, assignmentId, answers) => {
         });
     }
     if (inspection.status !== "DRAFT") throw createError("Submitted app inspections cannot be changed", 409);
+    const answersToSave = {};
     const knownKeys = new Set(APP_QUESTIONS.map((question) => question.questionKey));
     for (const [key, value] of Object.entries(answers)) {
         if (!knownKeys.has(key)) throw createError(`Unknown app questionKey: ${key}`);
         const question = APP_QUESTIONS.find((item) => item.questionKey === key);
         if (question.disabled) continue;
+        if (isPhotoQuestion(question)) {
+            const hasPhotoAnswer =
+                value !== undefined &&
+                value !== null &&
+                value !== "" &&
+                !(Array.isArray(value) && value.length === 0);
+            if (hasPhotoAnswer) {
+                throw createError(
+                    `${question.questionText}: Upload files using media_${key}`
+                );
+            }
+            continue;
+        }
         if (question.inputType === "YES_NO") {
             const normalized = String(value).toUpperCase();
             if (!["YES","NO"].includes(normalized)) throw createError(`${question.questionText}: Answer must be YES or NO`);
         }
-        if (question.inputType === "SELECT") {
+        if (question.inputType === "SELECT" || question.inputType === "RADIO") {
             if (!(question.options || []).includes(String(value))) throw createError(`${question.questionText}: Select a valid option`);
         }
         if (question.inputType === "DATE" && value !== "" && value !== null) {
-            if (!/^\d{4}-\d{2}-\d{2}$/.test(String(value))) throw createError(`${question.questionText}: A valid date is required`);
+            const validationError = validateAppAnswer(question, value);
+            if (validationError) throw createError(`${question.questionText}: ${validationError}`);
         }
+        answersToSave[key] = value;
     }
-    await inspection.update({ answers:{ ...(inspection.answers || {}), ...answers } });
+    inspection = await restoreMissingPrefilledAnswers(
+        inspection,
+        officer,
+        assignment
+    );
+    if (Object.keys(answersToSave).length > 0) {
+        await inspection.update({
+            answers: { ...(inspection.answers || {}), ...answersToSave },
+        });
+        await inspection.reload();
+    }
     return inspection;
 };
 
 const saveAppDraftMedia = async (userId, assignmentId, { answers, mediaFiles, mediaMetadata, removeMedia }) => {
+    const uploaded = Array.isArray(mediaFiles) ? mediaFiles : [];
+    const removed = Array.isArray(removeMedia) ? removeMedia : [];
+    const hasAnswerEntries =
+        answers !== null &&
+        typeof answers === "object" &&
+        !Array.isArray(answers) &&
+        Object.keys(answers).length > 0;
+    if (
+        !hasAnswerEntries &&
+        uploaded.length === 0 &&
+        removed.length === 0
+    ) {
+        throw createError("Provide answers, media files, or media to remove");
+    }
+
     let inspection;
-    if (answers) {
+    let assignmentContext;
+    if (answers !== undefined) {
         inspection = await saveAppDraftAnswers(userId, assignmentId, answers);
     } else {
-        const owned = await getOwnedAssignment(userId, assignmentId);
+        assignmentContext = await getOwnedAssignment(userId, assignmentId);
         inspection = await db.cpoCnoInspections.findOne({ where:{ assignmentId } });
         if (!inspection) {
-            const initialAnswers = await getInitialAnswers(owned.officer, owned.assignment);
+            const initialAnswers = await getInitialAnswers(
+                assignmentContext.officer,
+                assignmentContext.assignment
+            );
             inspection = await db.cpoCnoInspections.create({
                 Id:genrateUUI(),
                 assignmentId,
-                userId:owned.officer.Id,
-                projectId:owned.assignment.projectId,
+                userId:assignmentContext.officer.Id,
+                projectId:assignmentContext.assignment.projectId,
                 answers:initialAnswers,
                 status:"DRAFT",
             });
         }
     }
     if (inspection.status !== "DRAFT") throw createError("Submitted app inspections cannot be changed", 409);
-    const uploaded = Array.isArray(mediaFiles) ? mediaFiles : [];
+    if (answers === undefined) {
+        inspection = await restoreMissingPrefilledAnswers(
+            inspection,
+            assignmentContext.officer,
+            assignmentContext.assignment
+        );
+    }
     const metadata = mediaMetadata && typeof mediaMetadata === "object" ? mediaMetadata : {};
+    const uploadedCountByQuestion = new Map();
+    const uploadsToSave = [];
+    const removedIds = new Set(removed);
+    const existingPhotoCounts = new Map();
+    const uploadQuestionKeys = [...new Set(uploaded.map((file) => file.questionKey))];
+    if (uploadQuestionKeys.length > 0) {
+        const existingPhotos = await db.cpoCnoInspectionPhotos.findAll({
+            where: {
+                inspectionId: inspection.Id,
+                questionKey: { [Op.in]: uploadQuestionKeys },
+            },
+        });
+        for (const photo of existingPhotos) {
+            if (removedIds.has(photo.Id)) continue;
+            existingPhotoCounts.set(
+                photo.questionKey,
+                (existingPhotoCounts.get(photo.questionKey) || 0) + 1
+            );
+        }
+    }
     for (const file of uploaded) {
         const question = APP_QUESTIONS.find((item) => item.questionKey === file.questionKey);
-        if (!question || question.inputType !== "PHOTO") throw createError(`Question ${file.questionKey} is not an app PHOTO question`);
+        if (!question || !isPhotoQuestion(question)) throw createError(`Question ${file.questionKey} is not an app photo question`);
         if (!isVisible(question, inspection.answers || {})) throw createError(`Photo upload is not applicable: ${question.questionText}`);
+        const fileIndex = uploadedCountByQuestion.get(file.questionKey) || 0;
+        const uploadedCount = fileIndex + 1;
+        uploadedCountByQuestion.set(file.questionKey, uploadedCount);
+        const totalPhotoCount =
+            (existingPhotoCounts.get(file.questionKey) || 0) + uploadedCount;
+        if (question.multiple && totalPhotoCount > (question.maxFiles || 1)) {
+            throw createError(
+                `${question.questionText}: Upload no more than ${question.maxFiles || 1} photos`
+            );
+        }
+        if (!question.multiple && totalPhotoCount > 1) {
+            throw createError(`${question.questionText}: Upload only one photo`);
+        }
         const group = metadata[file.questionKey];
-        const index = uploaded.filter((item) => item.questionKey === file.questionKey).indexOf(file);
-        const itemMetadata = Array.isArray(group) ? group[index] : group;
+        const itemMetadata = Array.isArray(group) ? group[fileIndex] : group;
+        uploadsToSave.push({ file, question, itemMetadata });
+    }
+
+    for (const { file, question, itemMetadata } of uploadsToSave) {
         await db.cpoCnoInspectionPhotos.create({
             Id:genrateUUI(),
             inspectionId:inspection.Id,
@@ -226,7 +368,7 @@ const submitAppInspection = async (userId, inspectionId) => {
     const answers = inspection.answers || {};
     for (const question of APP_QUESTIONS) {
         if (!isVisible(question, answers)) continue;
-        if (question.inputType === "PHOTO") continue;
+        if (isPhotoQuestion(question)) continue;
         if (question.isRequired) {
             const error = validateAppAnswer(question, answers[question.questionKey]);
             if (error) throw createError(`${question.questionText}: ${error}`);
@@ -253,16 +395,18 @@ const submitAppInspection = async (userId, inspectionId) => {
     await inspection.update({
         status:"SUBMITTED",
         submittedAt:new Date(),
-        questionnaireSnapshot:[
-            ...getFixedQuestions().map((question) => ({ ...question, options:[...(question.options || [])] })),
-            ...APP_QUESTIONS.map((question) => ({ ...question, options:[...(question.options || [])] })),
-        ],
+        questionnaireSnapshot:APP_QUESTIONS.map((question) => ({
+            ...question,
+            options:[...(question.options || [])],
+            visibleWhen:question.visibleWhen ? { ...question.visibleWhen } : null,
+        })),
     });
     return inspection;
 };
 
 module.exports = {
     getAppAssignmentQuestionnaire,
+    isPhotoQuestion,
     requireOfficer,
     saveAppDraftAnswers,
     saveAppDraftMedia,

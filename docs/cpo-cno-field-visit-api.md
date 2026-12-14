@@ -65,7 +65,8 @@ Create a question:
 ```
 
 Supported `inputType` values: `TEXT`, `TEXTAREA`, `NUMBER`, `DATE`, `YES_NO`,
-`SELECT`, `MULTI_SELECT`, `PHOTO`, and `VIDEO`. `SELECT` and `MULTI_SELECT`
+`SELECT`, `MULTI_SELECT`, `PHOTO`, and `VIDEO`. The app-only inspecting officer
+type also uses `RADIO`. `SELECT` and `MULTI_SELECT`
 require a non-empty `options` array. `PHOTO` and `VIDEO` files are submitted
 with the draft request, not as JSON answers. Question keys are immutable after
 creation so saved answers remain associated with their original field.
@@ -192,19 +193,25 @@ existing web/admin inspection records and use the same draft/submission state.
 
 The app flow always has six pages:
 
-1. Asset details, with project and authenticated-officer values prefilled.
-2. Physical progress: `YES` for construction completion requires a photo;
-   `NO` shows work-in-progress and a required tentative completion date.
-3. Civil work and basic utilities ratings; `Satisfactory` requires image upload.
+1. Asset details, with project and authenticated-officer values prefilled;
+   inspecting-officer type is returned as radio options.
+2. Physical progress: asks whether construction is complete. The response
+   includes multiple completion photos (`YES`) and one required tentative
+   completion date (`NO`), each with `visibleWhen` metadata. The app page does
+   not include separate asset-presence, work-in-progress, milestone, or
+   bottleneck questions.
+3. Civil work and basic utilities ratings; `Satisfactory` requires multiple
+   image uploads.
 4. PMS-prefilled sanctioned cost and funds released.
-5. Utility functionality; `YES` requires image upload.
-6. Geo-tagged photos; `YES` requires front board, interior, and utility block
+5. Utility functionality; `YES` requires multiple image uploads.
+6. Geo-tagged photos (the original page 7 after omitting pages 6 and 8);
+   `YES` requires front board, interior, and utility block
    photos, with up to eight optional additional photos.
 
 Save app JSON answers:
 
 ```powershell
-curl.exe --location "http://localhost:3000/api/v1/pms/cpo-cno/app/assignments/inspections?id=<ASSIGNMENT_ID>" --header "Authorization: Bearer <TOKEN>" --header "Content-Type: application/json" --data-raw '{"answers":{"construction_completed":"NO","work_in_progress":"YES","stipulated_completion_date":"2026-12-31"}}'
+curl.exe --location "http://localhost:3000/api/v1/pms/cpo-cno/app/assignments/inspections?id=<ASSIGNMENT_ID>" --header "Authorization: Bearer <TOKEN>" --header "Content-Type: application/json" --data-raw '{"answers":{"construction_completed":"NO","stipulated_completion_date":"2026-12-31"}}'
 ```
 
 Upload app photos with `multipart/form-data` and a field name based on the
@@ -216,6 +223,21 @@ final page and submit:
 ```powershell
 curl.exe --location "http://localhost:3000/api/v1/pms/cpo-cno/app/inspections/submit?id=<INSPECTION_ID>" --header "Authorization: Bearer <TOKEN>" --header "Content-Type: application/json" --data-raw '{}'
 ```
+
+Questions that accept multiple photos are returned with
+`inputType: "MULTI_PHOTO"` and `multiple: true`; single-photo questions remain
+`inputType: "PHOTO"`. Conditional questions are returned with `visibleWhen`
+metadata before a parent answer is saved; clients should display only the
+questions matching the saved answers. The inspecting officer type uses
+`inputType: "RADIO"`. The top-level `sectionName` omits the
+step number, and each question's `sectionLabel` contains only the section name.
+Draft answers can be sent as the JSON
+`answers` object shown above, as a JSON string in multipart form data, as
+`answers[questionKey]` fields, or as a single `questionKey`/`answer` pair.
+Requests with no answer, upload, or removal are rejected instead of returning
+a successful empty save. Prefilled disabled fields cannot be overwritten by
+null values from the app. A `MULTI_PHOTO` question returns an array of uploaded
+media details, or an empty array when no photos are saved.
 
 `GET /dashboard` returns a CPO/CNO-only district dashboard:
 
@@ -258,9 +280,13 @@ logged-in CPO/CNO district.
 `/my-projects` uses the logged-in CPO/CNO user's existing `districtId` and
 `stateId`. It only returns projects with `isPmjvk = 1` and at least one eligible
 Nigrani unit whose `droppedUnit`, `noOfUnitsTobedropped`, and `isDeleted`
-values do not mark it as dropped/deleted. Matching district projects are
-automatically created as active CPO project assignments, without changing
-existing assignments or TPQC data.
+values do not mark it as dropped/deleted. CPO accounts receive only their
+existing active project assignments; the endpoint does not assign every
+project in the district. Existing CNO district auto-assignment behavior is
+unchanged. Each returned assignment includes `formStatus`: `NOT_STARTED`
+(no inspection), `IN_PROGRESS` (draft), or `COMPLETED` (submitted). The
+response also includes user details and total/completed/in-progress/not-started
+assignment counts.
 
 Save a draft using `application/json` when no media is being uploaded:
 

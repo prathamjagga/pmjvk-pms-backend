@@ -21,6 +21,15 @@ const makeResponse = () => ({
 });
 
 test("CPO my-projects counts submitted, draft, and untouched assignments", () => {
+    assert.equal(
+        service.getMyProjectFormStatus({ inspection: { status: "SUBMITTED" } }),
+        "COMPLETED"
+    );
+    assert.equal(
+        service.getMyProjectFormStatus({ inspection: { status: "DRAFT" } }),
+        "IN_PROGRESS"
+    );
+    assert.equal(service.getMyProjectFormStatus({}), "NOT_STARTED");
     assert.deepEqual(
         service.getMyProjectsStatusCounts([
             { inspection: { status: "SUBMITTED" } },
@@ -84,8 +93,13 @@ test("CPO my-projects does not auto-assign all projects from the officer's distr
     const assignment = {
         projectId: "assigned-project",
         inspection: { status: "DRAFT" },
+        setDataValue(key, value) {
+            this[key] = value;
+        },
         project: {
-            setDataValue() {},
+            setDataValue(key, value) {
+                this[key] = value;
+            },
         },
     };
     let autoAssignmentLookups = 0;
@@ -121,6 +135,8 @@ test("CPO my-projects does not auto-assign all projects from the officer's distr
         const result = await service.getMyProjects("cpo-user");
 
         assert.equal(result.projects.length, 1);
+        assert.equal(result.projects[0].formStatus, "IN_PROGRESS");
+        assert.equal(result.projects[0].project.formStatus, "IN_PROGRESS");
         assert.equal(result.totalCount, 1);
         assert.equal(autoAssignmentLookups, 0);
         assert.equal(autoAssignmentCreates, 0);

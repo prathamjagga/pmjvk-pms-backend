@@ -3,8 +3,12 @@
 const fs = require("fs");
 const path = require("path");
 const service = require("../services/cpoCnoAppQuestionnaireService");
+const { APP_QUESTIONS } = require("../utils/cpoCnoAppQuestionnaireDefinition");
 
 const getUserId = (req) => req.user?.userId || req.user?.id || req.user?.Id || null;
+const APP_QUESTION_KEYS = new Set(
+    APP_QUESTIONS.map((question) => question.questionKey)
+);
 const errorResponse = (res, error) => res.status(error.statusCode || 500).json({
     success:false,
     message:error.message,
@@ -23,6 +27,34 @@ const parseJson = (value, fieldName) => {
     } catch (error) {
         throw Object.assign(new Error(`${fieldName} must contain valid JSON`), { statusCode:400 });
     }
+};
+
+const parseAppAnswers = (body = {}) => {
+    const rawAnswers = body.answers;
+    const parsedAnswers =
+        typeof rawAnswers === "string" && rawAnswers.trim() === ""
+            ? undefined
+            : parseJson(rawAnswers, "answers");
+    if (parsedAnswers !== undefined) return parsedAnswers;
+
+    const answers = {};
+    for (const [field, value] of Object.entries(body)) {
+        const bracketField = field.match(
+            /^answers(?:\[([a-z][a-z0-9_]*)\]|\.([a-z][a-z0-9_]*))$/
+        );
+        const questionKey = bracketField?.[1] || bracketField?.[2] || field;
+        if (APP_QUESTION_KEYS.has(questionKey)) {
+            answers[questionKey] = value;
+        }
+    }
+    if (Object.keys(answers).length > 0) return answers;
+    if (
+        typeof body.questionKey === "string" &&
+        Object.prototype.hasOwnProperty.call(body, "answer")
+    ) {
+        return { [body.questionKey]: body.answer };
+    }
+    return undefined;
 };
 
 const getAssignmentQuestionnaire = async (req, res) => {
@@ -68,7 +100,7 @@ const saveInspection = async (req, res) => {
             getUserId(req),
             req.query.id,
             {
-                answers:parseJson(req.body?.answers, "answers"),
+                answers:parseAppAnswers(req.body),
                 mediaMetadata:parseJson(req.body?.mediaMetadata, "mediaMetadata"),
                 removeMedia:parseJson(req.body?.removeMedia, "removeMedia") || [],
                 mediaFiles,
@@ -94,4 +126,9 @@ const submitInspection = async (req, res) => {
     }
 };
 
-module.exports = { getAssignmentQuestionnaire, saveInspection, submitInspection };
+module.exports = {
+    getAssignmentQuestionnaire,
+    parseAppAnswers,
+    saveInspection,
+    submitInspection,
+};

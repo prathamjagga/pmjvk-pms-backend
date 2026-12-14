@@ -2,8 +2,11 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const db = require("../models");
 const { getAppQuestionSet, APP_QUESTIONS } = require("../utils/cpoCnoAppQuestionnaireDefinition");
 const { isVisible, validateAppAnswer } = require("../utils/cpoCnoAppQuestionnaireValidation");
+const appService = require("../services/cpoCnoAppQuestionnaireService");
+const appController = require("../controllers/cpoCnoAppQuestionnaireController");
 
 test("app questionnaire has exactly six separate pages", () => {
     assert.equal(getAppQuestionSet({ current: 1 }).totalPages, 6);
@@ -11,15 +14,107 @@ test("app questionnaire has exactly six separate pages", () => {
     assert.equal(getAppQuestionSet({ current: 6 }).nextpage, null);
 });
 
-test("app Step 2 requires a completion photo for YES and tentative date for NO", () => {
+test("app section labels contain only the section name", () => {
+    const sectionNames = [
+        "Asset Details",
+        "Physical Progress",
+        "Quality & Safety Assessment",
+        "Financial Progress",
+        "Utilisation & Handover",
+        "Geo-tagged Photos",
+    ];
+
+    sectionNames.forEach((sectionName, index) => {
+        const page = getAppQuestionSet({ current: index + 1 });
+        assert.equal(page.questions.every((question) => question.sectionLabel === sectionName), true);
+    });
+});
+
+test("app questionnaire distinguishes multi-photo uploads from single photos", () => {
+    assert.equal(
+        APP_QUESTIONS.find((question) => question.questionKey === "construction_completed_photo").inputType,
+        "MULTI_PHOTO"
+    );
+    assert.equal(
+        APP_QUESTIONS.find((question) => question.questionKey === "quality_civil_work_photo").inputType,
+        "MULTI_PHOTO"
+    );
+    assert.equal(
+        APP_QUESTIONS.find((question) => question.questionKey === "quality_basic_utilities_photo").inputType,
+        "MULTI_PHOTO"
+    );
+    assert.equal(
+        APP_QUESTIONS.find((question) => question.questionKey === "photo_front_board").inputType,
+        "PHOTO"
+    );
+});
+
+test("app page definitions contain only the requested questions", () => {
+    const assetDetails = getAppQuestionSet({ current: 1 }).questions;
+    assert.ok(assetDetails.some((question) => question.questionKey === "inspecting_officer_name"));
+    const officerType = assetDetails.find((question) => question.questionKey === "inspecting_officer_type");
+    assert.equal(officerType.inputType, "RADIO");
+
+    assert.deepEqual(
+        getAppQuestionSet({ current: 2 }).questions.map((question) => question.questionKey),
+        ["construction_completed", "construction_completed_photo", "stipulated_completion_date"]
+    );
+    assert.deepEqual(
+        getAppQuestionSet({ current: 3 }).questions.map((question) => question.questionKey),
+        ["quality_civil_work", "quality_civil_work_photo", "quality_basic_utilities_accessibility", "quality_basic_utilities_photo"]
+    );
+    assert.deepEqual(
+        getAppQuestionSet({ current: 4 }).questions.map((question) => question.questionKey),
+        ["sanctioned_cost", "total_funds_released"]
+    );
+    assert.deepEqual(
+        getAppQuestionSet({ current: 5 }).questions.map((question) => question.questionKey),
+        ["utility_functional", "utility_functional_photo"]
+    );
+    assert.deepEqual(
+        getAppQuestionSet({ current: 6 }).questions.map((question) => question.questionKey),
+        ["geotagged_photos_taken", "photo_front_board", "photo_interior", "photo_utility_block", "app_photo_additional"]
+    );
+    assert.equal(
+        APP_QUESTIONS.some((question) => /^\d+([.)]|\([a-z]\))/.test(question.questionText)),
+        false
+    );
+    for (const removedKey of [
+        "asset_present",
+        "work_in_progress",
+        "actual_revised_completion_date",
+        "milestone_progress",
+        "bottleneck_causes",
+        "quality_finishes_fixtures",
+        "permanent_bilingual_board",
+        "expenditure_in_line_with_work",
+        "idle_machinery_material_or_unspent_balance",
+        "formally_handed_over",
+    ]) {
+        assert.equal(APP_QUESTIONS.some((question) => question.questionKey === removedKey), false);
+    }
+});
+
+test("app Step 2 returns conditional photo/date fields with display metadata", () => {
+    const page = getAppQuestionSet({ current: 2 });
+    const questionKeys = page.questions.map((question) => question.questionKey);
+    const yesAnswers = { construction_completed: "YES" };
     const noAnswers = { construction_completed: "NO" };
-    assert.equal(isVisible(APP_QUESTIONS.find((q) => q.questionKey === "work_in_progress"), noAnswers), true);
+
+    assert.equal(page.sectionName, "Physical Progress");
+    assert.deepEqual(questionKeys, [
+        "construction_completed",
+        "construction_completed_photo",
+        "stipulated_completion_date",
+    ]);
+    assert.deepEqual(page.questions.map((question) => question.displayOrder), [2, 3, 5]);
+    assert.equal(questionKeys.includes("asset_present"), false);
+    assert.equal(questionKeys.includes("work_in_progress"), false);
+    assert.equal(isVisible(APP_QUESTIONS.find((q) => q.questionKey === "construction_completed_photo"), yesAnswers), true);
     assert.equal(isVisible(APP_QUESTIONS.find((q) => q.questionKey === "stipulated_completion_date"), noAnswers), true);
-    assert.equal(APP_QUESTIONS.find((q) => q.questionKey === "stipulated_completion_date").questionText, "Tentative date of completion");
-    assert.equal(isVisible(APP_QUESTIONS.find((q) => q.questionKey === "construction_completed_photo"), { construction_completed:"YES" }), true);
     assert.equal(isVisible(APP_QUESTIONS.find((q) => q.questionKey === "construction_completed_photo"), noAnswers), false);
-    assert.equal(isVisible(APP_QUESTIONS.find((q) => q.questionKey === "stipulated_completion_date"), { construction_completed:"YES" }), false);
-    assert.equal(APP_QUESTIONS.filter((q) => q.questionKey === "work_in_progress").length, 1);
+    assert.equal(isVisible(APP_QUESTIONS.find((q) => q.questionKey === "stipulated_completion_date"), yesAnswers), false);
+    assert.equal(APP_QUESTIONS.find((q) => q.questionKey === "stipulated_completion_date").questionText, "Tentative date of completion");
 });
 
 test("app rating and utility photo requirements are conditional", () => {
@@ -42,8 +137,12 @@ test("app answer validation accepts YES/NO, valid choices and dates", () => {
     const yesNo = APP_QUESTIONS.find((q) => q.questionKey === "construction_completed");
     assert.equal(validateAppAnswer(yesNo, "YES"), null);
     assert.equal(validateAppAnswer(yesNo, "MAYBE"), "Answer must be YES or NO");
+    const officerType = APP_QUESTIONS.find((q) => q.questionKey === "inspecting_officer_type");
+    assert.equal(validateAppAnswer(officerType, "CPO - Central Prabhari Officer"), null);
+    assert.equal(validateAppAnswer(officerType, "Other"), "Select a valid option");
     const date = APP_QUESTIONS.find((q) => q.questionKey === "stipulated_completion_date");
     assert.equal(validateAppAnswer(date, "2026-12-31"), null);
+    assert.equal(validateAppAnswer(date, "2026-02-30"), "A valid date is required");
 });
 
 test("app questionnaire uses the shared CPO/CNO inspection and media models", () => {
@@ -59,10 +158,8 @@ test("app questionnaire uses the shared CPO/CNO inspection and media models", ()
 });
 
 test("app questionnaire response does not duplicate questions under data", async () => {
-    const service = require("../services/cpoCnoAppQuestionnaireService");
-    const controller = require("../controllers/cpoCnoAppQuestionnaireController");
-    const original = service.getAppAssignmentQuestionnaire;
-    service.getAppAssignmentQuestionnaire = async () => ({
+    const original = appService.getAppAssignmentQuestionnaire;
+    appService.getAppAssignmentQuestionnaire = async () => ({
         questions:[{ questionKey:"asset_id" }],
         sectionName:"Asset Details",
         current:1,
@@ -81,15 +178,387 @@ test("app questionnaire response does not duplicate questions under data", async
         json(body) { this.body = body; return this; },
     };
     try {
-        await controller.getAssignmentQuestionnaire(
+        await appController.getAssignmentQuestionnaire(
             { query:{ id:"assignment-id", current:"1" }, user:{ userId:"user-id" } },
             res
         );
     } finally {
-        service.getAppAssignmentQuestionnaire = original;
+        appService.getAppAssignmentQuestionnaire = original;
     }
     assert.equal(res.statusCode, 200);
     assert.deepEqual(res.body.questions, [{ questionKey:"asset_id" }]);
     assert.equal(Object.hasOwn(res.body, "data"), false);
     assert.equal(Object.hasOwn(res.body, "inspection"), false);
+});
+
+test("app questionnaire returns conditional questions with visibleWhen metadata", async () => {
+    const originalUserFindByPk = db.users.findByPk;
+    const originalAssignmentFindOne = db.cpoCnoProjectAssignments.findOne;
+    const originalInspectionFindOne = db.cpoCnoInspections.findOne;
+    const originalFinancialFindOne = db.projectFinancialDetails.findOne;
+    let answers = {};
+    let photos = [];
+    db.users.findByPk = async () => ({
+        Id: "officer-1",
+        name: "Officer",
+        isActive: true,
+        role: { name: "CPO" },
+    });
+    db.cpoCnoProjectAssignments.findOne = async () => ({
+        Id: "assignment-1",
+        projectId: "project-1",
+        project: {
+            Id: "project-1",
+            projectUniqueId: "TEST-1",
+            projectName: "Test project",
+            stateName: "State",
+            districtName: "District",
+            blockTownName: "Block",
+        },
+    });
+    db.cpoCnoInspections.findOne = async () => ({
+        answers,
+        photos,
+        async update(values) {
+            Object.assign(this, values);
+        },
+        async reload() {},
+    });
+    db.projectFinancialDetails.findOne = async () => null;
+
+    try {
+        const firstPage = await appService.getAppAssignmentQuestionnaire(
+            "officer-1",
+            "assignment-1",
+            { current: 1 }
+        );
+        const firstPageKeys = firstPage.questions.map((question) => question.questionKey);
+        assert.ok(firstPageKeys.includes("inspecting_officer_name"));
+        assert.equal(
+            firstPage.questions.find((question) => question.questionKey === "inspecting_officer_type").inputType,
+            "RADIO"
+        );
+
+        const secondPage = await appService.getAppAssignmentQuestionnaire(
+            "officer-1",
+            "assignment-1",
+            { current: 2 }
+        );
+        const secondPageKeys = secondPage.questions.map((question) => question.questionKey);
+        assert.deepEqual(secondPageKeys, [
+            "construction_completed",
+            "construction_completed_photo",
+            "stipulated_completion_date",
+        ]);
+        assert.equal(secondPage.questions.find((question) => question.questionKey === "construction_completed").answer, null);
+        assert.deepEqual(secondPage.questions.find((question) => question.questionKey === "construction_completed_photo").answer, []);
+        assert.equal(secondPage.questions.find((question) => question.questionKey === "stipulated_completion_date").answer, null);
+
+        for (const current of [3, 5, 6]) {
+            answers = {};
+            const page = await appService.getAppAssignmentQuestionnaire(
+                "officer-1",
+                "assignment-1",
+                { current }
+            );
+            assert.ok(page.questions.some((question) => question.visibleWhen));
+        }
+
+        answers = { construction_completed: "NO" };
+        const noAnswerPage = await appService.getAppAssignmentQuestionnaire(
+            "officer-1",
+            "assignment-1",
+            { current: 2 }
+        );
+        const noAnswerKeys = noAnswerPage.questions.map((question) => question.questionKey);
+        assert.deepEqual(noAnswerKeys, secondPageKeys);
+        assert.equal(noAnswerPage.questions.find((question) => question.questionKey === "stipulated_completion_date").visibleWhen.equals, "NO");
+
+        answers = { construction_completed: "YES" };
+        const yesAnswerPage = await appService.getAppAssignmentQuestionnaire(
+            "officer-1",
+            "assignment-1",
+            { current: 2 }
+        );
+        const yesAnswerKeys = yesAnswerPage.questions.map((question) => question.questionKey);
+        assert.deepEqual(yesAnswerKeys, secondPageKeys);
+        assert.equal(yesAnswerPage.questions.find((question) => question.questionKey === "construction_completed_photo").visibleWhen.equals, "YES");
+
+        answers = { quality_civil_work: "Satisfactory" };
+        photos = [{
+            Id: "photo-1",
+            questionKey: "quality_civil_work_photo",
+            filePath: "/uploads/photo.jpg",
+        }];
+        const thirdPage = await appService.getAppAssignmentQuestionnaire(
+            "officer-1",
+            "assignment-1",
+            { current: 3 }
+        );
+        const multiPhotoQuestion = thirdPage.questions.find(
+            (question) => question.questionKey === "quality_civil_work_photo"
+        );
+        assert.equal(multiPhotoQuestion.inputType, "MULTI_PHOTO");
+        assert.equal(multiPhotoQuestion.visibleWhen.equals, "Satisfactory");
+        assert.equal(multiPhotoQuestion.answer.length, 1);
+        assert.equal(multiPhotoQuestion.answer[0].filePath, "/uploads/photo.jpg");
+    } finally {
+        db.users.findByPk = originalUserFindByPk;
+        db.cpoCnoProjectAssignments.findOne = originalAssignmentFindOne;
+        db.cpoCnoInspections.findOne = originalInspectionFindOne;
+        db.projectFinancialDetails.findOne = originalFinancialFindOne;
+    }
+});
+
+test("app draft saves submitted answers without overwriting prefilled disabled fields", async () => {
+    const originalUserFindByPk = db.users.findByPk;
+    const originalAssignmentFindOne = db.cpoCnoProjectAssignments.findOne;
+    const originalInspectionFindOne = db.cpoCnoInspections.findOne;
+    const originalFinancialFindOne = db.projectFinancialDetails.findOne;
+    const inspection = {
+        status: "DRAFT",
+        answers: {
+            asset_id: null,
+            designation: null,
+        },
+        async update(values) {
+            Object.assign(this, values);
+        },
+        async reload() {},
+    };
+    db.users.findByPk = async () => ({
+        Id: "officer-1",
+        name: "Officer",
+        designation: "Director",
+        isActive: true,
+        role: { name: "CPO" },
+    });
+    db.cpoCnoProjectAssignments.findOne = async () => ({
+        Id: "assignment-1",
+        projectId: "project-1",
+        project: {
+            Id: "project-1",
+            projectUniqueId: "PROJECT-ID",
+            projectName: "Project name",
+            stateName: "State",
+            districtName: "District",
+            blockTownName: "Block",
+        },
+    });
+    db.cpoCnoInspections.findOne = async () => inspection;
+    db.projectFinancialDetails.findOne = async () => ({
+        totalCostApproved: 100,
+        total_central_release: 25,
+        total_state_release: 10,
+    });
+
+    try {
+        const saved = await appService.saveAppDraftAnswers(
+            "officer-1",
+            "assignment-1",
+            {
+                asset_id: null,
+                designation: null,
+                construction_completed: "NO",
+            }
+        );
+
+        assert.equal(saved.answers.asset_id, "PROJECT-ID");
+        assert.equal(saved.answers.designation, "Director");
+        assert.equal(saved.answers.construction_completed, "NO");
+    } finally {
+        db.users.findByPk = originalUserFindByPk;
+        db.cpoCnoProjectAssignments.findOne = originalAssignmentFindOne;
+        db.cpoCnoInspections.findOne = originalInspectionFindOne;
+        db.projectFinancialDetails.findOne = originalFinancialFindOne;
+    }
+});
+
+test("app draft saves multiple images for MULTI_PHOTO questions", async () => {
+    const originalUserFindByPk = db.users.findByPk;
+    const originalAssignmentFindOne = db.cpoCnoProjectAssignments.findOne;
+    const originalInspectionFindOne = db.cpoCnoInspections.findOne;
+    const originalPhotoCreate = db.cpoCnoInspectionPhotos.create;
+    const originalPhotoFindAll = db.cpoCnoInspectionPhotos.findAll;
+    const originalFinancialFindOne = db.projectFinancialDetails.findOne;
+    const inspection = {
+        Id: "inspection-1",
+        status: "DRAFT",
+        answers: { quality_civil_work: "Satisfactory" },
+        async update(values) {
+            Object.assign(this, values);
+        },
+        async reload() {},
+    };
+    const savedPhotos = [];
+    let existingPhotos = [];
+    db.users.findByPk = async () => ({
+        Id: "officer-1",
+        isActive: true,
+        role: { name: "CPO" },
+    });
+    db.cpoCnoProjectAssignments.findOne = async () => ({
+        Id: "assignment-1",
+        projectId: "project-1",
+        project: { Id: "project-1" },
+    });
+    db.cpoCnoInspections.findOne = async () => inspection;
+    db.cpoCnoInspectionPhotos.create = async (photo) => {
+        savedPhotos.push(photo);
+    };
+    db.cpoCnoInspectionPhotos.findAll = async () => existingPhotos;
+    db.projectFinancialDetails.findOne = async () => null;
+
+    try {
+        await appService.saveAppDraftMedia("officer-1", "assignment-1", {
+            mediaFiles: [
+                {
+                    questionKey: "quality_civil_work_photo",
+                    filePath: "/uploads/first.jpg",
+                    originalname: "first.jpg",
+                    mimetype: "image/jpeg",
+                },
+                {
+                    questionKey: "quality_civil_work_photo",
+                    filePath: "/uploads/second.jpg",
+                    originalname: "second.jpg",
+                    mimetype: "image/jpeg",
+                },
+            ],
+            mediaMetadata: {},
+            removeMedia: [],
+        });
+
+        assert.equal(savedPhotos.length, 2);
+        assert.ok(savedPhotos.every((photo) => photo.mediaType === "PHOTO"));
+        assert.deepEqual(
+            savedPhotos.map((photo) => photo.filePath),
+            ["/uploads/first.jpg", "/uploads/second.jpg"]
+        );
+
+        existingPhotos = Array.from({ length: 7 }, (_, index) => ({
+            Id: `existing-${index}`,
+            questionKey: "quality_civil_work_photo",
+        }));
+        await assert.rejects(
+            appService.saveAppDraftMedia("officer-1", "assignment-1", {
+                mediaFiles: [
+                    {
+                        questionKey: "quality_civil_work_photo",
+                        filePath: "/uploads/third.jpg",
+                        originalname: "third.jpg",
+                        mimetype: "image/jpeg",
+                    },
+                    {
+                        questionKey: "quality_civil_work_photo",
+                        filePath: "/uploads/fourth.jpg",
+                        originalname: "fourth.jpg",
+                        mimetype: "image/jpeg",
+                    },
+                ],
+                mediaMetadata: {},
+                removeMedia: [],
+            }),
+            /Upload no more than 8 photos/
+        );
+        assert.equal(savedPhotos.length, 2);
+    } finally {
+        db.users.findByPk = originalUserFindByPk;
+        db.cpoCnoProjectAssignments.findOne = originalAssignmentFindOne;
+        db.cpoCnoInspections.findOne = originalInspectionFindOne;
+        db.cpoCnoInspectionPhotos.create = originalPhotoCreate;
+        db.cpoCnoInspectionPhotos.findAll = originalPhotoFindAll;
+        db.projectFinancialDetails.findOne = originalFinancialFindOne;
+    }
+});
+
+test("app submit validates required conditional answers and snapshots only app questions", async () => {
+    const originalUserFindByPk = db.users.findByPk;
+    const originalInspectionFindOne = db.cpoCnoInspections.findOne;
+    const answers = {
+        asset_id: "PROJECT-1",
+        asset_name_type: "Project name",
+        state_ut_district_block_town: "State, District, Block",
+        visit_date: "2026-12-14",
+        inspecting_officer_name: "Officer",
+        inspecting_officer_type: "CPO - Central Prabhari Officer",
+        designation: "Director",
+        implementing_agency_officer_present: "NO",
+        construction_completed: "NO",
+        stipulated_completion_date: null,
+        quality_civil_work: "Marginal",
+        quality_basic_utilities_accessibility: "Marginal",
+        sanctioned_cost: 100,
+        total_funds_released: 25,
+        utility_functional: "NO",
+        geotagged_photos_taken: "NO",
+    };
+    const inspection = {
+        Id: "inspection-1",
+        userId: "officer-1",
+        status: "DRAFT",
+        answers,
+        photos: [],
+        async update(values) {
+            Object.assign(this, values);
+        },
+    };
+    db.users.findByPk = async () => ({
+        Id: "officer-1",
+        isActive: true,
+        role: { name: "CPO" },
+    });
+    db.cpoCnoInspections.findOne = async () => inspection;
+
+    try {
+        await assert.rejects(
+            appService.submitAppInspection("officer-1", "inspection-1"),
+            /Tentative date of completion: This answer is required/
+        );
+
+        answers.stipulated_completion_date = "2026-12-31";
+        const submitted = await appService.submitAppInspection(
+            "officer-1",
+            "inspection-1"
+        );
+        assert.equal(submitted.status, "SUBMITTED");
+        assert.deepEqual(
+            submitted.questionnaireSnapshot.map((question) => question.questionKey),
+            APP_QUESTIONS.map((question) => question.questionKey)
+        );
+    } finally {
+        db.users.findByPk = originalUserFindByPk;
+        db.cpoCnoInspections.findOne = originalInspectionFindOne;
+    }
+});
+
+test("app save controller accepts multipart bracketed question-answer fields", () => {
+    assert.deepEqual(
+        appController.parseAppAnswers({
+            "answers[construction_completed]": "YES",
+            "answers[stipulated_completion_date]": "2026-12-31",
+        }),
+        {
+            construction_completed: "YES",
+            stipulated_completion_date: "2026-12-31",
+        }
+    );
+});
+
+test("app draft save rejects empty requests instead of returning a successful no-op", async () => {
+    await assert.rejects(
+        appService.saveAppDraftMedia("officer-1", "assignment-1", {
+            mediaFiles: [],
+            removeMedia: [],
+        }),
+        /Provide answers, media files, or media to remove/
+    );
+    await assert.rejects(
+        appService.saveAppDraftMedia("officer-1", "assignment-1", {
+            answers: {},
+            mediaFiles: [],
+            removeMedia: [],
+        }),
+        /Provide answers, media files, or media to remove/
+    );
 });

@@ -920,16 +920,23 @@ const getCpoDashboard = async (userId) => {
     };
 };
 
+const getMyProjectFormStatus = (assignment) => {
+    const inspectionStatus = String(
+        assignment.inspection?.status || ""
+    ).toUpperCase();
+    if (inspectionStatus === "SUBMITTED") return "COMPLETED";
+    if (inspectionStatus) return "IN_PROGRESS";
+    return "NOT_STARTED";
+};
+
 const getMyProjectsStatusCounts = (assignments) =>
     assignments.reduce(
         (counts, assignment) => {
             counts.totalCount += 1;
-            const inspectionStatus = String(
-                assignment.inspection?.status || ""
-            ).toUpperCase();
-            if (inspectionStatus === "SUBMITTED") {
+            const formStatus = getMyProjectFormStatus(assignment);
+            if (formStatus === "COMPLETED") {
                 counts.completedCount += 1;
-            } else if (inspectionStatus) {
+            } else if (formStatus === "IN_PROGRESS") {
                 counts.inProgressCount += 1;
             } else {
                 counts.notStartedCount += 1;
@@ -1158,10 +1165,13 @@ const getMyProjects = async (userId) => {
 
     for (const assignment of assignments) {
         if (!assignment.project) continue;
+        const formStatus = getMyProjectFormStatus(assignment);
         const projectMedia = mediaByProject.get(assignment.projectId) || {
             images: [],
             videos: [],
         };
+        assignment.setDataValue("formStatus", formStatus);
+        assignment.project.setDataValue("formStatus", formStatus);
         assignment.project.setDataValue(
             "block",
             assignment.project.blockTownName
@@ -1777,6 +1787,7 @@ module.exports = {
     getAssignmentQuestionnaire,
     getCpoDashboard,
     getMyProjects,
+    getMyProjectFormStatus,
     getMyProjectsStatusCounts,
     getQuestionSet,
     getUserInspection,

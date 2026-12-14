@@ -9296,6 +9296,20 @@ const getProjectById = async (projectId) => {
       plainResult.unitsFunctional = liveStatusCounts.Functional;
       plainResult.workInProgressUnits = liveStatusCounts.WIP;
       plainResult.unitsNotStarted = liveStatusCounts.NotStarted;
+      plainResult.unitStatusCounts = {
+        Completed: liveStatusCounts.Completed,
+        Functional: liveStatusCounts.Functional,
+        WIP: liveStatusCounts.WIP,
+        "Not Started": liveStatusCounts.NotStarted,
+      };
+      const isProjectLookup =
+        String(projectId) === String(canonicalId) ||
+        String(projectId) === String(plainResult.projectUniqueId);
+      if (isProjectLookup) {
+        plainResult.unitDetails = [];
+        plainResult.unitMedia = [];
+        plainResult.matchedUnit = null;
+      }
     }
     await applyProjectDisplayFallbacks(plainResult, { matchedUnitId: projectId });
     const overallUnitStatus = resolveOverallUnitStatus(
@@ -10397,6 +10411,15 @@ const getNonInfraLiveStatusCounts = (project, units, latestProgress = null) => {
   return counts;
 };
 
+const getNonInfraCountsOnlyBuckets = (counts) => ({
+  NotStarted: { count: counts.NotStarted, Units: [] },
+  WIP: { count: counts.WIP, Units: [] },
+  Completed: { count: counts.Completed, Units: [] },
+  Functional: { count: counts.Functional, Units: [] },
+  ToBeDropped: { count: 0, Units: [] },
+  Dropped: { count: 0, Units: [] },
+});
+
 // QPR-specific variant: isGeotagged and lat/lng are intentionally NOT treated as WIP.
 // A unit that is geotagged but has no physical progress can still be dropped.
 const resolveQprWorkStatusKey = (unit) => {
@@ -11235,14 +11258,28 @@ const buildProjectUnitAttachmentUsersPayload = async (projectId, options = {}) =
         }
       : {};
 
+  const statusGroups = nonInfraLiveStatusCounts
+    ? getNonInfraCountsOnlyBuckets(nonInfraLiveStatusCounts)
+    : grouped;
+
   return {
     project: {
       ...project,
       ...liveCounts,
+      ...(nonInfraLiveStatusCounts
+        ? {
+            unitStatusCounts: {
+              Completed: nonInfraLiveStatusCounts.Completed,
+              Functional: nonInfraLiveStatusCounts.Functional,
+              WIP: nonInfraLiveStatusCounts.WIP,
+              "Not Started": nonInfraLiveStatusCounts.NotStarted,
+            },
+          }
+        : {}),
       sharingRatio,
       effectiveUnits,
     },
-    ...grouped,
+    ...statusGroups,
   };
 };
 
@@ -12794,6 +12831,7 @@ module.exports = {
   PROJECT_UNIT_ASSIGN_FILTERS,
   getProjectById,
   getNonInfraLiveStatusCounts,
+  getNonInfraCountsOnlyBuckets,
   getProjectUnitAttachmentUsersByUniqueId,
   searchProjectUnitAttachmentUsers,
   getUnitDetailsById,

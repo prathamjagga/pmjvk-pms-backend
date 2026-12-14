@@ -11152,12 +11152,42 @@ const buildProjectUnitAttachmentUsersPayload = async (projectId, options = {}) =
 
   const grouped = groupUnitsByWorkStatus(units, project, functionalUnitIds);
 
+  let nonInfraLiveStatusCounts = null;
+  if (String(project.infrastructureType || "").toLowerCase() === "non-infra") {
+    const statusUnits = await db.projectUnitDetails.findAll({
+      where: {
+        projectId,
+        [Op.or]: [{ isDeleted: 0 }, { isDeleted: null }],
+      },
+      attributes: [
+        "Id",
+        "isDeleted",
+        "droppedUnit",
+        "noOfUnitsCompleted",
+        "noOfUnitsCompletedNotFunctional",
+        "noOfUnitsFunctional",
+        "noOfUnitsWorkInProgress",
+        "noOfUnitsNotStarted",
+        "nigraniCurrentStatus",
+      ],
+      raw: true,
+    });
+    nonInfraLiveStatusCounts = getNonInfraLiveStatusCounts(project, statusUnits);
+  }
+
   // With every unit loaded, an infra project's live counts are the bucket sizes (one row =
   // one unit). The stored project columns can be stale (e.g. BRED20120087 stores
   // unitsCompleted = 1 against 247 completed units), and the project page computes its
   // completion % from them, so return counts that agree with the unit lists.
   const liveCounts =
-    isInfraLike && parseIncludeAllUnits(options.includeAllUnits)
+    nonInfraLiveStatusCounts
+      ? {
+          unitsCompleted: nonInfraLiveStatusCounts.Completed,
+          unitsFunctional: nonInfraLiveStatusCounts.Functional,
+          workInProgressUnits: nonInfraLiveStatusCounts.WIP,
+          unitsNotStarted: nonInfraLiveStatusCounts.NotStarted,
+        }
+      : isInfraLike && parseIncludeAllUnits(options.includeAllUnits)
       ? {
           unitsCompleted:
             grouped.Completed.Units.length + grouped.Functional.Units.length,

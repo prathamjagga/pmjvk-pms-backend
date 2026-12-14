@@ -11,6 +11,7 @@ const { genrateUUI } = require("../utils/generateUniqueId");
 const CPO_MARKER = "CPO Appointment Order 09.12.2026";
 const EXPECTED_CPO_COUNT = 82;
 const EXPECTED_PROJECT_COUNT = 175;
+const KNOWN_CONFLICTING_MOBILE_NUMBERS = new Set(["9498950555"]);
 
 // This client contact list contains personal information; keep this migration private.
 const CONTACTS = [
@@ -313,6 +314,22 @@ const normalizePhone = (value) => {
         : digits;
 };
 
+const filterConflictingMobileContacts = (
+    contacts,
+    conflictingPhones = KNOWN_CONFLICTING_MOBILE_NUMBERS
+) => {
+    let skippedCount = 0;
+    const safeContacts = contacts.map((contact) => {
+        const phoneNumber = contact[4];
+        if (!phoneNumber || !conflictingPhones.has(normalizePhone(phoneNumber))) {
+            return contact;
+        }
+        skippedCount += 1;
+        return [...contact.slice(0, 4), null, contact[5]];
+    });
+    return { safeContacts, skippedCount };
+};
+
 module.exports = {
     async up(queryInterface, Sequelize) {
         const publicKey = process.env.LOGIN_CREDENTIALS_ENCRYPTION_PUBLIC_KEY;
@@ -425,15 +442,21 @@ module.exports = {
                     transaction,
                 }
             );
+            const conflictingPhones = new Set(KNOWN_CONFLICTING_MOBILE_NUMBERS);
             for (const user of otherUsers) {
                 const phone = normalizePhone(
                     await decryptStoredValue(user.phoneNumber, privateKey)
                 );
                 if (phoneOwners.has(phone)) {
-                    throw new Error(
-                        "A final CPO mobile number conflicts with another active user; migration aborted"
-                    );
+                    conflictingPhones.add(phone);
                 }
+            }
+            const { safeContacts, skippedCount } =
+                filterConflictingMobileContacts(CONTACTS, conflictingPhones);
+            if (skippedCount > 0) {
+                console.warn(
+                    `Skipped mobile assignment for ${skippedCount} CPO account(s) because the number is already used by another active user`
+                );
             }
 
             const projectIds = Object.values(PROJECT_IDS_BY_DISTRICT).flat();
@@ -541,7 +564,7 @@ module.exports = {
             }
 
             const now = new Date();
-            for (const [stateName, districtName, name, designation, phoneNumber, email] of CONTACTS) {
+            for (const [stateName, districtName, name, designation, phoneNumber, email] of safeContacts) {
                 const location = [...locationsByDistrict.values()].find(
                     ({ state, district }) =>
                         normalizeName(state.name) === normalizeName(stateName) &&
@@ -674,4 +697,5 @@ module.exports = {
     validateEmbeddedData,
     districtCandidates,
     districtKey,
+    filterConflictingMobileContacts,
 };

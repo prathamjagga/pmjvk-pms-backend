@@ -9278,6 +9278,18 @@ const getProjectById = async (projectId) => {
         enrichUnitWorkStatus(unit, plainResult);
       }
     }
+    if (
+      String(plainResult.infrastructureType || "").toLowerCase() === "non-infra"
+    ) {
+      const liveStatusCounts = getNonInfraLiveStatusCounts(
+        plainResult,
+        plainResult.unitDetails || []
+      );
+      plainResult.unitsCompleted = liveStatusCounts.Completed;
+      plainResult.unitsFunctional = liveStatusCounts.Functional;
+      plainResult.workInProgressUnits = liveStatusCounts.WIP;
+      plainResult.unitsNotStarted = liveStatusCounts.NotStarted;
+    }
     await applyProjectDisplayFallbacks(plainResult, { matchedUnitId: projectId });
     const overallUnitStatus = resolveOverallUnitStatus(
       plainResult,
@@ -10341,6 +10353,28 @@ const resolveUnitWorkStatusKey = (unit, project = null) => {
 };
 const resolveUnitWorkStatus = (unit, project = null) =>
   formatUnitWorkStatusLabel(resolveUnitWorkStatusKey(unit, project));
+
+const getNonInfraLiveStatusCounts = (project, units) => {
+  const counts = {
+    Completed: 0,
+    Functional: 0,
+    WIP: 0,
+    NotStarted: 0,
+  };
+
+  for (const unit of units) {
+    if (unit.isDeleted != null && Number(unit.isDeleted) !== 0) continue;
+
+    const status = resolveUnitWorkStatusKey(unit, project);
+    if (status === "Dropped") continue;
+    if (status === "Completed") counts.Completed += 1;
+    else if (status === "Functional") counts.Functional += 1;
+    else if (status === "WIP") counts.WIP += 1;
+    else counts.NotStarted += 1;
+  }
+
+  return counts;
+};
 
 // QPR-specific variant: isGeotagged and lat/lng are intentionally NOT treated as WIP.
 // A unit that is geotagged but has no physical progress can still be dropped.
@@ -12695,6 +12729,7 @@ module.exports = {
   PROJECT_UNIT_OFFICER_TYPES,
   PROJECT_UNIT_ASSIGN_FILTERS,
   getProjectById,
+  getNonInfraLiveStatusCounts,
   getProjectUnitAttachmentUsersByUniqueId,
   searchProjectUnitAttachmentUsers,
   getUnitDetailsById,

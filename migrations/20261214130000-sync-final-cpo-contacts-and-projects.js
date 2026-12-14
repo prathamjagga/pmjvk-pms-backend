@@ -295,6 +295,10 @@ const validateEmbeddedData = () => {
 const shouldExcludeProjectFromCpoAssignments = (projectId, isPmjvk) =>
     EXCLUDED_PROJECT_IDS.has(projectId) || Number(isPmjvk) !== 1;
 
+const projectMatchesDistrict = (project, location) =>
+    String(project.stateId) === String(location.state.Id) &&
+    String(project.districtId) === String(location.district.Id);
+
 const splitName = (name) => {
     const parts = String(name).trim().split(/\s+/).filter(Boolean);
     return {
@@ -522,13 +526,9 @@ module.exports = {
                     if (!project) {
                         throw new Error(`Client project does not map uniquely: ${projectId}`);
                     }
-                    if (
-                        String(project.stateId) !== String(location.state.Id) ||
-                        String(project.districtId) !== String(location.district.Id)
-                    ) {
-                        throw new Error(
-                            `Client project is assigned to a different district: ${projectId}`
-                        );
+                    if (!projectMatchesDistrict(project, location)) {
+                        excludedProjectCount += 1;
+                        continue;
                     }
                     if (
                         shouldExcludeProjectFromCpoAssignments(
@@ -552,7 +552,7 @@ module.exports = {
             }
             if (excludedProjectCount > 0) {
                 console.warn(
-                    `Excluded ${excludedProjectCount} client-listed project(s) from CPO assignments because they are excluded or not marked PMJVK`
+                    `Excluded ${excludedProjectCount} client-listed project(s) from CPO assignments because they are excluded, not marked PMJVK, or mapped to a different district`
                 );
             }
 
@@ -717,4 +717,5 @@ module.exports = {
     filterConflictingMobileContacts,
     EXCLUDED_PROJECT_IDS,
     shouldExcludeProjectFromCpoAssignments,
+    projectMatchesDistrict,
 };

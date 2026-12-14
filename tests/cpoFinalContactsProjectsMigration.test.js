@@ -8,6 +8,7 @@ const {
     EXCLUDED_PROJECT_IDS,
     filterConflictingMobileContacts,
     shouldExcludeProjectFromCpoAssignments,
+    projectMatchesDistrict,
     validateEmbeddedData,
 } = require("../migrations/20261214130000-sync-final-cpo-contacts-and-projects");
 
@@ -28,6 +29,17 @@ test("final CPO migration excludes any client project not marked PMJVK without c
     assert.equal(shouldExcludeProjectFromCpoAssignments("JHHL20180090", null), true);
     assert.equal(shouldExcludeProjectFromCpoAssignments("JHDW20200302", 1), false);
     assert.equal(shouldExcludeProjectFromCpoAssignments("JHOT20170271", 1), true);
+});
+
+test("final CPO migration excludes project mappings that point to another district", () => {
+    const location = {
+        state: { Id: 1 },
+        district: { Id: 10 },
+    };
+
+    assert.equal(projectMatchesDistrict({ stateId: 1, districtId: 10 }, location), true);
+    assert.equal(projectMatchesDistrict({ stateId: 1, districtId: 11 }, location), false);
+    assert.equal(projectMatchesDistrict({ stateId: 2, districtId: 10 }, location), false);
 });
 
 test("final CPO migration normalizes the client district alias to the project district key", () => {

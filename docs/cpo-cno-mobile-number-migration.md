@@ -23,8 +23,9 @@ records. Each officer account is kept in one
 district, and its active assignments are restricted to that district's
 client-listed projects. The
 client-listed JHOT20170271 project is explicitly excluded, and any other
-client-listed project not marked PMJVK is also omitted from CPO assignments.
-These exclusions do not change global project status. The duplicate number in
+client-listed project not marked PMJVK or mapped to a different district is
+also omitted from CPO assignments. These exclusions do not change global
+project or district data. The duplicate number in
 the final workbook is retained only for Pratapgarh; the Chamba account's phone
 and username are left unset to avoid a duplicate mobile login. The Tenkasi
 mobile already owned by another active user is also excluded from CPO
@@ -39,13 +40,14 @@ npx sequelize-cli db:migrate --to 20261214130000-sync-final-cpo-contacts-and-pro
 ```
 
 The final migration validates the CPO role, all 82 district accounts, unique
-district matches, and all 175 project mappings before applying changes in one
-transaction. If a mapped mobile number belongs to another active user, only
-that CPO account's phone and username are left null; its profile and district
-project assignments are still synced. The skipped count is logged without
-exposing phone numbers. The migration is intentionally irreversible; restore
-the prior user fields and assignments from the database backup if rollback is
-required.
+district matches, and all 175 project IDs before applying changes in one
+transaction. Client project mappings whose database district differs from the
+listed CPO district are skipped rather than aborting the sync. If a mapped
+mobile number belongs to another active user, only that CPO account's phone and
+username are left null; its profile and district project assignments are still
+synced. The skipped count is logged without exposing phone numbers. The
+migration is intentionally irreversible; restore the prior user fields and
+assignments from the database backup if rollback is required.
 
 Verify non-null values for the active client cohort. Fields are encrypted at
 rest, so check counts rather than reading plaintext phone numbers in SQL:

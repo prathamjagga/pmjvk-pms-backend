@@ -30,11 +30,27 @@ const getAssignmentQuestionnaire = async (req, res) => {
         const assignmentId = req.query.id;
         if (!assignmentId) return errorResponse(res, Object.assign(new Error("id query parameter is required"), { statusCode:400 }));
         const result = await service.getAppAssignmentQuestionnaire(getUserId(req), assignmentId, { current:req.query.current || 1 });
+        const {
+            questions,
+            sectionName,
+            current,
+            nextpage,
+            isnextlast,
+            hasNextPage,
+            isLastPage,
+            totalPages,
+        } = result;
         return res.status(200).json({
             success:true,
             message:"CPO/CNO app questionnaire fetched successfully",
-            ...result,
-            data:result.questions,
+            questions,
+            sectionName,
+            current,
+            nextpage,
+            isnextlast,
+            hasNextPage,
+            isLastPage,
+            totalPages,
         });
     } catch (error) {
         return errorResponse(res, error);

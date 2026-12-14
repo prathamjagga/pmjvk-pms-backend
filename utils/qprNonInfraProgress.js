@@ -20,6 +20,13 @@ const toCumulativeProgress = (progress) => ({
   functional: progress.functional,
 });
 
+const toDashboardProgressCounts = (progress) => ({
+  unitsCompleted: progress.completed,
+  functionalUnits: progress.functional,
+  wipUnits: progress.workStarted - progress.completed,
+  notStartedUnits: progress.notStarted,
+});
+
 const getProgressUpdateError = (previous, next, totalUnits) => {
   const fields = ["notStarted", "workStarted", "completed", "functional"];
   for (const field of fields) {
@@ -63,5 +70,6 @@ const getProgressUpdateError = (previous, next, totalUnits) => {
 module.exports = {
   getCumulativeProgress,
   toCumulativeProgress,
+  toDashboardProgressCounts,
   getProgressUpdateError,
 };

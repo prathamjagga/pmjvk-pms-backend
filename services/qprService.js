@@ -10,6 +10,7 @@ const {
   getQprUnitStatusCounters,
 } = require("../utils/qprPhysicalStatus");
 const { invalidateProjectCaches } = require("../utils/cacheInvalidation");
+const { invalidatePmjvkBaseStats } = require("./dashboard/baseStats");
 const {
   getCumulativeProgress,
   toCumulativeProgress,
@@ -1082,7 +1083,7 @@ const updateQprNonInfraProgress = async ({
     functional: progress?.functional,
   };
 
-  return db.sequelize.transaction(async (transaction) => {
+  const result = await db.sequelize.transaction(async (transaction) => {
     const project = await db.projects.findOne({
       where: {
         Id: projectKey,
@@ -1156,6 +1157,9 @@ const updateQprNonInfraProgress = async ({
       },
     };
   });
+  invalidatePmjvkBaseStats();
+  await invalidateProjectCaches(projectKey);
+  return result;
 };
 
 module.exports = {

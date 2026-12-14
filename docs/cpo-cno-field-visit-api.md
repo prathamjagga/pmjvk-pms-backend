@@ -193,7 +193,8 @@ existing web/admin inspection records and use the same draft/submission state.
 The app flow always has six pages:
 
 1. Asset details, with project and authenticated-officer values prefilled.
-2. Physical progress, including work-in-progress and one stipulated DPR date.
+2. Physical progress: `YES` for construction completion requires a photo;
+   `NO` shows work-in-progress and a required tentative completion date.
 3. Civil work and basic utilities ratings; `Satisfactory` requires image upload.
 4. PMS-prefilled sanctioned cost and funds released.
 5. Utility functionality; `YES` requires image upload.
@@ -208,7 +209,9 @@ curl.exe --location "http://localhost:3000/api/v1/pms/cpo-cno/app/assignments/in
 
 Upload app photos with `multipart/form-data` and a field name based on the
 question key, for example `media_photo_front_board`. Multiple photos may be
-uploaded using `media_<questionKey>` fields. Save the final page and submit:
+uploaded using `media_<questionKey>` fields. For a completed construction in
+Step 2, upload one photo using `media_construction_completed_photo`. Save the
+final page and submit:
 
 ```powershell
 curl.exe --location "http://localhost:3000/api/v1/pms/cpo-cno/app/inspections/submit?id=<INSPECTION_ID>" --header "Authorization: Bearer <TOKEN>" --header "Content-Type: application/json" --data-raw '{}'

@@ -36,6 +36,10 @@ status-bucket counts and update audit details.
 Use `GET /units?projectId=...` to load individual Infra units for unit-wise
 status updates.
 
+The PMJVK dashboard aggregate APIs use the latest Non-infra QPR progress
+snapshot for status counts only; project financial and other dashboard fields
+remain unchanged.
+
 ## Update non-infra project progress
 
 `POST /projects/:projectId/progress`

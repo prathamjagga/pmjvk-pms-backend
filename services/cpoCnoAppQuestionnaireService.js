@@ -236,6 +236,9 @@ const submitAppInspection = async (userId, inspectionId) => {
     if (String(answers.quality_civil_work || "").toUpperCase() === "SATISFACTORY" && !photoKeys.has("quality_civil_work_photo")) {
         throw createError("Upload at least one image for satisfactory civil work");
     }
+    if (String(answers.construction_completed || "").toUpperCase() === "YES" && !photoKeys.has("construction_completed_photo")) {
+        throw createError("Upload a photo of the completed construction");
+    }
     if (String(answers.quality_basic_utilities_accessibility || "").toUpperCase() === "SATISFACTORY" && !photoKeys.has("quality_basic_utilities_photo")) {
         throw createError("Upload at least one image for satisfactory basic utilities and accessibility");
     }

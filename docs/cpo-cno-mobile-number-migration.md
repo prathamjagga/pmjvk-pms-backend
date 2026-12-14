@@ -16,6 +16,16 @@ live database, then ensure the deployment environment has the database
 configuration and both `LOGIN_CREDENTIALS_ENCRYPTION_PUBLIC_KEY` and
 `LOGIN_CREDENTIALS_DECRYPTION_PRIVATE_KEY`.
 
+The final client workbook supersedes this initial contact sync. Apply
+`20261214130000-sync-final-cpo-contacts-and-projects.js` after the older
+migrations to update all 82 officer profiles and the exact 175 project
+assignments. Each officer account is kept in one district, and its active
+assignments are restricted to that district's client-listed projects. The
+duplicate number in the final workbook is retained only for Pratapgarh; the
+Chamba account's phone and username are left unset to avoid a duplicate mobile
+login. The migration is self-contained and does not need the workbook on the
+deployment server.
+
 Run the new migration:
 
 ```powershell

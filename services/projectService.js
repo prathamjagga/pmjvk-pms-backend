@@ -4169,6 +4169,143 @@ const resolveDmwoCostFilterMinUnitCost = async ({
   return DMWO_COST_FILTER_THRESHOLDS[DMWO_COST_FILTER_THRESHOLDS.length - 1];
 };
 
+const toDashboardUnitCount = (value) => Math.round(Number(value) || 0);
+
+/** Same remaining-unit rule as pmjvk-dashboard-summary unitsApproved. */
+const dashboardApprovedUnitsForProject = (nUnits, droppedUnits) => {
+  const sanctioned = Number(nUnits) || 0;
+  const dropped = Math.min(toDashboardUnitCount(sanctioned), toDashboardUnitCount(droppedUnits));
+  return Math.max(sanctioned - dropped, 0);
+};
+
+const resolveDashboardYearApprovalIds = async ({ isPmjvk, approvalYear }) => {
+  if (approvalYear) return null;
+  const yearWhere =
+    isPmjvk === false
+      ? { value: { [Op.lte]: "2017-18" } }
+      : { value: { [Op.gte]: "2018-19" } };
+  const years = await db.financialYears.findAll({
+    where: yearWhere,
+    attributes: ["Id"],
+    raw: true,
+  });
+  return years.map((year) => year.Id);
+};
+
+const sumDashboardApprovedUnits = async ({
+  projectWhere,
+  projectIds = null,
+  excludeToBeDroppedUnits = false,
+} = {}) => {
+  const whereParts = [];
+  if (
+    projectWhere &&
+    (Object.keys(projectWhere).length > 0 ||
+      Object.getOwnPropertySymbols(projectWhere).length > 0)
+  ) {
+    whereParts.push(projectWhere);
+  }
+  if (Array.isArray(projectIds)) {
+    if (projectIds.length === 0) return 0;
+    whereParts.push({ Id: { [Op.in]: projectIds } });
+  }
+  const where =
+    whereParts.length === 0
+      ? {}
+      : whereParts.length === 1
+        ? whereParts[0]
+        : { [Op.and]: whereParts };
+
+  const projects = await db.projects.findAll({
+    attributes: ["Id", "nUnits"],
+    where,
+    include: [
+      {
+        model: db.refStatuses,
+        as: "refStatus",
+        required: true,
+        where: { name: "APPROVED" },
+        attributes: [],
+      },
+    ],
+    raw: true,
+  });
+  if (projects.length === 0) return 0;
+
+  const ids = projects.map((project) => project.Id);
+  const unitRows = await db.projectUnitDetails.findAll({
+    attributes: [
+      "projectId",
+      [
+        db.sequelize.fn(
+          "SUM",
+          db.sequelize.fn("COALESCE", db.sequelize.col("droppedUnit"), 0)
+        ),
+        "droppedUnits",
+      ],
+      [
+        db.sequelize.fn(
+          "SUM",
+          db.sequelize.fn("COALESCE", db.sequelize.col("noOfUnitsTobedropped"), 0)
+        ),
+        "tbdUnits",
+      ],
+    ],
+    where: {
+      projectId: { [Op.in]: ids },
+      [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }],
+    },
+    group: ["projectId"],
+    raw: true,
+  });
+  const unitsByProjectId = new Map(
+    unitRows.map((row) => [
+      row.projectId,
+      {
+        droppedUnits: Number(row.droppedUnits) || 0,
+        tbdUnits: Number(row.tbdUnits) || 0,
+      },
+    ])
+  );
+
+  let total = 0;
+  for (const project of projects) {
+    const unitCounts = unitsByProjectId.get(project.Id) || {
+      droppedUnits: 0,
+      tbdUnits: 0,
+    };
+    const nUnits = excludeToBeDroppedUnits
+      ? Math.max(0, toDashboardUnitCount(project.nUnits) - toDashboardUnitCount(unitCounts.tbdUnits))
+      : project.nUnits;
+    total += dashboardApprovedUnitsForProject(nUnits, unitCounts.droppedUnits);
+  }
+  return total;
+};
+
+const stripIncludeAttributes = (include) => {
+  if (!include) return include;
+  if (Array.isArray(include)) return include.map(stripIncludeAttributes);
+  return {
+    ...include,
+    attributes: [],
+    ...(include.include
+      ? { include: stripIncludeAttributes(include.include) }
+      : {}),
+  };
+};
+
+const listMatchingProjectIdsForUnits = async (unitWhere, projectInclude) => {
+  const rows = await db.projectUnitDetails.findAll({
+    attributes: [[db.sequelize.col("project.Id"), "projectId"]],
+    where: unitWhere,
+    include: [stripIncludeAttributes({ ...projectInclude, attributes: [] })],
+    group: ["project.Id"],
+    raw: true,
+    subQuery: false,
+  });
+  return [...new Set(rows.map((row) => row.projectId).filter(Boolean))];
+};
+
 const getUnitsListByRole = async (
   search = "",
   page = 1,
@@ -4264,7 +4401,7 @@ const getUnitsListByRole = async (
     throw error;
   }
 
-  const cacheKey = `pms:project:unitslistbyrole:v16:${search}:${page}:${limit}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${resolvedCgoIds.join(",")}:${billDate || ""}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${resolvedSectorIds.join(",")}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${resolvedMinUnitCost ?? ""}:${maxUnitCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${isEligibleForGeotagging ?? ""}:${isNigrani ?? ""}:${isGeotagged ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}:${shouldHideNonInfraProjects}:${resolvedHideCgoUnits ?? ""}:${resolvedHideNonCgoUnits ?? ""}:${resolvedExcludeUtUnits ?? ""}:${resolvedExcludeToBeDroppedUnits ?? ""}:${isCpoScoped}:${resolvedDmwoCostFilter}:${Array.isArray(cpoProjectIds) ? cpoProjectIds.join(",") : ""}`;
+  const cacheKey = `pms:project:unitslistbyrole:v18:${search}:${page}:${limit}:${stateName || ""}:${stateId || ""}:${districtId || ""}:${resolvedCgoIds.join(",")}:${billDate || ""}:${roleBasedListing}:${actorId || ""}:${onlyIncludeGeoTagEligibleProjects ?? ""}:${resolvedSectorIds.join(",")}:${projectId || ""}:${minCost ?? ""}:${maxCost ?? ""}:${resolvedMinUnitCost ?? ""}:${maxUnitCost ?? ""}:${centralUcPending ?? ""}:${stateUcPending ?? ""}:${whetherGirlsCentric ?? ""}:${isPmjvk ?? ""}:${isEligibleForGeotagging ?? ""}:${isNigrani ?? ""}:${isGeotagged ?? ""}:${resolvedPqProjectTypeIds.join(",")}:${approvalYear || ""}:${projectPhysicalStatus || ""}:${sortKey || ""}:${sortOrder || ""}:${onlySelectIds}:${fetchAllMatchingIds}:${shouldHideNonInfraProjects}:${resolvedHideCgoUnits ?? ""}:${resolvedHideNonCgoUnits ?? ""}:${resolvedExcludeUtUnits ?? ""}:${resolvedExcludeToBeDroppedUnits ?? ""}:${isCpoScoped}:${resolvedDmwoCostFilter}:${Array.isArray(cpoProjectIds) ? cpoProjectIds.join(",") : ""}`;
   let cached = null;
   if (!isExport && bypassCache !== "true") {
     cached = await redisService.get(cacheKey);
@@ -4390,8 +4527,8 @@ const getUnitsListByRole = async (
     );
   }
 
+  const roleScopeWhere = {};
   if (shouldApplyRoleBasedListing) {
-    const roleScopeWhere = {};
     await applyRoleBasedListingScope(roleScopeWhere, actorId);
     if (Object.keys(roleScopeWhere).length > 0) {
       projectListConditions.push(roleScopeWhere);
@@ -4721,6 +4858,60 @@ const getUnitsListByRole = async (
     subQuery: false,
   });
 
+  let total = count;
+  if (resolvedIsNigrani === true) {
+    const yearApprovalIds = await resolveDashboardYearApprovalIds({
+      isPmjvk: resolvedIsPmjvk,
+      approvalYear,
+    });
+    const dashboardProjectWhereParts = [
+      { [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }] },
+    ];
+    if (Object.keys(roleScopeWhere).length > 0) {
+      dashboardProjectWhereParts.push(roleScopeWhere);
+    }
+    if (stateId) {
+      dashboardProjectWhereParts.push({ stateId: { [Op.in]: [stateId] } });
+    }
+    if (districtId) {
+      dashboardProjectWhereParts.push({ districtId: { [Op.in]: [districtId] } });
+    }
+    if (isCpoScoped) {
+      dashboardProjectWhereParts.push(
+        db.sequelize.literal(
+          buildCpoAssignedProjectFilterSql('"projects"."Id"', cpoProjectIds)
+        )
+      );
+    }
+    if (Array.isArray(yearApprovalIds)) {
+      dashboardProjectWhereParts.push(
+        yearApprovalIds.length === 0
+          ? db.sequelize.literal("1 = 0")
+          : { yearApproval: { [Op.in]: yearApprovalIds } }
+      );
+    } else if (approvalYear) {
+      dashboardProjectWhereParts.push({ yearApproval: approvalYear });
+    }
+    const dashboardProjectWhere =
+      dashboardProjectWhereParts.length === 1
+        ? dashboardProjectWhereParts[0]
+        : { [Op.and]: dashboardProjectWhereParts };
+
+    // Remaining units count only projects that still have a marked Nigrani unit
+    // in the current list scope. Unmarked projects, including unmarked non-infra,
+    // stay out of the header total.
+    const matchingProjectIds = await listMatchingProjectIdsForUnits(
+      unitWhere,
+      projectInclude
+    );
+
+    total = await sumDashboardApprovedUnits({
+      projectWhere: dashboardProjectWhere,
+      projectIds: matchingProjectIds,
+      excludeToBeDroppedUnits: resolvedExcludeToBeDroppedUnits === true,
+    });
+  }
+
   const result = withDmwoCostMeta({
     data: rows.map((row) => {
       const plain = row.get({ plain: true });
@@ -4748,7 +4939,7 @@ const getUnitsListByRole = async (
     }),
     page: pageNum,
     limit: limitNum,
-    total: count,
+    total,
     totalPages: Math.ceil(count / limitNum),
   });
   await redisService.set(cacheKey, result, 3600);
@@ -4881,11 +5072,14 @@ const markUnmarkForGeotagging = async (payload = {}, actorId = null) => {
   };
 
   const matchedUnits = await db.projectUnitDetails.findAll({
-    attributes: ["Id"],
+    attributes: ["Id", "projectId"],
     where: unitUpdateWhere,
     raw: true,
   });
   const matchedUnitIds = matchedUnits.map((row) => row.Id);
+  const matchedProjectIds = [
+    ...new Set(matchedUnits.map((row) => row.projectId).filter(Boolean)),
+  ];
 
   if (matchedUnitIds.length === 0) {
     return {
@@ -4895,19 +5089,30 @@ const markUnmarkForGeotagging = async (payload = {}, actorId = null) => {
     };
   }
 
-  const [updatedCount] = await db.projectUnitDetails.update(
+  const [updatedRowCount] = await db.projectUnitDetails.update(
     resolvedMark
       ? { isNigrani: 1, nigraniCurrentStatus: "new" }
       : { isNigrani: 0 },
     { where: unitUpdateWhere }
   );
 
-  if (updatedCount > 0) {
+  if (updatedRowCount > 0) {
     await invalidateProjectCache();
   }
 
+  // Count remaining sanctioned units once per project: nUnits − dropped units.
+  const updatedCount =
+    updatedRowCount > 0
+      ? await sumDashboardApprovedUnits({
+          projectWhere: {
+            [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }],
+          },
+          projectIds: matchedProjectIds,
+        })
+      : 0;
+
   let assignmentLog = null;
-  if (updatedCount > 0) {
+  if (updatedRowCount > 0) {
     assignmentLog = await db.geotaggingEligibilityAssignmentLogs.create({
       actorId: actorId || null,
       action: resolvedMark ? "mark" : "unmark",

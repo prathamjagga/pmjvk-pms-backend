@@ -1912,6 +1912,69 @@ const getPmjvkLegacyYearwiseStatusCounts = async (filters = {}) => {
   };
 };
 
+/** Same remaining-unit rule as pmjvk-dashboard-summary unitsApproved. */
+const remainingApprovedUnits = (nUnits, droppedUnits) => {
+  const sanctioned = Number(nUnits) || 0;
+  const dropped = Math.min(
+    Math.round(sanctioned),
+    Math.round(Number(droppedUnits) || 0)
+  );
+  return Math.max(sanctioned - dropped, 0);
+};
+
+const loadDroppedUnitsByProjectId = async (projectIds = []) => {
+  const droppedByProjectId = new Map();
+  const ids = [...new Set((projectIds || []).filter(Boolean))];
+  if (ids.length === 0) return droppedByProjectId;
+
+  const rows = await db.projectUnitDetails.findAll({
+    attributes: [
+      "projectId",
+      [
+        db.Sequelize.fn(
+          "SUM",
+          db.Sequelize.fn("COALESCE", db.Sequelize.col("droppedUnit"), 0)
+        ),
+        "droppedUnits",
+      ],
+    ],
+    where: {
+      projectId: { [db.Sequelize.Op.in]: ids },
+      [db.Sequelize.Op.or]: [{ isDeleted: null }, { isDeleted: 0 }],
+    },
+    group: ["projectId"],
+    raw: true,
+  });
+
+  for (const row of rows) {
+    droppedByProjectId.set(row.projectId, Number(row.droppedUnits) || 0);
+  }
+  return droppedByProjectId;
+};
+
+const remainingUnitsByProjectId = (projects = [], droppedByProjectId = new Map()) => {
+  const remainingById = new Map();
+  for (const p of projects) {
+    if (!p?.Id || remainingById.has(p.Id)) continue;
+    remainingById.set(
+      p.Id,
+      remainingApprovedUnits(p.nUnits, droppedByProjectId.get(p.Id) || 0)
+    );
+  }
+  return remainingById;
+};
+
+const sumRemainingUnitsForProjects = (projects = [], remainingById = new Map()) => {
+  const seen = new Set();
+  let total = 0;
+  for (const p of projects) {
+    if (!p?.Id || seen.has(p.Id)) continue;
+    seen.add(p.Id);
+    total += remainingById.get(p.Id) || 0;
+  }
+  return total;
+};
+
 const getNigraniLegacyYearwiseStatusCounts = async (filters = {}) => {
   const projects = await getNigraniBaseStatsData(filters, {
     groupByOrganization: true,
@@ -1919,8 +1982,13 @@ const getNigraniLegacyYearwiseStatusCounts = async (filters = {}) => {
   const projectUnitTotals = buildNigraniProjectUnitTotals(projects);
   const { stateProjects, cgoProjects } =
     splitNigraniProjectsByOrganization(projects, filters);
+  const droppedByProjectId = await loadDroppedUnitsByProjectId(
+    projects.map((p) => p.Id)
+  );
+  const remainingById = remainingUnitsByProjectId(projects, droppedByProjectId);
 
   const yearMap = new Map();
+  const yearProjectIds = new Map();
 
   for (const p of stateProjects) {
     const yearVal = p.approvalFyValue || "Unknown";
@@ -1938,9 +2006,9 @@ const getNigraniLegacyYearwiseStatusCounts = async (filters = {}) => {
         newProjects: 0,
         unitStatusCounts: createEmptyNigraniUnitStatusCounts(),
       });
+      yearProjectIds.set(yearVal, new Set());
     }
 
-    const totalNigUnits = parseInt(p.totalNigraniUnits || 0, 10);
     const completedNigUnits = parseInt(p.completedNigraniUnits || 0, 10);
     const wipNigUnits = parseInt(p.wipNigraniUnits || 0, 10);
     const notStartedNigUnits = parseInt(p.notStartedNigraniUnits || 0, 10);
@@ -1950,7 +2018,11 @@ const getNigraniLegacyYearwiseStatusCounts = async (filters = {}) => {
     const dropped = parseInt(p.droppedUnits || 0, 10);
 
     const acc = yearMap.get(yearVal);
-    acc.totalProjects += totalNigUnits;
+    const countedProjectIds = yearProjectIds.get(yearVal);
+    if (p.Id && !countedProjectIds.has(p.Id)) {
+      countedProjectIds.add(p.Id);
+      acc.totalProjects += remainingById.get(p.Id) || 0;
+    }
     acc.totalDroppedUnits += dropped;
     acc.totalGeoTaggedUnits += geotagged;
     acc.totalNonGeoTaggedUnits += nonGeotagged;
@@ -1997,12 +2069,37 @@ const getNigraniLegacyYearwiseStatusCounts = async (filters = {}) => {
     projectUnitTotals
   );
 
+  stateOverall.totalProjects = sumRemainingUnitsForProjects(
+    stateProjects,
+    remainingById
+  );
+  const cgoWise = (cgoResult.cgoWise || []).map((row) => ({
+    ...row,
+    totalProjects: sumRemainingUnitsForProjects(
+      cgoProjects.filter(
+        (p) => (String(p.organization || "").trim() || "Unknown") === row.organization
+      ),
+      remainingById
+    ),
+  }));
+  const cgoOverall = {
+    ...cgoResult.cgoOverall,
+    totalProjects: sumRemainingUnitsForProjects(cgoProjects, remainingById),
+  };
+  const overall = {
+    ...reduceNigraniStatusOverall([stateOverall, cgoOverall]),
+    totalProjects: sumRemainingUnitsForProjects(
+      [...stateProjects, ...cgoProjects],
+      remainingById
+    ),
+  };
+
   return {
-    overall: reduceNigraniStatusOverall([stateOverall, cgoResult.cgoOverall]),
+    overall,
     stateOverall,
-    cgoOverall: cgoResult.cgoOverall,
+    cgoOverall,
     yearWise,
-    cgoWise: cgoResult.cgoWise,
+    cgoWise,
   };
 };
 
@@ -2815,7 +2912,8 @@ const resolveNigraniUnitMapStatus = (unit) => {
   if (Number(unit.droppedUnit || 0) > 0) return "Dropped";
   const status = resolveNigraniEffectiveStatus(unit).toLowerCase();
   if (status === "completed") return "Completed";
-  if (status === "wip") return "WIP";
+  // isGeotagged = 1 means work has started: WIP, same as the dashboard counts
+  if (status === "wip" || Number(unit.isGeotagged || 0) === 1) return "WIP";
   if (status === "new") return "New";
   if (status === "notstarted") return "Not Started";
   return "Not Started";
@@ -3616,15 +3714,41 @@ const fetchNigraniUnitsPage = async ({
         },
       },
     ],
-    order: [["createdAt", "DESC"]],
+    order: [["createdAt", "DESC"], ["Id", "DESC"]],
     distinct: true,
     subQuery: false,
   };
+
+  let count;
+  let rows;
   if (size != null) {
-    query.limit = size;
-    query.offset = offset;
+    // Pick the page's unit Ids first, on the unit table alone, then load just those units
+    // with their attachments. Paging the full query applied LIMIT to unit × attachment rows
+    // (a page could hold fewer units than its size) and computed the first-image/video
+    // subqueries for every matching unit before sorting: the Completed list took over 3 min
+    // and hit the statement timeout. The where conditions only use projectUnitDetails columns.
+    const where = query.where;
+    const [total, pageIds] = await Promise.all([
+      db.projectUnitDetails.count({ where }),
+      db.projectUnitDetails.findAll({
+        attributes: ["Id"],
+        where,
+        order: query.order,
+        limit: size,
+        offset,
+        raw: true,
+      }),
+    ]);
+    count = total;
+    rows = pageIds.length
+      ? await db.projectUnitDetails.findAll({
+          ...query,
+          where: { Id: { [db.Sequelize.Op.in]: pageIds.map((r) => r.Id) } },
+        })
+      : [];
+  } else {
+    ({ count, rows } = await db.projectUnitDetails.findAndCountAll(query));
   }
-  const { count, rows } = await db.projectUnitDetails.findAndCountAll(query);
 
   return {
     unitsList: rows.map((row) =>

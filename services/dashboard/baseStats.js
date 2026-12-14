@@ -3,6 +3,7 @@
 const db = require("../../models");
 const { buildPmjvkOrmFilters, applyNigraniApprovalYearRangeFilter, getApprovedRefStatusInclude, buildNigraniGeotaggedUnitSql, buildNigraniNonGeotaggedUnitSql, buildUnitDetailsInclude, buildNigraniUnitDetailsInclude, buildPmjvkProjectExclusionHaving, parseProjectCostFilter, shouldExcludeToBeDroppedUnits, buildNotToBeDroppedUnitSql, nigraniEffectiveStatusSql, nigraniUnitSql, nigraniGeotaggedSql } = require("./filterUtils");
 const { D, toNumber, div, gt } = require("../../utils/decimalMath");
+const { toDashboardProgressCounts } = require("../../utils/qprNonInfraProgress");
 const toInt = (value) => Math.round(Number(value) || 0);
 
 const financialNumeric = (field, alias) => [
@@ -10,9 +11,41 @@ const financialNumeric = (field, alias) => [
   alias,
 ];
 
+const applyQprNonInfraProgressCounts = async (projects) => {
+  const projectIds = projects
+    .filter((project) => String(project.infrastructureType || "").trim().toUpperCase() === "NON-INFRA")
+    .map((project) => project.Id);
+  if (!projectIds.length) return;
+
+  const progressRows = await db.sequelize.query(
+    `
+      SELECT DISTINCT ON ("projectId")
+        "projectId", "notStarted", "workStarted", "completed", "functional"
+      FROM "qprNonInfraProgressHistory"
+      WHERE "projectId" IN (:projectIds)
+      ORDER BY "projectId", "updatedAt" DESC, "Id" DESC
+    `,
+    {
+      replacements: { projectIds },
+      type: db.Sequelize.QueryTypes.SELECT,
+    }
+  );
+  const latestProgressByProject = new Map(
+    progressRows.map((progress) => [progress.projectId, progress])
+  );
+
+  for (const project of projects) {
+    const progress = latestProgressByProject.get(project.Id);
+    if (progress) {
+      Object.assign(project, toDashboardProgressCounts(progress));
+    }
+  }
+};
+
 /** Dedupe identical in-flight base-stats loads (dashboard fires many endpoints at once). */
 const pmjvkBaseStatsInflight = new Map();
 const PMJVK_BASE_STATS_INFLIGHT_TTL_MS = 15000;
+const invalidatePmjvkBaseStats = () => pmjvkBaseStatsInflight.clear();
 
 const stableStringify = (value) => {
   if (value === null || typeof value !== "object") return JSON.stringify(value);
@@ -233,6 +266,8 @@ const loadPmjvkBaseStatsData = async (filters = {}, options = {}) => {
     p.notStartedUnits = toInt(p.notStartedUnits);
     p.tbdUnits = toInt(p.tbdUnits);
   }
+
+  await applyQprNonInfraProgressCounts(projects);
 
   // A project left with no units once its to-be-dropped units are removed drops out entirely.
   if (excludeTbd) {
@@ -883,6 +918,7 @@ const getStatusAndScale = (p, statusFilter, { wipActivityProjectIds = null } = {
 
 module.exports = {
   getPmjvkBaseStatsData,
+  invalidatePmjvkBaseStats,
   getNigraniBaseStatsData,
   getNigraniGeoCounts,
   getStatusAndScale,

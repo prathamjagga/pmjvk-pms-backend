@@ -11,11 +11,15 @@ test("app questionnaire has exactly six separate pages", () => {
     assert.equal(getAppQuestionSet({ current: 6 }).nextpage, null);
 });
 
-test("app Step 2 shows work progress and one stipulated DPR date only when construction is not completed", () => {
+test("app Step 2 requires a completion photo for YES and tentative date for NO", () => {
     const noAnswers = { construction_completed: "NO" };
     assert.equal(isVisible(APP_QUESTIONS.find((q) => q.questionKey === "work_in_progress"), noAnswers), true);
     assert.equal(isVisible(APP_QUESTIONS.find((q) => q.questionKey === "stipulated_completion_date"), noAnswers), true);
+    assert.equal(APP_QUESTIONS.find((q) => q.questionKey === "stipulated_completion_date").questionText, "Tentative date of completion");
+    assert.equal(isVisible(APP_QUESTIONS.find((q) => q.questionKey === "construction_completed_photo"), { construction_completed:"YES" }), true);
+    assert.equal(isVisible(APP_QUESTIONS.find((q) => q.questionKey === "construction_completed_photo"), noAnswers), false);
     assert.equal(isVisible(APP_QUESTIONS.find((q) => q.questionKey === "stipulated_completion_date"), { construction_completed:"YES" }), false);
+    assert.equal(APP_QUESTIONS.filter((q) => q.questionKey === "work_in_progress").length, 1);
 });
 
 test("app rating and utility photo requirements are conditional", () => {
@@ -52,4 +56,40 @@ test("app questionnaire uses the shared CPO/CNO inspection and media models", ()
     assert.match(source, /db\.cpoCnoInspections/);
     assert.match(source, /db\.cpoCnoInspectionPhotos/);
     assert.doesNotMatch(source, /cpoCnoAppInspections|cpoCnoAppInspectionMedia/);
+});
+
+test("app questionnaire response does not duplicate questions under data", async () => {
+    const service = require("../services/cpoCnoAppQuestionnaireService");
+    const controller = require("../controllers/cpoCnoAppQuestionnaireController");
+    const original = service.getAppAssignmentQuestionnaire;
+    service.getAppAssignmentQuestionnaire = async () => ({
+        questions:[{ questionKey:"asset_id" }],
+        sectionName:"Asset Details",
+        current:1,
+        nextpage:2,
+        isnextlast:false,
+        hasNextPage:true,
+        isLastPage:false,
+        totalPages:6,
+        inspection:{ Id:"inspection-id" },
+        requiredPhotoTypes:[],
+    });
+    const res = {
+        statusCode:null,
+        body:null,
+        status(code) { this.statusCode = code; return this; },
+        json(body) { this.body = body; return this; },
+    };
+    try {
+        await controller.getAssignmentQuestionnaire(
+            { query:{ id:"assignment-id", current:"1" }, user:{ userId:"user-id" } },
+            res
+        );
+    } finally {
+        service.getAppAssignmentQuestionnaire = original;
+    }
+    assert.equal(res.statusCode, 200);
+    assert.deepEqual(res.body.questions, [{ questionKey:"asset_id" }]);
+    assert.equal(Object.hasOwn(res.body, "data"), false);
+    assert.equal(Object.hasOwn(res.body, "inspection"), false);
 });

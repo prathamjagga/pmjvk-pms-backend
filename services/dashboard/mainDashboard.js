@@ -48,6 +48,104 @@ const unitsApprovedForProject = (p) => {
   );
 };
 
+const remainingApprovedUnits = (nUnits, droppedUnits) => {
+  const sanctioned = Number(nUnits) || 0;
+  const dropped = Math.min(
+    Math.round(sanctioned),
+    Math.round(Number(droppedUnits) || 0)
+  );
+  return Math.max(sanctioned - dropped, 0);
+};
+
+const loadDroppedUnitsByProjectId = async (projectIds = []) => {
+  const droppedByProjectId = new Map();
+  const ids = [...new Set((projectIds || []).filter(Boolean))];
+  if (ids.length === 0) return droppedByProjectId;
+
+  const rows = await db.projectUnitDetails.findAll({
+    attributes: [
+      "projectId",
+      [
+        Sequelize.fn(
+          "SUM",
+          Sequelize.fn("COALESCE", Sequelize.col("droppedUnit"), 0)
+        ),
+        "droppedUnits",
+      ],
+    ],
+    where: {
+      projectId: { [Sequelize.Op.in]: ids },
+      [Sequelize.Op.or]: [{ isDeleted: null }, { isDeleted: 0 }],
+    },
+    group: ["projectId"],
+    raw: true,
+  });
+
+  for (const row of rows) {
+    droppedByProjectId.set(row.projectId, Number(row.droppedUnits) || 0);
+  }
+  return droppedByProjectId;
+};
+
+const remainingUnitsByProjectId = (projects = [], droppedByProjectId = new Map()) => {
+  const remainingById = new Map();
+  for (const p of projects) {
+    if (!p?.Id || remainingById.has(p.Id)) continue;
+    remainingById.set(
+      p.Id,
+      remainingApprovedUnits(p.nUnits, droppedByProjectId.get(p.Id) || 0)
+    );
+  }
+  return remainingById;
+};
+
+const droppedApprovedUnits = (nUnits, droppedUnits) => {
+  const sanctioned = Number(nUnits) || 0;
+  return Math.min(Math.round(sanctioned), Math.round(Number(droppedUnits) || 0));
+};
+
+const isWholeUnitCount = (value) =>
+  Number.isFinite(value) && Math.abs(value - Math.round(value)) < 1e-9;
+
+/** Split a project's remaining units across row-count buckets, keeping the parent total. */
+const allocateRemainingUnits = (remaining, counts = {}) => {
+  const keys = Object.keys(counts);
+  const allocated = {};
+  const rowTotal = keys.reduce((sum, key) => sum + (Number(counts[key]) || 0), 0);
+  if (remaining <= 0 || rowTotal <= 0) {
+    for (const key of keys) allocated[key] = 0;
+    return allocated;
+  }
+
+  if (!isWholeUnitCount(remaining)) {
+    for (const key of keys) {
+      allocated[key] = ((Number(counts[key]) || 0) * remaining) / rowTotal;
+    }
+    return allocated;
+  }
+
+  const target = Math.round(remaining);
+  const ranked = keys.map((key) => {
+    const exact = ((Number(counts[key]) || 0) * target) / rowTotal;
+    const floor = Math.floor(exact + 1e-9);
+    allocated[key] = floor;
+    return { key, remainder: exact - floor };
+  });
+  let leftover = target - keys.reduce((sum, key) => sum + allocated[key], 0);
+  ranked.sort((a, b) => b.remainder - a.remainder);
+  for (let i = 0; i < ranked.length && leftover > 0; i += 1) {
+    allocated[ranked[i].key] += 1;
+    leftover -= 1;
+  }
+  return allocated;
+};
+
+const scaleRemainingUnits = (rowCount, remaining, rowTotal) => {
+  if (remaining <= 0 || rowTotal <= 0) return 0;
+  const scaled = ((Number(rowCount) || 0) * remaining) / rowTotal;
+  return isWholeUnitCount(remaining) ? Math.round(scaled) : scaled;
+};
+
 /** UC under evaluation by project: status=4, reconcile_status null, sum(total_uc_received) */
 const getUcUnderEvalByProjectId = async (projectIds = []) => {
   const underEvalMap = {};
@@ -701,6 +799,10 @@ const getNigraniLegacyDashboard = async (filters = {}) => {
   const { stateProjects, cgoProjects } =
     splitNigraniProjectsByOrganization(projects, filters);
   const scopedProjects = [...stateProjects, ...cgoProjects];
+  const droppedByProjectId = await loadDroppedUnitsByProjectId(
+    projects.map((p) => p.Id)
+  );
+  const remainingById = remainingUnitsByProjectId(projects, droppedByProjectId);
 
   const buildOverall = (rows) => {
     let totalProjects = 0;
@@ -736,38 +838,49 @@ const getNigraniLegacyDashboard = async (filters = {}) => {
     let totalCentralRelease = 0;
     let totalStateRelease = 0;
 
+    const countsByProject = new Map();
     for (const p of rows) {
       const scale = getNigraniFinancialScale(p, projectUnitTotals);
-      const nigUnits = parseInt(p.totalNigraniUnits || 0, 10);
-      const dropped = parseFloat(p.droppedUnits || 0);
-      const geotagged = parseFloat(p.geotaggedUnits || 0);
-      const nonGeotagged = parseFloat(p.nonGeotaggedUnits || 0);
-
-      totalProjects += nigUnits;
-      functionalUnits += parseInt(p.functionalNigraniUnits || 0, 10);
-      totalUnits += nigUnits;
-      totalGeoTaggedUnits += geotagged;
-      totalNonGeoTaggedUnits += nonGeotagged;
-      totalDroppedUnits += dropped;
-
-      completed += parseInt(p.completedNigraniUnits || 0, 10);
-      wip += parseInt(p.wipNigraniUnits || 0, 10);
-      notStarted += parseInt(p.notStartedNigraniUnits || 0, 10);
-      newStatus += parseInt(p.newNigraniUnits || 0, 10);
-      completedGeotagged += parseInt(p.completedGeotaggedNigraniUnits || 0, 10);
-      wipGeotagged += parseInt(p.wipGeotaggedNigraniUnits || 0, 10);
-      notStartedGeotagged += parseInt(p.notStartedGeotaggedNigraniUnits || 0, 10);
-      newGeotagged += parseInt(p.newGeotaggedNigraniUnits || 0, 10);
-      completedNonGeotagged += parseInt(p.completedNonGeotaggedNigraniUnits || 0, 10);
-      wipNonGeotagged += parseInt(p.wipNonGeotaggedNigraniUnits || 0, 10);
-      notStartedNonGeotagged += parseInt(p.notStartedNonGeotaggedNigraniUnits || 0, 10);
-      newNonGeotagged += parseInt(p.newNonGeotaggedNigraniUnits || 0, 10);
-
-      const isNonInfra = isNonInfraProject(p);
-      if (isNonInfra) {
-        nonInfraUnits += nigUnits;
-      } else {
-        infraUnits += nigUnits;
+      if (p?.Id) {
+        let bucket = countsByProject.get(p.Id);
+        if (!bucket) {
+          bucket = {
+            project: p,
+            rows: 0,
+            functional: 0,
+            geo: 0,
+            nonGeo: 0,
+            completed: 0,
+            wip: 0,
+            notStarted: 0,
+            newStatus: 0,
+            completedGeotagged: 0,
+            wipGeotagged: 0,
+            notStartedGeotagged: 0,
+            newGeotagged: 0,
+            completedNonGeotagged: 0,
+            wipNonGeotagged: 0,
+            notStartedNonGeotagged: 0,
+            newNonGeotagged: 0,
+          };
+          countsByProject.set(p.Id, bucket);
+        }
+        bucket.rows += parseInt(p.totalNigraniUnits || 0, 10);
+        bucket.functional += parseInt(p.functionalNigraniUnits || 0, 10);
+        bucket.geo += parseFloat(p.geotaggedUnits || 0);
+        bucket.nonGeo += parseFloat(p.nonGeotaggedUnits || 0);
+        bucket.completed += parseInt(p.completedNigraniUnits || 0, 10);
+        bucket.wip += parseInt(p.wipNigraniUnits || 0, 10);
+        bucket.notStarted += parseInt(p.notStartedNigraniUnits || 0, 10);
+        bucket.newStatus += parseInt(p.newNigraniUnits || 0, 10);
+        bucket.completedGeotagged += parseInt(p.completedGeotaggedNigraniUnits || 0, 10);
+        bucket.wipGeotagged += parseInt(p.wipGeotaggedNigraniUnits || 0, 10);
+        bucket.notStartedGeotagged += parseInt(p.notStartedGeotaggedNigraniUnits || 0, 10);
+        bucket.newGeotagged += parseInt(p.newGeotaggedNigraniUnits || 0, 10);
+        bucket.completedNonGeotagged += parseInt(p.completedNonGeotaggedNigraniUnits || 0, 10);
+        bucket.wipNonGeotagged += parseInt(p.wipNonGeotaggedNigraniUnits || 0, 10);
+        bucket.notStartedNonGeotagged += parseInt(p.notStartedNonGeotaggedNigraniUnits || 0, 10);
+        bucket.newNonGeotagged += parseInt(p.newNonGeotaggedNigraniUnits || 0, 10);
       }
 
       totalProjectCostSum = add(totalProjectCostSum, mul(p.totalProjectCost || 0, scale));
@@ -782,6 +895,105 @@ const getNigraniLegacyDashboard = async (filters = {}) => {
       totalUcUnderEval = add(totalUcUnderEval, mul((underEvalMap[p.Id] || 0), scale));
       totalCentralRelease = add(totalCentralRelease, mul(p.totalCentralRelease || 0, scale));
       totalStateRelease = add(totalStateRelease, mul(p.totalStateRelease || 0, scale));
+    }
+
+    totalProjects = 0;
+    totalUnits = 0;
+    infraUnits = 0;
+    nonInfraUnits = 0;
+    functionalUnits = 0;
+    totalGeoTaggedUnits = 0;
+    totalNonGeoTaggedUnits = 0;
+    totalDroppedUnits = 0;
+    completed = 0;
+    wip = 0;
+    notStarted = 0;
+    newStatus = 0;
+    completedGeotagged = 0;
+    wipGeotagged = 0;
+    notStartedGeotagged = 0;
+    newGeotagged = 0;
+    completedNonGeotagged = 0;
+    wipNonGeotagged = 0;
+    notStartedNonGeotagged = 0;
+    newNonGeotagged = 0;
+
+    for (const [projectId, bucket] of countsByProject) {
+      const remaining = remainingById.get(projectId) || 0;
+      totalProjects += remaining;
+      totalUnits += remaining;
+      totalDroppedUnits += droppedApprovedUnits(
+        bucket.project.nUnits,
+        droppedByProjectId.get(projectId) || 0
+      );
+      if (isNonInfraProject(bucket.project)) {
+        nonInfraUnits += remaining;
+      } else {
+        infraUnits += remaining;
+      }
+
+      const rowTotal = bucket.rows;
+      functionalUnits += scaleRemainingUnits(bucket.functional, remaining, rowTotal);
+
+      const statusAlloc = allocateRemainingUnits(remaining, {
+        completed: bucket.completed,
+        wip: bucket.wip,
+        notStarted: bucket.notStarted,
+        newStatus: bucket.newStatus,
+        other: Math.max(
+          0,
+          rowTotal - bucket.completed - bucket.wip - bucket.notStarted - bucket.newStatus
+        ),
+      });
+      completed += statusAlloc.completed;
+      wip += statusAlloc.wip;
+      notStarted += statusAlloc.notStarted;
+      newStatus += statusAlloc.newStatus;
+
+      const geoAlloc = allocateRemainingUnits(remaining, {
+        geo: bucket.geo,
+        nonGeo: bucket.nonGeo,
+      });
+      totalGeoTaggedUnits += geoAlloc.geo;
+      totalNonGeoTaggedUnits += geoAlloc.nonGeo;
+
+      const geoStatusAlloc = allocateRemainingUnits(geoAlloc.geo, {
+        completed: bucket.completedGeotagged,
+        wip: bucket.wipGeotagged,
+        notStarted: bucket.notStartedGeotagged,
+        newStatus: bucket.newGeotagged,
+        other: Math.max(
+          0,
+          bucket.geo -
+            bucket.completedGeotagged -
+            bucket.wipGeotagged -
+            bucket.notStartedGeotagged -
+            bucket.newGeotagged
+        ),
+      });
+      completedGeotagged += geoStatusAlloc.completed;
+      wipGeotagged += geoStatusAlloc.wip;
+      notStartedGeotagged += geoStatusAlloc.notStarted;
+      newGeotagged += geoStatusAlloc.newStatus;
+
+      const nonGeoStatusAlloc = allocateRemainingUnits(geoAlloc.nonGeo, {
+        completed: bucket.completedNonGeotagged,
+        wip: bucket.wipNonGeotagged,
+        notStarted: bucket.notStartedNonGeotagged,
+        newStatus: bucket.newNonGeotagged,
+        other: Math.max(
+          0,
+          bucket.nonGeo -
+            bucket.completedNonGeotagged -
+            bucket.wipNonGeotagged -
+            bucket.notStartedNonGeotagged -
+            bucket.newNonGeotagged
+        ),
+      });
+      completedNonGeotagged += nonGeoStatusAlloc.completed;
+      wipNonGeotagged += nonGeoStatusAlloc.wip;
+      notStartedNonGeotagged += nonGeoStatusAlloc.notStarted;
+      newNonGeotagged += nonGeoStatusAlloc.newStatus;
     }
 
     const totalCentralUcPending = toNumber(pendingAmount(totalCentralSupport, totalCentralUcReceived));

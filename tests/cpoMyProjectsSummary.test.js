@@ -1,0 +1,232 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const db = require("../models");
+const service = require("../services/cpoCnoFieldVisitService");
+const controller = require("../controllers/cpoCnoFieldVisitController");
+const dashboardService = require("../services/dashboardService");
+
+const makeResponse = () => ({
+    statusCode: null,
+    body: null,
+    status(code) {
+        this.statusCode = code;
+        return this;
+    },
+    json(body) {
+        this.body = body;
+        return this;
+    },
+});
+
+test("CPO my-projects counts submitted, draft, and untouched assignments", () => {
+    assert.deepEqual(
+        service.getMyProjectsStatusCounts([
+            { inspection: { status: "SUBMITTED" } },
+            { inspection: { status: "DRAFT" } },
+            { inspection: null },
+            {},
+        ]),
+        {
+            totalCount: 4,
+            completedCount: 1,
+            inProgressCount: 1,
+            notStartedCount: 2,
+        }
+    );
+});
+
+test("CPO my-projects response keeps the assignments array and adds summary details", async () => {
+    const originalGetMyProjects = service.getMyProjects;
+    const projects = [{ Id: "assignment-1" }];
+    service.getMyProjects = async () => ({
+        projects,
+        userDetails: {
+            userId: "officer-1",
+            name: "Officer",
+            email: "officer@example.gov",
+            designation: "Director",
+            state: "State",
+            district: "District",
+        },
+        totalCount: 1,
+        completedCount: 0,
+        inProgressCount: 1,
+        notStartedCount: 0,
+    });
+
+    try {
+        const response = makeResponse();
+        await controller.getMyProjects(
+            { user: { userId: "officer-1" } },
+            response
+        );
+
+        assert.equal(response.statusCode, 200);
+        assert.equal(response.body.data, projects);
+        assert.equal(response.body.userDetails.userId, "officer-1");
+        assert.equal(response.body.totalCount, 1);
+        assert.equal(response.body.inProgressCount, 1);
+    } finally {
+        service.getMyProjects = originalGetMyProjects;
+    }
+});
+
+test("CPO my-projects does not auto-assign all projects from the officer's district", async () => {
+    const originalUserFindByPk = db.users.findByPk;
+    const originalAssignmentFindAll = db.cpoCnoProjectAssignments.findAll;
+    const originalAssignmentFindOne = db.cpoCnoProjectAssignments.findOne;
+    const originalAssignmentCreate = db.cpoCnoProjectAssignments.create;
+    const originalProjectFindAll = db.projects.findAll;
+    const originalUnitFindAll = db.projectUnitDetails.findAll;
+    const originalAttachmentFindAll = db.attachments.findAll;
+    const assignment = {
+        projectId: "assigned-project",
+        inspection: { status: "DRAFT" },
+        project: {
+            setDataValue() {},
+        },
+    };
+    let autoAssignmentLookups = 0;
+    let autoAssignmentCreates = 0;
+
+    db.users.findByPk = async () => ({
+        Id: "cpo-user",
+        name: "Officer",
+        email: "officer@example.gov",
+        designation: "Director",
+        isActive: true,
+        role: { name: "CPO" },
+        districtId: "district-1",
+        stateId: "state-1",
+        district: { name: "District" },
+        state: { name: "State" },
+    });
+    db.cpoCnoProjectAssignments.findAll = async () => [assignment];
+    db.cpoCnoProjectAssignments.findOne = async () => {
+        autoAssignmentLookups += 1;
+        return null;
+    };
+    db.cpoCnoProjectAssignments.create = async () => {
+        autoAssignmentCreates += 1;
+    };
+    db.projects.findAll = async () => {
+        throw new Error("CPO my-projects must not enumerate district projects");
+    };
+    db.projectUnitDetails.findAll = async () => [];
+    db.attachments.findAll = async () => [];
+
+    try {
+        const result = await service.getMyProjects("cpo-user");
+
+        assert.equal(result.projects.length, 1);
+        assert.equal(result.totalCount, 1);
+        assert.equal(autoAssignmentLookups, 0);
+        assert.equal(autoAssignmentCreates, 0);
+    } finally {
+        db.users.findByPk = originalUserFindByPk;
+        db.cpoCnoProjectAssignments.findAll = originalAssignmentFindAll;
+        db.cpoCnoProjectAssignments.findOne = originalAssignmentFindOne;
+        db.cpoCnoProjectAssignments.create = originalAssignmentCreate;
+        db.projects.findAll = originalProjectFindAll;
+        db.projectUnitDetails.findAll = originalUnitFindAll;
+        db.attachments.findAll = originalAttachmentFindAll;
+    }
+});
+
+test("CNO my-projects retains its existing district auto-assignment behavior", async () => {
+    const originalUserFindByPk = db.users.findByPk;
+    const originalAssignmentFindAll = db.cpoCnoProjectAssignments.findAll;
+    const originalAssignmentFindOne = db.cpoCnoProjectAssignments.findOne;
+    const originalAssignmentCreate = db.cpoCnoProjectAssignments.create;
+    const originalProjectFindAll = db.projects.findAll;
+    const originalUnitFindAll = db.projectUnitDetails.findAll;
+    const originalAttachmentFindAll = db.attachments.findAll;
+    let autoAssignmentCreates = 0;
+
+    db.users.findByPk = async () => ({
+        Id: "cno-user",
+        name: "Officer",
+        isActive: true,
+        role: { name: "CNO" },
+        districtId: "district-1",
+        stateId: "state-1",
+        district: { name: "District" },
+        state: { name: "State" },
+    });
+    db.projects.findAll = async () => [{ Id: "district-project" }];
+    db.cpoCnoProjectAssignments.findOne = async () => null;
+    db.cpoCnoProjectAssignments.create = async () => {
+        autoAssignmentCreates += 1;
+    };
+    db.cpoCnoProjectAssignments.findAll = async () => [];
+    db.projectUnitDetails.findAll = async () => [];
+    db.attachments.findAll = async () => [];
+
+    try {
+        await service.getMyProjects("cno-user");
+        assert.equal(autoAssignmentCreates, 1);
+    } finally {
+        db.users.findByPk = originalUserFindByPk;
+        db.cpoCnoProjectAssignments.findAll = originalAssignmentFindAll;
+        db.cpoCnoProjectAssignments.findOne = originalAssignmentFindOne;
+        db.cpoCnoProjectAssignments.create = originalAssignmentCreate;
+        db.projects.findAll = originalProjectFindAll;
+        db.projectUnitDetails.findAll = originalUnitFindAll;
+        db.attachments.findAll = originalAttachmentFindAll;
+    }
+});
+
+test("CPO dashboard summary is scoped to the logged-in officer's active projects", async () => {
+    const originalUserFindByPk = db.users.findByPk;
+    const originalAssignmentFindAll = db.cpoCnoProjectAssignments.findAll;
+    const originalGetSummary = dashboardService.getPmjvkDashboardSummary;
+    let summaryFilters;
+    db.users.findByPk = async () => ({
+        Id: "cpo-user",
+        name: "Officer",
+        isActive: true,
+        role: { name: "CPO" },
+        stateId: "state-1",
+        districtId: "district-1",
+        state: { name: "State" },
+        district: { name: "District" },
+    });
+    db.cpoCnoProjectAssignments.findAll = async () => [
+        {
+            projectId: "assigned-project",
+            project: {
+                Id: "assigned-project",
+                projectUniqueId: "TEST-1",
+                projectName: "Assigned project",
+                districtName: "District",
+                nUnits: 2,
+                unitDetails: [],
+                financialDetails: {},
+            },
+        },
+    ];
+    dashboardService.getPmjvkDashboardSummary = async (filters) => {
+        summaryFilters = filters;
+        return {
+            totalProjectCostCr: 0,
+            centralShareCr: 0,
+            totalUcApproved: 0,
+            ucStatus: {},
+        };
+    };
+
+    try {
+        const result = await service.getCpoDashboard("cpo-user");
+
+        assert.equal(summaryFilters.isCPO, true);
+        assert.deepEqual(summaryFilters.cpoProjectIds, ["assigned-project"]);
+        assert.equal(result.unitsApproved, 2);
+        assert.equal(result.unitStatus.all, 2);
+    } finally {
+        db.users.findByPk = originalUserFindByPk;
+        db.cpoCnoProjectAssignments.findAll = originalAssignmentFindAll;
+        dashboardService.getPmjvkDashboardSummary = originalGetSummary;
+    }
+});

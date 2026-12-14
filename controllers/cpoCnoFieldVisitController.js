@@ -116,11 +116,17 @@ const getAdminInspection = (req, res) =>
     );
 
 const getMyProjects = (req, res) =>
-    respond(
-        res,
-        service.getMyProjects(getUserId(req)),
-        "Assigned projects fetched successfully"
-    );
+    service
+        .getMyProjects(getUserId(req))
+        .then(({ projects, ...summary }) =>
+            res.status(200).json({
+                success: true,
+                message: "Assigned projects fetched successfully",
+                data: projects,
+                ...summary,
+            })
+        )
+        .catch((error) => errorResponse(res, error));
 
 const getCpoDashboard = (req, res) =>
     respond(

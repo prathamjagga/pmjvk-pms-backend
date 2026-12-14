@@ -12,6 +12,7 @@ const {
 const {
   getCumulativeProgress,
   toCumulativeProgress,
+  toDashboardProgressCounts,
   getProgressUpdateError,
 } = require("../utils/qprNonInfraProgress");
 
@@ -100,6 +101,20 @@ test("non-infra progress accepts status buckets and rejects backward or inconsis
       workStarted: 14,
       completed: 9,
       functional: 4,
+    }
+  );
+  assert.deepEqual(
+    toDashboardProgressCounts({
+      notStarted: 0,
+      workStarted: 72,
+      completed: 72,
+      functional: 1,
+    }),
+    {
+      unitsCompleted: 72,
+      functionalUnits: 1,
+      wipUnits: 0,
+      notStartedUnits: 0,
     }
   );
   assert.equal(

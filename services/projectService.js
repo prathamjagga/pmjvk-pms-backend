@@ -9281,9 +9281,16 @@ const getProjectById = async (projectId) => {
     if (
       String(plainResult.infrastructureType || "").toLowerCase() === "non-infra"
     ) {
+      const latestProgress = await db.qprNonInfraProgressHistory.findOne({
+        where: { projectId: canonicalId },
+        attributes: ["notStarted", "workStarted", "completed", "functional"],
+        order: [["updatedAt", "DESC"], ["Id", "DESC"]],
+        raw: true,
+      });
       const liveStatusCounts = getNonInfraLiveStatusCounts(
         plainResult,
-        plainResult.unitDetails || []
+        plainResult.unitDetails || [],
+        latestProgress
       );
       plainResult.unitsCompleted = liveStatusCounts.Completed;
       plainResult.unitsFunctional = liveStatusCounts.Functional;
@@ -10354,7 +10361,21 @@ const resolveUnitWorkStatusKey = (unit, project = null) => {
 const resolveUnitWorkStatus = (unit, project = null) =>
   formatUnitWorkStatusLabel(resolveUnitWorkStatusKey(unit, project));
 
-const getNonInfraLiveStatusCounts = (project, units) => {
+const getNonInfraLiveStatusCounts = (project, units, latestProgress = null) => {
+  if (latestProgress) {
+    const cumulativeCompleted = Number(latestProgress.completed || 0);
+    const functional = Number(latestProgress.functional || 0);
+    return {
+      Completed: Math.max(0, cumulativeCompleted - functional),
+      Functional: functional,
+      WIP: Math.max(
+        0,
+        Number(latestProgress.workStarted || 0) - cumulativeCompleted
+      ),
+      NotStarted: Number(latestProgress.notStarted || 0),
+    };
+  }
+
   const counts = {
     Completed: 0,
     Functional: 0,
@@ -11154,25 +11175,38 @@ const buildProjectUnitAttachmentUsersPayload = async (projectId, options = {}) =
 
   let nonInfraLiveStatusCounts = null;
   if (String(project.infrastructureType || "").toLowerCase() === "non-infra") {
-    const statusUnits = await db.projectUnitDetails.findAll({
-      where: {
-        projectId,
-        [Op.or]: [{ isDeleted: 0 }, { isDeleted: null }],
-      },
-      attributes: [
-        "Id",
-        "isDeleted",
-        "droppedUnit",
-        "noOfUnitsCompleted",
-        "noOfUnitsCompletedNotFunctional",
-        "noOfUnitsFunctional",
-        "noOfUnitsWorkInProgress",
-        "noOfUnitsNotStarted",
-        "nigraniCurrentStatus",
-      ],
+    const latestProgress = await db.qprNonInfraProgressHistory.findOne({
+      where: { projectId },
+      attributes: ["notStarted", "workStarted", "completed", "functional"],
+      order: [["updatedAt", "DESC"], ["Id", "DESC"]],
       raw: true,
     });
-    nonInfraLiveStatusCounts = getNonInfraLiveStatusCounts(project, statusUnits);
+    let statusUnits = [];
+    if (!latestProgress) {
+      statusUnits = await db.projectUnitDetails.findAll({
+        where: {
+          projectId,
+          [Op.or]: [{ isDeleted: 0 }, { isDeleted: null }],
+        },
+        attributes: [
+          "Id",
+          "isDeleted",
+          "droppedUnit",
+          "noOfUnitsCompleted",
+          "noOfUnitsCompletedNotFunctional",
+          "noOfUnitsFunctional",
+          "noOfUnitsWorkInProgress",
+          "noOfUnitsNotStarted",
+          "nigraniCurrentStatus",
+        ],
+        raw: true,
+      });
+    }
+    nonInfraLiveStatusCounts = getNonInfraLiveStatusCounts(
+      project,
+      statusUnits,
+      latestProgress
+    );
   }
 
   // With every unit loaded, an infra project's live counts are the bucket sizes (one row =

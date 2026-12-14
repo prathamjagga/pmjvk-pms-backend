@@ -910,10 +910,41 @@ const getCpoDashboard = async (userId) => {
     };
 };
 
+const getMyProjectsStatusCounts = (assignments) =>
+    assignments.reduce(
+        (counts, assignment) => {
+            counts.totalCount += 1;
+            const inspectionStatus = String(
+                assignment.inspection?.status || ""
+            ).toUpperCase();
+            if (inspectionStatus === "SUBMITTED") {
+                counts.completedCount += 1;
+            } else if (inspectionStatus) {
+                counts.inProgressCount += 1;
+            } else {
+                counts.notStartedCount += 1;
+            }
+            return counts;
+        },
+        {
+            totalCount: 0,
+            completedCount: 0,
+            inProgressCount: 0,
+            notStartedCount: 0,
+        }
+    );
+
 const getMyProjects = async (userId) => {
     await requireOfficer(userId);
     const officer = await db.users.findByPk(userId, {
-        attributes: ["Id", "districtId", "stateId"],
+        attributes: [
+            "Id",
+            "name",
+            "email",
+            "designation",
+            "districtId",
+            "stateId",
+        ],
         include: [
             {
                 model: db.districts,
@@ -1030,10 +1061,6 @@ const getMyProjects = async (userId) => {
         ],
         order: [["assignedAt", "DESC"]],
     });
-    if (assignments.length === 0) {
-        return assignments;
-    }
-
     const projectIds = [
         ...new Set(assignments.map((assignment) => assignment.projectId)),
     ];
@@ -1137,7 +1164,18 @@ const getMyProjects = async (userId) => {
         assignment.project.setDataValue("images", projectMedia.images);
         assignment.project.setDataValue("videos", projectMedia.videos);
     }
-    return assignments;
+    return {
+        projects: assignments,
+        userDetails: {
+            userId: officer.Id,
+            name: officer.name,
+            email: officer.email,
+            designation: officer.designation,
+            state: officer.state?.name || null,
+            district: officer.district?.name || null,
+        },
+        ...getMyProjectsStatusCounts(assignments),
+    };
 };
 
 const getAssignmentQuestionnaire = async (
@@ -1729,6 +1767,7 @@ module.exports = {
     getAssignmentQuestionnaire,
     getCpoDashboard,
     getMyProjects,
+    getMyProjectsStatusCounts,
     getQuestionSet,
     getUserInspection,
     listAssignments,

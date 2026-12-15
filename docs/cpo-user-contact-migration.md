@@ -4,6 +4,8 @@ The migration `20261216110000-sync-cpo-user-contact-profiles-and-passwords.js` u
 
 The migration soft-deactivates duplicate Keshav Kumar CPO accounts while preserving their linked records. It retains the account mapped to the workbook district; if that district has multiple possible keepers, the migration fails rather than guessing.
 
+If a workbook phone number is already assigned to another non-deleted account, the migration preserves that CPO account's current phone/username and continues the other profile and password updates. The completion log reports the number of skipped phone updates so those conflicts can be resolved separately.
+
 Before running migrations in each environment:
 
 1. Take a database backup and confirm the target environment.

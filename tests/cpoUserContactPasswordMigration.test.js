@@ -5,6 +5,7 @@ const assert = require("node:assert/strict");
 const {
     planKeshavDuplicateCleanup,
     resolveContactLocation,
+    findConflictingTargetPhones,
     validateEmbeddedData,
 } = require("../migrations/20261216110000-sync-cpo-user-contact-profiles-and-passwords");
 
@@ -143,4 +144,18 @@ test("CPO migration resolves the workbook district alias to the existing distric
 
     assert.equal(location.state.Id, "state-1");
     assert.equal(location.district.Id, "district-1");
+});
+
+test("CPO migration detects conflicting phone and username values without exposing them", async () => {
+    const conflicts = await findConflictingTargetPhones(
+        [
+            { phoneNumber: "+91 1111111111", username: null },
+            { phoneNumber: null, username: "2222222222" },
+            { phoneNumber: "3333333333", username: "4444444444" },
+        ],
+        new Set(["1111111111", "2222222222"]),
+        null
+    );
+
+    assert.deepEqual([...conflicts].sort(), ["1111111111", "2222222222"]);
 });

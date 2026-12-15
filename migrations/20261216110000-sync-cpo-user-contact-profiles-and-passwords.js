@@ -847,6 +847,13 @@ const resolveContactLocation = (contact, states, districts) => {
 const getUserName = (user) =>
     user.name || [user.firstName, user.lastName].filter(Boolean).join(" ");
 
+const normalizePhone = (value) => {
+    const digits = String(value || "").replace(/\D/g, "");
+    return digits.length > 10 && digits.length <= 15
+        ? digits.slice(-10)
+        : digits;
+};
+
 const planKeshavDuplicateCleanup = (users, keeperLocation) => {
     const matches = users.filter(
         (user) => normalizeName(getUserName(user)) === "KESHAVKUMAR"
@@ -904,6 +911,21 @@ const decryptStoredValue = async (value, privateKey) => {
         return stored.trim();
     }
     return decryptStringWithPrivateKey(stored, privateKey);
+};
+
+const findConflictingTargetPhones = async (users, targetPhones, privateKey) => {
+    const conflicts = new Set();
+    for (const user of users) {
+        const [phoneNumber, username] = await Promise.all([
+            decryptStoredValue(user.phoneNumber, privateKey),
+            decryptStoredValue(user.username, privateKey),
+        ]);
+        for (const value of [phoneNumber, username]) {
+            const phone = normalizePhone(value);
+            if (targetPhones.has(phone)) conflicts.add(phone);
+        }
+    }
+    return conflicts;
 };
 
 const validateResetPassword = () => {
@@ -1067,22 +1089,14 @@ module.exports = {
             const targetPhones = new Set(
                 CONTACTS.map((contact) => String(contact[5]))
             );
-            for (const user of otherUsers) {
-                const [phoneNumber, username] = await Promise.all([
-                    decryptStoredValue(user.phoneNumber, privateKey),
-                    decryptStoredValue(user.username, privateKey),
-                ]);
-                if (
-                    targetPhones.has(String(phoneNumber || "").replace(/\D/g, "").slice(-10)) ||
-                    targetPhones.has(String(username || "").replace(/\D/g, "").slice(-10))
-                ) {
-                    throw new Error(
-                        "A CPO contact phone number is already assigned to another non-deleted account"
-                    );
-                }
-            }
+            const conflictingPhones = await findConflictingTargetPhones(
+                otherUsers,
+                targetPhones,
+                privateKey
+            );
 
             const now = new Date();
+            let skippedPhoneUpdateCount = 0;
             for (const duplicateId of duplicateIds) {
                 const duplicate = cpoUsers.find(
                     (user) => user.Id === duplicateId
@@ -1120,42 +1134,47 @@ module.exports = {
                     ? buildUpdatedHistory(user.passwordHash, previousHistory)
                     : previousHistory.slice(0, 5);
                 const passwordHash = await bcrypt.hash(password, 10);
+                const values = {
+                    firstName,
+                    lastName,
+                    name,
+                    designation,
+                    department,
+                    email: await encryptStringWithPublicKey(
+                        emails[0],
+                        publicKey
+                    ),
+                    alternateEmailId:
+                        emails.length > 1
+                            ? await encryptStringWithPublicKey(
+                                  emails.slice(1).join("; "),
+                                  publicKey
+                              )
+                            : null,
+                    stateId: location.state.Id,
+                    districtId: location.district.Id,
+                    nodelOfficerName: CPO_MARKER,
+                    passwordHash,
+                    passwordHistory,
+                    tokenVersion: Number(user.tokenVersion || 1) + 1,
+                    updatedAt: now,
+                };
+                if (conflictingPhones.has(String(phoneNumber))) {
+                    skippedPhoneUpdateCount += 1;
+                } else {
+                    values.username = await encryptStringWithPublicKey(
+                        phoneNumber,
+                        publicKey
+                    );
+                    values.phoneNumber = await encryptStringWithPublicKey(
+                        phoneNumber,
+                        publicKey
+                    );
+                }
 
                 await queryInterface.bulkUpdate(
                     "users",
-                    {
-                        firstName,
-                        lastName,
-                        name,
-                        designation,
-                        department,
-                        email: await encryptStringWithPublicKey(
-                            emails[0],
-                            publicKey
-                        ),
-                        alternateEmailId:
-                            emails.length > 1
-                                ? await encryptStringWithPublicKey(
-                                      emails.slice(1).join("; "),
-                                      publicKey
-                                  )
-                                : null,
-                        username: await encryptStringWithPublicKey(
-                            phoneNumber,
-                            publicKey
-                        ),
-                        phoneNumber: await encryptStringWithPublicKey(
-                            phoneNumber,
-                            publicKey
-                        ),
-                        stateId: location.state.Id,
-                        districtId: location.district.Id,
-                        nodelOfficerName: CPO_MARKER,
-                        passwordHash,
-                        passwordHistory,
-                        tokenVersion: Number(user.tokenVersion || 1) + 1,
-                        updatedAt: now,
-                    },
+                    values,
                     { Id: user.Id },
                     { transaction }
                 );
@@ -1163,7 +1182,7 @@ module.exports = {
 
             await transaction.commit();
             console.info(
-                `CPO profile migration updated ${resolvedContacts.length} existing accounts and deactivated ${duplicateIds.size} duplicate account(s)`
+                `CPO profile migration updated ${resolvedContacts.length} existing accounts and deactivated ${duplicateIds.size} duplicate account(s); skipped ${skippedPhoneUpdateCount} phone update(s) due to conflicts`
             );
         } catch (error) {
             await transaction.rollback();
@@ -1180,5 +1199,6 @@ module.exports = {
     validateEmbeddedData,
     planKeshavDuplicateCleanup,
     resolveContactLocation,
+    findConflictingTargetPhones,
     validateResetPassword,
 };

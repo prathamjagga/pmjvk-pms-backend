@@ -225,7 +225,9 @@ existing web/admin inspection records and use the same draft/submission state.
 The app flow always has six pages:
 
 1. Asset details, with project and authenticated-officer values prefilled;
-   inspecting-officer type is returned as radio options.
+   inspecting-officer type is returned as radio options. Answer whether an
+   implementing-agency officer is present; selecting `YES` reveals required
+   name and designation fields.
 2. Physical progress: asks whether construction is complete. The response
    includes multiple completion photos (`YES`) and one required tentative
    completion date (`NO`), each with `visibleWhen` metadata. The app page does
@@ -255,6 +257,7 @@ for a `MULTI_PHOTO` question:
 ```json
 {
   "data": {
+    "photo_front_board": "https://files.example.test/uploads/cpo-cno-field-visit/2026/12/front-board.jpg",
     "construction_completed_photo": [
       "https://files.example.test/uploads/cpo-cno-field-visit/2026/12/completed-1.jpg",
       "https://files.example.test/uploads/cpo-cno-field-visit/2026/12/completed-2.jpg"
@@ -264,8 +267,9 @@ for a `MULTI_PHOTO` question:
 }
 ```
 
-The API stores one photo record per path and returns photo answers as path
-arrays for both single- and multi-photo questions. Alternatively, upload files
+The API stores one photo record per path. `PHOTO` answers are returned as a
+single path string (or `null` when unanswered); `MULTI_PHOTO` answers are
+returned as path arrays (empty when unanswered). Alternatively, upload files
 directly with `multipart/form-data` using a `media_<questionKey>` field, such as
 `media_construction_completed_photo`. In local, development, and test
 environments, these files are stored under `UPLOAD_PATH` (default: `./uploads`);
@@ -279,7 +283,8 @@ curl.exe --location "http://localhost:3000/api/v1/pms/cpo-cno/app/inspections/su
 
 Questions that accept multiple photos are returned with
 `inputType: "MULTI_PHOTO"` and `multiple: true`; single-photo questions remain
-`inputType: "PHOTO"`. Photo answers are returned as arrays of saved paths.
+`inputType: "PHOTO"`. Single-photo answers are strings; multi-photo answers
+are arrays of saved paths.
 Conditional questions are returned with `visibleWhen`
 metadata before a parent answer is saved; clients should display only the
 questions matching the saved answers. The inspecting officer type uses

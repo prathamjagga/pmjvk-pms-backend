@@ -25,6 +25,11 @@ const APP_PHOTO_QUESTION_KEYS = new Set(
         )
         .map((question) => question.questionKey)
 );
+const APP_SINGLE_PHOTO_QUESTION_KEYS = new Set(
+    APP_QUESTIONS
+        .filter((question) => question.inputType === "PHOTO")
+        .map((question) => question.questionKey)
+);
 const errorResponse = (res, error) => res.status(error.statusCode || 500).json({
     success:false,
     message:error.message,
@@ -45,17 +50,32 @@ const parseJson = (value, fieldName) => {
     }
 };
 
-const normalizePhotoAnswer = (value) => {
-    if (typeof value !== "string") return value;
+const normalizePhotoAnswer = (questionKey, value) => {
+    const isSinglePhoto = APP_SINGLE_PHOTO_QUESTION_KEYS.has(questionKey);
+    if (typeof value !== "string") {
+        if (isSinglePhoto && Array.isArray(value)) {
+            if (value.length === 0) return null;
+            if (value.length === 1) return value[0];
+        }
+        return value;
+    }
     const trimmed = value.trim();
-    if (!trimmed) return [];
+    if (!trimmed) return isSinglePhoto ? null : [];
     try {
         const parsed = JSON.parse(trimmed);
-        if (Array.isArray(parsed) || parsed === null) return parsed;
-        if (typeof parsed === "string") return parsed ? [parsed] : [];
+        if (Array.isArray(parsed)) {
+            if (isSinglePhoto && parsed.length === 0) return null;
+            if (isSinglePhoto && parsed.length === 1) return parsed[0];
+            return parsed;
+        }
+        if (parsed === null) return null;
+        if (typeof parsed === "string") {
+            if (isSinglePhoto) return parsed || null;
+            return parsed ? [parsed] : [];
+        }
         return parsed;
     } catch {
-        return [trimmed];
+        return isSinglePhoto ? trimmed : [trimmed];
     }
 };
 
@@ -66,7 +86,10 @@ const normalizePhotoAnswers = (answers) => {
     const normalizedAnswers = { ...answers };
     for (const [questionKey, answer] of Object.entries(normalizedAnswers)) {
         if (APP_PHOTO_QUESTION_KEYS.has(questionKey)) {
-            normalizedAnswers[questionKey] = normalizePhotoAnswer(answer);
+            normalizedAnswers[questionKey] = normalizePhotoAnswer(
+                questionKey,
+                answer
+            );
         }
     }
     return normalizedAnswers;
@@ -93,7 +116,7 @@ const parseAppAnswers = (body = {}) => {
             answers[questionKey] =
                 APP_PHOTO_QUESTION_KEYS.has(questionKey) &&
                 typeof value === "string"
-                    ? normalizePhotoAnswer(value)
+                    ? normalizePhotoAnswer(questionKey, value)
                     : value;
         }
     }

@@ -14,6 +14,9 @@ const createError = (message, statusCode = 400) =>
 
 const normalizePhotoPaths = (question, value) => {
     if (value === null || value === "") return [];
+    if (question.inputType === "PHOTO" && typeof value === "string") {
+        value = [value];
+    }
     if (!Array.isArray(value)) {
         throw createError(`${question.questionText}: Photo paths must be a list`);
     }
@@ -200,16 +203,22 @@ const attachAnswers = (questions, answers, media) => {
         });
         mediaByQuestion.set(item.questionKey, list);
     }
-    return questions.map((question) =>
-        isPhotoQuestion(question)
-            ? {
-                  ...question,
-                  answer: (mediaByQuestion.get(question.questionKey) || []).map(
-                      (item) => item.filePath
-                  ),
-              }
-            : { ...question, answer: answers?.[question.questionKey] ?? null }
-    );
+    return questions.map((question) => {
+        if (!isPhotoQuestion(question)) {
+            return { ...question, answer: answers?.[question.questionKey] ?? null };
+        }
+
+        const photoPaths = (mediaByQuestion.get(question.questionKey) || []).map(
+            (item) => item.filePath
+        );
+        return {
+            ...question,
+            answer:
+                question.inputType === "PHOTO"
+                    ? photoPaths[0] ?? null
+                    : photoPaths,
+        };
+    });
 };
 
 const getAppAssignmentQuestionnaire = async (userId, assignmentId, { current = 1 } = {}) => {

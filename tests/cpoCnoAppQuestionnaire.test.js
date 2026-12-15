@@ -101,6 +101,41 @@ test("app page definitions contain only the requested questions", () => {
     }
 });
 
+test("app page one shows implementing agency officer details only for YES", () => {
+    const questions = getAppQuestionSet({ current: 1 }).questions;
+    const presenceQuestion = questions.find(
+        (question) => question.questionKey === "implementing_agency_officer_present"
+    );
+    const nameQuestion = questions.find(
+        (question) => question.questionKey === "implementing_agency_officer_name"
+    );
+    const designationQuestion = questions.find(
+        (question) =>
+            question.questionKey === "implementing_agency_officer_designation"
+    );
+
+    assert.equal(presenceQuestion.inputType, "YES_NO");
+    assert.equal(nameQuestion.inputType, "TEXT");
+    assert.equal(nameQuestion.isRequired, true);
+    assert.deepEqual(nameQuestion.visibleWhen, {
+        questionKey: "implementing_agency_officer_present",
+        equals: "YES",
+    });
+    assert.equal(designationQuestion.inputType, "TEXT");
+    assert.equal(designationQuestion.isRequired, true);
+    assert.deepEqual(designationQuestion.visibleWhen, nameQuestion.visibleWhen);
+    assert.equal(
+        isVisible(nameQuestion, { implementing_agency_officer_present: "YES" }),
+        true
+    );
+    assert.equal(
+        isVisible(designationQuestion, {
+            implementing_agency_officer_present: "NO",
+        }),
+        false
+    );
+});
+
 test("app Step 2 returns conditional photo/date fields with display metadata", () => {
     const page = getAppQuestionSet({ current: 2 });
     const questionKeys = page.questions.map((question) => question.questionKey);
@@ -269,6 +304,24 @@ test("app questionnaire returns conditional questions with visibleWhen metadata"
             );
             assert.ok(page.questions.some((question) => question.visibleWhen));
         }
+
+        const emptyGeoPage = await appService.getAppAssignmentQuestionnaire(
+            "officer-1",
+            "assignment-1",
+            { current: 6 }
+        );
+        assert.equal(
+            emptyGeoPage.questions.find(
+                (question) => question.questionKey === "photo_front_board"
+            ).answer,
+            null
+        );
+        assert.deepEqual(
+            emptyGeoPage.questions.find(
+                (question) => question.questionKey === "app_photo_additional"
+            ).answer,
+            []
+        );
 
         answers = { construction_completed: "NO" };
         const noAnswerPage = await appService.getAppAssignmentQuestionnaire(
@@ -478,7 +531,7 @@ test("app draft saves multiple images for MULTI_PHOTO questions", async () => {
     }
 });
 
-test("app draft saves single and multiple uploaded paths as photo lists", async () => {
+test("app draft returns single and multiple photo answers in their expected shapes", async () => {
     const originalUserFindByPk = db.users.findByPk;
     const originalAssignmentFindOne = db.cpoCnoProjectAssignments.findOne;
     const originalInspectionFindOne = db.cpoCnoInspections.findOne;
@@ -535,7 +588,7 @@ test("app draft saves single and multiple uploaded paths as photo lists", async 
                     "uploads/cpo-cno-field-visit/2026/12/civil-1.jpg",
                     "/uploads/civil-2.jpg",
                 ],
-                photo_front_board: ["/uploads/front-board.jpg"],
+                photo_front_board: "/uploads/front-board.jpg",
             },
             mediaFiles: [],
             removeMedia: [],
@@ -568,7 +621,7 @@ test("app draft saves single and multiple uploaded paths as photo lists", async 
         );
         assert.deepEqual(
             geoPage.questions.find((question) => question.questionKey === "photo_front_board").answer,
-            ["/uploads/front-board.jpg"]
+            "/uploads/front-board.jpg"
         );
     } finally {
         db.users.findByPk = originalUserFindByPk;
@@ -769,19 +822,31 @@ test("app save controller accepts multipart bracketed question-answer fields", (
         appController.parseAppAnswers({
             "answers[photo_front_board]": rawPhotoPath,
         }),
-        { photo_front_board: [rawPhotoPath] }
+        { photo_front_board: rawPhotoPath }
     );
     assert.deepEqual(
         appController.parseAppAnswers({
             data: { photo_front_board: rawPhotoPath },
         }),
-        { photo_front_board: [rawPhotoPath] }
+        { photo_front_board: rawPhotoPath }
     );
     assert.deepEqual(
         appController.parseAppAnswers({
             answers: JSON.stringify({ photo_front_board: rawPhotoPath }),
         }),
-        { photo_front_board: [rawPhotoPath] }
+        { photo_front_board: rawPhotoPath }
+    );
+    assert.deepEqual(
+        appController.parseAppAnswers({
+            "answers[construction_completed_photo]": "/uploads/completed.jpg",
+        }),
+        { construction_completed_photo: ["/uploads/completed.jpg"] }
+    );
+    assert.deepEqual(
+        appController.parseAppAnswers({
+            "answers[photo_front_board]": "[\"/uploads/front-board.jpg\"]",
+        }),
+        { photo_front_board: "/uploads/front-board.jpg" }
     );
 });
 

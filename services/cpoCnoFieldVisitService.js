@@ -514,6 +514,7 @@ const listCpoDashboardUsers = async ({ search = "" } = {}) => {
             "firstName",
             "lastName",
             "designation",
+            "department",
             "roleId",
             "stateId",
             "districtId",
@@ -555,6 +556,7 @@ const listCpoDashboardUsers = async ({ search = "" } = {}) => {
                 [data.firstName, data.lastName].filter(Boolean).join(" ") ||
                 null,
             designation: data.designation || null,
+            department: data.department || null,
             stateId: data.stateId || null,
             state: data.state?.name || null,
             districtId: data.districtId || null,
@@ -567,6 +569,7 @@ const listCpoDashboardUsers = async ({ search = "" } = {}) => {
               [
                   officer.name,
                   officer.designation,
+                  officer.department,
                   officer.state,
                   officer.district,
               ].some((value) =>

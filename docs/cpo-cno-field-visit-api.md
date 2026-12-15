@@ -26,7 +26,7 @@ shown to CPO/CNO officers.
 | POST | `/admin/questions/deactivate?id=:questionId` | Deactivate a field without deleting historical answer data |
 | GET | `/admin/projects?search=&limit=50` | Search projects to assign |
 | GET | `/admin/officers?search=` | List active CPO/CNO users with location and assigned project details |
-| GET | `/admin/cpo-users?search=` | Public CPO dashboard summary and officer rows (state, district, name, designation) |
+| GET | `/admin/cpo-users?search=` | Public CPO dashboard summary and officer rows (state, district, name, designation, department) |
 | GET | `/admin/assignments?userId=&projectId=&status=` | List project assignments |
 | POST | `/admin/assignments` | Assign a project |
 | POST | `/admin/assignments/deallocate?id=:assignmentId` | Deactivate an assignment |
@@ -216,9 +216,9 @@ existing web/admin inspection records and use the same draft/submission state.
 
 | Method | App path | Purpose |
 | --- | --- | --- |
-| GET | `/app/assignments/questionnaire?id=:assignmentId&current=1` | Fetch one of six app pages |
+| GET | `/app/assignments/questionnaire?id=:assignmentId&current=1` | Fetch one of six app pages and the draft `inspectionId` |
 | POST | `/app/assignments/inspections?id=:assignmentId` | Save app answers and question-linked photos |
-| POST | `/app/inspections/submit?id=:inspectionId` | Submit the app questionnaire |
+| POST | `/app/inspections/submit?id=:inspectionId` | Submit the app questionnaire (`assignmentId` is also accepted for the current user's active assignment) |
 | GET | `/app/sop/view` | View the CPO SOP PDF inline (any authenticated user) |
 | GET | `/app/sop/download` | Download the CPO SOP PDF (any authenticated user) |
 
@@ -280,6 +280,10 @@ files for the same question in one request. Save the final page and submit:
 ```powershell
 curl.exe --location "http://localhost:3000/api/v1/pms/cpo-cno/app/inspections/submit?id=<INSPECTION_ID>" --header "Authorization: Bearer <TOKEN>" --header "Content-Type: application/json" --data-raw '{}'
 ```
+
+Use the `inspectionId` returned by the page fetch or draft-save response. If the
+client sends its own active `assignmentId` instead, the API resolves that
+assignment to the same user's draft.
 
 Questions that accept multiple photos are returned with
 `inputType: "MULTI_PHOTO"` and `multiple: true`; single-photo questions remain

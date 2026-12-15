@@ -7,9 +7,9 @@ const {
     resolveContactLocation,
     findConflictingTargetPhones,
     serializePasswordHistory,
+    PASSWORD_HISTORY_UPDATE_SQL,
     validateEmbeddedData,
 } = require("../migrations/20261216110000-sync-cpo-user-contact-profiles-and-passwords");
-const { Sequelize } = require("sequelize");
 
 test("CPO profile migration contains a complete row for each district", () => {
     assert.deepEqual(validateEmbeddedData(), {
@@ -162,29 +162,11 @@ test("CPO migration detects conflicting phone and username values without exposi
     assert.deepEqual([...conflicts].sort(), ["1111111111", "2222222222"]);
 });
 
-test("CPO migration binds password history as valid JSON for the JSONB column", async () => {
+test("CPO migration serializes password history and explicitly casts it to JSONB", async () => {
     const history = ["$2b$previous-hash", "$2b$older-hash"];
-    const sequelize = new Sequelize({
-        dialect: "postgres",
-        database: "test",
-        username: "test",
-        password: "test",
-        logging: false,
-    });
-
-    try {
-        const query = sequelize
-            .getQueryInterface()
-            .queryGenerator.updateQuery(
-                "users",
-                { passwordHistory: serializePasswordHistory(history) },
-                { Id: "user-id" },
-                {}
-            );
-
-        assert.equal(typeof query.bind[0], "string");
-        assert.deepEqual(JSON.parse(query.bind[0]), history);
-    } finally {
-        await sequelize.close();
-    }
+    assert.match(PASSWORD_HISTORY_UPDATE_SQL, /CAST\(:passwordHistory AS JSONB\)/);
+    assert.deepEqual(
+        JSON.parse(serializePasswordHistory(history)),
+        history
+    );
 });

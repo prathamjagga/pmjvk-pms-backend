@@ -20,6 +20,45 @@ test("app questionnaire has exactly six separate pages", () => {
     assert.equal(getAppQuestionSet({ current: 6 }).nextpage, null);
 });
 
+test("app submit lookup resolves the current user's assignment ID to its draft", async () => {
+    const originalUserFindByPk = db.users.findByPk;
+    const originalInspectionFindOne = db.cpoCnoInspections.findOne;
+    const originalAssignmentFindOne = db.cpoCnoProjectAssignments.findOne;
+    const inspection = {
+        Id: "inspection-1",
+        userId: "officer-1",
+        status: "DRAFT",
+    };
+    db.users.findByPk = async () => ({
+        Id: "officer-1",
+        isActive: true,
+        role: { name: "CPO" },
+    });
+    db.cpoCnoInspections.findOne = async ({ where }) =>
+        where.assignmentId === "assignment-1" ? inspection : null;
+    db.cpoCnoProjectAssignments.findOne = async ({ where }) => {
+        assert.deepEqual(where, {
+            Id: "assignment-1",
+            userId: "officer-1",
+            isActive: true,
+            status: "ASSIGNED",
+        });
+        return { Id: "assignment-1" };
+    };
+
+    try {
+        const result = await appService.getAppInspection(
+            "officer-1",
+            "assignment-1"
+        );
+        assert.equal(result, inspection);
+    } finally {
+        db.users.findByPk = originalUserFindByPk;
+        db.cpoCnoInspections.findOne = originalInspectionFindOne;
+        db.cpoCnoProjectAssignments.findOne = originalAssignmentFindOne;
+    }
+});
+
 test("app section labels contain only the section name", () => {
     const sectionNames = [
         "Asset Details",

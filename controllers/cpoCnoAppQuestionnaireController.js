@@ -165,6 +165,7 @@ const getAssignmentQuestionnaire = async (req, res) => {
         return res.status(200).json({
             success:true,
             message:"CPO/CNO app questionnaire fetched successfully",
+            inspectionId:result.inspection?.Id || null,
             questions,
             sectionName,
             current,

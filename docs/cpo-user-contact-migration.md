@@ -1,6 +1,8 @@
 # CPO user contact and password migration
 
-The migration `20261216110000-sync-cpo-user-contact-profiles-and-passwords.js` updates the 82 existing CPO district accounts from the contact workbook. It does not create users. It updates each matched account's name, designation, department/ministry, mobile number, email, state, and district. It also adds the nullable `users.department` column and stores contact credentials using the existing encryption format. When a workbook row contains multiple email addresses, the first is stored in `email` and the remainder in `alternateEmailId`. User-management list/detail responses include the designation, department, and alternate email fields.
+The migration `20261216110000-sync-cpo-user-contact-profiles-and-passwords.js` updates the 82 existing CPO district accounts from the latest client-provided contact list. It does not create users. It updates each matched account's name, designation, department/ministry, mobile number, email, state, and district. It also adds the nullable `users.department` column and stores contact credentials using the existing encryption format. When a workbook row contains multiple email addresses, the first is stored in `email` and the remainder in `alternateEmailId`. User-management list/detail responses and `GET /api/v1/pms/cpo-cno/admin/cpo-users` include department.
+
+Password history is serialized as JSON and explicitly cast to PostgreSQL `JSONB` when written, avoiding PostgreSQL array-to-JSON type ambiguity.
 
 The migration soft-deactivates duplicate Keshav Kumar CPO accounts while preserving their linked records. It retains the account mapped to the workbook district; if that district has multiple possible keepers, the migration fails rather than guessing.
 

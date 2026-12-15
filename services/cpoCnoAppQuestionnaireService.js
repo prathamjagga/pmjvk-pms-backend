@@ -261,10 +261,30 @@ const getAppAssignmentQuestionnaire = async (userId, assignmentId, { current = 1
 
 const getAppInspection = async (userId, inspectionId) => {
     const user = await requireOfficer(userId);
-    const inspection = await db.cpoCnoInspections.findOne({
+    const include = [
+        { model:db.cpoCnoInspectionPhotos, as:"photos", required:false },
+    ];
+    let inspection = await db.cpoCnoInspections.findOne({
         where:{ Id:inspectionId, userId:user.Id },
-        include:[{ model:db.cpoCnoInspectionPhotos, as:"photos", required:false }],
+        include,
     });
+    if (!inspection) {
+        const assignment = await db.cpoCnoProjectAssignments.findOne({
+            where:{
+                Id:inspectionId,
+                userId:user.Id,
+                isActive:true,
+                status:"ASSIGNED",
+            },
+            attributes:["Id"],
+        });
+        if (assignment) {
+            inspection = await db.cpoCnoInspections.findOne({
+                where:{ assignmentId:assignment.Id, userId:user.Id },
+                include,
+            });
+        }
+    }
     if (!inspection) throw createError("App inspection not found", 404);
     if (inspection.status !== "DRAFT") throw createError("Submitted app inspections cannot be changed", 409);
     return inspection;
@@ -552,6 +572,7 @@ const submitAppInspection = async (userId, inspectionId) => {
 
 module.exports = {
     getAppAssignmentQuestionnaire,
+    getAppInspection,
     isPhotoQuestion,
     requireOfficer,
     saveAppDraftAnswers,

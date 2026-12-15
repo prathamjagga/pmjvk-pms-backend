@@ -188,11 +188,11 @@ const CONTACTS = [
     [
         "KARNATAKA",
         "UTTARA KANNADA",
-        "Vinayak Bhat",
-        "PS To Minister Of State",
-        "Jal Shakti / Drinking Water and Sanitation",
-        "9985070080",
-        "vinayak.bhat@nic.in; mosoffice-mdws@nic.in"
+        "K M Praphullachandra Sharma",
+        "Joint Secretary",
+        "Higher Education",
+        "9717024206",
+        "jsic.edu@gov.in"
     ],
     [
         "KARNATAKA",
@@ -237,7 +237,7 @@ const CONTACTS = [
         "Joint Secretary",
         "Department of Expenditure",
         "9880798979",
-        "js.ari@nic.in"
+        "js.pfc2.doe@gov.in"
     ],
     [
         "KARNATAKA",
@@ -687,7 +687,7 @@ const CONTACTS = [
         "Joint Secretary",
         "Women & Child Development",
         "9654350200",
-        "jsrj.wcd@gov.in"
+        "bh-poshan.mowcd@gov.in"
     ],
     [
         "WEST BENGAL",
@@ -753,6 +753,9 @@ const CONTACTS = [
         "c.murugan@nic.in"
     ]
 ];
+const PASSWORD_HISTORY_UPDATE_SQL = `UPDATE "users"
+    SET "passwordHistory" = CAST(:passwordHistory AS JSONB)
+    WHERE "Id" = :userId`;
 
 const normalizeName = (value) =>
     String(value || "")
@@ -1158,7 +1161,6 @@ module.exports = {
                     districtId: location.district.Id,
                     nodelOfficerName: CPO_MARKER,
                     passwordHash,
-                    passwordHistory: serializePasswordHistory(passwordHistory),
                     tokenVersion: Number(user.tokenVersion || 1) + 1,
                     updatedAt: now,
                 };
@@ -1180,6 +1182,17 @@ module.exports = {
                     values,
                     { Id: user.Id },
                     { transaction }
+                );
+                await queryInterface.sequelize.query(
+                    PASSWORD_HISTORY_UPDATE_SQL,
+                    {
+                        replacements: {
+                            passwordHistory:
+                                serializePasswordHistory(passwordHistory),
+                            userId: user.Id,
+                        },
+                        transaction,
+                    }
                 );
             }
 
@@ -1204,5 +1217,6 @@ module.exports = {
     resolveContactLocation,
     findConflictingTargetPhones,
     serializePasswordHistory,
+    PASSWORD_HISTORY_UPDATE_SQL,
     validateResetPassword,
 };

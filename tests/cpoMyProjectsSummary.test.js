@@ -249,7 +249,7 @@ test("CPO dashboard summary is scoped to the logged-in officer's active projects
     }
 });
 
-test("CPO users dashboard returns summary and searchable officer fields without department", async () => {
+test("CPO users dashboard returns department and searches by officer department", async () => {
     const originalUserFindAll = db.users.findAll;
     let queryOptions;
     db.users.findAll = async (options) => {
@@ -260,6 +260,7 @@ test("CPO users dashboard returns summary and searchable officer fields without 
                     Id: "cpo-1",
                     name: "Officer One",
                     designation: "Director",
+                    department: "Earth Sciences",
                     stateId: "state-1",
                     districtId: "district-1",
                     state: { Id: "state-1", name: "State One" },
@@ -272,6 +273,7 @@ test("CPO users dashboard returns summary and searchable officer fields without 
                     Id: "cpo-2",
                     name: "Officer Two",
                     designation: "Joint Secretary",
+                    department: "Consumer Affairs",
                     stateId: "state-1",
                     districtId: "district-2",
                     state: { Id: "state-1", name: "State One" },
@@ -283,7 +285,7 @@ test("CPO users dashboard returns summary and searchable officer fields without 
     };
 
     try {
-        const result = await service.listCpoDashboardUsers({ search: "director" });
+        const result = await service.listCpoDashboardUsers({ search: "earth sciences" });
 
         assert.deepEqual(result.summary, {
             districtsCovered: 2,
@@ -294,18 +296,16 @@ test("CPO users dashboard returns summary and searchable officer fields without 
             {
                 name: "Officer One",
                 designation: "Director",
+                department: "Earth Sciences",
                 state: "State One",
                 district: "District One",
             },
         ]);
         assert.ok(queryOptions.attributes.includes("designation"));
+        assert.ok(queryOptions.attributes.includes("department"));
         assert.equal(
             queryOptions.include.find((include) => include.as === "role").required,
             true
-        );
-        assert.equal(
-            Object.prototype.hasOwnProperty.call(result.officers[0], "department"),
-            false
         );
         for (const field of ["Id", "role", "stateId", "districtId"]) {
             assert.equal(

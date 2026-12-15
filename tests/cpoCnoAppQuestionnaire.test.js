@@ -379,6 +379,7 @@ test("app draft saves submitted answers without overwriting prefilled disabled f
         answers: {
             asset_id: null,
             designation: null,
+            implementing_agency_officer_present: "NO",
         },
         async update(values) {
             Object.assign(this, values);
@@ -419,12 +420,24 @@ test("app draft saves submitted answers without overwriting prefilled disabled f
                 asset_id: null,
                 designation: null,
                 construction_completed: "NO",
+                implementing_agency_officer_present: "YES",
+                implementing_agency_officer_name: "Agency Officer",
+                implementing_agency_officer_designation: "Project Manager",
             }
         );
 
         assert.equal(saved.answers.asset_id, "PROJECT-ID");
         assert.equal(saved.answers.designation, "Director");
         assert.equal(saved.answers.construction_completed, "NO");
+        assert.equal(saved.answers.implementing_agency_officer_present, "YES");
+        assert.equal(
+            saved.answers.implementing_agency_officer_name,
+            "Agency Officer"
+        );
+        assert.equal(
+            saved.answers.implementing_agency_officer_designation,
+            "Project Manager"
+        );
     } finally {
         db.users.findByPk = originalUserFindByPk;
         db.cpoCnoProjectAssignments.findOne = originalAssignmentFindOne;
@@ -782,6 +795,137 @@ test("app submit validates required conditional answers and snapshots only app q
         assert.deepEqual(
             submitted.questionnaireSnapshot.map((question) => question.questionKey),
             APP_QUESTIONS.map((question) => question.questionKey)
+        );
+    } finally {
+        db.users.findByPk = originalUserFindByPk;
+        db.cpoCnoInspections.findOne = originalInspectionFindOne;
+    }
+});
+
+test("app submit requires agency officer details only when present is YES", async () => {
+    const originalUserFindByPk = db.users.findByPk;
+    const originalInspectionFindOne = db.cpoCnoInspections.findOne;
+    const answers = {
+        asset_id: "PROJECT-1",
+        asset_name_type: "Project name",
+        state_ut_district_block_town: "State, District, Block",
+        visit_date: "2026-12-14",
+        inspecting_officer_name: "Officer",
+        inspecting_officer_type: "CPO - Central Prabhari Officer",
+        designation: "Director",
+        implementing_agency_officer_present: "YES",
+        construction_completed: "NO",
+        stipulated_completion_date: "2026-12-31",
+        quality_civil_work: "Marginal",
+        quality_basic_utilities_accessibility: "Marginal",
+        sanctioned_cost: 100,
+        total_funds_released: 25,
+        utility_functional: "NO",
+        geotagged_photos_taken: "NO",
+    };
+    const inspection = {
+        Id: "inspection-1",
+        userId: "officer-1",
+        status: "DRAFT",
+        answers,
+        photos: [],
+        async update(values) {
+            Object.assign(this, values);
+        },
+    };
+    db.users.findByPk = async () => ({
+        Id: "officer-1",
+        isActive: true,
+        role: { name: "CPO" },
+    });
+    db.cpoCnoInspections.findOne = async () => inspection;
+
+    try {
+        await assert.rejects(
+            appService.submitAppInspection("officer-1", "inspection-1"),
+            /Name of implementing agency officer: This answer is required/
+        );
+
+        answers.implementing_agency_officer_name = "Agency Officer";
+        await assert.rejects(
+            appService.submitAppInspection("officer-1", "inspection-1"),
+            /Designation: This answer is required/
+        );
+
+        answers.implementing_agency_officer_designation = "Project Manager";
+        const submitted = await appService.submitAppInspection(
+            "officer-1",
+            "inspection-1"
+        );
+        assert.equal(submitted.status, "SUBMITTED");
+    } finally {
+        db.users.findByPk = originalUserFindByPk;
+        db.cpoCnoInspections.findOne = originalInspectionFindOne;
+    }
+});
+
+test("app submit accepts a complete questionnaire with every conditional YES requirement", async () => {
+    const originalUserFindByPk = db.users.findByPk;
+    const originalInspectionFindOne = db.cpoCnoInspections.findOne;
+    const answers = {
+        asset_id: "PROJECT-1",
+        asset_name_type: "Project name",
+        state_ut_district_block_town: "State, District, Block",
+        visit_date: "2026-12-14",
+        inspecting_officer_name: "Officer",
+        inspecting_officer_type: "CPO - Central Prabhari Officer",
+        designation: "Director",
+        district_nodal_officer_accompanying: "District Officer",
+        implementing_agency_officer_present: "YES",
+        implementing_agency_officer_name: "Agency Officer",
+        implementing_agency_officer_designation: "Project Manager",
+        construction_completed: "YES",
+        quality_civil_work: "Satisfactory",
+        quality_basic_utilities_accessibility: "Satisfactory",
+        sanctioned_cost: 100,
+        total_funds_released: 75,
+        utility_functional: "YES",
+        geotagged_photos_taken: "YES",
+    };
+    const requiredPhotoQuestionKeys = [
+        "construction_completed_photo",
+        "quality_civil_work_photo",
+        "quality_basic_utilities_photo",
+        "utility_functional_photo",
+        "photo_front_board",
+        "photo_interior",
+        "photo_utility_block",
+    ];
+    const inspection = {
+        Id: "inspection-1",
+        userId: "officer-1",
+        status: "DRAFT",
+        answers,
+        photos: requiredPhotoQuestionKeys.map((questionKey) => ({ questionKey })),
+        async update(values) {
+            Object.assign(this, values);
+        },
+    };
+    db.users.findByPk = async () => ({
+        Id: "officer-1",
+        isActive: true,
+        role: { name: "CPO" },
+    });
+    db.cpoCnoInspections.findOne = async () => inspection;
+
+    try {
+        const submitted = await appService.submitAppInspection(
+            "officer-1",
+            "inspection-1"
+        );
+        assert.equal(submitted.status, "SUBMITTED");
+        assert.equal(
+            submitted.questionnaireSnapshot.some(
+                (question) =>
+                    question.questionKey ===
+                    "implementing_agency_officer_designation"
+            ),
+            true
         );
     } finally {
         db.users.findByPk = originalUserFindByPk;

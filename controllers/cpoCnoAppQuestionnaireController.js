@@ -1,7 +1,6 @@
 "use strict";
 
 const fs = require("fs");
-const path = require("path");
 const service = require("../services/cpoCnoAppQuestionnaireService");
 const { APP_QUESTIONS } = require("../utils/cpoCnoAppQuestionnaireDefinition");
 
@@ -69,6 +68,19 @@ const parseAppAnswers = (body = {}) => {
     return undefined;
 };
 
+const cleanupLocalMedia = async (files) => {
+    for (const file of files) {
+        if (!file.localPath) continue;
+        try {
+            await fs.promises.unlink(file.localPath);
+        } catch (error) {
+            if (error.code !== "ENOENT") {
+                console.error("Unable to clean unsaved CPO/CNO media:", error);
+            }
+        }
+    }
+};
+
 const getAssignmentQuestionnaire = async (req, res) => {
     try {
         const assignmentId = req.query.id;
@@ -104,10 +116,10 @@ const getAssignmentQuestionnaire = async (req, res) => {
 const saveInspection = async (req, res) => {
     const uploadedFiles = Array.isArray(req.files) ? req.files : [];
     try {
-        const mediaFiles = uploadedFiles.map((file) => {
-            const relativePath = path.relative(path.resolve(__dirname, "../uploads"), file.path).split(path.sep).join("/");
-            return { ...file, filePath:`/uploads/${relativePath}` };
-        });
+        const mediaFiles = uploadedFiles.map((file) => ({
+            ...file,
+            filePath: file.path,
+        }));
         const result = await service.saveAppDraftMedia(
             getUserId(req),
             req.query.id,
@@ -120,9 +132,7 @@ const saveInspection = async (req, res) => {
         );
         return successResponse(res, result, "CPO/CNO app questionnaire draft saved successfully");
     } catch (error) {
-        for (const file of uploadedFiles) {
-            try { await fs.promises.unlink(file.path); } catch (_) {}
-        }
+        await cleanupLocalMedia(uploadedFiles);
         return errorResponse(res, error);
     }
 };

@@ -4,6 +4,7 @@ const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
 const multer = require("multer");
+const fileServerClient = require("../utils/fileServerClient");
 
 const IMAGE_TYPES = new Map([
     [".jpg", "image/jpeg"],
@@ -19,6 +20,13 @@ const VIDEO_TYPES = new Map([
 ]);
 const MAX_IMAGE_SIZE = 10 * 1024 * 1024;
 const MAX_VIDEO_SIZE = 50 * 1024 * 1024;
+
+const isLocalEnvironment = () =>
+    ["local", "development", "test"].includes(
+        String(process.env.NODE_ENV || "development").toLowerCase()
+    );
+const getUploadRoot = () =>
+    path.resolve(process.cwd(), process.env.UPLOAD_PATH || "./uploads");
 
 const matchesMagic = (buffer, extension) => {
     if (extension === ".jpg" || extension === ".jpeg") {
@@ -66,8 +74,10 @@ const matchesMagic = (buffer, extension) => {
 
 const cleanupFiles = async (files) => {
     for (const file of files) {
+        const localPath = file.localPath || file.path;
+        if (!localPath || localPath.startsWith("/uploads/")) continue;
         try {
-            await fs.promises.unlink(file.path);
+            await fs.promises.unlink(localPath);
         } catch (error) {
             if (error.code !== "ENOENT") {
                 console.error("Unable to clean rejected CPO/CNO media upload:", error);
@@ -83,9 +93,7 @@ const upload = multer({
             const year = String(now.getFullYear());
             const month = String(now.getMonth() + 1).padStart(2, "0");
             const directory = path.join(
-                __dirname,
-                "..",
-                "uploads",
+                getUploadRoot(),
                 "cpo-cno-field-visit",
                 year,
                 month
@@ -122,6 +130,11 @@ const upload = multer({
         return callback(null, true);
     },
 }).any();
+
+const yearMonthKeys = () => {
+const now = new Date();
+return [String(now.getFullYear()), String(now.getMonth() + 1).padStart(2, "0")];
+};
 
 module.exports = (req, res, next) => {
     upload(req, res, async (error) => {
@@ -172,10 +185,60 @@ module.exports = (req, res, next) => {
                 file.questionKey = file.fieldname.slice("media_".length);
                 file.mediaType = isImage ? "PHOTO" : "VIDEO";
             }
+
+            if (isLocalEnvironment()) {
+                for (const file of files) {
+                    const relativePath = path.relative(getUploadRoot(), file.path);
+                    if (
+                        relativePath === ".." ||
+                        relativePath.startsWith(`..${path.sep}`) ||
+                        path.isAbsolute(relativePath)
+                    ) {
+                        throw new Error("Invalid local CPO/CNO media path");
+                    }
+                    file.localPath = file.path;
+                    file.path = `/uploads/${relativePath
+                        .split(path.sep)
+                        .join("/")}`;
+                }
+                return next();
+            }
+
+            for (const file of files) {
+                file.localPath = file.path;
+                const buffer = await fs.promises.readFile(file.localPath);
+                const uploadedPath = await fileServerClient.uploadFile(
+                    { ...file, buffer },
+                    {
+                        location: "cpo-cno-field-visit",
+                        keys: yearMonthKeys(),
+                    }
+                );
+                const relativePath = fileServerClient.toUploadsRelative(uploadedPath);
+                if (!relativePath) {
+                    throw new Error("File server returned an invalid media path");
+                }
+                file.path = `/uploads/${relativePath}`;
+                await fs.promises.unlink(file.localPath);
+                file.localPath = undefined;
+            }
             return next();
         } catch (validationError) {
             await cleanupFiles(files);
-            return next(validationError);
+            console.error(
+                "Unable to upload CPO/CNO media to the file server:",
+                validationError.message
+            );
+            if (validationError.message === "FILE_SERVER_URL is not configured") {
+                return res.status(503).json({
+                    success: false,
+                    message: "File server is not configured. Set FILE_SERVER_URL in the backend environment.",
+                });
+            }
+            return res.status(502).json({
+                success: false,
+                message: "Could not store uploaded media on the file server",
+            });
         }
     });
 };

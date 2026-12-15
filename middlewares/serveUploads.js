@@ -1,7 +1,7 @@
 "use strict";
 
-// UC reconciliation documents and local DMWO uploads are served from UPLOAD_PATH;
-// live DMWO uploads and other /uploads/* files stream from the file server.
+// UC reconciliation documents and local questionnaire uploads are served from
+// UPLOAD_PATH; production uploads stream from the file server.
 
 const fs = require("fs");
 const path = require("path");
@@ -41,6 +41,11 @@ const getLocalUcDocumentPath = (relativePath) => {
 const getLocalDmwoAssetVerificationPath = (relativePath) => {
   if (!isLocalEnvironment()) return null;
   return getLocalUploadPath(relativePath, "dmwo-asset-verification/");
+};
+
+const getLocalCpoCnoFieldVisitPath = (relativePath) => {
+  if (!isLocalEnvironment()) return null;
+  return getLocalUploadPath(relativePath, "cpo-cno-field-visit/");
 };
 
 const serveLocalUpload = async (req, res, localPath, label) => {
@@ -92,6 +97,14 @@ const serveFromFileServer = async (req, res, next) => {
       return res.status(400).json({ statusCode: "400", statusMessage: "Invalid file path" });
     }
     return serveLocalUpload(req, res, localPath, "local DMWO asset verification file");
+  }
+
+  if (rel.startsWith("cpo-cno-field-visit/") && isLocalEnvironment()) {
+    const localPath = getLocalCpoCnoFieldVisitPath(rel);
+    if (!localPath) {
+      return res.status(400).json({ statusCode: "400", statusMessage: "Invalid file path" });
+    }
+    return serveLocalUpload(req, res, localPath, "local CPO/CNO field visit file");
   }
 
   const localUcDocumentPath = getLocalUcDocumentPath(rel);

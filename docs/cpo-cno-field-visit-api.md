@@ -215,8 +215,10 @@ curl.exe --location "http://localhost:3000/api/v1/pms/cpo-cno/app/assignments/in
 ```
 
 App photo paths can be saved as arrays in `answers` after the files have been
-uploaded to the file server. Use one path for a single-photo question and up to
-the question's `maxFiles` for a `MULTI_PHOTO` question:
+uploaded to the file server. A path may be the server's `/uploads/...` path or
+its full URL; the API stores only the canonical `/uploads/...` path. Use one
+path for a single-photo question and up to the question's `maxFiles` for a
+`MULTI_PHOTO` question:
 
 ```json
 {
@@ -233,7 +235,10 @@ the question's `maxFiles` for a `MULTI_PHOTO` question:
 The API stores one photo record per path and returns photo answers as path
 arrays for both single- and multi-photo questions. Alternatively, upload files
 directly with `multipart/form-data` using a `media_<questionKey>` field, such as
-`media_construction_completed_photo`. Do not send a photo path in `answers` and
+`media_construction_completed_photo`. In local, development, and test
+environments, these files are stored under `UPLOAD_PATH` (default: `./uploads`);
+in production, they are sent to the file server. Both modes save only the
+`/uploads/...` path in the database. Do not send a photo path in `answers` and
 files for the same question in one request. Save the final page and submit:
 
 ```powershell

@@ -2,7 +2,9 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { Writable } = require("node:stream");
+const fs = require("node:fs");
+const path = require("node:path");
+const { Readable, Writable } = require("node:stream");
 const db = require("../models");
 const fileServerClient = require("../utils/fileServerClient");
 const cpoSopService = require("../services/cpoCnoSopService");
@@ -80,7 +82,9 @@ test("SOP upload stores only the canonical file-server path", async () => {
     const originalUploadFile = fileServerClient.uploadFile;
     const originalUpsert = db.cpoCnoSopDocuments.upsert;
     const originalFindByPk = db.cpoCnoSopDocuments.findByPk;
+    const originalNodeEnv = process.env.NODE_ENV;
     let savedValues;
+    process.env.NODE_ENV = "production";
     fileServerClient.uploadFile = async (file, options) => {
         assert.equal(file.mimetype, "application/pdf");
         assert.equal(options.location, "cpo-cno-sop");
@@ -106,6 +110,62 @@ test("SOP upload stores only the canonical file-server path", async () => {
         fileServerClient.uploadFile = originalUploadFile;
         db.cpoCnoSopDocuments.upsert = originalUpsert;
         db.cpoCnoSopDocuments.findByPk = originalFindByPk;
+        if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
+        else process.env.NODE_ENV = originalNodeEnv;
+    }
+});
+
+test("local SOP upload writes under UPLOAD_PATH without contacting the file server", async () => {
+    const originalNodeEnv = process.env.NODE_ENV;
+    const originalUploadPath = process.env.UPLOAD_PATH;
+    const originalUploadFile = fileServerClient.uploadFile;
+    const originalMkdir = fs.promises.mkdir;
+    const originalWriteFile = fs.promises.writeFile;
+    const originalUpsert = db.cpoCnoSopDocuments.upsert;
+    const originalFindByPk = db.cpoCnoSopDocuments.findByPk;
+    let savedValues;
+    let writtenFile;
+    process.env.NODE_ENV = "local";
+    process.env.UPLOAD_PATH = "sop-upload-test";
+    fileServerClient.uploadFile = async () => {
+        assert.fail("local uploads must not contact the file server");
+    };
+    fs.promises.mkdir = async () => {};
+    fs.promises.writeFile = async (filePath, buffer, options) => {
+        writtenFile = { filePath, buffer, options };
+    };
+    db.cpoCnoSopDocuments.upsert = async (values) => {
+        savedValues = values;
+    };
+    db.cpoCnoSopDocuments.findByPk = async () => ({
+        filePath: savedValues.filePath,
+        updatedAt: new Date("2026-12-15T00:00:00.000Z"),
+    });
+
+    try {
+        const result = await cpoSopService.uploadCpoSop(pdfFile(), "admin-1");
+        const expectedRoot = path.resolve(process.cwd(), "sop-upload-test");
+        assert.match(
+            result.path,
+            /^\/uploads\/cpo-cno-sop\/\d{4}\/\d{2}\/\d+-[0-9a-f-]+\.pdf$/
+        );
+        assert.equal(savedValues.filePath, result.path);
+        assert.equal(
+            writtenFile.filePath.startsWith(expectedRoot + path.sep),
+            true
+        );
+        assert.deepEqual(writtenFile.buffer, pdfFile().buffer);
+        assert.equal(writtenFile.options.flag, "wx");
+    } finally {
+        fileServerClient.uploadFile = originalUploadFile;
+        fs.promises.mkdir = originalMkdir;
+        fs.promises.writeFile = originalWriteFile;
+        db.cpoCnoSopDocuments.upsert = originalUpsert;
+        db.cpoCnoSopDocuments.findByPk = originalFindByPk;
+        if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
+        else process.env.NODE_ENV = originalNodeEnv;
+        if (originalUploadPath === undefined) delete process.env.UPLOAD_PATH;
+        else process.env.UPLOAD_PATH = originalUploadPath;
     }
 });
 
@@ -156,6 +216,8 @@ test("SOP path endpoint returns the persisted file-server path", async () => {
 test("SOP view streams the uploaded file from the file server", async () => {
     const originalGetCpoSopDocument = cpoSopService.getCpoSopDocument;
     const originalGetFileStream = fileServerClient.getFileStream;
+    const originalNodeEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = "production";
     const pdfContent = Buffer.from("%PDF-1.7\nstored SOP");
     cpoSopService.getCpoSopDocument = async () => ({
         filePath: "/uploads/cpo-cno-sop/2026/12/sop.pdf",
@@ -163,7 +225,7 @@ test("SOP view streams the uploaded file from the file server", async () => {
     fileServerClient.getFileStream = async (relativePath) => {
         assert.equal(relativePath, "cpo-cno-sop/2026/12/sop.pdf");
         return {
-            stream: require("node:stream").Readable.from([pdfContent]),
+            stream: Readable.from([pdfContent]),
             contentLength: String(pdfContent.length),
         };
     };
@@ -190,8 +252,49 @@ test("SOP view streams the uploaded file from the file server", async () => {
     } finally {
         cpoSopService.getCpoSopDocument = originalGetCpoSopDocument;
         fileServerClient.getFileStream = originalGetFileStream;
+        if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
+        else process.env.NODE_ENV = originalNodeEnv;
     }
     assert.deepEqual(Buffer.concat(chunks), pdfContent);
     assert.match(response.headers["Content-Disposition"], /^inline;/);
     assert.equal(response.headers["Content-Type"], "application/pdf");
+});
+
+test("local SOP view serves the upload from UPLOAD_PATH", async () => {
+    const originalNodeEnv = process.env.NODE_ENV;
+    const originalUploadPath = process.env.UPLOAD_PATH;
+    const originalGetCpoSopDocument = cpoSopService.getCpoSopDocument;
+    process.env.NODE_ENV = "local";
+    process.env.UPLOAD_PATH = "sop-view-test";
+    cpoSopService.getCpoSopDocument = async () => ({
+        filePath: "/uploads/cpo-cno-sop/2026/12/sop.pdf",
+    });
+    const calls = [];
+    const response = {
+        sendFile(filePath, options) {
+            calls.push({ filePath, options });
+            return this;
+        },
+    };
+    try {
+        await appController.viewCpoSop({}, response);
+    } finally {
+        cpoSopService.getCpoSopDocument = originalGetCpoSopDocument;
+        if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
+        else process.env.NODE_ENV = originalNodeEnv;
+        if (originalUploadPath === undefined) delete process.env.UPLOAD_PATH;
+        else process.env.UPLOAD_PATH = originalUploadPath;
+    }
+    assert.equal(
+        calls[0].filePath,
+        path.resolve(
+            process.cwd(),
+            "sop-view-test",
+            "cpo-cno-sop",
+            "2026",
+            "12",
+            "sop.pdf"
+        )
+    );
+    assert.match(calls[0].options.headers["Content-Disposition"], /^inline;/);
 });

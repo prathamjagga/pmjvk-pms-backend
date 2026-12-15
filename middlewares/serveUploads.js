@@ -48,6 +48,11 @@ const getLocalCpoCnoFieldVisitPath = (relativePath) => {
   return getLocalUploadPath(relativePath, "cpo-cno-field-visit/");
 };
 
+const getLocalCpoCnoSopPath = (relativePath) => {
+  if (!isLocalEnvironment()) return null;
+  return getLocalUploadPath(relativePath, "cpo-cno-sop/");
+};
+
 const serveLocalUpload = async (req, res, localPath, label) => {
   try {
     const stats = await fs.promises.stat(localPath);
@@ -105,6 +110,14 @@ const serveFromFileServer = async (req, res, next) => {
       return res.status(400).json({ statusCode: "400", statusMessage: "Invalid file path" });
     }
     return serveLocalUpload(req, res, localPath, "local CPO/CNO field visit file");
+  }
+
+  if (rel.startsWith("cpo-cno-sop/") && isLocalEnvironment()) {
+    const localPath = getLocalCpoCnoSopPath(rel);
+    if (!localPath) {
+      return res.status(400).json({ statusCode: "400", statusMessage: "Invalid file path" });
+    }
+    return serveLocalUpload(req, res, localPath, "local CPO SOP PDF");
   }
 
   const localUcDocumentPath = getLocalUcDocumentPath(rel);

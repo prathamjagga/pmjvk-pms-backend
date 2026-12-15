@@ -198,9 +198,9 @@ const uploadCpoSop = async (req, res) => {
     }
 };
 
-const serveBundledCpoSop = (res, disposition) =>
+const serveCpoSopFile = (res, filePath, disposition, label) =>
     res.sendFile(
-        CPO_SOP_PATH,
+        filePath,
         {
             headers: {
                 "Content-Type": "application/pdf",
@@ -211,23 +211,35 @@ const serveBundledCpoSop = (res, disposition) =>
         },
         (error) => {
             if (!error) return;
-            console.error("Unable to serve CPO SOP PDF:", error.message);
+            console.error(`Unable to serve ${label}:`, error.message);
             if (!res.headersSent) {
                 errorResponse(
                     res,
                     Object.assign(new Error("Unable to serve the CPO SOP PDF"), {
-                        statusCode: 500,
+                        statusCode: error.status === 404 ? 404 : 500,
                     })
                 );
             }
         }
     );
 
+const serveBundledCpoSop = (res, disposition) =>
+    serveCpoSopFile(res, CPO_SOP_PATH, disposition, "bundled CPO SOP PDF");
+
 const serveCpoSop = async (res, disposition) => {
     try {
         const document = await cpoSopService.getCpoSopDocument();
         if (!document) {
             return serveBundledCpoSop(res, disposition);
+        }
+
+        if (cpoSopService.isLocalEnvironment()) {
+            return serveCpoSopFile(
+                res,
+                cpoSopService.getLocalSopFilePath(document.filePath),
+                disposition,
+                "local CPO SOP PDF"
+            );
         }
 
         const relativePath = fileServerClient.toUploadsRelative(document.filePath);

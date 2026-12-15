@@ -206,11 +206,13 @@ existing web/admin inspection records and use the same draft/submission state.
 
 Upload the SOP as `multipart/form-data` with a PDF file in the `file` field.
 The upload endpoint is authenticated and restricted to the `Admin` and
-`Ministry Admin` roles. It stores the file on the configured file server and
-saves only its canonical `/uploads/...` path in the database. `FILE_SERVER_URL`
-must be configured by the deployment. The path endpoint is available to any
-authenticated user; view and download automatically use the latest uploaded
-file, falling back to the bundled SOP until the first upload.
+`Ministry Admin` roles. In `local`, `development`, and `test`, the PDF is saved
+under `UPLOAD_PATH` (default: `./uploads`); in `production`, it is uploaded to
+the configured file server. Both modes save only the canonical `/uploads/...`
+path in the database. Production requires `FILE_SERVER_URL`. The path endpoint
+is available to any authenticated user; view and download automatically use
+the latest uploaded file, falling back to the bundled SOP until the first
+upload.
 
 ```powershell
 curl.exe --location "http://localhost:3000/api/v1/pms/cpo-cno/app/admin/sop" --header "Authorization: Bearer <ADMIN_TOKEN>" --form "file=@C:\path\to\PMJVK_CPO_SOP_v01_261215_141330.pdf;type=application/pdf"

@@ -775,6 +775,9 @@ const parseEmails = (value) =>
         .map((email) => email.trim())
         .filter(Boolean);
 
+const serializePasswordHistory = (history) =>
+    JSON.stringify(Array.isArray(history) ? history : []);
+
 const validateEmbeddedData = () => {
     if (CONTACTS.length !== EXPECTED_CONTACT_COUNT) {
         throw new Error(
@@ -1155,7 +1158,7 @@ module.exports = {
                     districtId: location.district.Id,
                     nodelOfficerName: CPO_MARKER,
                     passwordHash,
-                    passwordHistory,
+                    passwordHistory: serializePasswordHistory(passwordHistory),
                     tokenVersion: Number(user.tokenVersion || 1) + 1,
                     updatedAt: now,
                 };
@@ -1200,5 +1203,6 @@ module.exports = {
     planKeshavDuplicateCleanup,
     resolveContactLocation,
     findConflictingTargetPhones,
+    serializePasswordHistory,
     validateResetPassword,
 };

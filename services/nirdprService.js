@@ -696,11 +696,12 @@ const toPercent = (part, whole) =>
   whole > 0 ? Math.round((part / whole) * 1000) / 10 : 0;
 
 /**
- * Counts for the NIRDPR dashboard cards. Optional filters (same as the dashboard):
- * stateId, projectTypeId (asset type), userId (officer: only units allotted to them),
+ * Counts for the NIRDPR dashboard cards. Always scoped to userId (logged-in officer).
+ * Optional filters: stateId, projectTypeId (asset type),
  * search (unit code/name, project ID/name, block, district, state).
- * A unit is "allotted" when it has at least one NIRDPR assignment; its form is
- * "submitted" when its NIRDPR response status is Completed.
+ * A unit is "allotted" when it is assigned to that officer. A form is completed
+ * when both tool1Submitted and tool2Submitted are true, or status is Completed.
+ * Draft / not-started split among the rest uses status only.
  */
 const getNirdprSummary = async ({ stateId, projectTypeId, userId, search } = {}) => {
   const conditions = [
@@ -740,7 +741,12 @@ const getNirdprSummary = async ({ stateId, projectTypeId, userId, search } = {})
               p."projectTypeId",
               EXISTS (SELECT 1 FROM "nirdprUnitAssignments" a
                       WHERE a."projectUnitId" = pud."Id") AS allotted,
-              COALESCE(r."status", 'Not Started') AS "formStatus"
+              COALESCE(r."status", 'Not Started') AS "formStatus",
+              (
+                (COALESCE(r."tool1Submitted", false) = true
+                 AND COALESCE(r."tool2Submitted", false) = true)
+                OR COALESCE(r."status", 'Not Started') = 'Completed'
+              ) AS "isCompleted"
        FROM "projectUnitDetails" pud
        JOIN projects p          ON p."Id" = pud."projectId"
        LEFT JOIN blocks b       ON b."Id" = pud."blockId"
@@ -761,10 +767,11 @@ const getNirdprSummary = async ({ stateId, projectTypeId, userId, search } = {})
        (SELECT COUNT(DISTINCT "stateId") FROM units)                       AS "states",
        (SELECT COUNT(DISTINCT "projectTypeId") FROM units)                 AS "assetTypes",
        (SELECT COUNT(*) FROM units WHERE allotted)                         AS "allotted",
-       (SELECT COUNT(*) FROM units WHERE allotted AND "formStatus" = 'Completed') AS "submitted",
-       (SELECT COUNT(*) FROM units WHERE allotted AND "formStatus" = 'In Draft')  AS "inDraft",
-       (SELECT COUNT(*) FROM units WHERE allotted
-                 AND "formStatus" NOT IN ('Completed', 'In Draft'))        AS "notStarted",
+       (SELECT COUNT(*) FROM units WHERE allotted AND "isCompleted")       AS "submitted",
+       (SELECT COUNT(*) FROM units WHERE allotted AND NOT "isCompleted"
+                 AND "formStatus" = 'In Draft')                            AS "inDraft",
+       (SELECT COUNT(*) FROM units WHERE allotted AND NOT "isCompleted"
+                 AND "formStatus" <> 'In Draft')                           AS "notStarted",
        (SELECT COUNT(*) FROM officers)                                     AS "officers",
        (SELECT COUNT(*) FROM officers WHERE "isActive" = true)             AS "activeOfficers",
        (SELECT COUNT(DISTINCT a."userId")

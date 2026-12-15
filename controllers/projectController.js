@@ -368,8 +368,7 @@ const getUnitsListByRole = async (req, res) => {
       excludeUtUnits,
       excludeToBeDroppedUnits,
       isCpoScoped,
-      dmwoCostFilter,
-      req.cpoDashboardScope?.cpoProjectIds
+      dmwoCostFilter
     );
     if (result?.isExport) {
       return sendExportResponse(res, result);

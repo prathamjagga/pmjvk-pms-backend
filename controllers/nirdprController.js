@@ -115,10 +115,17 @@ const getUnit = async (req, res) => {
 
 const getSummary = async (req, res) => {
   try {
-    const { stateId, projectTypeId, userId, search } = req.query;
+    const actorId = req.user && req.user.userId;
+    if (!actorId) return resReqError(res, "Authenticated user is required");
+    const { stateId, projectTypeId, search } = req.query;
     const [summary, userDetails] = await Promise.all([
-      nirdprService.getNirdprSummary({ stateId, projectTypeId, userId, search }),
-      nirdprService.getNirdprUserDetails(req.user && req.user.userId),
+      nirdprService.getNirdprSummary({
+        stateId,
+        projectTypeId,
+        userId: actorId,
+        search,
+      }),
+      nirdprService.getNirdprUserDetails(actorId),
     ]);
     return resFound(res, { ...summary, userDetails });
   } catch (error) {

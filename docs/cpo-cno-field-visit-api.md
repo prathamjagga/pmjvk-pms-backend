@@ -208,26 +208,27 @@ The app flow always has six pages:
    `YES` requires front board, interior, and utility block
    photos, with up to eight optional additional photos.
 
-Save app JSON answers:
+Save app answers in one `data` object (`answers` remains supported for existing
+clients):
 
 ```powershell
-curl.exe --location "http://localhost:3000/api/v1/pms/cpo-cno/app/assignments/inspections?id=<ASSIGNMENT_ID>" --header "Authorization: Bearer <TOKEN>" --header "Content-Type: application/json" --data-raw '{"answers":{"construction_completed":"NO","stipulated_completion_date":"2026-12-31"}}'
+curl.exe --location "http://localhost:3000/api/v1/pms/cpo-cno/app/assignments/inspections?id=<ASSIGNMENT_ID>" --header "Authorization: Bearer <TOKEN>" --header "Content-Type: application/json" --data-raw '{"data":{"construction_completed":"NO","stipulated_completion_date":"2026-12-31"}}'
 ```
 
-App photo paths can be saved as arrays in `answers` after the files have been
-uploaded to the file server. A path may be the server's `/uploads/...` path or
-its full URL; the API stores only the canonical `/uploads/...` path. Use one
-path for a single-photo question and up to the question's `maxFiles` for a
-`MULTI_PHOTO` question:
+App photo paths can be included in the same `data` object after files have
+been uploaded to the file server. A path may be the server's `/uploads/...`
+path or its full URL; the API stores only the canonical `/uploads/...` path.
+Use one path for a single-photo question and up to the question's `maxFiles`
+for a `MULTI_PHOTO` question:
 
 ```json
 {
-  "answers": {
-    "construction_completed": "YES",
+  "data": {
     "construction_completed_photo": [
-      "/uploads/cpo-cno-field-visit/2026/12/completed-1.jpg",
-      "/uploads/cpo-cno-field-visit/2026/12/completed-2.jpg"
-    ]
+      "https://files.example.test/uploads/cpo-cno-field-visit/2026/12/completed-1.jpg",
+      "https://files.example.test/uploads/cpo-cno-field-visit/2026/12/completed-2.jpg"
+    ],
+    "construction_completed": "YES"
   }
 }
 ```
@@ -238,7 +239,7 @@ directly with `multipart/form-data` using a `media_<questionKey>` field, such as
 `media_construction_completed_photo`. In local, development, and test
 environments, these files are stored under `UPLOAD_PATH` (default: `./uploads`);
 in production, they are sent to the file server. Both modes save only the
-`/uploads/...` path in the database. Do not send a photo path in `answers` and
+`/uploads/...` path in the database. Do not send a photo path in `data` and
 files for the same question in one request. Save the final page and submit:
 
 ```powershell

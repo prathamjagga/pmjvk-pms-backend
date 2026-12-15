@@ -731,6 +731,15 @@ test("app submit validates required conditional answers and snapshots only app q
 });
 
 test("app save controller accepts multipart bracketed question-answer fields", () => {
+    const data = {
+        construction_completed_photo: [
+            "http://49.249.23.234/uploads/files/2026/12/completed-1.jpg",
+            "http://49.249.23.234/uploads/files/2026/12/completed-2.jpg",
+        ],
+        construction_completed: "YES",
+    };
+    assert.deepEqual(appController.parseAppAnswers({ data: JSON.stringify(data) }), data);
+    assert.deepEqual(appController.parseAppAnswers({ data }), data);
     assert.deepEqual(
         appController.parseAppAnswers({
             "answers[construction_completed]": "YES",

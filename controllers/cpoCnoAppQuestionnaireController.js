@@ -37,11 +37,12 @@ const parseJson = (value, fieldName) => {
 };
 
 const parseAppAnswers = (body = {}) => {
-    const rawAnswers = body.answers;
+    const dataField = body.data !== undefined ? "data" : "answers";
+    const rawAnswers = body[dataField];
     const parsedAnswers =
         typeof rawAnswers === "string" && rawAnswers.trim() === ""
             ? undefined
-            : parseJson(rawAnswers, "answers");
+            : parseJson(rawAnswers, dataField);
     if (parsedAnswers !== undefined) return parsedAnswers;
 
     const answers = {};

@@ -25,24 +25,67 @@ const normalizePhotoPaths = (question, value) => {
     }
     const uniquePaths = new Set();
     return value.map((filePath) => {
-        if (
-            typeof filePath !== "string" ||
-            !filePath.startsWith("/uploads/") ||
-            filePath.includes("\\") ||
-            filePath.includes("\0") ||
-            filePath.includes("?") ||
-            filePath.includes("#") ||
-            filePath.split("/").some((part) => part === "." || part === "..")
-        ) {
+        if (typeof filePath !== "string" || !filePath.trim()) {
             throw createError(
-                `${question.questionText}: Each photo path must be a valid /uploads/ path`
+                `${question.questionText}: Each photo must have a valid file-server path`
             );
         }
-        if (uniquePaths.has(filePath)) {
+        let pathValue = filePath.trim();
+        if (/^https?:\/\//i.test(pathValue)) {
+            try {
+                pathValue = new URL(pathValue).pathname;
+            } catch {
+                throw createError(
+                    `${question.questionText}: Each photo must have a valid file-server path`
+                );
+            }
+        } else {
+            pathValue = pathValue.split(/[?#]/, 1)[0];
+        }
+        const uploadsIndex = pathValue.indexOf("uploads/");
+        const relativePath =
+            uploadsIndex === -1
+                ? ""
+                : pathValue.slice(uploadsIndex + "uploads/".length);
+        const segments = relativePath.split("/");
+        let hasUnsafeSegment = false;
+        for (const segment of segments) {
+            try {
+                const decodedSegment = decodeURIComponent(segment);
+                if (
+                    !segment ||
+                    decodedSegment === "." ||
+                    decodedSegment === ".." ||
+                    /[\/\\\0]/.test(decodedSegment)
+                ) {
+                    hasUnsafeSegment = true;
+                    break;
+                }
+            } catch {
+                hasUnsafeSegment = true;
+                break;
+            }
+        }
+        if (
+            !pathValue.startsWith("/") &&
+            !pathValue.startsWith("uploads/") &&
+            !/^https?:\/\//i.test(filePath.trim())
+        ) {
+            throw createError(
+                `${question.questionText}: Each photo must have a valid file-server path`
+            );
+        }
+        if (!relativePath || hasUnsafeSegment) {
+            throw createError(
+                `${question.questionText}: Each photo must have a valid file-server path`
+            );
+        }
+        const canonicalPath = `/uploads/${relativePath}`;
+        if (uniquePaths.has(canonicalPath)) {
             throw createError(`${question.questionText}: Duplicate photo paths are not allowed`);
         }
-        uniquePaths.add(filePath);
-        return filePath;
+        uniquePaths.add(canonicalPath);
+        return canonicalPath;
     });
 };
 

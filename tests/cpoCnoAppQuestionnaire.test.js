@@ -522,9 +522,11 @@ test("app draft saves single and multiple uploaded paths as photo lists", async 
     try {
         await appService.saveAppDraftMedia("officer-1", "assignment-1", {
             answers: {
-                construction_completed_photo: ["/uploads/completed.jpg"],
+                construction_completed_photo: [
+                    "https://files.example.test/uploads/cpo-cno-field-visit/2026/12/completed.jpg?token=temporary",
+                ],
                 quality_civil_work_photo: [
-                    "/uploads/civil-1.jpg",
+                    "uploads/cpo-cno-field-visit/2026/12/civil-1.jpg",
                     "/uploads/civil-2.jpg",
                 ],
                 photo_front_board: ["/uploads/front-board.jpg"],
@@ -536,8 +538,8 @@ test("app draft saves single and multiple uploaded paths as photo lists", async 
         assert.deepEqual(
             inspection.photos.map((photo) => photo.filePath),
             [
-                "/uploads/completed.jpg",
-                "/uploads/civil-1.jpg",
+                "/uploads/cpo-cno-field-visit/2026/12/completed.jpg",
+                "/uploads/cpo-cno-field-visit/2026/12/civil-1.jpg",
                 "/uploads/civil-2.jpg",
                 "/uploads/front-board.jpg",
             ]
@@ -551,7 +553,7 @@ test("app draft saves single and multiple uploaded paths as photo lists", async 
         );
         assert.deepEqual(
             page.questions.find((question) => question.questionKey === "construction_completed_photo").answer,
-            ["/uploads/completed.jpg"]
+            ["/uploads/cpo-cno-field-visit/2026/12/completed.jpg"]
         );
         const geoPage = await appService.getAppAssignmentQuestionnaire(
             "officer-1",
@@ -729,6 +731,15 @@ test("app submit validates required conditional answers and snapshots only app q
 });
 
 test("app save controller accepts multipart bracketed question-answer fields", () => {
+    const data = {
+        construction_completed_photo: [
+            "http://49.249.23.234/uploads/files/2026/12/completed-1.jpg",
+            "http://49.249.23.234/uploads/files/2026/12/completed-2.jpg",
+        ],
+        construction_completed: "YES",
+    };
+    assert.deepEqual(appController.parseAppAnswers({ data: JSON.stringify(data) }), data);
+    assert.deepEqual(appController.parseAppAnswers({ data }), data);
     assert.deepEqual(
         appController.parseAppAnswers({
             "answers[construction_completed]": "YES",

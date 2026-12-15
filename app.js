@@ -203,7 +203,7 @@ app.use(sanitizeBody);
 
 // Daily log file (all API hits of pms + fms, and DB before/after changes): logs/DD-MM-YYYY-logs.txt
 app.use(require("./middlewares/apiLogger"));
-// Live uploads stream from the file server; local DMWO uploads and UC documents use UPLOAD_PATH.
+// Production uploads stream from the file server; local questionnaire uploads and UC documents use UPLOAD_PATH.
 // serveFromFileServer forces download + nosniff so browsers never render XSS-injected content.
 const { serveFromFileServer } = require("./middlewares/serveUploads");
 app.use("/uploads", serveFromFileServer);

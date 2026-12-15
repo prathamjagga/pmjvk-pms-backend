@@ -81,6 +81,7 @@ module.exports = (sequelize, DataTypes) => {
       legacyId: DataTypes.INTEGER,
       alternateEmailId: DataTypes.TEXT,
       designation: DataTypes.TEXT,
+      department: DataTypes.TEXT,
       nodelOfficerName: DataTypes.TEXT,
       gender: DataTypes.SMALLINT,
       userType: DataTypes.INTEGER,

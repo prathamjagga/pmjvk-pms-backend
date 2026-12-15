@@ -708,6 +708,7 @@ const encryptUserField = async (value) => {
 
 const SENSITIVE_USER_FIELDS = [
   "email",
+  "alternateEmailId",
   "phoneNumber",
   "username"
 ];
@@ -1237,7 +1238,7 @@ class UserService {
     const officerOnly = parseOfficerFilter(officer) === true;
     const searchTerm = (search || "").trim();
 
-    const cacheKey = `pms:users:list:v11:${actorId || "anon"}:p${currentPage}:sz${limit}:s${searchTerm}:r${roleId || ""}:st${stateId || ""}:d${districtId || ""}:a${isActive || ""}:o${officer || ""}`;
+    const cacheKey = `pms:users:list:v12:${actorId || "anon"}:p${currentPage}:sz${limit}:s${searchTerm}:r${roleId || ""}:st${stateId || ""}:d${districtId || ""}:a${isActive || ""}:o${officer || ""}`;
     const cached = await redisService.get(cacheKey);
     if (cached) return cached;
 
@@ -1283,15 +1284,18 @@ class UserService {
       andConditions.length === 1 ? andConditions[0] : { [Op.and]: andConditions };
 
     const userAttributes = officerOnly
-      ? ["Id", "firstName", "lastName", "name", "isActive", "roleId", "stateId", "districtId", "cgoId", "createdAt", "updatedAt"]
+      ? ["Id", "firstName", "lastName", "name", "designation", "department", "isActive", "roleId", "stateId", "districtId", "cgoId", "createdAt", "updatedAt"]
       : [
           "Id",
           "firstName",
           "lastName",
           "name",
+          "designation",
+          "department",
           "username",
           "isActive",
           "email",
+          "alternateEmailId",
           "phoneNumber",
           "stateId",
           "districtId",
@@ -1419,6 +1423,8 @@ class UserService {
           firstName: user.firstName,
           lastName: user.lastName,
           name: user.name,
+          designation: user.designation,
+          department: user.department,
           isActive: user.isActive,
           roleName,
           stateId: user.stateId,
@@ -1434,6 +1440,7 @@ class UserService {
             ...base,
             username: await decrypt(user.username),
             email: await decrypt(user.email),
+            alternateEmailId: await decrypt(user.alternateEmailId),
             phoneNumber: await decrypt(user.phoneNumber),
             block: await decrypt(user.block ? user.block.name : null),
             cgoId: user.cgoId,
@@ -1556,8 +1563,11 @@ class UserService {
       firstName: user.firstName,
       lastName: user.lastName,
       name: user.name,
+      designation: user.designation,
+      department: user.department,
       username: user.username,
       email: user.email,
+      alternateEmailId: user.alternateEmailId,
       phoneNumber: user.phoneNumber,
       isActive: user.isActive,
       roleId: user.roleId,

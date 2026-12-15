@@ -246,3 +246,70 @@ test("CPO dashboard summary is scoped to the logged-in officer's active projects
         dashboardService.getPmjvkDashboardSummary = originalGetSummary;
     }
 });
+
+test("CPO users dashboard returns summary and searchable officer fields without department", async () => {
+    const originalUserFindAll = db.users.findAll;
+    let queryOptions;
+    db.users.findAll = async (options) => {
+        queryOptions = options;
+        return [
+            {
+                toJSON: () => ({
+                    Id: "cpo-1",
+                    name: "Officer One",
+                    designation: "Director",
+                    stateId: "state-1",
+                    districtId: "district-1",
+                    state: { Id: "state-1", name: "State One" },
+                    district: { Id: "district-1", name: "District One" },
+                    role: { name: "CPO", label: "Central Prabhari Officer" },
+                }),
+            },
+            {
+                toJSON: () => ({
+                    Id: "cpo-2",
+                    name: "Officer Two",
+                    designation: "Joint Secretary",
+                    stateId: "state-1",
+                    districtId: "district-2",
+                    state: { Id: "state-1", name: "State One" },
+                    district: { Id: "district-2", name: "District Two" },
+                    role: { name: "CPO", label: "Central Prabhari Officer" },
+                }),
+            },
+        ];
+    };
+
+    try {
+        const result = await service.listCpoDashboardUsers({ search: "director" });
+
+        assert.deepEqual(result.summary, {
+            districtsCovered: 2,
+            statesCovered: 1,
+            officersDeployed: 2,
+        });
+        assert.deepEqual(result.officers, [
+            {
+                Id: "cpo-1",
+                name: "Officer One",
+                designation: "Director",
+                role: "Central Prabhari Officer",
+                stateId: "state-1",
+                state: "State One",
+                districtId: "district-1",
+                district: "District One",
+            },
+        ]);
+        assert.ok(queryOptions.attributes.includes("designation"));
+        assert.equal(
+            queryOptions.include.find((include) => include.as === "role").required,
+            true
+        );
+        assert.equal(
+            Object.prototype.hasOwnProperty.call(result.officers[0], "department"),
+            false
+        );
+    } finally {
+        db.users.findAll = originalUserFindAll;
+    }
+});

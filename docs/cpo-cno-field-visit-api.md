@@ -25,6 +25,7 @@ shown to CPO/CNO officers.
 | POST | `/admin/questions/deactivate?id=:questionId` | Deactivate a field without deleting historical answer data |
 | GET | `/admin/projects?search=&limit=50` | Search projects to assign |
 | GET | `/admin/officers?search=` | List active CPO/CNO users with location and assigned project details |
+| GET | `/admin/cpo-users?search=` | CPO dashboard summary and officer rows (state, district, name, designation) |
 | GET | `/admin/assignments?userId=&projectId=&status=` | List project assignments |
 | POST | `/admin/assignments` | Assign a project |
 | POST | `/admin/assignments/deallocate?id=:assignmentId` | Deactivate an assignment |
@@ -42,6 +43,11 @@ For CPO/CNO, scope is the set of eligible units in their active assigned
 projects, so `unitsAssigned` and `totalInScope` match and `unassigned` is zero.
 Eligible units are Nigrani units that are not deleted or dropped. The optional
 `search` query filters officers by name.
+
+The CPO dashboard endpoint returns a `summary` with distinct district and state
+counts and the active CPO user count, plus an `officers` array with each user's
+name, designation, state, and district. Its optional `search` query filters
+those fields. Department is not included.
 
 Each project returned by `/my-projects` includes its stored `lat`, `lng`,
 `address`, and existing location names, plus `block`, `district`, and `state`

@@ -504,6 +504,93 @@ const listOfficers = async ({ search = "" } = {}) => {
     });
 };
 
+const listCpoDashboardUsers = async ({ search = "" } = {}) => {
+    const roleNames = ["CPO", "Central Prabhari Officer"];
+    const officers = await db.users.findAll({
+        where: { isActive: true },
+        attributes: [
+            "Id",
+            "name",
+            "firstName",
+            "lastName",
+            "designation",
+            "roleId",
+            "stateId",
+            "districtId",
+        ],
+        include: [
+            {
+                model: db.roles,
+                as: "role",
+                required: true,
+                attributes: ["name", "label"],
+                where: {
+                    [Op.or]: [
+                        { name: { [Op.in]: roleNames } },
+                        { label: { [Op.in]: roleNames } },
+                    ],
+                },
+            },
+            {
+                model: db.states,
+                as: "state",
+                attributes: ["Id", "name"],
+                required: false,
+            },
+            {
+                model: db.districts,
+                as: "district",
+                attributes: ["Id", "name"],
+                required: false,
+            },
+        ],
+        order: [["name", "ASC"]],
+    });
+
+    const rows = officers.map((officer) => {
+        const data = officer.toJSON();
+        return {
+            Id: data.Id,
+            name:
+                data.name ||
+                [data.firstName, data.lastName].filter(Boolean).join(" ") ||
+                null,
+            designation: data.designation || null,
+            role: data.role?.label || data.role?.name || null,
+            stateId: data.stateId || null,
+            state: data.state?.name || null,
+            districtId: data.districtId || null,
+            district: data.district?.name || null,
+        };
+    });
+    const normalizedSearch = String(search).trim().toLowerCase();
+    const filteredRows = normalizedSearch
+        ? rows.filter((officer) =>
+              [
+                  officer.name,
+                  officer.designation,
+                  officer.state,
+                  officer.district,
+              ].some((value) =>
+                  String(value || "").toLowerCase().includes(normalizedSearch)
+              )
+          )
+        : rows;
+
+    return {
+        summary: {
+            districtsCovered: new Set(
+                rows.map((officer) => officer.districtId || officer.district).filter(Boolean)
+            ).size,
+            statesCovered: new Set(
+                rows.map((officer) => officer.stateId || officer.state).filter(Boolean)
+            ).size,
+            officersDeployed: rows.length,
+        },
+        officers: filteredRows,
+    };
+};
+
 const allocateProject = async ({
     userId,
     projectIdentifier,
@@ -1791,6 +1878,7 @@ module.exports = {
     getMyProjectsStatusCounts,
     getQuestionSet,
     getUserInspection,
+    listCpoDashboardUsers,
     listAssignments,
     listInspections,
     listOfficers,

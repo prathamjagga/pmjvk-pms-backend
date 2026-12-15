@@ -72,6 +72,13 @@ const listOfficers = (req, res) =>
         "CPO/CNO users fetched successfully"
     );
 
+const listCpoDashboardUsers = (req, res) =>
+    respond(
+        res,
+        service.listCpoDashboardUsers(req.query),
+        "CPO users dashboard data fetched successfully"
+    );
+
 const allocateProject = (req, res) =>
     respond(
         res,
@@ -305,6 +312,7 @@ module.exports = {
     getAssignmentQuestionnaire,
     getCpoDashboard,
     getMyProjects,
+    listCpoDashboardUsers,
     listAssignments,
     listInspections,
     listOfficers,

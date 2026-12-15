@@ -74,6 +74,11 @@ router.post(
 router.get("/admin/projects", manageAssignments, controller.listProjects);
 router.get("/admin/officers", manageAssignments, controller.listOfficers);
 router.get(
+    "/admin/cpo-users",
+    manageAssignments,
+    controller.listCpoDashboardUsers
+);
+router.get(
     "/admin/assignments",
     manageAssignments,
     controller.listAssignments

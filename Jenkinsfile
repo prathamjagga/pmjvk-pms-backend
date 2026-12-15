@@ -3,31 +3,51 @@ pipeline {
     agent any
 
     options {
+        skipDefaultCheckout(true)
         timestamps()
         disableConcurrentBuilds()
-        timeout(time: 30, unit: 'MINUTES')
         buildDiscarder(logRotator(numToKeepStr: '20'))
     }
 
     parameters {
         booleanParam(
-            name: 'DEPLOY_TO_UAT',
-            defaultValue: true,
-            description: 'Deploy the successfully pushed image to PMJVK UAT'
+            name: 'BUILD_AND_PUSH',
+            defaultValue: false,
+            description: 'Build and push the Docker image to Harbor'
+        )
+        booleanParam(
+            name: 'DEPLOY_TO_PRODUCTION',
+            defaultValue: false,
+            description: 'Update the live Kubernetes deployment'
         )
     }
 
     environment {
-        REGISTRY       = '10.212.201.6'
-        IMAGE_REPO     = '10.212.201.6/pmjvk/pms-backend'
-        K8S_NAMESPACE  = 'pmjvk-uat'
-        DEPLOYMENT     = 'pms-backend'
-        CONTAINER_NAME = 'pms-backend'
-        HARBOR_CREDENTIALS = 'harbor-qa-push'
-        KUBECONFIG_CREDENTIALS = 'kubeconfig-qa'
+        HARBOR_REGISTRY = '10.212.201.154'
+        HARBOR_PROJECT = 'pmjvk'
+        IMAGE_NAME = 'pms-backend'
+
+        HARBOR_CREDENTIALS = 'harbor-prod-push'
+        KUBECONFIG_CREDENTIALS = 'kubeconfig-prod'
+
+        K8S_NAMESPACE = 'pmjvk-prod'
+        K8S_DEPLOYMENT = 'pms-backend'
+        K8S_CONTAINER = 'pms-backend'
     }
 
     stages {
+        stage('Validate Parameters') {
+            steps {
+                script {
+                    if (params.DEPLOY_TO_PRODUCTION &&
+                        !params.BUILD_AND_PUSH) {
+                        error(
+                            'Production deployment requires BUILD_AND_PUSH=true.'
+                        )
+                    }
+                }
+            }
+        }
 
         stage('Checkout') {
             steps {
@@ -39,141 +59,170 @@ pipeline {
                         returnStdout: true
                     ).trim()
 
-                    env.IMAGE_TAG = "${BUILD_NUMBER}-${env.GIT_SHA}"
-                    env.FULL_IMAGE = "${IMAGE_REPO}:${IMAGE_TAG}"
+                    env.IMAGE_TAG = "${env.BUILD_NUMBER}-${env.GIT_SHA}"
+                    env.FULL_IMAGE =
+                        "${env.HARBOR_REGISTRY}/${env.HARBOR_PROJECT}/${env.IMAGE_NAME}:${env.IMAGE_TAG}"
+                }
 
-                    echo "Git commit: ${env.GIT_SHA}"
-                    echo "Image: ${env.FULL_IMAGE}"
+                echo "Commit: ${env.GIT_SHA}"
+                echo "Image: ${env.FULL_IMAGE}"
+            }
+        }
+
+        stage('Inspect Build Files') {
+            steps {
+                sh '''
+                    set -eu
+
+                    echo "=== Repository files ==="
+                    ls -la
+
+                    echo "=== Dockerfiles ==="
+                    find . -type f \
+                      \\( -iname 'Dockerfile' -o -iname 'Dockerfile.*' \\) \
+                      -not -path './.git/*' \
+                      -not -path './.venv/*' \
+                      -not -path './node_modules/*'
+                '''
+            }
+        }
+
+        stage('Build and Push') {
+            when {
+                expression {
+                    params.BUILD_AND_PUSH
                 }
             }
-        }
 
-        stage('Validate Source') {
-            steps {
-                sh '''
-                    set -e
-
-                    test -f Dockerfile
-                    test -f package.json
-                    test -f package-lock.json
-
-                    echo "Source validation successful"
-                '''
-            }
-        }
-
-        
-        
-        stage('Build Docker Image') {
-            steps {
-                sh '''
-                    set -e
-
-                    echo "========== BUILDING IMAGE =========="
-
-                    docker build --no-cache \
-                        --build-arg http_proxy=http://192.0.2.12:8080 \
-                        --build-arg https_proxy=http://192.0.2.12:8080 \
-                        --build-arg no_proxy=localhost,127.0.0.1,10.0.0.0/8,192.0.2.50,.pmjvk-uat.local \
-                        -t "$FULL_IMAGE" \
-                        .
-                '''
-            }
-        }
-
-
-
-        stage('Push Image to Harbor') {
             steps {
                 withCredentials([
                     usernamePassword(
-                        credentialsId: "${HARBOR_CREDENTIALS}",
+                        credentialsId: env.HARBOR_CREDENTIALS,
                         usernameVariable: 'HARBOR_USER',
                         passwordVariable: 'HARBOR_PASSWORD'
                     )
                 ]) {
                     sh '''
+                        set -eu
                         set +x
-                        set -e
 
-                        echo "$HARBOR_PASSWORD" | docker login "$REGISTRY" \
+                        DOCKER_CONFIG="$(mktemp -d)"
+                        export DOCKER_CONFIG
+
+                        cleanup() {
+                            docker logout "$HARBOR_REGISTRY" \
+                                >/dev/null 2>&1 || true
+                            rm -rf "$DOCKER_CONFIG"
+                        }
+
+                        trap cleanup EXIT
+
+                        echo "Logging in to Harbor..."
+
+                        printf '%s' "$HARBOR_PASSWORD" |
+                        docker login "$HARBOR_REGISTRY" \
                             --username "$HARBOR_USER" \
                             --password-stdin
 
+                        echo "Building image: $FULL_IMAGE"
+
+                        docker build --no-cache \
+                            --build-arg HTTP_PROXY=http://192.0.2.12:8080 \
+                            --build-arg HTTPS_PROXY=http://192.0.2.12:8080 \
+                            --build-arg http_proxy=http://192.0.2.12:8080 \
+                            --build-arg https_proxy=http://192.0.2.12:8080 \
+                            --build-arg NO_PROXY=localhost,127.0.0.1,10.212.201.154,10.212.201.6 \
+                            --build-arg no_proxy=localhost,127.0.0.1,10.212.201.154,10.212.201.6 \
+                            --tag "$FULL_IMAGE" .
+
+                        echo "Pushing image to Harbor..."
                         docker push "$FULL_IMAGE"
 
-                        docker logout "$REGISTRY"
+                        echo "Image pushed successfully."
                     '''
                 }
             }
         }
 
-        stage('Deploy to UAT') {
+        stage('Deploy to Kubernetes') {
             when {
                 expression {
-                    return params.DEPLOY_TO_UAT
+                    params.DEPLOY_TO_PRODUCTION
                 }
             }
 
             steps {
                 withCredentials([
                     file(
-                        credentialsId: "${KUBECONFIG_CREDENTIALS}",
+                        credentialsId: env.KUBECONFIG_CREDENTIALS,
                         variable: 'KUBECONFIG'
                     )
                 ]) {
                     sh '''
-                        set -e
+                        set -eu
 
-                        echo "Checking Kubernetes connectivity..."
+                        echo "Checking Kubernetes context..."
+                        kubectl config current-context
 
-                        kubectl get deployment "$DEPLOYMENT" \
+                        echo "Checking production deployment..."
+                        kubectl get deployment "$K8S_DEPLOYMENT" \
                             -n "$K8S_NAMESPACE"
+
+                        echo "Checking deployment permission..."
+                        kubectl auth can-i patch deployments \
+                            -n "$K8S_NAMESPACE" | grep -qx yes
+
+                        echo "Checking container name..."
+                        CONTAINER_NAMES=$(kubectl get deployment \
+                            "$K8S_DEPLOYMENT" \
+                            -n "$K8S_NAMESPACE" \
+                            -o jsonpath='{.spec.template.spec.containers[*].name}')
+
+                        case " $CONTAINER_NAMES " in
+                            *" $K8S_CONTAINER "*) ;;
+                            *)
+                                echo "ERROR: Container $K8S_CONTAINER not found."
+                                exit 1
+                                ;;
+                        esac
 
                         echo "Deploying image: $FULL_IMAGE"
 
                         kubectl set image \
-                            deployment/"$DEPLOYMENT" \
-                            "$CONTAINER_NAME"="$FULL_IMAGE" \
+                            "deployment/$K8S_DEPLOYMENT" \
+                            "$K8S_CONTAINER=$FULL_IMAGE" \
                             -n "$K8S_NAMESPACE"
 
-                        kubectl rollout status \
-                            deployment/"$DEPLOYMENT" \
+                        echo "Waiting for rollout..."
+
+                        if ! kubectl rollout status \
+                            "deployment/$K8S_DEPLOYMENT" \
                             -n "$K8S_NAMESPACE" \
-                            --timeout=300s
-                    '''
-                }
-            }
-        }
+                            --timeout=180s; then
 
-        stage('Verify Deployment') {
-            when {
-                expression {
-                    return params.DEPLOY_TO_UAT
-                }
-            }
+                            echo "Rollout failed. Attempting rollback..."
 
-            steps {
-                withCredentials([
-                    file(
-                        credentialsId: "${KUBECONFIG_CREDENTIALS}",
-                        variable: 'KUBECONFIG'
-                    )
-                ]) {
-                    sh '''
-                        set -e
+                            kubectl rollout undo \
+                                "deployment/$K8S_DEPLOYMENT" \
+                                -n "$K8S_NAMESPACE"
 
-                        echo "Deployment status:"
+                            kubectl rollout status \
+                                "deployment/$K8S_DEPLOYMENT" \
+                                -n "$K8S_NAMESPACE" \
+                                --timeout=180s
 
-                        kubectl get deployment "$DEPLOYMENT" \
-                            -n "$K8S_NAMESPACE"
+                            echo "Previous revision restored."
+                            exit 1
+                        fi
 
-                        echo "Running pods:"
+                        echo "Deployment successful."
+
+                        kubectl get deployment "$K8S_DEPLOYMENT" \
+                            -n "$K8S_NAMESPACE" -o wide
 
                         kubectl get pods \
                             -n "$K8S_NAMESPACE" \
-                            -l app=pms-backend \
-                            -o wide
+                            -l app=pms-backend
                     '''
                 }
             }
@@ -182,18 +231,15 @@ pipeline {
 
     post {
         success {
-            echo "Pipeline completed successfully. Image: ${env.FULL_IMAGE}"
+            echo 'Pipeline completed successfully.'
         }
 
         failure {
-            echo "Pipeline failed. Check the stage logs before retrying."
+            echo 'Pipeline failed. Review Console Output.'
         }
 
         always {
-            sh '''
-                docker logout "$REGISTRY" >/dev/null 2>&1 || true
-            '''
-            cleanWs()
+            echo "Build: ${env.BUILD_NUMBER}"
         }
     }
 }

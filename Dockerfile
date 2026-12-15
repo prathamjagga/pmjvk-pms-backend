@@ -15,5 +15,3 @@ COPY . .
 EXPOSE 3002
 
 CMD ["node", "app.js"]
-
-

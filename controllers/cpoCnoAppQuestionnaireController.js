@@ -1,8 +1,17 @@
 "use strict";
 
 const fs = require("fs");
+const path = require("path");
 const service = require("../services/cpoCnoAppQuestionnaireService");
+const cpoSopService = require("../services/cpoCnoSopService");
+const fileServerClient = require("../utils/fileServerClient");
 const { APP_QUESTIONS } = require("../utils/cpoCnoAppQuestionnaireDefinition");
+
+const CPO_SOP_FILE_NAME = "PMJVK_CPO_SOP_v01_261215_141330.pdf";
+const CPO_SOP_PATH = path.resolve(
+    __dirname,
+    "../assets/cpo-cno/PMJVK_CPO_SOP_v01_261215_141330.pdf"
+);
 
 const getUserId = (req) => req.user?.userId || req.user?.id || req.user?.Id || null;
 const APP_QUESTION_KEYS = new Set(
@@ -149,9 +158,132 @@ const submitInspection = async (req, res) => {
     }
 };
 
+const getCpoSopPath = async (req, res) => {
+    try {
+        const document = await cpoSopService.getCpoSopDocument();
+        if (!document) {
+            return errorResponse(
+                res,
+                Object.assign(new Error("CPO SOP file path has not been uploaded"), {
+                    statusCode: 404,
+                })
+            );
+        }
+        return successResponse(
+            res,
+            {
+                path: document.filePath,
+                updatedAt: document.updatedAt,
+            },
+            "CPO SOP file path fetched successfully"
+        );
+    } catch (error) {
+        return errorResponse(res, error);
+    }
+};
+
+const uploadCpoSop = async (req, res) => {
+    try {
+        const document = await cpoSopService.uploadCpoSop(
+            req.file,
+            getUserId(req)
+        );
+        return successResponse(
+            res,
+            document,
+            "CPO SOP uploaded successfully"
+        );
+    } catch (error) {
+        return errorResponse(res, error);
+    }
+};
+
+const serveBundledCpoSop = (res, disposition) =>
+    res.sendFile(
+        CPO_SOP_PATH,
+        {
+            headers: {
+                "Content-Type": "application/pdf",
+                "Content-Disposition": `${disposition}; filename="${CPO_SOP_FILE_NAME}"`,
+                "Cache-Control": "private, no-store",
+                "X-Content-Type-Options": "nosniff",
+            },
+        },
+        (error) => {
+            if (!error) return;
+            console.error("Unable to serve CPO SOP PDF:", error.message);
+            if (!res.headersSent) {
+                errorResponse(
+                    res,
+                    Object.assign(new Error("Unable to serve the CPO SOP PDF"), {
+                        statusCode: 500,
+                    })
+                );
+            }
+        }
+    );
+
+const serveCpoSop = async (res, disposition) => {
+    try {
+        const document = await cpoSopService.getCpoSopDocument();
+        if (!document) {
+            return serveBundledCpoSop(res, disposition);
+        }
+
+        const relativePath = fileServerClient.toUploadsRelative(document.filePath);
+        if (!relativePath) {
+            throw Object.assign(new Error("Stored CPO SOP path is invalid"), {
+                statusCode: 500,
+            });
+        }
+        const remoteFile = await fileServerClient.getFileStream(relativePath);
+        if (!remoteFile) {
+            throw Object.assign(new Error("CPO SOP file was not found on the file server"), {
+                statusCode: 404,
+            });
+        }
+
+        res.setHeader("Content-Type", "application/pdf");
+        res.setHeader(
+            "Content-Disposition",
+            `${disposition}; filename="${CPO_SOP_FILE_NAME}"`
+        );
+        res.setHeader("Cache-Control", "private, no-store");
+        res.setHeader("X-Content-Type-Options", "nosniff");
+        if (remoteFile.contentLength) {
+            res.setHeader("Content-Length", remoteFile.contentLength);
+        }
+        remoteFile.stream.on("error", (error) => {
+            console.error("Unable to stream CPO SOP PDF:", error.message);
+            if (res.headersSent) {
+                res.destroy(error);
+            } else {
+                res.removeHeader("Content-Length");
+                res.removeHeader("Content-Disposition");
+                errorResponse(
+                    res,
+                    Object.assign(new Error("Unable to serve the CPO SOP PDF"), {
+                        statusCode: 502,
+                    })
+                );
+            }
+        });
+        return remoteFile.stream.pipe(res);
+    } catch (error) {
+        return errorResponse(res, error);
+    }
+};
+
+const viewCpoSop = (req, res) => serveCpoSop(res, "inline");
+const downloadCpoSop = (req, res) => serveCpoSop(res, "attachment");
+
 module.exports = {
+    downloadCpoSop,
+    getCpoSopPath,
     getAssignmentQuestionnaire,
     parseAppAnswers,
     saveInspection,
     submitInspection,
+    uploadCpoSop,
+    viewCpoSop,
 };

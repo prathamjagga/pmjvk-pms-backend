@@ -199,6 +199,23 @@ existing web/admin inspection records and use the same draft/submission state.
 | GET | `/app/assignments/questionnaire?id=:assignmentId&current=1` | Fetch one of six app pages |
 | POST | `/app/assignments/inspections?id=:assignmentId` | Save app answers and question-linked photos |
 | POST | `/app/inspections/submit?id=:inspectionId` | Submit the app questionnaire |
+| POST | `/app/admin/sop` | Upload/replace the SOP PDF to the file server (Admin or Ministry Admin only) |
+| GET | `/app/sop/path` | Fetch the stored `/uploads/...` path (any authenticated user) |
+| GET | `/app/sop/view` | View the CPO SOP PDF inline (any authenticated user) |
+| GET | `/app/sop/download` | Download the CPO SOP PDF (any authenticated user) |
+
+Upload the SOP as `multipart/form-data` with a PDF file in the `file` field.
+The upload endpoint is authenticated and restricted to the `Admin` and
+`Ministry Admin` roles. It stores the file on the configured file server and
+saves only its canonical `/uploads/...` path in the database. `FILE_SERVER_URL`
+must be configured by the deployment. The path endpoint is available to any
+authenticated user; view and download automatically use the latest uploaded
+file, falling back to the bundled SOP until the first upload.
+
+```powershell
+curl.exe --location "http://localhost:3000/api/v1/pms/cpo-cno/app/admin/sop" --header "Authorization: Bearer <ADMIN_TOKEN>" --form "file=@C:\path\to\PMJVK_CPO_SOP_v01_261215_141330.pdf;type=application/pdf"
+curl.exe --location "http://localhost:3000/api/v1/pms/cpo-cno/app/sop/path" --header "Authorization: Bearer <TOKEN>"
+```
 
 The app flow always has six pages:
 

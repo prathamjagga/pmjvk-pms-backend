@@ -6,7 +6,12 @@ const db = require("../models");
 const { getAppQuestionSet, APP_QUESTIONS } = require("../utils/cpoCnoAppQuestionnaireDefinition");
 const { isVisible, validateAppAnswer } = require("../utils/cpoCnoAppQuestionnaireValidation");
 const appService = require("../services/cpoCnoAppQuestionnaireService");
+const cpoSopService = require("../services/cpoCnoSopService");
 const appController = require("../controllers/cpoCnoAppQuestionnaireController");
+const appRouter = require("../routes/cpoCnoAppQuestionnaire.routes");
+const authMiddleware = require("../middlewares/authMiddleware");
+const requireAdminRole = require("../middlewares/requireAdminRole");
+const uploadCpoSopPdf = require("../middlewares/cpoCnoSopUpload");
 
 test("app questionnaire has exactly six separate pages", () => {
     assert.equal(getAppQuestionSet({ current: 1 }).totalPages, 6);
@@ -758,6 +763,69 @@ test("app save controller accepts multipart bracketed question-answer fields", (
             construction_completed_photo: ["/uploads/completed.jpg"],
         }
     );
+});
+
+test("CPO SOP view and download use the bundled PDF until it is uploaded", async () => {
+    const calls = [];
+    const response = {
+        sendFile(filePath, options) {
+            calls.push({ filePath, options });
+            return this;
+        },
+    };
+    const originalGetCpoSopDocument = cpoSopService.getCpoSopDocument;
+    cpoSopService.getCpoSopDocument = async () => null;
+    try {
+        await appController.viewCpoSop({}, response);
+        await appController.downloadCpoSop({}, response);
+    } finally {
+        cpoSopService.getCpoSopDocument = originalGetCpoSopDocument;
+    }
+
+    assert.equal(calls.length, 2);
+    assert.equal(calls[0].filePath, calls[1].filePath);
+    assert.match(calls[0].filePath, /assets[\\/]cpo-cno[\\/]/);
+    assert.equal(calls[0].options.headers["Content-Type"], "application/pdf");
+    assert.match(calls[0].options.headers["Content-Disposition"], /^inline;/);
+    assert.match(calls[1].options.headers["Content-Disposition"], /^attachment;/);
+});
+
+test("CPO SOP routes require authentication without a CPO/CNO role guard", () => {
+    const authIndex = appRouter.stack.findIndex(
+        (layer) => layer.handle === authMiddleware
+    );
+    const viewIndex = appRouter.stack.findIndex(
+        (layer) => layer.route?.path === "/sop/view"
+    );
+    const downloadIndex = appRouter.stack.findIndex(
+        (layer) => layer.route?.path === "/sop/download"
+    );
+
+    assert.ok(authIndex >= 0);
+    assert.ok(viewIndex > authIndex);
+    assert.ok(downloadIndex > authIndex);
+    assert.equal(appRouter.stack[viewIndex].route.stack.length, 1);
+    assert.equal(appRouter.stack[downloadIndex].route.stack.length, 1);
+});
+
+test("CPO SOP upload is authenticated, admin-only, and parses the PDF after authorization", () => {
+    const authIndex = appRouter.stack.findIndex(
+        (layer) => layer.handle === authMiddleware
+    );
+    const uploadIndex = appRouter.stack.findIndex(
+        (layer) => layer.route?.path === "/admin/sop"
+    );
+    assert.ok(uploadIndex > authIndex);
+    assert.deepEqual(
+        appRouter.stack[uploadIndex].route.stack.map((layer) => layer.handle),
+        [requireAdminRole, uploadCpoSopPdf, appController.uploadCpoSop]
+    );
+
+    const pathIndex = appRouter.stack.findIndex(
+        (layer) => layer.route?.path === "/sop/path"
+    );
+    assert.ok(pathIndex > authIndex);
+    assert.equal(appRouter.stack[pathIndex].route.stack.length, 1);
 });
 
 test("app draft save rejects empty requests instead of returning a successful no-op", async () => {

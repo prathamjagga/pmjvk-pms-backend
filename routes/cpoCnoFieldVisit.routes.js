@@ -9,6 +9,7 @@ const service = require("../services/cpoCnoFieldVisitService");
 const { errorResponse } = require("../utils/cpoCnoResponse");
 
 const router = express.Router();
+router.get("/admin/cpo-users", controller.listCpoDashboardUsers);
 router.use(authMiddleware);
 
 const requireOfficer = async (req, res, next) => {
@@ -73,11 +74,6 @@ router.post(
 
 router.get("/admin/projects", manageAssignments, controller.listProjects);
 router.get("/admin/officers", manageAssignments, controller.listOfficers);
-router.get(
-    "/admin/cpo-users",
-    manageAssignments,
-    controller.listCpoDashboardUsers
-);
 router.get(
     "/admin/assignments",
     manageAssignments,

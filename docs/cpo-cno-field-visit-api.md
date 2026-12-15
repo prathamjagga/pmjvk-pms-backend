@@ -6,9 +6,10 @@ TPQC questionnaires, assignments, assessments, or responses.
 
 Base path: `/api/v1/pms/cpo-cno`
 
-All endpoints require the existing authenticated login. The migration creates
-the `CPO` and `CNO` roles if they do not already exist. Administrators assign
-projects to active users with either role.
+All endpoints except the public CPO dashboard users endpoint require the
+existing authenticated login. The migration creates the `CPO` and `CNO` roles
+if they do not already exist. Administrators assign projects to active users
+with either role.
 
 The officer questionnaire is the fixed question set shipped with the CPO/CNO
 field-visit migrations. The admin question endpoints remain available, but
@@ -25,7 +26,7 @@ shown to CPO/CNO officers.
 | POST | `/admin/questions/deactivate?id=:questionId` | Deactivate a field without deleting historical answer data |
 | GET | `/admin/projects?search=&limit=50` | Search projects to assign |
 | GET | `/admin/officers?search=` | List active CPO/CNO users with location and assigned project details |
-| GET | `/admin/cpo-users?search=` | CPO dashboard summary and officer rows (state, district, name, designation) |
+| GET | `/admin/cpo-users?search=` | Public CPO dashboard summary and officer rows (state, district, name, designation) |
 | GET | `/admin/assignments?userId=&projectId=&status=` | List project assignments |
 | POST | `/admin/assignments` | Assign a project |
 | POST | `/admin/assignments/deallocate?id=:assignmentId` | Deactivate an assignment |
@@ -44,10 +45,12 @@ projects, so `unitsAssigned` and `totalInScope` match and `unassigned` is zero.
 Eligible units are Nigrani units that are not deleted or dropped. The optional
 `search` query filters officers by name.
 
-The CPO dashboard endpoint returns a `summary` with distinct district and state
+The public CPO dashboard endpoint requires no login and returns only dashboard
+fields; it does not expose user IDs or role identifiers. It returns a `summary` with distinct district and state
 counts and the active CPO user count, plus an `officers` array with each user's
 name, designation, state, and district. Its optional `search` query filters
-those fields. Department is not included.
+those fields. Department is not included. Other CPO/CNO admin endpoints remain
+protected by their existing permissions.
 
 Each project returned by `/my-projects` includes its stored `lat`, `lng`,
 `address`, and existing location names, plus `block`, `district`, and `state`

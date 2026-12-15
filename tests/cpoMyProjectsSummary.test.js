@@ -6,6 +6,8 @@ const db = require("../models");
 const service = require("../services/cpoCnoFieldVisitService");
 const controller = require("../controllers/cpoCnoFieldVisitController");
 const dashboardService = require("../services/dashboardService");
+const cpoCnoRoutes = require("../routes/cpoCnoFieldVisit.routes");
+const authMiddleware = require("../middlewares/authMiddleware");
 
 const makeResponse = () => ({
     statusCode: null,
@@ -290,13 +292,9 @@ test("CPO users dashboard returns summary and searchable officer fields without 
         });
         assert.deepEqual(result.officers, [
             {
-                Id: "cpo-1",
                 name: "Officer One",
                 designation: "Director",
-                role: "Central Prabhari Officer",
-                stateId: "state-1",
                 state: "State One",
-                districtId: "district-1",
                 district: "District One",
             },
         ]);
@@ -309,7 +307,27 @@ test("CPO users dashboard returns summary and searchable officer fields without 
             Object.prototype.hasOwnProperty.call(result.officers[0], "department"),
             false
         );
+        for (const field of ["Id", "role", "stateId", "districtId"]) {
+            assert.equal(
+                Object.prototype.hasOwnProperty.call(result.officers[0], field),
+                false
+            );
+        }
     } finally {
         db.users.findAll = originalUserFindAll;
     }
+});
+
+test("CPO users dashboard route is public while following admin routes stay protected", () => {
+    const publicRouteIndex = cpoCnoRoutes.stack.findIndex(
+        (layer) => layer.route?.path === "/admin/cpo-users"
+    );
+    const authMiddlewareIndex = cpoCnoRoutes.stack.findIndex(
+        (layer) => layer.handle === authMiddleware
+    );
+    const publicRoute = cpoCnoRoutes.stack[publicRouteIndex]?.route;
+
+    assert.ok(publicRouteIndex >= 0);
+    assert.ok(authMiddlewareIndex > publicRouteIndex);
+    assert.equal(publicRoute.stack.length, 1);
 });

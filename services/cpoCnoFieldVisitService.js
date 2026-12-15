@@ -550,13 +550,11 @@ const listCpoDashboardUsers = async ({ search = "" } = {}) => {
     const rows = officers.map((officer) => {
         const data = officer.toJSON();
         return {
-            Id: data.Id,
             name:
                 data.name ||
                 [data.firstName, data.lastName].filter(Boolean).join(" ") ||
                 null,
             designation: data.designation || null,
-            role: data.role?.label || data.role?.name || null,
             stateId: data.stateId || null,
             state: data.state?.name || null,
             districtId: data.districtId || null,
@@ -587,7 +585,7 @@ const listCpoDashboardUsers = async ({ search = "" } = {}) => {
             ).size,
             officersDeployed: rows.length,
         },
-        officers: filteredRows,
+        officers: filteredRows.map(({ stateId, districtId, ...officer }) => officer),
     };
 };
 

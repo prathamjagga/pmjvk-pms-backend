@@ -45,6 +45,33 @@ const parseJson = (value, fieldName) => {
     }
 };
 
+const normalizePhotoAnswer = (value) => {
+    if (typeof value !== "string") return value;
+    const trimmed = value.trim();
+    if (!trimmed) return [];
+    try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed) || parsed === null) return parsed;
+        if (typeof parsed === "string") return parsed ? [parsed] : [];
+        return parsed;
+    } catch {
+        return [trimmed];
+    }
+};
+
+const normalizePhotoAnswers = (answers) => {
+    if (!answers || typeof answers !== "object" || Array.isArray(answers)) {
+        return answers;
+    }
+    const normalizedAnswers = { ...answers };
+    for (const [questionKey, answer] of Object.entries(normalizedAnswers)) {
+        if (APP_PHOTO_QUESTION_KEYS.has(questionKey)) {
+            normalizedAnswers[questionKey] = normalizePhotoAnswer(answer);
+        }
+    }
+    return normalizedAnswers;
+};
+
 const parseAppAnswers = (body = {}) => {
     const dataField = body.data !== undefined ? "data" : "answers";
     const rawAnswers = body[dataField];
@@ -52,7 +79,9 @@ const parseAppAnswers = (body = {}) => {
         typeof rawAnswers === "string" && rawAnswers.trim() === ""
             ? undefined
             : parseJson(rawAnswers, dataField);
-    if (parsedAnswers !== undefined) return parsedAnswers;
+    if (parsedAnswers !== undefined) {
+        return normalizePhotoAnswers(parsedAnswers);
+    }
 
     const answers = {};
     for (const [field, value] of Object.entries(body)) {
@@ -64,16 +93,20 @@ const parseAppAnswers = (body = {}) => {
             answers[questionKey] =
                 APP_PHOTO_QUESTION_KEYS.has(questionKey) &&
                 typeof value === "string"
-                    ? parseJson(value, `answers[${questionKey}]`)
+                    ? normalizePhotoAnswer(value)
                     : value;
         }
     }
-    if (Object.keys(answers).length > 0) return answers;
+    if (Object.keys(answers).length > 0) {
+        return normalizePhotoAnswers(answers);
+    }
     if (
         typeof body.questionKey === "string" &&
         Object.prototype.hasOwnProperty.call(body, "answer")
     ) {
-        return { [body.questionKey]: body.answer };
+        return normalizePhotoAnswers({
+            [body.questionKey]: body.answer,
+        });
     }
     return undefined;
 };

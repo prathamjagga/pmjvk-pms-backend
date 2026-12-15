@@ -58,6 +58,26 @@ aliases. `images` and `videos` are arrays of attached media records containing
 the file `path` and available attachment metadata; unit media is grouped under
 its project.
 
+## SOP file endpoints
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| POST | `/admin/sop` | Upload/replace the SOP PDF (Admin or Ministry Admin only) |
+| GET | `/sop/path` | Fetch the stored `/uploads/...` path (any authenticated user) |
+
+Upload the SOP as `multipart/form-data` with a PDF file in the `file` field.
+In `local`, `development`, and `test`, the PDF is saved under `UPLOAD_PATH`
+(default: `./uploads`); in `production`, it is uploaded to the configured file
+server. Both modes save only the canonical `/uploads/...` path in the database.
+Production requires `FILE_SERVER_URL`. View and download remain available at
+the app-specific endpoints below, and use the latest uploaded file, falling
+back to the bundled SOP until the first upload.
+
+```powershell
+curl.exe --location "http://localhost:3000/api/v1/pms/cpo-cno/admin/sop" --header "Authorization: Bearer <ADMIN_TOKEN>" --form "file=@C:\path\to\PMJVK_CPO_SOP_v01_261215_141330.pdf;type=application/pdf"
+curl.exe --location "http://localhost:3000/api/v1/pms/cpo-cno/sop/path" --header "Authorization: Bearer <TOKEN>"
+```
+
 Create a question:
 
 ```json
@@ -199,25 +219,8 @@ existing web/admin inspection records and use the same draft/submission state.
 | GET | `/app/assignments/questionnaire?id=:assignmentId&current=1` | Fetch one of six app pages |
 | POST | `/app/assignments/inspections?id=:assignmentId` | Save app answers and question-linked photos |
 | POST | `/app/inspections/submit?id=:inspectionId` | Submit the app questionnaire |
-| POST | `/app/admin/sop` | Upload/replace the SOP PDF to the file server (Admin or Ministry Admin only) |
-| GET | `/app/sop/path` | Fetch the stored `/uploads/...` path (any authenticated user) |
 | GET | `/app/sop/view` | View the CPO SOP PDF inline (any authenticated user) |
 | GET | `/app/sop/download` | Download the CPO SOP PDF (any authenticated user) |
-
-Upload the SOP as `multipart/form-data` with a PDF file in the `file` field.
-The upload endpoint is authenticated and restricted to the `Admin` and
-`Ministry Admin` roles. In `local`, `development`, and `test`, the PDF is saved
-under `UPLOAD_PATH` (default: `./uploads`); in `production`, it is uploaded to
-the configured file server. Both modes save only the canonical `/uploads/...`
-path in the database. Production requires `FILE_SERVER_URL`. The path endpoint
-is available to any authenticated user; view and download automatically use
-the latest uploaded file, falling back to the bundled SOP until the first
-upload.
-
-```powershell
-curl.exe --location "http://localhost:3000/api/v1/pms/cpo-cno/app/admin/sop" --header "Authorization: Bearer <ADMIN_TOKEN>" --form "file=@C:\path\to\PMJVK_CPO_SOP_v01_261215_141330.pdf;type=application/pdf"
-curl.exe --location "http://localhost:3000/api/v1/pms/cpo-cno/app/sop/path" --header "Authorization: Bearer <TOKEN>"
-```
 
 The app flow always has six pages:
 
@@ -285,6 +288,9 @@ step number, and each question's `sectionLabel` contains only the section name.
 Draft answers can be sent as the JSON
 `answers` object shown above, as a JSON string in multipart form data, as
 `answers[questionKey]` fields, or as a single `questionKey`/`answer` pair.
+For photo answers sent as individual multipart fields, provide either a raw
+`/uploads/...` path (or full file URL) or a JSON array; a raw path is normalized
+to a one-item array.
 Requests with no answer, upload, or removal are rejected instead of returning
 a successful empty save. Prefilled disabled fields cannot be overwritten by
 null values from the app. Photo questions return an empty array when no paths

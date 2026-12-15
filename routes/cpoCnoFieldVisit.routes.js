@@ -4,13 +4,23 @@ const express = require("express");
 const authMiddleware = require("../middlewares/authMiddleware");
 const requirePermission = require("../middlewares/cpoCnoPermissionMiddleware");
 const uploadFieldVisitMedia = require("../middlewares/cpoCnoFieldVisitMediaUpload");
+const requireAdminRole = require("../middlewares/requireAdminRole");
+const uploadCpoSopPdf = require("../middlewares/cpoCnoSopUpload");
 const controller = require("../controllers/cpoCnoFieldVisitController");
+const appQuestionnaireController = require("../controllers/cpoCnoAppQuestionnaireController");
 const service = require("../services/cpoCnoFieldVisitService");
 const { errorResponse } = require("../utils/cpoCnoResponse");
 
 const router = express.Router();
 router.get("/admin/cpo-users", controller.listCpoDashboardUsers);
 router.use(authMiddleware);
+router.post(
+    "/admin/sop",
+    requireAdminRole,
+    uploadCpoSopPdf,
+    appQuestionnaireController.uploadCpoSop
+);
+router.get("/sop/path", appQuestionnaireController.getCpoSopPath);
 
 const requireOfficer = async (req, res, next) => {
     try {

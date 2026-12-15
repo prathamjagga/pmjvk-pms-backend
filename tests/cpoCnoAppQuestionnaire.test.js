@@ -9,6 +9,7 @@ const appService = require("../services/cpoCnoAppQuestionnaireService");
 const cpoSopService = require("../services/cpoCnoSopService");
 const appController = require("../controllers/cpoCnoAppQuestionnaireController");
 const appRouter = require("../routes/cpoCnoAppQuestionnaire.routes");
+const fieldVisitRouter = require("../routes/cpoCnoFieldVisit.routes");
 const authMiddleware = require("../middlewares/authMiddleware");
 const requireAdminRole = require("../middlewares/requireAdminRole");
 const uploadCpoSopPdf = require("../middlewares/cpoCnoSopUpload");
@@ -763,6 +764,25 @@ test("app save controller accepts multipart bracketed question-answer fields", (
             construction_completed_photo: ["/uploads/completed.jpg"],
         }
     );
+    const rawPhotoPath = "https://files.example.test/uploads/photo-front-board.jpg";
+    assert.deepEqual(
+        appController.parseAppAnswers({
+            "answers[photo_front_board]": rawPhotoPath,
+        }),
+        { photo_front_board: [rawPhotoPath] }
+    );
+    assert.deepEqual(
+        appController.parseAppAnswers({
+            data: { photo_front_board: rawPhotoPath },
+        }),
+        { photo_front_board: [rawPhotoPath] }
+    );
+    assert.deepEqual(
+        appController.parseAppAnswers({
+            answers: JSON.stringify({ photo_front_board: rawPhotoPath }),
+        }),
+        { photo_front_board: [rawPhotoPath] }
+    );
 });
 
 test("CPO SOP view and download use the bundled PDF until it is uploaded", async () => {
@@ -808,24 +828,33 @@ test("CPO SOP routes require authentication without a CPO/CNO role guard", () =>
     assert.equal(appRouter.stack[downloadIndex].route.stack.length, 1);
 });
 
-test("CPO SOP upload is authenticated, admin-only, and parses the PDF after authorization", () => {
-    const authIndex = appRouter.stack.findIndex(
+test("CPO SOP upload and path routes use the CPO/CNO root, not the app path", () => {
+    const rootAuthIndex = fieldVisitRouter.stack.findIndex(
         (layer) => layer.handle === authMiddleware
     );
-    const uploadIndex = appRouter.stack.findIndex(
+    const uploadIndex = fieldVisitRouter.stack.findIndex(
         (layer) => layer.route?.path === "/admin/sop"
     );
-    assert.ok(uploadIndex > authIndex);
+    assert.ok(rootAuthIndex >= 0);
+    assert.ok(uploadIndex > rootAuthIndex);
     assert.deepEqual(
-        appRouter.stack[uploadIndex].route.stack.map((layer) => layer.handle),
+        fieldVisitRouter.stack[uploadIndex].route.stack.map((layer) => layer.handle),
         [requireAdminRole, uploadCpoSopPdf, appController.uploadCpoSop]
     );
 
-    const pathIndex = appRouter.stack.findIndex(
+    const pathIndex = fieldVisitRouter.stack.findIndex(
         (layer) => layer.route?.path === "/sop/path"
     );
-    assert.ok(pathIndex > authIndex);
-    assert.equal(appRouter.stack[pathIndex].route.stack.length, 1);
+    assert.ok(pathIndex > rootAuthIndex);
+    assert.equal(fieldVisitRouter.stack[pathIndex].route.stack.length, 1);
+    assert.equal(
+        appRouter.stack.some((layer) => layer.route?.path === "/admin/sop"),
+        false
+    );
+    assert.equal(
+        appRouter.stack.some((layer) => layer.route?.path === "/sop/path"),
+        false
+    );
 });
 
 test("app draft save rejects empty requests instead of returning a successful no-op", async () => {

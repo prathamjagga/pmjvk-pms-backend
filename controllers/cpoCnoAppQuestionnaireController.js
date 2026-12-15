@@ -9,6 +9,14 @@ const getUserId = (req) => req.user?.userId || req.user?.id || req.user?.Id || n
 const APP_QUESTION_KEYS = new Set(
     APP_QUESTIONS.map((question) => question.questionKey)
 );
+const APP_PHOTO_QUESTION_KEYS = new Set(
+    APP_QUESTIONS
+        .filter((question) =>
+            question.inputType === "PHOTO" ||
+            question.inputType === "MULTI_PHOTO"
+        )
+        .map((question) => question.questionKey)
+);
 const errorResponse = (res, error) => res.status(error.statusCode || 500).json({
     success:false,
     message:error.message,
@@ -44,7 +52,11 @@ const parseAppAnswers = (body = {}) => {
         );
         const questionKey = bracketField?.[1] || bracketField?.[2] || field;
         if (APP_QUESTION_KEYS.has(questionKey)) {
-            answers[questionKey] = value;
+            answers[questionKey] =
+                APP_PHOTO_QUESTION_KEYS.has(questionKey) &&
+                typeof value === "string"
+                    ? parseJson(value, `answers[${questionKey}]`)
+                    : value;
         }
     }
     if (Object.keys(answers).length > 0) return answers;

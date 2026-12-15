@@ -301,7 +301,7 @@ test("app questionnaire returns conditional questions with visibleWhen metadata"
         assert.equal(multiPhotoQuestion.inputType, "MULTI_PHOTO");
         assert.equal(multiPhotoQuestion.visibleWhen.equals, "Satisfactory");
         assert.equal(multiPhotoQuestion.answer.length, 1);
-        assert.equal(multiPhotoQuestion.answer[0].filePath, "/uploads/photo.jpg");
+        assert.equal(multiPhotoQuestion.answer[0], "/uploads/photo.jpg");
     } finally {
         db.users.findByPk = originalUserFindByPk;
         db.cpoCnoProjectAssignments.findOne = originalAssignmentFindOne;
@@ -472,6 +472,202 @@ test("app draft saves multiple images for MULTI_PHOTO questions", async () => {
     }
 });
 
+test("app draft saves single and multiple uploaded paths as photo lists", async () => {
+    const originalUserFindByPk = db.users.findByPk;
+    const originalAssignmentFindOne = db.cpoCnoProjectAssignments.findOne;
+    const originalInspectionFindOne = db.cpoCnoInspections.findOne;
+    const originalPhotoFindAll = db.cpoCnoInspectionPhotos.findAll;
+    const originalPhotoDestroy = db.cpoCnoInspectionPhotos.destroy;
+    const originalPhotoBulkCreate = db.cpoCnoInspectionPhotos.bulkCreate;
+    const originalFinancialFindOne = db.projectFinancialDetails.findOne;
+    const inspection = {
+        Id: "inspection-1",
+        status: "DRAFT",
+        answers: {
+            construction_completed: "YES",
+            quality_civil_work: "Satisfactory",
+            geotagged_photos_taken: "YES",
+        },
+        photos: [],
+        async update(values) {
+            Object.assign(this, values);
+        },
+        async reload() {},
+    };
+    db.users.findByPk = async () => ({
+        Id: "officer-1",
+        name: "Officer",
+        designation: "Director",
+        isActive: true,
+        role: { name: "CPO" },
+    });
+    db.cpoCnoProjectAssignments.findOne = async () => ({
+        Id: "assignment-1",
+        projectId: "project-1",
+        project: {
+            Id: "project-1",
+            projectUniqueId: "PROJECT-1",
+            projectName: "Project name",
+        },
+    });
+    db.cpoCnoInspections.findOne = async () => inspection;
+    db.cpoCnoInspectionPhotos.findAll = async () => [];
+    db.cpoCnoInspectionPhotos.destroy = async () => 0;
+    db.cpoCnoInspectionPhotos.bulkCreate = async (rows) => {
+        inspection.photos.push(...rows);
+        return rows;
+    };
+    db.projectFinancialDetails.findOne = async () => null;
+
+    try {
+        await appService.saveAppDraftMedia("officer-1", "assignment-1", {
+            answers: {
+                construction_completed_photo: ["/uploads/completed.jpg"],
+                quality_civil_work_photo: [
+                    "/uploads/civil-1.jpg",
+                    "/uploads/civil-2.jpg",
+                ],
+                photo_front_board: ["/uploads/front-board.jpg"],
+            },
+            mediaFiles: [],
+            removeMedia: [],
+        });
+
+        assert.deepEqual(
+            inspection.photos.map((photo) => photo.filePath),
+            [
+                "/uploads/completed.jpg",
+                "/uploads/civil-1.jpg",
+                "/uploads/civil-2.jpg",
+                "/uploads/front-board.jpg",
+            ]
+        );
+        assert.ok(inspection.photos.every((photo) => photo.mediaType === "PHOTO"));
+
+        const page = await appService.getAppAssignmentQuestionnaire(
+            "officer-1",
+            "assignment-1",
+            { current: 2 }
+        );
+        assert.deepEqual(
+            page.questions.find((question) => question.questionKey === "construction_completed_photo").answer,
+            ["/uploads/completed.jpg"]
+        );
+        const geoPage = await appService.getAppAssignmentQuestionnaire(
+            "officer-1",
+            "assignment-1",
+            { current: 6 }
+        );
+        assert.deepEqual(
+            geoPage.questions.find((question) => question.questionKey === "photo_front_board").answer,
+            ["/uploads/front-board.jpg"]
+        );
+    } finally {
+        db.users.findByPk = originalUserFindByPk;
+        db.cpoCnoProjectAssignments.findOne = originalAssignmentFindOne;
+        db.cpoCnoInspections.findOne = originalInspectionFindOne;
+        db.cpoCnoInspectionPhotos.findAll = originalPhotoFindAll;
+        db.cpoCnoInspectionPhotos.destroy = originalPhotoDestroy;
+        db.cpoCnoInspectionPhotos.bulkCreate = originalPhotoBulkCreate;
+        db.projectFinancialDetails.findOne = originalFinancialFindOne;
+    }
+});
+
+test("app draft with saved multi-photos can be submitted", async () => {
+    const originalUserFindByPk = db.users.findByPk;
+    const originalAssignmentFindOne = db.cpoCnoProjectAssignments.findOne;
+    const originalInspectionFindOne = db.cpoCnoInspections.findOne;
+    const originalPhotoDestroy = db.cpoCnoInspectionPhotos.destroy;
+    const originalPhotoBulkCreate = db.cpoCnoInspectionPhotos.bulkCreate;
+    const originalPhotoFindAll = db.cpoCnoInspectionPhotos.findAll;
+    const originalFinancialFindOne = db.projectFinancialDetails.findOne;
+    const inspection = {
+        Id: "inspection-1",
+        userId: "officer-1",
+        status: "DRAFT",
+        answers: {
+            asset_id: "PROJECT-1",
+            asset_name_type: "Project name",
+            state_ut_district_block_town: "State, District, Block",
+            visit_date: "2026-12-14",
+            inspecting_officer_name: "Officer",
+            inspecting_officer_type: "CPO - Central Prabhari Officer",
+            designation: "Director",
+            implementing_agency_officer_present: "NO",
+            construction_completed: "NO",
+            stipulated_completion_date: "2026-12-31",
+            quality_civil_work: "Satisfactory",
+            quality_basic_utilities_accessibility: "Marginal",
+            sanctioned_cost: 100,
+            total_funds_released: 25,
+            utility_functional: "NO",
+            geotagged_photos_taken: "NO",
+        },
+        photos: [],
+        async update(values) {
+            Object.assign(this, values);
+        },
+        async reload() {},
+    };
+    db.users.findByPk = async () => ({
+        Id: "officer-1",
+        name: "Officer",
+        designation: "Director",
+        isActive: true,
+        role: { name: "CPO" },
+    });
+    db.cpoCnoProjectAssignments.findOne = async () => ({
+        Id: "assignment-1",
+        projectId: "project-1",
+        project: {
+            Id: "project-1",
+            projectUniqueId: "PROJECT-1",
+            projectName: "Project name",
+            stateName: "State",
+            districtName: "District",
+            blockTownName: "Block",
+        },
+    });
+    db.cpoCnoInspections.findOne = async () => inspection;
+    db.cpoCnoInspectionPhotos.findAll = async () => inspection.photos;
+    db.cpoCnoInspectionPhotos.destroy = async () => 0;
+    db.cpoCnoInspectionPhotos.bulkCreate = async (photos) => {
+        inspection.photos.push(...photos);
+        return photos;
+    };
+    db.projectFinancialDetails.findOne = async () => null;
+
+    try {
+        await appService.saveAppDraftMedia("officer-1", "assignment-1", {
+            answers: {
+                quality_civil_work_photo: [
+                    "/uploads/first.jpg",
+                    "/uploads/second.jpg",
+                ],
+            },
+            mediaFiles: [],
+            mediaMetadata: {},
+            removeMedia: [],
+        });
+
+        assert.equal(inspection.photos.length, 2);
+        const submitted = await appService.submitAppInspection(
+            "officer-1",
+            "inspection-1"
+        );
+        assert.equal(submitted.status, "SUBMITTED");
+        assert.equal(submitted.photos.length, 2);
+    } finally {
+        db.users.findByPk = originalUserFindByPk;
+        db.cpoCnoProjectAssignments.findOne = originalAssignmentFindOne;
+        db.cpoCnoInspections.findOne = originalInspectionFindOne;
+        db.cpoCnoInspectionPhotos.destroy = originalPhotoDestroy;
+        db.cpoCnoInspectionPhotos.bulkCreate = originalPhotoBulkCreate;
+        db.cpoCnoInspectionPhotos.findAll = originalPhotoFindAll;
+        db.projectFinancialDetails.findOne = originalFinancialFindOne;
+    }
+});
+
 test("app submit validates required conditional answers and snapshots only app questions", async () => {
     const originalUserFindByPk = db.users.findByPk;
     const originalInspectionFindOne = db.cpoCnoInspections.findOne;
@@ -541,6 +737,14 @@ test("app save controller accepts multipart bracketed question-answer fields", (
         {
             construction_completed: "YES",
             stipulated_completion_date: "2026-12-31",
+        }
+    );
+    assert.deepEqual(
+        appController.parseAppAnswers({
+            "answers[construction_completed_photo]": "[\"/uploads/completed.jpg\"]",
+        }),
+        {
+            construction_completed_photo: ["/uploads/completed.jpg"],
         }
     );
 });

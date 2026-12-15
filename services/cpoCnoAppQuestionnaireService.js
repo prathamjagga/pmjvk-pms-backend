@@ -12,6 +12,40 @@ const isPhotoQuestion = (question) =>
 const createError = (message, statusCode = 400) =>
     Object.assign(new Error(message), { statusCode });
 
+const normalizePhotoPaths = (question, value) => {
+    if (value === null || value === "") return [];
+    if (!Array.isArray(value)) {
+        throw createError(`${question.questionText}: Photo paths must be a list`);
+    }
+    const maxFiles = question.multiple ? question.maxFiles || 1 : 1;
+    if (value.length > maxFiles) {
+        throw createError(
+            `${question.questionText}: Upload no more than ${maxFiles} photos`
+        );
+    }
+    const uniquePaths = new Set();
+    return value.map((filePath) => {
+        if (
+            typeof filePath !== "string" ||
+            !filePath.startsWith("/uploads/") ||
+            filePath.includes("\\") ||
+            filePath.includes("\0") ||
+            filePath.includes("?") ||
+            filePath.includes("#") ||
+            filePath.split("/").some((part) => part === "." || part === "..")
+        ) {
+            throw createError(
+                `${question.questionText}: Each photo path must be a valid /uploads/ path`
+            );
+        }
+        if (uniquePaths.has(filePath)) {
+            throw createError(`${question.questionText}: Duplicate photo paths are not allowed`);
+        }
+        uniquePaths.add(filePath);
+        return filePath;
+    });
+};
+
 const isOfficerRole = (role) =>
     new Set(["CPO", "CNO", "CPO/CNO"]).has(String(role?.name || "").trim().toUpperCase()) ||
     new Set(["CPO", "CNO", "CPO/CNO"]).has(String(role?.label || "").trim().toUpperCase());
@@ -127,9 +161,9 @@ const attachAnswers = (questions, answers, media) => {
         isPhotoQuestion(question)
             ? {
                   ...question,
-                  answer:
-                      mediaByQuestion.get(question.questionKey) ||
-                      (question.inputType === "MULTI_PHOTO" ? [] : null),
+                  answer: (mediaByQuestion.get(question.questionKey) || []).map(
+                      (item) => item.filePath
+                  ),
               }
             : { ...question, answer: answers?.[question.questionKey] ?? null }
     );
@@ -251,6 +285,22 @@ const saveAppDraftAnswers = async (userId, assignmentId, answers) => {
 const saveAppDraftMedia = async (userId, assignmentId, { answers, mediaFiles, mediaMetadata, removeMedia }) => {
     const uploaded = Array.isArray(mediaFiles) ? mediaFiles : [];
     const removed = Array.isArray(removeMedia) ? removeMedia : [];
+    if (
+        answers !== undefined &&
+        (!answers || typeof answers !== "object" || Array.isArray(answers))
+    ) {
+        throw createError("answers must be an object keyed by questionKey");
+    }
+    const answerUpdates = {};
+    const photoPathAnswers = {};
+    for (const [key, value] of Object.entries(answers || {})) {
+        const question = APP_QUESTIONS.find((item) => item.questionKey === key);
+        if (question && isPhotoQuestion(question)) {
+            photoPathAnswers[key] = normalizePhotoPaths(question, value);
+        } else {
+            answerUpdates[key] = value;
+        }
+    }
     const hasAnswerEntries =
         answers !== null &&
         typeof answers === "object" &&
@@ -266,8 +316,12 @@ const saveAppDraftMedia = async (userId, assignmentId, { answers, mediaFiles, me
 
     let inspection;
     let assignmentContext;
-    if (answers !== undefined) {
-        inspection = await saveAppDraftAnswers(userId, assignmentId, answers);
+    if (Object.keys(answerUpdates).length > 0) {
+        inspection = await saveAppDraftAnswers(
+            userId,
+            assignmentId,
+            answerUpdates
+        );
     } else {
         assignmentContext = await getOwnedAssignment(userId, assignmentId);
         inspection = await db.cpoCnoInspections.findOne({ where:{ assignmentId } });
@@ -287,19 +341,31 @@ const saveAppDraftMedia = async (userId, assignmentId, { answers, mediaFiles, me
         }
     }
     if (inspection.status !== "DRAFT") throw createError("Submitted app inspections cannot be changed", 409);
-    if (answers === undefined) {
+    if (Object.keys(answerUpdates).length === 0) {
         inspection = await restoreMissingPrefilledAnswers(
             inspection,
             assignmentContext.officer,
             assignmentContext.assignment
         );
     }
+    const uploadedQuestionKeys = new Set(uploaded.map((file) => file.questionKey));
+    for (const questionKey of Object.keys(photoPathAnswers)) {
+        const question = APP_QUESTIONS.find((item) => item.questionKey === questionKey);
+        if (!isVisible(question, inspection.answers || {})) {
+            throw createError(`Photo upload is not applicable: ${question.questionText}`);
+        }
+        if (uploadedQuestionKeys.has(questionKey)) {
+            throw createError(
+                `${question.questionText}: Provide photo paths or upload files, not both`
+            );
+        }
+    }
     const metadata = mediaMetadata && typeof mediaMetadata === "object" ? mediaMetadata : {};
     const uploadedCountByQuestion = new Map();
     const uploadsToSave = [];
     const removedIds = new Set(removed);
     const existingPhotoCounts = new Map();
-    const uploadQuestionKeys = [...new Set(uploaded.map((file) => file.questionKey))];
+    const uploadQuestionKeys = [...uploadedQuestionKeys];
     if (uploadQuestionKeys.length > 0) {
         const existingPhotos = await db.cpoCnoInspectionPhotos.findAll({
             where: {
@@ -352,6 +418,34 @@ const saveAppDraftMedia = async (userId, assignmentId, { answers, mediaFiles, me
             capturedAt:itemMetadata?.capturedAt ? new Date(itemMetadata.capturedAt) : null,
             uploadedBy:userId,
         });
+    }
+    const pathQuestionKeys = Object.keys(photoPathAnswers);
+    if (pathQuestionKeys.length > 0) {
+        await db.cpoCnoInspectionPhotos.destroy({
+            where: {
+                inspectionId:inspection.Id,
+                questionKey: { [Op.in]:pathQuestionKeys },
+            },
+        });
+        const pathRows = pathQuestionKeys.flatMap((questionKey) => {
+            const question = APP_QUESTIONS.find(
+                (item) => item.questionKey === questionKey
+            );
+            return photoPathAnswers[questionKey].map((filePath) => ({
+                Id:genrateUUI(),
+                inspectionId:inspection.Id,
+                photoType:question.photoType || "ADDITIONAL",
+                questionKey,
+                mediaType:"PHOTO",
+                filePath,
+                originalName:null,
+                mimeType:null,
+                uploadedBy:userId,
+            }));
+        });
+        if (pathRows.length > 0) {
+            await db.cpoCnoInspectionPhotos.bulkCreate(pathRows);
+        }
     }
     if (Array.isArray(removeMedia) && removeMedia.length) {
         for (const mediaId of removeMedia) {

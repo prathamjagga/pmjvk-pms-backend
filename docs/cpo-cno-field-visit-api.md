@@ -214,11 +214,27 @@ Save app JSON answers:
 curl.exe --location "http://localhost:3000/api/v1/pms/cpo-cno/app/assignments/inspections?id=<ASSIGNMENT_ID>" --header "Authorization: Bearer <TOKEN>" --header "Content-Type: application/json" --data-raw '{"answers":{"construction_completed":"NO","stipulated_completion_date":"2026-12-31"}}'
 ```
 
-Upload app photos with `multipart/form-data` and a field name based on the
-question key, for example `media_photo_front_board`. Multiple photos may be
-uploaded using `media_<questionKey>` fields. For a completed construction in
-Step 2, upload one photo using `media_construction_completed_photo`. Save the
-final page and submit:
+App photo paths can be saved as arrays in `answers` after the files have been
+uploaded to the file server. Use one path for a single-photo question and up to
+the question's `maxFiles` for a `MULTI_PHOTO` question:
+
+```json
+{
+  "answers": {
+    "construction_completed": "YES",
+    "construction_completed_photo": [
+      "/uploads/cpo-cno-field-visit/2026/12/completed-1.jpg",
+      "/uploads/cpo-cno-field-visit/2026/12/completed-2.jpg"
+    ]
+  }
+}
+```
+
+The API stores one photo record per path and returns photo answers as path
+arrays for both single- and multi-photo questions. Alternatively, upload files
+directly with `multipart/form-data` using a `media_<questionKey>` field, such as
+`media_construction_completed_photo`. Do not send a photo path in `answers` and
+files for the same question in one request. Save the final page and submit:
 
 ```powershell
 curl.exe --location "http://localhost:3000/api/v1/pms/cpo-cno/app/inspections/submit?id=<INSPECTION_ID>" --header "Authorization: Bearer <TOKEN>" --header "Content-Type: application/json" --data-raw '{}'
@@ -226,7 +242,8 @@ curl.exe --location "http://localhost:3000/api/v1/pms/cpo-cno/app/inspections/su
 
 Questions that accept multiple photos are returned with
 `inputType: "MULTI_PHOTO"` and `multiple: true`; single-photo questions remain
-`inputType: "PHOTO"`. Conditional questions are returned with `visibleWhen`
+`inputType: "PHOTO"`. Photo answers are returned as arrays of saved paths.
+Conditional questions are returned with `visibleWhen`
 metadata before a parent answer is saved; clients should display only the
 questions matching the saved answers. The inspecting officer type uses
 `inputType: "RADIO"`. The top-level `sectionName` omits the
@@ -236,8 +253,8 @@ Draft answers can be sent as the JSON
 `answers[questionKey]` fields, or as a single `questionKey`/`answer` pair.
 Requests with no answer, upload, or removal are rejected instead of returning
 a successful empty save. Prefilled disabled fields cannot be overwritten by
-null values from the app. A `MULTI_PHOTO` question returns an array of uploaded
-media details, or an empty array when no photos are saved.
+null values from the app. Photo questions return an empty array when no paths
+have been saved.
 
 `GET /dashboard` returns a CPO/CNO-only district dashboard:
 

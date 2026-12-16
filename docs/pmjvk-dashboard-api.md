@@ -28,6 +28,13 @@ Validation errors return HTTP **203** with:
 
 These APIs aggregate **project units** (`projectUnitDetails`), not parent projects. Field names such as `totalProjects` and `completedProjects` are kept for backward compatibility, but the values represent **unit counts**.
 
+The `pmjvk-dashboard` response also includes `totalProjectRecords`, the number
+of distinct parent project records after the requested filters are applied.
+In CPO mode, this can be compared with
+`/api/v1/pms/cpo-cno/my-projects.totalCount`;
+`totalProjects` and `totalUnits` retain their existing unit-count meanings. In CPO mode,
+`data.counts.totalProjectRecords` carries the same distinct-project count.
+
 | Rule | Description |
 |------|-------------|
 | Base entity | `projectUnitDetails` (one row = one unit) |
@@ -128,7 +135,12 @@ pagination metadata is in `data.unitDetailsPagination.byDistrict`.
 ```json
 {
   "level": "india",
-  "counts": { "states": 1, "districts": 1, "totalUnits": 120 },
+  "counts": {
+    "states": 1,
+    "districts": 1,
+    "totalProjectRecords": 8,
+    "totalUnits": 120
+  },
   "state": [
     {
       "Id": "state001",

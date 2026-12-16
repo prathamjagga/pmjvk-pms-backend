@@ -74,6 +74,7 @@ test("question responses include saved answers or null, with media attached to m
         { questionKey: "days_open", inputType: "NUMBER" },
         { questionKey: "site_photo", inputType: "PHOTO" },
         { questionKey: "site_video", inputType: "VIDEO" },
+        { questionKey: "signed_report", inputType: "PDF" },
     ];
     const answered = attachQuestionAnswers(
         questions,
@@ -84,6 +85,12 @@ test("question responses include saved answers or null, with media attached to m
                 questionKey: "site_photo",
                 filePath: "/uploads/site.jpg",
                 mediaType: "PHOTO",
+            },
+            {
+                Id: "report-id",
+                questionKey: "signed_report",
+                filePath: "/uploads/signed-report.pdf",
+                mediaType: "PDF",
             },
         ]
     );
@@ -106,6 +113,18 @@ test("question responses include saved answers or null, with media attached to m
                 },
             ],
             null,
+            [
+                {
+                    Id: "report-id",
+                    filePath: "/uploads/signed-report.pdf",
+                    originalName: undefined,
+                    mimeType: undefined,
+                    mediaType: "PDF",
+                    latitude: undefined,
+                    longitude: undefined,
+                    capturedAt: undefined,
+                },
+            ],
         ]
     );
     assert.deepEqual(attachQuestionAnswers(questions)[0].answer, null);

@@ -20,6 +20,8 @@ const VIDEO_TYPES = new Map([
 ]);
 const MAX_IMAGE_SIZE = 10 * 1024 * 1024;
 const MAX_VIDEO_SIZE = 50 * 1024 * 1024;
+const MAX_PDF_SIZE = 20 * 1024 * 1024;
+const SIGNED_REPORT_FIELD = "media_signed_stamped_report";
 
 const isLocalEnvironment = () =>
     ["local", "development", "test"].includes(
@@ -68,6 +70,9 @@ const matchesMagic = (buffer, extension) => {
             "mp42", "avc1", "mp71", "M4V ", "3gp4", "3gp5", "3gp6",
             "3g2a",
         ]).has(brand);
+    }
+    if (extension === ".pdf") {
+        return buffer.length >= 5 && buffer.subarray(0, 5).toString("ascii") === "%PDF-";
     }
     return false;
 };
@@ -121,20 +126,26 @@ const upload = multer({
             );
         }
         const extension = path.extname(file.originalname).toLowerCase();
-        const expectedMime = IMAGE_TYPES.get(extension) || VIDEO_TYPES.get(extension);
+        const isSignedReport =
+            req.allowCpoSignedReport === true &&
+            file.fieldname === SIGNED_REPORT_FIELD;
+        const expectedMime = isSignedReport
+            ? extension === ".pdf"
+                ? "application/pdf"
+                : null
+            : IMAGE_TYPES.get(extension) || VIDEO_TYPES.get(extension);
         if (!expectedMime || expectedMime !== file.mimetype) {
             return callback(
-                new Error("Only supported image and video file types are allowed")
+                new Error(
+                    isSignedReport
+                        ? "Only PDF files are allowed for the signed report"
+                        : "Only supported image and video file types are allowed"
+                )
             );
         }
         return callback(null, true);
     },
 }).any();
-
-const yearMonthKeys = () => {
-const now = new Date();
-return [String(now.getFullYear()), String(now.getMonth() + 1).padStart(2, "0")];
-};
 
 module.exports = (req, res, next) => {
     upload(req, res, async (error) => {
@@ -151,14 +162,22 @@ module.exports = (req, res, next) => {
             for (const file of files) {
                 const extension = path.extname(file.originalname).toLowerCase();
                 const isImage = IMAGE_TYPES.has(extension);
-                const maximumSize = isImage ? MAX_IMAGE_SIZE : MAX_VIDEO_SIZE;
+                const isVideo = VIDEO_TYPES.has(extension);
+                const isPdf = extension === ".pdf";
+                const maximumSize = isImage
+                    ? MAX_IMAGE_SIZE
+                    : isPdf
+                      ? MAX_PDF_SIZE
+                      : MAX_VIDEO_SIZE;
                 if (file.size > maximumSize) {
                     await cleanupFiles(files);
                     return res.status(413).json({
                         success: false,
                         message: isImage
                             ? "Image files cannot exceed 10 MB"
-                            : "Video files cannot exceed 50 MB",
+                            : isPdf
+                              ? "Signed report PDFs cannot exceed 20 MB"
+                              : "Video files cannot exceed 50 MB",
                     });
                 }
 
@@ -183,7 +202,7 @@ module.exports = (req, res, next) => {
                     });
                 }
                 file.questionKey = file.fieldname.slice("media_".length);
-                file.mediaType = isImage ? "PHOTO" : "VIDEO";
+                file.mediaType = isImage ? "PHOTO" : isVideo ? "VIDEO" : "PDF";
             }
 
             if (isLocalEnvironment()) {
@@ -241,4 +260,12 @@ module.exports = (req, res, next) => {
             });
         }
     });
+};
+
+const yearMonthKeys = () => {
+    const now = new Date();
+    return [
+        String(now.getFullYear()),
+        String(now.getMonth() + 1).padStart(2, "0"),
+    ];
 };

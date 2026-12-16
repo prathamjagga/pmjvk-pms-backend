@@ -6,6 +6,12 @@ const DISABLED_QUESTION_KEYS = new Set([
     "state_ut_district_block_town",
     "sanctioned_cost",
     "total_funds_released_to_agency",
+    "quality_basic_utilities_photo",
+    "display_board_photo",
+    "photo_front_board",
+    "photo_interior",
+    "photo_utility_block",
+    "photo_interaction",
     "reported_expenditure",
     "unspent_balance",
     "financial_data_as_of",
@@ -70,11 +76,14 @@ const attachQuestionAnswers = (questions, answers = {}, media = []) => {
     }
 
     return questions.map((question) => {
+        const { referencePhotos, ...questionResponse } = question;
         const answer =
-            question.inputType === "PHOTO" || question.inputType === "VIDEO"
-                ? mediaByQuestion.get(question.questionKey) || null
+            ["PHOTO", "VIDEO", "PDF"].includes(question.inputType)
+                ? mediaByQuestion.get(question.questionKey) ||
+                    referencePhotos ||
+                    null
                 : answers?.[question.questionKey] ?? null;
-        return { ...question, answer };
+        return { ...questionResponse, answer };
     });
 };
 

@@ -20,6 +20,14 @@ const validateAppAnswer = (question, answer) => {
     if (answer === undefined || answer === null || answer === "") return "This answer is required";
     if (question.inputType === "YES_NO" && !["YES","NO"].includes(String(answer).toUpperCase())) return "Answer must be YES or NO";
     if ((question.inputType === "SELECT" || question.inputType === "RADIO") && !(question.options || []).includes(String(answer))) return "Select a valid option";
+    if (
+        question.inputType === "MULTI_SELECT" &&
+        (!Array.isArray(answer) ||
+            answer.length === 0 ||
+            answer.some((value) => !(question.options || []).includes(value)))
+    ) {
+        return "Select one or more valid options";
+    }
     if (question.inputType === "NUMBER" && (String(answer).trim() === "" || Number.isNaN(Number(answer)))) return "A valid number is required";
     if (question.inputType === "DATE" && !isValidDate(answer)) return "A valid date is required";
     return null;

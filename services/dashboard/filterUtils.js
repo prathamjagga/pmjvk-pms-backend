@@ -374,13 +374,13 @@ const buildCpoAssignedStateFilterSql = (stateIdExpr = '"states"."Id"', projectId
     WHERE ${buildCpoAssignedProjectFilterSql('cpo_project."Id"', projectIds)}
   )`;
 
-const buildPmjvkOrmFilters = async (filters = {}) => {
+const buildPmjvkOrmFilters = async (filters = {}, projectAlias = '"projects"') => {
   const { stateId, districtId, blockId, sectorId, year, yearUpTo, yearFrom } = filters;
 
   const projectWhere = {
     [db.Sequelize.Op.and]: [
       db.sequelize.literal(
-        `("projects"."isDeleted" IS NULL OR "projects"."isDeleted" = '0')`
+        `(${projectAlias}."isDeleted" IS NULL OR ${projectAlias}."isDeleted" = '0')`
       )
     ]
   };
@@ -463,13 +463,13 @@ const buildPmjvkOrmFilters = async (filters = {}) => {
   if (resolvedMinUnitCost !== null) {
     costConds.push(
       db.sequelize.literal(
-        buildAllUnitsMeetMinUnitCostSql(`"projects"."Id"`, resolvedMinUnitCost, { uncorrelated: true })
+        buildAllUnitsMeetMinUnitCostSql(`${projectAlias}."Id"`, resolvedMinUnitCost, { uncorrelated: true })
       )
     );
   }
   // excludeUtProjects=true: leave out projects of the UTs in UT_STATE_NAMES.
   if (shouldExcludeUtProjects(filters)) {
-    costConds.push(db.sequelize.literal(buildExcludeUtProjectsSql(`"projects"."stateId"`)));
+    costConds.push(db.sequelize.literal(buildExcludeUtProjectsSql(`${projectAlias}."stateId"`)));
   }
   if (costConds.length) {
     const existingAnd = projectWhere[db.Sequelize.Op.and];
@@ -489,7 +489,7 @@ const buildPmjvkOrmFilters = async (filters = {}) => {
   }
 
   const focusAreaCondition = buildPmjvkFocusAreaCondition(
-    '"projects"',
+    projectAlias,
     filters.focusPrograms
   );
   if (focusAreaCondition) {

@@ -2,7 +2,22 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { unitsApprovedForProject } = require("../services/dashboard/mainDashboard");
+const {
+  countUniqueProjectRecords,
+  unitsApprovedForProject,
+} = require("../services/dashboard/mainDashboard");
+
+test("dashboard counts distinct project records independently of unit totals", () => {
+  assert.equal(
+    countUniqueProjectRecords([
+      { Id: "project-1" },
+      { Id: "project-1" },
+      { Id: "project-2" },
+      { Id: null },
+    ]),
+    2
+  );
+});
 
 test("dashboard summary counts all active approved units, including untracked statuses", () => {
   assert.equal(

@@ -155,6 +155,7 @@ const getAssignmentQuestionnaire = async (req, res) => {
         const {
             questions,
             sectionName,
+            sectionDescription,
             current,
             nextpage,
             isnextlast,
@@ -168,6 +169,7 @@ const getAssignmentQuestionnaire = async (req, res) => {
             inspectionId:result.inspection?.Id || null,
             questions,
             sectionName,
+            sectionDescription,
             current,
             nextpage,
             isnextlast,

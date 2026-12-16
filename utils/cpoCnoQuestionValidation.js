@@ -6,6 +6,7 @@ const INPUT_TYPES = new Set([
     "NUMBER",
     "DATE",
     "YES_NO",
+    "CHECKBOX",
     "SELECT",
     "RADIO",
     "MULTI_SELECT",
@@ -292,6 +293,14 @@ const validateAnswer = (question, value, { enforceRequired = false } = {}) => {
             return ["YES", "NO"].includes(String(value).toUpperCase())
                 ? null
                 : "Answer must be YES or NO";
+        case "CHECKBOX":
+            if (typeof value !== "boolean") {
+                return "Answer must be a boolean";
+            }
+            if (enforceRequired && question.isRequired && !value) {
+                return "This confirmation must be checked";
+            }
+            return null;
         case "SELECT":
         case "RADIO":
             return question.options.includes(value)

@@ -6,8 +6,87 @@ const { genrateUUI } = require("../utils/generateUniqueId");
 const { APP_QUESTIONS, getAppQuestionSet } = require("../utils/cpoCnoAppQuestionnaireDefinition");
 const { isVisible, validateAppAnswer } = require("../utils/cpoCnoAppQuestionnaireValidation");
 
+const PREFILLED_ANSWER_KEYS = [
+    "asset_id",
+    "asset_name_type",
+    "state_ut_district_block_town",
+    "inspecting_officer_name",
+    "inspecting_officer_type",
+    "designation",
+];
+const RETIRED_APP_QUESTION_KEYS = new Set([
+    ...PREFILLED_ANSWER_KEYS,
+    "visit_date",
+    "district_nodal_officer_accompanying",
+]);
+
 const isPhotoQuestion = (question) =>
     question.inputType === "PHOTO" || question.inputType === "MULTI_PHOTO";
+
+const isMediaQuestion = (question) =>
+    isPhotoQuestion(question) || question.inputType === "VIDEO";
+
+const normalizeLegacyQualityAnswers = (answers = {}) => {
+    const normalized = { ...answers };
+    for (const questionKey of [
+        "quality_civil_work",
+        "quality_basic_utilities_accessibility",
+    ]) {
+        if (
+            String(normalized[questionKey] || "").trim().toUpperCase() ===
+            "MARGINAL"
+        ) {
+            normalized[questionKey] = "Needs Improvement";
+        }
+    }
+    return normalized;
+};
+
+const normalizeConditionalAnswers = (answers = {}) => {
+    const normalized = { ...answers };
+    if (String(normalized.construction_completed || "").toUpperCase() !== "YES") {
+        normalized.utility_functional = null;
+        normalized.used_for_sanctioned_purpose = null;
+    } else if (
+        String(normalized.utility_functional || "").toUpperCase() !== "YES"
+    ) {
+        normalized.used_for_sanctioned_purpose = null;
+    }
+    return normalized;
+};
+
+const normalizeGeoMetadata = (question, metadata) => {
+    if (!question.requiresGeoLocation) {
+        return {
+            latitude: metadata?.latitude ?? null,
+            longitude: metadata?.longitude ?? null,
+        };
+    }
+    const parseCoordinate = (value) => {
+        if (
+            (typeof value !== "number" && typeof value !== "string") ||
+            (typeof value === "string" && value.trim() === "")
+        ) {
+            return NaN;
+        }
+        return Number(value);
+    };
+    const latitude = parseCoordinate(metadata?.latitude);
+    const longitude = parseCoordinate(metadata?.longitude);
+    if (
+        !Number.isFinite(latitude) ||
+        latitude < -90 ||
+        latitude > 90 ||
+        !Number.isFinite(longitude) ||
+        longitude < -180 ||
+        longitude > 180
+    ) {
+        throw createError(
+            `${question.questionText}: Valid location coordinates are required for each photo`
+        );
+    }
+    return { latitude, longitude };
+};
 
 const createError = (message, statusCode = 400) =>
     Object.assign(new Error(message), { statusCode });
@@ -155,9 +234,7 @@ const restoreMissingPrefilledAnswers = async (
     const answers = { ...(inspection.answers || {}) };
     const initialAnswers = await getInitialAnswers(officer, assignment);
     let changed = false;
-    for (const question of APP_QUESTIONS) {
-        if (!question.disabled) continue;
-        const key = question.questionKey;
+    for (const key of PREFILLED_ANSWER_KEYS) {
         if (
             answers[key] !== null &&
             answers[key] !== undefined &&
@@ -204,19 +281,19 @@ const attachAnswers = (questions, answers, media) => {
         mediaByQuestion.set(item.questionKey, list);
     }
     return questions.map((question) => {
-        if (!isPhotoQuestion(question)) {
+        if (!isMediaQuestion(question)) {
             return { ...question, answer: answers?.[question.questionKey] ?? null };
         }
 
-        const photoPaths = (mediaByQuestion.get(question.questionKey) || []).map(
+        const mediaPaths = (mediaByQuestion.get(question.questionKey) || []).map(
             (item) => item.filePath
         );
         return {
             ...question,
             answer:
-                question.inputType === "PHOTO"
-                    ? photoPaths[0] ?? null
-                    : photoPaths,
+                question.inputType === "MULTI_PHOTO"
+                    ? mediaPaths
+                    : mediaPaths[0] ?? null,
         };
     });
 };
@@ -249,13 +326,13 @@ const getAppAssignmentQuestionnaire = async (userId, assignmentId, { current = 1
         ...questionnaire,
         questions:attachAnswers(
             questionnaire.questions,
-            inspection.answers || {},
+            normalizeConditionalAnswers(
+                normalizeLegacyQualityAnswers(inspection.answers || {})
+            ),
             inspection.photos || []
         ),
         inspection,
-        requiredPhotoTypes: String(inspection.answers?.geotagged_photos_taken || "").toUpperCase() === "YES"
-            ? ["FRONT_BOARD","INTERIOR","UTILITY_BLOCK"]
-            : [],
+        requiredPhotoTypes: ["FRONT_BOARD", "INTERIOR", "UTILITY_BLOCK"],
     };
 };
 
@@ -310,16 +387,19 @@ const saveAppDraftAnswers = async (userId, assignmentId, answers) => {
     if (inspection.status !== "DRAFT") throw createError("Submitted app inspections cannot be changed", 409);
     const answersToSave = {};
     const knownKeys = new Set(APP_QUESTIONS.map((question) => question.questionKey));
-    for (const [key, value] of Object.entries(answers)) {
-        if (!knownKeys.has(key)) throw createError(`Unknown app questionKey: ${key}`);
+    for (const [key, rawValue] of Object.entries(answers)) {
+        if (!knownKeys.has(key)) {
+            if (RETIRED_APP_QUESTION_KEYS.has(key)) continue;
+            throw createError(`Unknown app questionKey: ${key}`);
+        }
         const question = APP_QUESTIONS.find((item) => item.questionKey === key);
         if (question.disabled) continue;
-        if (isPhotoQuestion(question)) {
+        if (isMediaQuestion(question)) {
             const hasPhotoAnswer =
-                value !== undefined &&
-                value !== null &&
-                value !== "" &&
-                !(Array.isArray(value) && value.length === 0);
+                rawValue !== undefined &&
+                rawValue !== null &&
+                rawValue !== "" &&
+                !(Array.isArray(rawValue) && rawValue.length === 0);
             if (hasPhotoAnswer) {
                 throw createError(
                     `${question.questionText}: Upload files using media_${key}`
@@ -327,12 +407,23 @@ const saveAppDraftAnswers = async (userId, assignmentId, answers) => {
             }
             continue;
         }
+        const value =
+            question.options?.includes("Needs Improvement") &&
+            String(rawValue).trim().toUpperCase() === "MARGINAL"
+                ? "Needs Improvement"
+                : rawValue;
         if (question.inputType === "YES_NO") {
             const normalized = String(value).toUpperCase();
             if (!["YES","NO"].includes(normalized)) throw createError(`${question.questionText}: Answer must be YES or NO`);
         }
         if (question.inputType === "SELECT" || question.inputType === "RADIO") {
             if (!(question.options || []).includes(String(value))) throw createError(`${question.questionText}: Select a valid option`);
+        }
+        if (question.inputType === "MULTI_SELECT") {
+            const validationError = validateAppAnswer(question, value);
+            if (validationError) {
+                throw createError(`${question.questionText}: ${validationError}`);
+            }
         }
         if (question.inputType === "DATE" && value !== "" && value !== null) {
             const validationError = validateAppAnswer(question, value);
@@ -346,8 +437,12 @@ const saveAppDraftAnswers = async (userId, assignmentId, answers) => {
         assignment
     );
     if (Object.keys(answersToSave).length > 0) {
+        const updatedAnswers = normalizeConditionalAnswers({
+            ...(inspection.answers || {}),
+            ...answersToSave,
+        });
         await inspection.update({
-            answers: { ...(inspection.answers || {}), ...answersToSave },
+            answers: updatedAnswers,
         });
         await inspection.reload();
     }
@@ -455,39 +550,78 @@ const saveAppDraftMedia = async (userId, assignmentId, { answers, mediaFiles, me
     }
     for (const file of uploaded) {
         const question = APP_QUESTIONS.find((item) => item.questionKey === file.questionKey);
-        if (!question || !isPhotoQuestion(question)) throw createError(`Question ${file.questionKey} is not an app photo question`);
+        if (!question || !isMediaQuestion(question)) throw createError(`Question ${file.questionKey} is not an app media question`);
         if (!isVisible(question, inspection.answers || {})) throw createError(`Photo upload is not applicable: ${question.questionText}`);
         const fileIndex = uploadedCountByQuestion.get(file.questionKey) || 0;
         const uploadedCount = fileIndex + 1;
         uploadedCountByQuestion.set(file.questionKey, uploadedCount);
         const totalPhotoCount =
             (existingPhotoCounts.get(file.questionKey) || 0) + uploadedCount;
-        if (question.multiple && totalPhotoCount > (question.maxFiles || 1)) {
+        const maxFiles = question.maxFiles || (question.multiple ? 8 : 1);
+        if (totalPhotoCount > maxFiles) {
+            const mediaLabel =
+                question.inputType === "VIDEO"
+                    ? maxFiles === 1
+                        ? "video"
+                        : "videos"
+                    : maxFiles === 1
+                      ? "photo"
+                      : "photos";
             throw createError(
-                `${question.questionText}: Upload no more than ${question.maxFiles || 1} photos`
+                `${question.questionText}: Upload no more than ${maxFiles} ${mediaLabel}`
             );
         }
-        if (!question.multiple && totalPhotoCount > 1) {
-            throw createError(`${question.questionText}: Upload only one photo`);
+        const expectedMediaType =
+            question.inputType === "MULTI_PHOTO" ? "PHOTO" : question.inputType;
+        const detectedMediaType =
+            file.mediaType ||
+            (String(file.mimetype || "").startsWith("image/")
+                ? "PHOTO"
+                : String(file.mimetype || "").startsWith("video/")
+                  ? "VIDEO"
+                  : null);
+        if (detectedMediaType !== expectedMediaType) {
+            throw createError(
+                `${question.questionText}: Uploaded file type does not match the question`
+            );
+        }
+        if (!file.filePath) {
+            throw createError(`${question.questionText}: Uploaded file is missing`);
         }
         const group = metadata[file.questionKey];
         const itemMetadata = Array.isArray(group) ? group[fileIndex] : group;
-        uploadsToSave.push({ file, question, itemMetadata });
+        const coordinates = normalizeGeoMetadata(question, itemMetadata);
+        let capturedAt = null;
+        if (itemMetadata?.capturedAt) {
+            capturedAt = new Date(itemMetadata.capturedAt);
+            if (Number.isNaN(capturedAt.getTime())) {
+                throw createError(
+                    `${question.questionText}: Capture timestamp is invalid`
+                );
+            }
+        }
+        uploadsToSave.push({
+            file,
+            question,
+            latitude: coordinates.latitude,
+            longitude: coordinates.longitude,
+            capturedAt,
+        });
     }
 
-    for (const { file, question, itemMetadata } of uploadsToSave) {
+    for (const { file, question, latitude, longitude, capturedAt } of uploadsToSave) {
         await db.cpoCnoInspectionPhotos.create({
             Id:genrateUUI(),
             inspectionId:inspection.Id,
             photoType:question.photoType || "ADDITIONAL",
             questionKey:question.questionKey,
-            mediaType:"PHOTO",
+            mediaType:question.inputType === "MULTI_PHOTO" ? "PHOTO" : question.inputType,
             filePath:file.filePath,
             originalName:file.originalname,
             mimeType:file.mimetype,
-            latitude:itemMetadata?.latitude ?? null,
-            longitude:itemMetadata?.longitude ?? null,
-            capturedAt:itemMetadata?.capturedAt ? new Date(itemMetadata.capturedAt) : null,
+            latitude,
+            longitude,
+            capturedAt,
             uploadedBy:userId,
         });
     }
@@ -503,17 +637,37 @@ const saveAppDraftMedia = async (userId, assignmentId, { answers, mediaFiles, me
             const question = APP_QUESTIONS.find(
                 (item) => item.questionKey === questionKey
             );
-            return photoPathAnswers[questionKey].map((filePath) => ({
-                Id:genrateUUI(),
-                inspectionId:inspection.Id,
-                photoType:question.photoType || "ADDITIONAL",
-                questionKey,
-                mediaType:"PHOTO",
-                filePath,
-                originalName:null,
-                mimeType:null,
-                uploadedBy:userId,
-            }));
+            const group = metadata[questionKey];
+            return photoPathAnswers[questionKey].map((filePath, index) => {
+                const itemMetadata = Array.isArray(group) ? group[index] : group;
+                const coordinates = normalizeGeoMetadata(
+                    question,
+                    itemMetadata
+                );
+                let capturedAt = null;
+                if (itemMetadata?.capturedAt) {
+                    capturedAt = new Date(itemMetadata.capturedAt);
+                    if (Number.isNaN(capturedAt.getTime())) {
+                        throw createError(
+                            `${question.questionText}: Capture timestamp is invalid`
+                        );
+                    }
+                }
+                return {
+                    Id:genrateUUI(),
+                    inspectionId:inspection.Id,
+                    photoType:question.photoType || "ADDITIONAL",
+                    questionKey,
+                    mediaType:"PHOTO",
+                    filePath,
+                    originalName:null,
+                    mimeType:null,
+                    latitude:coordinates.latitude,
+                    longitude:coordinates.longitude,
+                    capturedAt,
+                    uploadedBy:userId,
+                };
+            });
         });
         if (pathRows.length > 0) {
             await db.cpoCnoInspectionPhotos.bulkCreate(pathRows);
@@ -531,34 +685,35 @@ const saveAppDraftMedia = async (userId, assignmentId, { answers, mediaFiles, me
 
 const submitAppInspection = async (userId, inspectionId) => {
     const inspection = await getAppInspection(userId, inspectionId);
-    const answers = inspection.answers || {};
+    const answers = normalizeConditionalAnswers(
+        normalizeLegacyQualityAnswers(inspection.answers || {})
+    );
+    const media = inspection.photos || [];
     for (const question of APP_QUESTIONS) {
         if (!isVisible(question, answers)) continue;
-        if (isPhotoQuestion(question)) continue;
+        if (isMediaQuestion(question)) {
+            const matchingMedia = media.filter(
+                (item) => item.questionKey === question.questionKey
+            );
+            if (question.isRequired && matchingMedia.length === 0) {
+                throw createError(
+                    `${question.questionText}: Upload at least one file`
+                );
+            }
+            if (question.requiresGeoLocation) {
+                for (const item of matchingMedia) {
+                    normalizeGeoMetadata(question, item);
+                }
+            }
+            continue;
+        }
         if (question.isRequired) {
             const error = validateAppAnswer(question, answers[question.questionKey]);
             if (error) throw createError(`${question.questionText}: ${error}`);
         }
     }
-    const photoKeys = new Set((inspection.photos || []).map((photo) => photo.questionKey));
-    if (String(answers.quality_civil_work || "").toUpperCase() === "SATISFACTORY" && !photoKeys.has("quality_civil_work_photo")) {
-        throw createError("Upload at least one image for satisfactory civil work");
-    }
-    if (String(answers.construction_completed || "").toUpperCase() === "YES" && !photoKeys.has("construction_completed_photo")) {
-        throw createError("Upload a photo of the completed construction");
-    }
-    if (String(answers.quality_basic_utilities_accessibility || "").toUpperCase() === "SATISFACTORY" && !photoKeys.has("quality_basic_utilities_photo")) {
-        throw createError("Upload at least one image for satisfactory basic utilities and accessibility");
-    }
-    if (String(answers.utility_functional || "").toUpperCase() === "YES" && !photoKeys.has("utility_functional_photo")) {
-        throw createError("Upload at least one image for utility functionality");
-    }
-    if (String(answers.geotagged_photos_taken || "").toUpperCase() === "YES") {
-        for (const key of ["photo_front_board","photo_interior","photo_utility_block"]) {
-            if (!photoKeys.has(key)) throw createError(`Upload the required geo-tagged photo: ${key}`);
-        }
-    }
     await inspection.update({
+        answers,
         status:"SUBMITTED",
         submittedAt:new Date(),
         questionnaireSnapshot:APP_QUESTIONS.map((question) => ({
@@ -573,6 +728,7 @@ const submitAppInspection = async (userId, inspectionId) => {
 module.exports = {
     getAppAssignmentQuestionnaire,
     getAppInspection,
+    isMediaQuestion,
     isPhotoQuestion,
     requireOfficer,
     saveAppDraftAnswers,

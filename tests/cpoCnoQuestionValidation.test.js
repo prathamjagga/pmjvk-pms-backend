@@ -141,6 +141,21 @@ test("answer validation enforces mandatory fields and configured choices", () =>
     );
     assert.equal(validateAnswer(requiredYesNo, "NO"), null);
     assert.match(validateAnswer(select, "Unknown"), /configured options/);
+    const requiredCheckbox = {
+        questionKey: "joint_site_visit_confirmation",
+        questionText: "Confirm the joint site visit declaration",
+        inputType: "CHECKBOX",
+        isRequired: true,
+    };
+    assert.equal(validateAnswer(requiredCheckbox, true), null);
+    assert.equal(
+        validateAnswer(requiredCheckbox, false),
+        null
+    );
+    assert.equal(
+        validateAnswer(requiredCheckbox, false, { enforceRequired: true }),
+        "This confirmation must be checked"
+    );
     assert.match(
         validateAnswer(
             {

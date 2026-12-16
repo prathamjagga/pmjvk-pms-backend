@@ -45,6 +45,7 @@ test("CPO map response groups assigned-project units India to state to district"
   assert.deepEqual(response.counts, {
     states: 2,
     districts: 3,
+    totalProjectRecords: 4,
     totalUnits: 34,
   });
   assert.equal(response.state[0].name, "Alpha");

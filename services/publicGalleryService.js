@@ -1,12 +1,11 @@
 const fs = require("fs");
 const nodePath = require("path");
 const db = require("../models");
-const MEDIA_TYPES = ["image", "video"];
+const { GALLERY_PROJECT_UNIQUE_IDS } = require("../utils/galleryProjects");
 const EXCLUDED_HOST = "103.39.134.234";
-const PER_STATE = 5;
-const MAX_ITEMS = 50;
-// Candidates considered per state = PER_STATE x this, so missing media can be replaced
-const CANDIDATES_PER_PICK = 4;
+const PROJECTS_PER_SECTOR = 4;
+// Newest images kept per project, so a missing newest file can be replaced by the next one
+const IMAGES_PER_PROJECT_CANDIDATES = 4;
 
 
 // Absolute media links only when APP_BASE_URL is set. Otherwise links stay relative
@@ -191,136 +190,96 @@ function shuffle(arr) {
 //   return shuffle(candidates).slice(0, 50);
 // };
 
+// Public gallery: projects from the "PMJVK Projects Rs.10 Cr. & above" brochure
+// (utils/galleryProjects.js). For every sector, PROJECTS_PER_SECTOR of those projects are
+// picked at random, each shown with its latest image whose file exists.
 const getPublicGallery = async () => {
   const { Op } = db.Sequelize;
 
-  // Query 1 — all Nigrani units with state, district, and sector context
-  const units = await db.projectUnitDetails.findAll({
+  // Query 1 — the brochure projects with their sector, and their units
+  const projects = await db.projects.findAll({
     where: {
-      isNigrani: 1,
-      stateId: { [Op.ne]: null },
-      districtId: { [Op.ne]: null },
+      projectUniqueId: { [Op.in]: GALLERY_PROJECT_UNIQUE_IDS },
+      [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }],
     },
-    attributes: ["Id", "stateId", "districtId", "titleOrProjectName", "lat", "lng"],
+    attributes: ["Id", "projectUniqueId", "projectName", "stateName", "districtName"],
     include: [
+      { model: db.sectors, as: "sector", required: false, attributes: ["name"] },
       {
-        model: db.states,
-        as: "state",
+        model: db.projectUnitDetails,
+        as: "unitDetails",
         required: true,
-        attributes: ["name"],
-      },
-      {
-        model: db.districts,
-        as: "district",
-        required: true,
-        attributes: ["name"],
-      },
-      {
-        model: db.projects,
-        as: "project",
-        required: false,
-        attributes: ["sectorId"],
+        attributes: ["Id", "titleOrProjectName", "lat", "lng"],
+        where: { [Op.or]: [{ isDeleted: null }, { isDeleted: 0 }] },
         include: [
-          {
-            model: db.sectors,
-            as: "sector",
-            required: false,
-            attributes: ["name"],
-          },
+          { model: db.states, as: "state", required: false, attributes: ["name"] },
+          { model: db.districts, as: "district", required: false, attributes: ["name"] },
         ],
       },
     ],
   });
+  if (!projects.length) return [];
 
-  if (!units.length) return [];
+  const unitToProject = new Map();
+  const unitById = new Map();
+  for (const project of projects) {
+    for (const unit of project.unitDetails || []) {
+      unitToProject.set(unit.Id, project);
+      unitById.set(unit.Id, unit);
+    }
+  }
 
-  const unitIds = units.map((u) => u.Id);
-  const unitMap = new Map(units.map((u) => [u.Id, u]));
-
-  // Media must have a usable URL: a local path (not the excluded legacy host) everywhere;
-  // locally, a sourceUrl also qualifies. Mobile-uploaded videos have no sourceUrl, so
-  // they come through the path condition.
-  const pathWhere = {
-    path: {
-      [Op.and]: [
-        { [Op.ne]: null },
-        { [Op.ne]: "" },
-        { [Op.notLike]: `%${EXCLUDED_HOST}%` },
-      ],
-    },
-  };
-  const mediaUrlWhere = USE_SOURCE_URL
-    ? {
-        [Op.or]: [
-          { sourceUrl: { [Op.and]: [{ [Op.ne]: null }, { [Op.ne]: "" }] } },
-          pathWhere,
-        ],
-      }
-    : pathWhere;
-
-  // Query 2 — qualifying Nigrani images and videos for those units, newest first
+  // Query 2 — their geotagged images with a usable path, newest first
   const attachments = await db.attachments.findAll({
     where: {
-      entityId: { [Op.in]: unitIds },
-      entityType: { [Op.in]: ['PROJECT_UNIT_IMAGE','PROJECT_UNIT_VIDEO'] },
-      attachmentType: { [Op.in]: MEDIA_TYPES },
-      [Op.and]: [
-        mediaUrlWhere,
-        // Images carry their own GPS (from EXIF); video uploads have none, so a video
-        // is placed at its unit's location instead (checked below)
-        {
-          [Op.or]: [
-            { attachmentType: "video" },
-            { lat: { [Op.ne]: null }, lng: { [Op.ne]: null } },
-          ],
-        },
-      ],
+      entityId: { [Op.in]: [...unitToProject.keys()] },
+      entityType: "PROJECT_UNIT_IMAGE",
+      attachmentType: "image",
+      lat: { [Op.ne]: null },
+      lng: { [Op.ne]: null },
+      path: {
+        [Op.and]: [
+          { [Op.ne]: null },
+          { [Op.ne]: "" },
+          { [Op.notLike]: `%${EXCLUDED_HOST}%` },
+        ],
+      },
     },
-    attributes: ["Id", "entityId", "attachmentType", "path", "sourceUrl", "lat", "lng", "name", "createdAt"],
+    attributes: ["Id", "entityId", "path", "sourceUrl", "lat", "lng", "createdAt"],
     order: [["createdAt", "DESC"]],
   });
 
-  // Group by state; attachments are already sorted newest-first
-  const byState = new Map();
+  // Newest few images per project (spares in case the newest file is missing)
+  const imagesByProject = new Map(); // project Id -> item[]
   for (const att of attachments) {
-    const unit = unitMap.get(att.entityId);
-    if (!unit) continue;
+    const project = unitToProject.get(att.entityId);
+    if (!project) continue;
+    const lat = parseFloat(att.lat);
+    const lng = parseFloat(att.lng);
+    if (Number.isNaN(lat) || Number.isNaN(lng)) continue;
 
-    // Videos fall back to the unit's location; almost none have one, so a video may
-    // come back with lat/lng null. Images always need their own coordinates.
-    const isVideo = att.attachmentType === "video";
-    let lat = parseFloat(att.lat ?? unit.lat);
-    let lng = parseFloat(att.lng ?? unit.lng);
-    if (Number.isNaN(lat) || Number.isNaN(lng)) {
-      if (!isVideo) continue;
-      lat = null;
-      lng = null;
-    }
+    if (!imagesByProject.has(project.Id)) imagesByProject.set(project.Id, []);
+    const items = imagesByProject.get(project.Id);
+    if (items.length >= IMAGES_PER_PROJECT_CANDIDATES) continue;
 
-    const { stateId } = unit;
-    if (!byState.has(stateId)) byState.set(stateId, []);
-    // Keep a few spares per state, so items whose media is missing can be replaced
-    if (byState.get(stateId).length >= PER_STATE * CANDIDATES_PER_PICK) continue;
-    const mediaUrl = USE_SOURCE_URL ? buildImageUrl(att.path, att.sourceUrl) : buildImageUrl(att.path);
-    // Same item shape as the earlier image-only gallery; videos add videoUrl (imageUrl null)
-    byState.get(stateId).push({
+    const unit = unitById.get(att.entityId);
+    items.push({
       _path: att.path,
       id: att.Id,
-      imageUrl: isVideo ? null : mediaUrl,
-      ...(isVideo ? { videoUrl: mediaUrl } : {}),
-      title: unit.titleOrProjectName || null,
-      stateName: unit.state?.name || null,
-      districtName: unit.district?.name || null,
-      sectorName: unit.project?.sector?.name || null,
+      imageUrl: USE_SOURCE_URL ? buildImageUrl(att.path, att.sourceUrl) : buildImageUrl(att.path),
+      // Same item shape as before: { id, imageUrl, title, stateName, districtName, sectorName, capturedAt, lat, lng }
+      title: unit?.titleOrProjectName || project.projectName || null,
+      stateName: unit?.state?.name || project.stateName || null,
+      districtName: unit?.district?.name || project.districtName || null,
+      sectorName: project.sector?.name || null,
       capturedAt: att.createdAt,
       lat,
       lng,
     });
   }
 
-  // Check every candidate's media in parallel (results are cached), then take the newest
-  // PER_STATE per state whose media exists → shuffle → cap the total
-  const all = [...byState.values()].flat();
+  // Check every candidate's media in parallel (results are cached)
+  const all = [...imagesByProject.values()].flat();
   const exists = USE_SOURCE_URL
     ? all.map(() => true)
     : await mapWithConcurrency(all, MEDIA_CHECK_CONCURRENCY, (item) => mediaExists(item._path));
@@ -332,14 +291,23 @@ const getPublicGallery = async () => {
     console.warn("[gallery] none of the gallery media was found; returning it unchecked");
   }
 
-  const candidates = [];
-  for (const items of byState.values()) {
-    candidates.push(...items.filter((item) => !useCheck || found.has(item)).slice(0, PER_STATE));
+  // Latest existing image per project, grouped by sector
+  const bySector = new Map(); // sector name -> item[]
+  for (const items of imagesByProject.values()) {
+    const latest = items.find((item) => !useCheck || found.has(item));
+    if (!latest) continue;
+    const sector = latest.sectorName || "Other";
+    if (!bySector.has(sector)) bySector.set(sector, []);
+    bySector.get(sector).push(latest);
   }
 
-  return shuffle(candidates)
-    .slice(0, MAX_ITEMS)
-    .map(({ _path, ...item }) => item);
+  // PROJECTS_PER_SECTOR random projects from every sector
+  const picked = [];
+  for (const items of bySector.values()) {
+    picked.push(...shuffle(items).slice(0, PROJECTS_PER_SECTOR));
+  }
+
+  return shuffle(picked).map(({ _path, ...item }) => item);
 };
 
 module.exports = { getPublicGallery };

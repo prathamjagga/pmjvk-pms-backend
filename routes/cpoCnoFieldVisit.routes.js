@@ -51,7 +51,11 @@ const requireRequestIds = (...parameterNames) => (req, res, next) => {
 const requireInspectionSubmissionTarget = (req, res, next) => {
     if (
         req.query.id ||
+        req.query.inspectionId ||
+        req.query.assignmentId ||
         req.params.inspectionId ||
+        (typeof req.body?.inspectionId === "string" &&
+            req.body.inspectionId.trim()) ||
         (typeof req.body?.assignmentId === "string" &&
             req.body.assignmentId.trim())
     ) {

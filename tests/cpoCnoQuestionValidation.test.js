@@ -24,6 +24,20 @@ test("question creation requires a stable key and valid choice options", () => {
 
     assert.equal(question.questionKey, "asset_condition");
     assert.deepEqual(question.options, ["Good", "Poor"]);
+    const radioQuestion = normalizeQuestionPayload(
+        {
+            questionKey: "officer_type",
+            section: "DETAILS",
+            sectionLabel: "Details",
+            questionText: "Officer type",
+            inputType: "RADIO",
+            options: ["CPO", "CNO"],
+        },
+        { create: true }
+    );
+    assert.equal(radioQuestion.inputType, "RADIO");
+    assert.equal(validateAnswer(radioQuestion, "CPO"), null);
+    assert.match(validateAnswer(radioQuestion, "Unknown"), /configured options/);
     assert.throws(
         () =>
             normalizeQuestionPayload(
@@ -48,6 +62,21 @@ test("question creation requires a stable key and valid choice options", () => {
                     sectionLabel: "Quality",
                     questionText: "Rate the asset condition",
                     inputType: "SELECT",
+                    options: [],
+                },
+                { create: true }
+            ),
+        /require at least one option/
+    );
+    assert.throws(
+        () =>
+            normalizeQuestionPayload(
+                {
+                    questionKey: "officer_type",
+                    section: "DETAILS",
+                    sectionLabel: "Details",
+                    questionText: "Officer type",
+                    inputType: "RADIO",
                     options: [],
                 },
                 { create: true }
@@ -175,4 +204,41 @@ test("geo-tagged photos are required only when the officer answers YES", () => {
         false
     );
     assert.equal(shouldRequireGeoTaggedPhotos({}), false);
+});
+
+test("visit GPS and progress values are range-checked without rejecting southern or western coordinates", () => {
+    const latitude = {
+        questionKey: "inspection_latitude",
+        inputType: "NUMBER",
+    };
+    const longitude = {
+        questionKey: "inspection_longitude",
+        inputType: "NUMBER",
+    };
+    const percentage = {
+        questionKey: "physical_progress_percentage",
+        inputType: "NUMBER",
+    };
+
+    assert.equal(validateAnswer(latitude, -12.9), null);
+    assert.equal(validateAnswer(longitude, -77.2), null);
+    assert.match(validateAnswer(latitude, 91), /coordinate range/);
+    assert.match(validateAnswer(longitude, -181), /coordinate range/);
+    assert.match(validateAnswer(percentage, 101), /cannot exceed 100/);
+});
+
+test("device capture timestamps and officer contact numbers are validated", () => {
+    const capturedAt = {
+        questionKey: "inspection_captured_at",
+        inputType: "TEXT",
+    };
+    const contact = {
+        questionKey: "accompanying_officer_contact",
+        inputType: "TEXT",
+    };
+
+    assert.equal(validateAnswer(capturedAt, "2026-12-01T10:30:00+05:30"), null);
+    assert.match(validateAnswer(capturedAt, "not-a-timestamp"), /date and time/);
+    assert.equal(validateAnswer(contact, "+91 98765 43210"), null);
+    assert.match(validateAnswer(contact, "1234"), /Indian mobile number/);
 });

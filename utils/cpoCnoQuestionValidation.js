@@ -7,6 +7,7 @@ const INPUT_TYPES = new Set([
     "DATE",
     "YES_NO",
     "SELECT",
+    "RADIO",
     "MULTI_SELECT",
     "PHOTO",
     "VIDEO",
@@ -146,7 +147,9 @@ const normalizeQuestionPayload = (payload, { create = false } = {}) => {
     const inputType = result.inputType;
     const options = result.options;
     if (
-        (inputType === "SELECT" || inputType === "MULTI_SELECT") &&
+        (inputType === "SELECT" ||
+            inputType === "RADIO" ||
+            inputType === "MULTI_SELECT") &&
         (!Array.isArray(options) || options.length === 0)
     ) {
         throw createValidationError(
@@ -155,12 +158,12 @@ const normalizeQuestionPayload = (payload, { create = false } = {}) => {
     }
     if (
         inputType &&
-        !["SELECT", "MULTI_SELECT"].includes(inputType) &&
+        !["SELECT", "RADIO", "MULTI_SELECT"].includes(inputType) &&
         Array.isArray(options) &&
         options.length > 0
     ) {
         throw createValidationError(
-            "options are only allowed for SELECT and MULTI_SELECT questions"
+            "options are only allowed for SELECT, RADIO, and MULTI_SELECT questions"
         );
     }
 
@@ -213,10 +216,28 @@ const validateAnswer = (question, value, { enforceRequired = false } = {}) => {
 
     switch (question.inputType) {
         case "TEXT":
-        case "TEXTAREA":
-            return typeof value === "string" && value.length <= 10000
-                ? null
-                : "Answer must be text no longer than 10000 characters";
+        case "TEXTAREA": {
+            if (typeof value !== "string" || value.length > 10000) {
+                return "Answer must be text no longer than 10000 characters";
+            }
+            if (
+                question.questionKey === "inspection_captured_at" &&
+                (Number.isNaN(Date.parse(value)) ||
+                    !/[T ]\d{2}:\d{2}/.test(value))
+            ) {
+                return "Answer must include a valid date and time";
+            }
+            if (
+                [
+                    "inspecting_officer_contact",
+                    "accompanying_officer_contact",
+                ].includes(question.questionKey) &&
+                !/^(?:\+?91)?[6-9]\d{9}$/.test(value.replace(/[\s()-]/g, ""))
+            ) {
+                return "Answer must be a valid Indian mobile number";
+            }
+            return null;
+        }
         case "NUMBER": {
             if (
                 (typeof value !== "number" && typeof value !== "string") ||
@@ -225,8 +246,16 @@ const validateAnswer = (question, value, { enforceRequired = false } = {}) => {
                 return "Answer must be a valid number";
             }
             const number = Number(value);
-            if (!Number.isFinite(number) || number < 0) {
+            const isLatitude = question.questionKey === "inspection_latitude";
+            const isLongitude = question.questionKey === "inspection_longitude";
+            if (!Number.isFinite(number) || (!isLatitude && !isLongitude && number < 0)) {
                 return "Answer must be a non-negative number";
+            }
+            if (
+                (isLatitude && (number < -90 || number > 90)) ||
+                (isLongitude && (number < -180 || number > 180))
+            ) {
+                return "Answer is outside the valid coordinate range";
             }
             if (
                 [
@@ -244,6 +273,12 @@ const validateAnswer = (question, value, { enforceRequired = false } = {}) => {
             ) {
                 return "Operational days per week cannot exceed 7";
             }
+            if (
+                question.questionKey === "physical_progress_percentage" &&
+                number > 100
+            ) {
+                return "Physical progress cannot exceed 100 percent";
+            }
             return null;
         }
         case "DATE":
@@ -258,6 +293,7 @@ const validateAnswer = (question, value, { enforceRequired = false } = {}) => {
                 ? null
                 : "Answer must be YES or NO";
         case "SELECT":
+        case "RADIO":
             return question.options.includes(value)
                 ? null
                 : "Answer must be one of the configured options";

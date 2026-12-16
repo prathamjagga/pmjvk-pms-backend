@@ -460,6 +460,7 @@ const updateNirdprResponse = async ({
   if (submitAction === "tool1") {
     updates.tool1Submitted = true;
   } else if (submitAction === "tool2") {
+    updates.tool1Submitted = true;
     updates.tool2Submitted = true;
   } else if (submitAction === "final") {
     updates.tool1Submitted = true;

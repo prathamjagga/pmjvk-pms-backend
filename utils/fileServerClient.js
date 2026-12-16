@@ -21,6 +21,19 @@ const envUrl = (name) => String(process.env[name] || "").trim().replace(/\/+$/, 
 
 const getFileServerUrl = () => envUrl("FILE_SERVER_URL");
 
+const fileServerErrorDetail = (error) => {
+  const status = error.response?.status;
+  const data = error.response?.data;
+  let detail = error.message || "Failed to upload file to file server";
+  if (typeof data === "string" && data.trim()) {
+    const text = data.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+    if (text) detail = text;
+  } else if (data && typeof data === "object") {
+    detail = data.error || data.message || data.statusMessage || JSON.stringify(data);
+  }
+  return status ? `File server responded ${status}: ${detail}` : detail;
+};
+
 const getFileFetchUrl = () => {
   const explicit = envUrl("FILE_FETCH_URL");
   if (explicit) return explicit;
@@ -65,8 +78,9 @@ async function uploadFile(file, { location, keys = [] }) {
     });
     uploaded = response.data?.files?.[0];
   } catch (error) {
-    console.error("fileServerClient: upload failed:", error.message);
-    throw new Error("Failed to upload file to file server");
+    const detail = fileServerErrorDetail(error);
+    console.error("fileServerClient: upload failed:", detail);
+    throw new Error(detail);
   }
 
   if (!uploaded?.path) throw new Error("File server did not return a path for the uploaded file");

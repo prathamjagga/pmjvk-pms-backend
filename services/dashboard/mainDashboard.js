@@ -48,6 +48,16 @@ const unitsApprovedForProject = (p) => {
   );
 };
 
+const countUniqueProjectRecords = (projects = []) => {
+  const projectIds = new Set();
+  for (const project of projects) {
+    if (project?.Id !== undefined && project?.Id !== null) {
+      projectIds.add(String(project.Id));
+    }
+  }
+  return projectIds.size;
+};
+
 const remainingApprovedUnits = (nUnits, droppedUnits) => {
   const sanctioned = Number(nUnits) || 0;
   const dropped = Math.min(
@@ -624,6 +634,17 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
   const projects = await getPmjvkBaseStatsData(filters);
 
   const excludeCgoProjects = hasFilterValue(filters.stateId) && !hasFilterValue(filters.organization);
+  const includedProjects = projects.filter(
+    (project) =>
+      !(
+        excludeCgoProjects &&
+        project.organization &&
+        !["state", "State", "STATE"].includes(
+          String(project.organization).trim()
+        )
+      )
+  );
+  const totalProjectRecords = countUniqueProjectRecords(includedProjects);
 
   // Unit Status selection (filters.status): the summary cards (units, project cost, central
   // share, UC) cover only the selected status — each project counted by its share of units
@@ -672,11 +693,7 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
   // state was requested, and not when the caller explicitly asked for a specific organization
   // (already scoped correctly upstream in that case).
 
-  for (const p of projects) {
-    if (excludeCgoProjects && p.organization && !["state", "State", "STATE"].includes(String(p.organization).trim())) {
-      continue;
-    }
-
+  for (const p of includedProjects) {
     const nUnits = parseFloat(p.nUnits || 0);
     const droppedUnits = parseFloat(p.droppedUnitsNumber || 0);
     const effectiveUnits = nUnits - droppedUnits;
@@ -751,10 +768,11 @@ const getPmjvkLegacyDashboard = async (filters = {}) => {
   const totalProjectCostSum = toNumber(add(totalInfraProjectCostSum, totalNonInfraProjectCostSum));
   totalCentralSupport = add(totalInfraCentralShareSum, totalNonInfraCentralShareSum);
   const cpoMapLocations = filters.isCPO === true
-    ? buildCpoMapLocationHierarchy(cpoMapProjects, filters)
+    ? buildCpoMapLocationHierarchy(cpoMapProjects, filters, totalProjectRecords)
     : {};
 
   return {
+    totalProjectRecords,
     totalProjects,
     totalUnits,
     infraUnits,
@@ -2419,6 +2437,7 @@ module.exports = {
   getPmjvkLegacyDashboard,
   getNigraniLegacyDashboard,
   unitsApprovedForProject,
+  countUniqueProjectRecords,
   getPmjvkDashboardMotherSanction,
   getPfmsDataAggregates,
   getPmjvkDashboardSummaryCards,

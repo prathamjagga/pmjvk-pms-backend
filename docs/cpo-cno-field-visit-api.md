@@ -94,8 +94,8 @@ Create a question:
 ```
 
 Supported `inputType` values: `TEXT`, `TEXTAREA`, `NUMBER`, `DATE`, `YES_NO`,
-`SELECT`, `MULTI_SELECT`, `PHOTO`, and `VIDEO`. The app-only inspecting officer
-type also uses `RADIO`. `SELECT` and `MULTI_SELECT`
+`SELECT`, `RADIO`, `MULTI_SELECT`, `PHOTO`, and `VIDEO`. The app's prefilled
+inspecting-officer type uses `TEXT`. `SELECT` and `MULTI_SELECT`
 require a non-empty `options` array. `PHOTO` and `VIDEO` files are submitted
 with the draft request, not as JSON answers. Question keys are immutable after
 creation so saved answers remain associated with their original field.
@@ -122,6 +122,13 @@ Assign a project:
 | POST | `/inspections/save` | Save or update a UI-owned static questionnaire draft |
 | POST | `/inspections/submit` | Finalize a static questionnaire draft |
 
+For CPO users, `/my-projects` applies the dashboard's active assigned-project
+scope and the supplied dashboard filters, including approval year, UT, CGO,
+and approved-status filtering. Its `totalCount` is the number of assigned
+project records. Compare it with the PMJVK dashboard's `totalProjectRecords`,
+which counts distinct parent projects. Dashboard `totalProjects` and
+`totalUnits` remain unit totals.
+
 For the fixed officer workflow, start with `/my-projects` and use its
 `assignmentId`. Fetch each section from `/assignments/questionnaire`; this
 creates or resumes the draft and returns its `inspectionId`. Save answers and
@@ -142,7 +149,7 @@ Save or update answers as the officer proceeds. Each request merges its answers
 into the existing draft:
 
 ```powershell
-curl.exe --location "http://localhost:3000/api/v1/pms/cpo-cno/assignments/inspections?id=<ASSIGNMENT_ID>" --header "Authorization: Bearer <TOKEN>" --header "Content-Type: application/json" --data-raw '{"answers":{"visit_date":"2026-12-11","asset_present":"YES","asset_identifiable":"YES","construction_completed":"Ongoing","work_in_progress":"YES"}}'
+curl.exe --location "http://localhost:3000/api/v1/pms/cpo-cno/assignments/inspections?id=<ASSIGNMENT_ID>" --header "Authorization: Bearer <TOKEN>" --header "Content-Type: application/json" --data-raw '{"answers":{"asset_present":"YES","construction_completed":"NO","work_in_progress":"YES","tentative_completion_date":"2026-12-31","current_milestone":"Foundation","bottleneck_identification":"No Delay"}}'
 ```
 
 After the final page is completed, submit the inspection ID returned by the
@@ -150,7 +157,7 @@ draft response. Save the final page's answers through the same draft endpoint
 before submitting:
 
 ```powershell
-curl.exe --location "http://localhost:3000/api/v1/pms/cpo-cno/assignments/inspections?id=<ASSIGNMENT_ID>" --header "Authorization: Bearer <TOKEN>" --header "Content-Type: application/json" --data-raw '{"answers":{"brief_remarks":"Visit completed.","issue_reported":"NO"}}'
+curl.exe --location "http://localhost:3000/api/v1/pms/cpo-cno/assignments/inspections?id=<ASSIGNMENT_ID>" --header "Authorization: Bearer <TOKEN>" --header "Content-Type: application/json" --data-raw '{"answers":{"brief_remarks":"Visit completed.","issue_requiring_attention":"No issues requiring attention."}}'
 ```
 
 ```powershell
@@ -213,36 +220,33 @@ in its place. A second final submission returns `409`.
 
 ## CPO/CNO app questionnaire
 
-The mobile app uses a separate six-page presentation backed by the existing
+The mobile app uses a separate four-page presentation backed by the existing
 CPO/CNO inspection and photo tables. App submissions therefore appear in the
 existing web/admin inspection records and use the same draft/submission state.
 
 | Method | App path | Purpose |
 | --- | --- | --- |
-| GET | `/app/assignments/questionnaire?id=:assignmentId&current=1` | Fetch one of six app pages and the draft `inspectionId` |
+| GET | `/app/assignments/questionnaire?id=:assignmentId&current=1` | Fetch one of four app pages and the draft `inspectionId` |
 | POST | `/app/assignments/inspections?id=:assignmentId` | Save app answers and question-linked photos |
 | POST | `/app/inspections/submit?id=:inspectionId` | Submit the app questionnaire (`assignmentId` is also accepted for the current user's active assignment) |
 | GET | `/app/sop/view` | View the CPO SOP PDF inline (any authenticated user) |
 | GET | `/app/sop/download` | Download the CPO SOP PDF (any authenticated user) |
 
-The app flow always has six pages:
+The app flow always has four pages:
 
-1. Asset details, with project and authenticated-officer values prefilled;
-   inspecting-officer type is returned as radio options. Answer whether an
-   implementing-agency officer is present; selecting `YES` reveals required
-   name and designation fields.
-2. Physical progress: asks whether construction is complete. The response
-   includes multiple completion photos (`YES`) and one required tentative
-   completion date (`NO`), each with `visibleWhen` metadata. The app page does
-   not include separate asset-presence, work-in-progress, milestone, or
-   bottleneck questions.
-3. Civil work and basic utilities ratings; `Satisfactory` requires multiple
-   image uploads.
-4. PMS-prefilled sanctioned cost and funds released.
-5. Utility functionality; `YES` requires multiple image uploads.
-6. Geo-tagged photos (the original page 7 after omitting pages 6 and 8);
-   `YES` requires front board, interior, and utility block
-   photos, with up to eight optional additional photos.
+1. Asset Details: answer whether an implementing-agency officer is present.
+   Selecting `YES` reveals required name and designation fields. These are the
+   only questions in this app step.
+2. Physical progress: asks whether construction is complete. `YES` reveals
+   utility functionality and completed-construction photos; when the utility
+   is functional, the sanctioned-purpose question is also shown. `NO` reveals
+   work-in-progress, tentative completion date, current milestone, and
+   bottleneck selections.
+3. Civil-work and basic-utilities/accessibility ratings, each with
+   `Satisfactory`, `Needs Improvement`, or `Unsatisfactory`.
+4. Three required geo-tagged photos (front view with board, interior, and
+   utility block), plus an optional single Site Visit Video recorded from the
+   camera. Each required photo must include valid latitude and longitude.
 
 Save app answers in one `data` object (`answers` remains supported for existing
 clients):
@@ -265,16 +269,34 @@ for a `MULTI_PHOTO` question:
       "https://files.example.test/uploads/cpo-cno-field-visit/2026/12/completed-1.jpg",
       "https://files.example.test/uploads/cpo-cno-field-visit/2026/12/completed-2.jpg"
     ],
-    "construction_completed": "YES"
+    "construction_completed": "YES",
+    "utility_functional": "YES",
+    "used_for_sanctioned_purpose": "YES",
+    "quality_civil_work": "Needs Improvement",
+    "quality_basic_utilities_accessibility": "Satisfactory"
   }
 }
 ```
 
-The API stores one photo record per path. `PHOTO` answers are returned as a
-single path string (or `null` when unanswered); `MULTI_PHOTO` answers are
-returned as path arrays (empty when unanswered). Alternatively, upload files
+The API stores one media record per path. `PHOTO` and `VIDEO` answers are
+returned as a single path string (or `null` when unanswered); `MULTI_PHOTO`
+answers are returned as path arrays (empty when unanswered). Upload media
 directly with `multipart/form-data` using a `media_<questionKey>` field, such as
-`media_construction_completed_photo`. In local, development, and test
+`media_construction_completed_photo` or `media_site_visit_video`. The optional
+video accepts at most one video file. For each required geo-tagged photo, pass
+coordinates in `mediaMetadata` alongside the upload, for example:
+
+```json
+{
+  "photo_front_board": {
+    "latitude": 12.5,
+    "longitude": 77.5,
+    "capturedAt": "2026-12-15T10:36:14.031Z"
+  }
+}
+```
+
+In local, development, and test
 environments, these files are stored under `UPLOAD_PATH` (default: `./uploads`);
 in production, they are sent to the file server. Both modes save only the
 `/uploads/...` path in the database. Do not send a photo path in `data` and
@@ -291,11 +313,13 @@ assignment to the same user's draft.
 Questions that accept multiple photos are returned with
 `inputType: "MULTI_PHOTO"` and `multiple: true`; single-photo questions remain
 `inputType: "PHOTO"`. Single-photo answers are strings; multi-photo answers
-are arrays of saved paths.
+are arrays of saved paths. `VIDEO` uses one optional video upload and returns
+the saved path or `null`. `mediaMetadata` must provide latitude and longitude
+for each geo-tagged photo; `capturedAt` is optional.
 Conditional questions are returned with `visibleWhen`
 metadata before a parent answer is saved; clients should display only the
-questions matching the saved answers. The inspecting officer type uses
-`inputType: "RADIO"`. The top-level `sectionName` omits the
+questions matching the saved answers. The prefilled inspecting-officer type
+uses `inputType: "TEXT"`. The top-level `sectionName` omits the
 step number, and each question's `sectionLabel` contains only the section name.
 Draft answers can be sent as the JSON
 `answers` object shown above, as a JSON string in multipart form data, as
@@ -305,8 +329,8 @@ For photo answers sent as individual multipart fields, provide either a raw
 to a one-item array.
 Requests with no answer, upload, or removal are rejected instead of returning
 a successful empty save. Prefilled disabled fields cannot be overwritten by
-null values from the app. Photo questions return an empty array when no paths
-have been saved.
+null values from the app. Unanswered `PHOTO` questions return `null`;
+unanswered `MULTI_PHOTO` questions return an empty array.
 
 `GET /dashboard` returns a CPO/CNO-only district dashboard:
 
@@ -388,11 +412,12 @@ When saving media, send `multipart/form-data` to the same draft endpoint:
 | `answers` | JSON string of question answers, keyed by `questionKey` |
 | `mediaMetadata` | JSON string keyed by media question key; each photo needs `latitude`, `longitude`, and ISO `capturedAt`. Use an array when one question has multiple files. |
 | `removeMedia` | Optional JSON array of media question keys whose saved files should be removed |
-| `media_<questionKey>` | One or more image/video files for the corresponding `PHOTO`/`VIDEO` question |
+| `media_<questionKey>` | One or more image/video files for the corresponding `PHOTO`/`VIDEO` question; the web questionnaire also accepts one PDF for `signed_stamped_report` |
 
 Supported images are JPEG, PNG, GIF, and WebP (maximum 10 MB each).
-Supported videos are MP4, WebM, and MOV (maximum 50 MB each). File names and
-content signatures are validated. For example, submit
+Supported videos are MP4, WebM, and MOV (maximum 50 MB each). Signed and
+stamped reports must be PDF files no larger than 20 MB. File names, MIME types,
+and content signatures are validated. For example, submit
 `media_photo_front_board` with metadata:
 
 ```json
@@ -413,19 +438,23 @@ content signatures are validated. For example, submit
 Each draft request merges its answers. New files replace the previously saved
 media for the same question; omitted media questions keep their current files.
 Use `removeMedia` to remove files without uploading replacements.
-The fixed web questionnaire is presented in eight pages: Asset Details,
-Physical Progress, Quality & Safety, Financial Progress, Utilisation &
-Handover, Beneficiary Coverage, Remarks, and Geo-tagged Photos. The first page
-includes project/officer details and a read-only `inspecting_officer_type`
-radio choice (`CPO - Central Prabhari Officer` or
-`CNO - Central Nodal Officer`) populated from the authenticated user's role.
-The first page also asks whether an implementing-agency officer is present. If
-the answer is `YES`, the officer's name and designation are required; if `NO`,
-those follow-up questions are hidden. Questions for inspection mode, sanctioned
-asset category/year/approved cost, site-record matching, accompanying-officer
-presence/designation/department/contact, and device-captured visit coordinates
-and timestamps are not part of this web questionnaire. An optional
-accompanying-officer name field remains available.
+The fixed web questionnaire is presented in seven pages: Physical Progress,
+Quality & Safety, Financial Progress, Utilisation & Handover, Beneficiary
+Coverage, Remarks, and Geo-tagged Photos. Asset Details is not a separate page.
+The first page contains the physical-progress questions: asset presence and
+construction completion. If construction is not completed, work-in-progress,
+tentative completion date, current milestone, and bottleneck identification are
+shown. Milestone and bottleneck choices are single-select radio questions.
+Quality ratings and workmanship use the updated radio choices. Sanctioned cost
+and total funds released are prefilled in ₹ lakh and read-only.
+
+The basic-utilities and PMJVK display-board photo questions show the available
+generic project/unit photos from existing records under both captions. Their
+`answer` arrays contain read-only project-record photo details; they are not
+inspection uploads and cannot be changed or uploaded against those questions.
+Each has `referencePhotoLabel` set to `Photo from existing records (when
+available)`. If no image records are available, `answer` is an empty array and
+`emptyStateText` is `No photograph available in this offline file`.
 
 The questionnaire response includes `inspectionContext` with project-derived
 financial values and sanctioned project map coordinates. Photo evidence
@@ -435,24 +464,44 @@ present location differences for review. No location-distance tolerance is
 configured, so location differences are reported for review and are not used
 to reject a submission.
 
-Remaining project-derived asset, sanction, financial, and authenticated-officer
-answers are prefilled and read-only when available. They are sourced from the
-project, financial, and officer records; observation answers do not update
-those records.
+The Beneficiary Coverage page asks whether the catchment matches the approved
+minority concentration area / MCB / MCT. Register-based average footfall is
+captured as optional Total, Female, and Minority numbers. If end-user/community
+remarks are captured on video with identities established, the officer records
+the video count (0–5) and uploads the same number of videos. The count is capped
+at five and must match the uploaded video count before submission.
 
-When `geotagged_photos_taken` is `YES`, the required photo views are asset
-exterior, front/display board, and interior/use. Utility-block and community
-interaction photos remain optional. A geo-tagged defect photo is additionally
-required when a quality defect is reported. The feedback VIDEO remains
-conditional on `community_feedback_video_captured` being `YES`. When the
-geotagged-photo answer is `NO`, the standard photo views are not required.
+The Remarks page has optional text areas for brief remarks and issues requiring
+Ministry / State Government attention.
+
+The Geo-tagged Photos page shows Front view with board, Interior, Utility block,
+and Interaction photos already associated with the inspection, including
+photos uploaded through the Nigrani app. The page returns
+`sectionHeading`, `sectionDescription`, and `sectionNotice` to display the
+offline synchronization message. The four photo tiles are view-only and are
+never required for web submission. If no photo is available for a tile, its
+`answer` is an empty array and `emptyStateText` is `No photograph available in
+this offline file`.
+
+The final page also requires the officer to confirm the joint-signature
+declaration, enter the visit date, and upload the signed and stamped report PDF.
+The declaration is a required `CHECKBOX` answer (`true` to confirm), the date
+uses `YYYY-MM-DD`, and the report question has `inputType: "PDF"`, `maxFiles: 1`,
+and `accept: "application/pdf,.pdf"`. Submit the report in the existing
+`/assignments/inspections?id=<ASSIGNMENT_ID>` multipart draft endpoint using the
+`media_signed_stamped_report` field. Final submission rejects an unchecked
+declaration, a missing/invalid date, or a missing report. `Save as Draft` and
+`Final Submission` use the existing draft and submit endpoints; Preview and
+Download Form are client-side presentation actions.
+
 Submitted reports are read-only and retain a snapshot of the questions shown
 at submission time.
 
 Drafts created before questionnaire version 2 retain the original submit
 requirements. Version 2, version 3, and version 4 drafts retain their existing
-requirements, while new drafts use questionnaire version 5 and the updated
-questions.
+requirements, while new drafts use questionnaire version 9 and the updated
+questions. Version 5, version 6, version 7, and version 8 drafts are upgraded
+to version 9 when their draft is read, saved, or submitted.
 Retired answers are omitted from web responses and submissions; old answers are
 normalized where possible so existing drafts remain submittable.
 
@@ -465,7 +514,9 @@ objects; section/group fields are omitted from those objects. The current
 section title is returned as top-level `sectionName` without its letter prefix,
 with `current`, `nextpage` (or `null`), `hasNextPage`, `isLastPage`,
 `isnextlast` (`true` when the next page is the final page), and `totalPages` as
-top-level pagination metadata. `questionnaireVersion` is `5` for new forms and
+top-level pagination metadata. The Geo-tagged Photos page also returns
+`sectionHeading`, `sectionDescription`, and `sectionNotice`.
+`questionnaireVersion` is `9` for new forms and
 reflects the saved version for existing drafts (version 1 through version 4
 drafts retain their respective submit requirements).
 `inspectionId`, inspection, and required-photo metadata are also top-level and
@@ -475,14 +526,19 @@ contains only the project details needed by the questionnaire and location
 review. Use the returned `nextpage` as `current` in the next GET request.
 Each question includes an `answer` property: it is `null` when unanswered,
 contains the saved response for regular questions, and contains an array of
-uploaded media details for PHOTO/VIDEO questions when files have been saved.
+media details for PHOTO/VIDEO questions. The basic-utilities and PMJVK
+display-board photo questions return project-record images; the four
+Geo-tagged Photos tiles return saved inspection/Nigrani images. These are
+read-only references rather than inspection uploads. The signed-report PDF
+question returns its saved document details as a media answer.
 
-Each question includes a `disabled` boolean. Project-derived asset, sanction,
-financial, and authenticated-officer fields are auto-populated and disabled;
-the API rejects attempts to change them. `RADIO` questions include an `options`
-array and accept exactly one configured choice. Conditional visibility uses
-the fixed question definitions and is not changed by the admin question
-endpoints.
+Each question includes a `disabled` boolean. The sanctioned-cost and total-
+funds-released fields and photo previews are read-only; the API rejects
+attempts to change or upload against them. Video-count questions include a
+`maxValue` of `5`; the upload question includes `multiple: true` and
+`maxFiles: 5`. `RADIO` questions include an `options` array and accept exactly
+one configured choice. Conditional visibility uses the fixed question
+definitions and is not changed by the admin question endpoints.
 
 For example, show a follow-up only when its parent question is answered `YES`:
 
@@ -502,9 +558,6 @@ For example, show a follow-up only when its parent question is answered `YES`:
 
 ## Initial questionnaire
 
-The fixed web questionnaire covers asset and inspection details; project
-location, status, timeline, and scope; quality and safety findings; official
-financial figures and discrepancies; handover, operation, and maintenance;
-actual beneficiary use and accessibility; structured follow-up actions; and
-geo-tagged evidence. Admin-managed questions are maintained separately and do
-not alter this officer questionnaire.
+The fixed web questionnaire contains the seven web steps described above.
+Admin-managed questions are maintained separately and do not alter this
+officer questionnaire.

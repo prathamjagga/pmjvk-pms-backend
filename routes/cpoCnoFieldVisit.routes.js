@@ -44,6 +44,11 @@ const requireMyProjectsAccess = async (req, res, next) => {
     }
 };
 
+const allowSignedReportUpload = (req, res, next) => {
+    req.allowCpoSignedReport = true;
+    return next();
+};
+
 const requireRequestIds = (...parameterNames) => (req, res, next) => {
     const hasRequiredIds = parameterNames.every((parameterName) =>
         parameterName === "id"
@@ -142,6 +147,7 @@ router.post(
     "/assignments/inspections",
     requireOfficer,
     requireRequestIds("id"),
+    allowSignedReportUpload,
     uploadFieldVisitMedia,
     controller.createInspection
 );

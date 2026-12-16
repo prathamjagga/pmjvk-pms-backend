@@ -5,6 +5,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
+const { Readable } = require("node:stream");
 const fileServerClient = require("../utils/fileServerClient");
 const uploadMedia = require("../middlewares/cpoCnoFieldVisitMediaUpload");
 const { serveFromFileServer } = require("../middlewares/serveUploads");
@@ -213,4 +214,73 @@ test("local CPO/CNO media stays in uploads and is served locally", async (t) => 
     );
     assert.equal(serveResponse.statusCode, 200);
     assert.equal(serveResponse.ended, true);
+});
+
+test("web questionnaire accepts a valid signed-report PDF", async (t) => {
+    const originalNodeEnv = process.env.NODE_ENV;
+    const originalUploadPath = process.env.UPLOAD_PATH;
+    process.env.NODE_ENV = "local";
+    process.env.UPLOAD_PATH = path.join(
+        "uploads",
+        `cpo-cno-report-test-${process.pid}-${Date.now()}`
+    );
+    t.after(() => {
+        if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
+        else process.env.NODE_ENV = originalNodeEnv;
+        if (originalUploadPath === undefined) delete process.env.UPLOAD_PATH;
+        else process.env.UPLOAD_PATH = originalUploadPath;
+    });
+
+    const uploadRoot = path.resolve(process.cwd(), process.env.UPLOAD_PATH);
+    t.after(() =>
+        fs.rm(uploadRoot, { recursive: true, force: true })
+    );
+    const pdf = Buffer.from("%PDF-1.7\nsigned report");
+    const boundary = "signed-report-boundary";
+    const requestBody = Buffer.concat([
+        Buffer.from(
+            `--${boundary}\r\n` +
+                'Content-Disposition: form-data; name="media_signed_stamped_report"; filename="signed-report.pdf"\r\n' +
+                "Content-Type: application/pdf\r\n\r\n"
+        ),
+        pdf,
+        Buffer.from(`\r\n--${boundary}--\r\n`),
+    ]);
+
+    const runUpload = (allowCpoSignedReport) =>
+        new Promise((resolve) => {
+            const req = Readable.from([requestBody]);
+            req.headers = {
+                "content-type": `multipart/form-data; boundary=${boundary}`,
+                "content-length": String(requestBody.length),
+            };
+            req.method = "POST";
+            req.allowCpoSignedReport = allowCpoSignedReport;
+            const res = {
+                status(statusCode) {
+                    this.statusCode = statusCode;
+                    return this;
+                },
+                json(body) {
+                    this.body = body;
+                    resolve({ req, res: this });
+                    return body;
+                },
+            };
+            uploadMedia(req, res, (error) => resolve({ req, res, error }));
+        });
+
+    const accepted = await runUpload(true);
+    assert.equal(accepted.error, undefined);
+    assert.equal(accepted.req.files[0].questionKey, "signed_stamped_report");
+    assert.equal(accepted.req.files[0].mediaType, "PDF");
+    assert.equal(accepted.req.files[0].path.startsWith("/uploads/"), true);
+    assert.equal(
+        (await fs.readFile(accepted.req.files[0].localPath)).toString(),
+        pdf.toString()
+    );
+
+    const rejected = await runUpload(false);
+    assert.equal(rejected.res.statusCode, 400);
+    assert.match(rejected.res.body.message, /supported image and video/);
 });

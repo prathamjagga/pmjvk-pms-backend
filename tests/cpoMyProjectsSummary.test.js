@@ -84,27 +84,38 @@ test("CPO my-projects counts submitted, draft, and untouched assignments", () =>
 
 test("CPO my-projects response keeps the assignments array and adds summary details", async () => {
     const originalGetMyProjects = service.getMyProjects;
+    const queryFilters = {
+        isMsdp: "false",
+        excludeUtProjects: "true",
+        excludeCgoProjects: "true",
+        excludeToBeDroppedUnits: "true",
+        isCPO: "true",
+    };
     const projects = [{ Id: "assignment-1" }];
-    service.getMyProjects = async () => ({
-        projects,
-        userDetails: {
-            userId: "officer-1",
-            name: "Officer",
-            email: "officer@example.gov",
-            designation: "Director",
-            state: "State",
-            district: "District",
-        },
-        totalCount: 1,
-        completedCount: 0,
-        inProgressCount: 1,
-        notStartedCount: 0,
-    });
+    service.getMyProjects = async (userId, filters) => {
+        assert.equal(userId, "officer-1");
+        assert.equal(filters, queryFilters);
+        return {
+            projects,
+            userDetails: {
+                userId: "officer-1",
+                name: "Officer",
+                email: "officer@example.gov",
+                designation: "Director",
+                state: "State",
+                district: "District",
+            },
+            totalCount: 1,
+            completedCount: 0,
+            inProgressCount: 1,
+            notStartedCount: 0,
+        };
+    };
 
     try {
         const response = makeResponse();
         await controller.getMyProjects(
-            { user: { userId: "officer-1" } },
+            { user: { userId: "officer-1" }, query: queryFilters },
             response
         );
 
@@ -115,6 +126,99 @@ test("CPO my-projects response keeps the assignments array and adds summary deta
         assert.equal(response.body.inProgressCount, 1);
     } finally {
         service.getMyProjects = originalGetMyProjects;
+    }
+});
+
+test("CPO my-projects applies the dashboard project filters", async () => {
+    const originalUserFindByPk = db.users.findByPk;
+    const originalAssignmentFindAll = db.cpoCnoProjectAssignments.findAll;
+    const originalUnitFindAll = db.projectUnitDetails.findAll;
+    const originalAttachmentFindAll = db.attachments.findAll;
+    const originalFinancialYearFindAll = db.financialYears.findAll;
+    const originalSequelizeQuery = db.sequelize.query;
+    let assignmentOptions;
+    const assignment = {
+        projectId: "assigned-project",
+        inspection: null,
+        setDataValue(key, value) {
+            this[key] = value;
+        },
+        project: {
+            setDataValue(key, value) {
+                this[key] = value;
+            },
+        },
+    };
+
+    db.users.findByPk = async () => ({
+        Id: "cpo-user",
+        name: "Officer",
+        email: "officer@example.gov",
+        designation: "Director",
+        isActive: true,
+        role: { name: "CPO" },
+        district: { name: "District" },
+        state: { name: "State" },
+    });
+    db.cpoCnoProjectAssignments.findAll = async (options) => {
+        assignmentOptions = options;
+        return [assignment];
+    };
+    db.projectUnitDetails.findAll = async () => [];
+    db.attachments.findAll = async () => [];
+    db.financialYears.findAll = async () => [{ Id: "fy-2018" }];
+    db.sequelize.query = async () => [{ Id: "assigned-project" }];
+
+    try {
+        await service.getMyProjects("cpo-user", {
+            isMsdp: "false",
+            excludeUtProjects: "true",
+            excludeCgoProjects: "false",
+            excludeToBeDroppedUnits: "false",
+            isCPO: "true",
+        });
+
+        const projectInclude = assignmentOptions.include.find(
+            (include) => include.as === "project"
+        );
+        assert.equal(projectInclude.where.isPmjvk, 1);
+        assert.deepEqual(
+            projectInclude.where.Id[db.Sequelize.Op.in],
+            ["assigned-project"]
+        );
+        assert.equal(projectInclude.where.cgoId, null);
+        assert.deepEqual(
+            projectInclude.where.yearApproval[db.Sequelize.Op.in],
+            ["fy-2018"]
+        );
+        assert.ok(
+            projectInclude.where[db.Sequelize.Op.and].some((condition) =>
+                String(condition.val || condition).includes("s_ut.name")
+            )
+        );
+        assert.ok(
+            projectInclude.where[db.Sequelize.Op.and].some((condition) =>
+                String(condition.val || condition).includes('"project"."isDeleted"')
+            )
+        );
+        assert.ok(
+            projectInclude.where[db.Sequelize.Op.and].every(
+                (condition) =>
+                    !String(condition.val || condition).includes('"projects".')
+            )
+        );
+        const approvedStatusInclude = projectInclude.include.find(
+            (include) => include.as === "refStatus"
+        );
+        assert.equal(approvedStatusInclude.required, true);
+        assert.equal(approvedStatusInclude.where.name, "APPROVED");
+    } finally {
+        db.users.findByPk = originalUserFindByPk;
+        db.cpoCnoProjectAssignments.findAll = originalAssignmentFindAll;
+        db.projectUnitDetails.findAll = originalUnitFindAll;
+        db.attachments.findAll = originalAttachmentFindAll;
+        db.financialYears.findAll = originalFinancialYearFindAll;
+        db.sequelize.query = originalSequelizeQuery;
     }
 });
 

@@ -1,6 +1,10 @@
 "use strict";
 
-const buildCpoMapLocationHierarchy = (projects, filters = {}) => {
+const buildCpoMapLocationHierarchy = (
+  projects,
+  filters = {},
+  totalProjectRecords = projects.length
+) => {
   const statesById = new Map();
   const stateKeyFor = (id) => (id === null || id === undefined ? "__unknown__" : String(id));
 
@@ -70,6 +74,7 @@ const buildCpoMapLocationHierarchy = (projects, filters = {}) => {
     counts: {
       states: states.length,
       districts: districts.length,
+      totalProjectRecords,
       totalUnits: states.reduce((total, state) => total + state.totalUnits, 0),
     },
     state: states,

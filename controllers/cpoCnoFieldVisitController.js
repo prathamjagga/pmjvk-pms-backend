@@ -124,7 +124,7 @@ const getAdminInspection = (req, res) =>
 
 const getMyProjects = (req, res) =>
     service
-        .getMyProjects(getUserId(req))
+        .getMyProjects(getUserId(req), req.query)
         .then(({ projects, ...summary }) =>
             res.status(200).json({
                 success: true,
@@ -233,6 +233,15 @@ const createInspection = async (req, res) => {
     let result;
     try {
         const mediaFiles = uploadedFiles.map((file) => {
+            if (
+                typeof file.path === "string" &&
+                file.path.startsWith("/uploads/")
+            ) {
+                return {
+                    ...file,
+                    filePath: file.path,
+                };
+            }
             const relativePath = path
                 .relative(path.resolve(__dirname, "../uploads"), file.path)
                 .split(path.sep)
@@ -263,7 +272,7 @@ const createInspection = async (req, res) => {
         );
     } catch (error) {
         for (const file of uploadedFiles) {
-            await removeUploadedFile(file.path);
+            await removeUploadedFile(file.localPath || file.path);
         }
         return errorResponse(res, error);
     }

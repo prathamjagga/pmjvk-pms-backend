@@ -355,7 +355,15 @@ project in the district. Existing CNO district auto-assignment behavior is
 unchanged. Each returned assignment includes `formStatus`: `NOT_STARTED`
 (no inspection), `IN_PROGRESS` (draft), or `COMPLETED` (submitted). The
 response also includes user details and total/completed/in-progress/not-started
-assignment counts.
+assignment counts. Admin, Ministry Admin, and Ministry Agency roles can read
+all active CPO/CNO assignments. Their response additionally includes
+top-level active CPO/CNO user, distinct assigned project, and active assignment
+counts, plus counts for officers with/without assignments. For Admin and
+Ministry Admin logins, the first assignment row for each officer includes that
+officer's assigned-project and inspection-status counts in its `user` object.
+The same counts are omitted from that officer's subsequent assignment rows and
+are not returned for Ministry Agency or CPO/CNO logins. No separate per-user
+summary array is returned.
 
 Save a draft using `application/json` when no media is being uploaded:
 
@@ -411,10 +419,12 @@ Handover, Beneficiary Coverage, Remarks, and Geo-tagged Photos. The first page
 includes project/officer details and a read-only `inspecting_officer_type`
 radio choice (`CPO - Central Prabhari Officer` or
 `CNO - Central Nodal Officer`) populated from the authenticated user's role.
-Questions for inspection mode, sanctioned asset category/year/approved cost,
-site-record matching, implementing-agency officer presence/details, accompanying
-officer presence/designation/department/contact, and device-captured visit
-coordinates and timestamps are not part of this web questionnaire. An optional
+The first page also asks whether an implementing-agency officer is present. If
+the answer is `YES`, the officer's name and designation are required; if `NO`,
+those follow-up questions are hidden. Questions for inspection mode, sanctioned
+asset category/year/approved cost, site-record matching, accompanying-officer
+presence/designation/department/contact, and device-captured visit coordinates
+and timestamps are not part of this web questionnaire. An optional
 accompanying-officer name field remains available.
 
 The questionnaire response includes `inspectionContext` with project-derived
@@ -440,10 +450,11 @@ Submitted reports are read-only and retain a snapshot of the questions shown
 at submission time.
 
 Drafts created before questionnaire version 2 retain the original submit
-requirements. Version 2 drafts retain their existing requirements, while new
-drafts use questionnaire version 3 and the updated questions. Retired answers
-are omitted from web responses and submissions; old answers are normalized
-where possible so existing drafts remain submittable.
+requirements. Version 2, version 3, and version 4 drafts retain their existing
+requirements, while new drafts use questionnaire version 5 and the updated
+questions.
+Retired answers are omitted from web responses and submissions; old answers are
+normalized where possible so existing drafts remain submittable.
 
 The query-based questionnaire endpoint expects the assignment ID in `id` and
 returns the fixed seeded questionnaire, not admin-created question rows.
@@ -454,9 +465,9 @@ objects; section/group fields are omitted from those objects. The current
 section title is returned as top-level `sectionName` without its letter prefix,
 with `current`, `nextpage` (or `null`), `hasNextPage`, `isLastPage`,
 `isnextlast` (`true` when the next page is the final page), and `totalPages` as
-top-level pagination metadata. `questionnaireVersion` is `3` for new forms and
-reflects the saved version for existing drafts (version 1 and version 2 drafts
-retain their respective submit requirements).
+top-level pagination metadata. `questionnaireVersion` is `5` for new forms and
+reflects the saved version for existing drafts (version 1 through version 4
+drafts retain their respective submit requirements).
 `inspectionId`, inspection, and required-photo metadata are also top-level and
 are not included in `data`.
 Full assignment and project model objects are not included; `inspectionContext`

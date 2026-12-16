@@ -11,7 +11,6 @@ const DISABLED_QUESTION_KEYS = new Set([
     "financial_data_as_of",
     "sanctioned_start_date",
     "stipulated_completion_date",
-    "cpo_name_designation",
     "inspecting_officer_type",
     "inspecting_officer_name",
     "inspecting_officer_designation",

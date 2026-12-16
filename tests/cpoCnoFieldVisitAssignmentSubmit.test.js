@@ -24,7 +24,6 @@ const completeAnswers = () => {
         asset_id: "project-1",
         asset_name_type: "Project name",
         state_ut_district_block_town: "State, District, Block",
-        cpo_name_designation: "Officer, Designation",
         inspecting_officer_type: "CPO - Central Prabhari Officer",
         visit_date: "2026-12-16",
     };
@@ -110,6 +109,7 @@ test("web questionnaire prefills the role radio and omits retired draft answers"
         assignmentId: "assignment-1",
         questionnaireSnapshot: { version: 3 },
         answers: {
+            cpo_name_designation: "Legacy officer, designation",
             inspection_mode: "DESK",
             asset_category: "Legacy category",
             approved_cost: 100,
@@ -153,6 +153,13 @@ test("web questionnaire prefills the role radio and omits retired draft answers"
             false
         );
         assert.equal(
+            Object.hasOwn(
+                questionnaire.inspection.answers,
+                "cpo_name_designation"
+            ),
+            false
+        );
+        assert.equal(
             Object.hasOwn(questionnaire.inspection.answers, "asset_category"),
             false
         );
@@ -163,6 +170,40 @@ test("web questionnaire prefills the role radio and omits retired draft answers"
     } finally {
         db.users.findByPk = originalUserFindByPk;
         db.cpoCnoProjectAssignments.findOne = originalAssignmentFindOne;
+        db.cpoCnoInspections.findOne = originalInspectionFindOne;
+    }
+});
+
+test("web submit requires implementing-officer details only when presence is YES", async () => {
+    const originalUserFindByPk = db.users.findByPk;
+    const originalInspectionFindOne = db.cpoCnoInspections.findOne;
+    const answers = completeAnswers();
+    answers.implementing_agency_officer_present = "YES";
+    const inspection = {
+        Id: "inspection-1",
+        userId: "officer-1",
+        status: "DRAFT",
+        questionnaireSnapshot: { version: 4 },
+        answers,
+        photos: [],
+        async update() {
+            assert.fail("Incomplete conditional answers must not submit");
+        },
+    };
+    db.users.findByPk = async () => ({
+        Id: "officer-1",
+        isActive: true,
+        role: { name: "CPO" },
+    });
+    db.cpoCnoInspections.findOne = async () => inspection;
+
+    try {
+        await assert.rejects(
+            service.submitInspection("officer-1", "inspection-1"),
+            /Name of implementing agency officer: This answer is required/
+        );
+    } finally {
+        db.users.findByPk = originalUserFindByPk;
         db.cpoCnoInspections.findOne = originalInspectionFindOne;
     }
 });

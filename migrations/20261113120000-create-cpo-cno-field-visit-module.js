@@ -503,10 +503,11 @@ for (const question of QUESTIONS) {
 }
 
 updateQuestion("implementing_agency_officer_present", {
-    questionText: "Was an implementing agency or line department officer present?",
+    questionText: "Officer of implementing agency present (if any)?",
     inputType: "YES_NO",
     isRequired: true,
-    introducedInVersion: 2,
+    displayOrder: 9,
+    introducedInVersion: 4,
 });
 updateQuestion("asset_present", {
     questionText: "Is the asset present at the sanctioned location?",
@@ -572,7 +573,7 @@ addQuestion(
     "inspecting_officer_type",
     "ASSET_DETAILS",
     1,
-    6,
+    5,
     "Inspecting officer type",
     "RADIO",
     {
@@ -602,10 +603,10 @@ addQuestion("asset_details_match", "ASSET_DETAILS", 1, 12, "Do the asset details
 addQuestion("asset_discrepancy_details", "ASSET_DETAILS", 1, 13, "Describe any mismatch; this records an observation and does not change the sanctioned record", "TEXTAREA", {
     visibleWhen: { questionKey: "asset_details_match", equals: "NO" },
 });
-addQuestion("inspecting_officer_name", "ASSET_DETAILS", 1, 14, "Inspecting CPO/CNO name", "TEXT", {
+addQuestion("inspecting_officer_name", "ASSET_DETAILS", 1, 6, "Inspecting CPO/CNO name", "TEXT", {
     isRequired: false,
 });
-addQuestion("inspecting_officer_designation", "ASSET_DETAILS", 1, 15, "Inspecting CPO/CNO designation", "TEXT", {
+addQuestion("inspecting_officer_designation", "ASSET_DETAILS", 1, 7, "Inspecting CPO/CNO designation", "TEXT", {
     isRequired: false,
 });
 addQuestion("inspecting_officer_department", "ASSET_DETAILS", 1, 16, "Inspecting CPO/CNO department", "TEXT", {
@@ -614,7 +615,7 @@ addQuestion("inspecting_officer_department", "ASSET_DETAILS", 1, 16, "Inspecting
 addQuestion("inspecting_officer_contact", "ASSET_DETAILS", 1, 17, "Inspecting CPO/CNO contact number", "TEXT", {
     isRequired: false,
 });
-addQuestion("accompanying_officer_name", "ASSET_DETAILS", 1, 19, "Accompanying District/State Nodal Officer name", "TEXT", {
+addQuestion("accompanying_officer_name", "ASSET_DETAILS", 1, 8, "Accompanying District/State Nodal Officer name", "TEXT", {
     visibleWhen: { questionKey: "accompanying_officer_present", equals: "YES" },
 });
 updateQuestion("accompanying_officer_name", {
@@ -647,11 +648,13 @@ addQuestion("inspection_captured_at", "ASSET_DETAILS", 1, 26, "Visit date and ti
     captureMode: "DEVICE_DATETIME",
 });
 addQuestion("accompanying_officer_present", "ASSET_DETAILS", 1, 18, "Was a District/State Nodal Officer accompanying the inspection?", "YES_NO");
-addQuestion("implementing_officer_name", "ASSET_DETAILS", 1, 27, "Implementing agency officer name", "TEXT", {
+addQuestion("implementing_officer_name", "ASSET_DETAILS", 1, 10, "Name of implementing agency officer", "TEXT", {
     visibleWhen: { questionKey: "implementing_agency_officer_present", equals: "YES" },
+    introducedInVersion: 4,
 });
-addQuestion("implementing_officer_designation", "ASSET_DETAILS", 1, 28, "Implementing agency officer designation", "TEXT", {
+addQuestion("implementing_officer_designation", "ASSET_DETAILS", 1, 11, "Designation", "TEXT", {
     visibleWhen: { questionKey: "implementing_agency_officer_present", equals: "YES" },
+    introducedInVersion: 4,
 });
 addQuestion("asset_identifiable", "PHYSICAL_PROGRESS", 2, 8, "Is the asset identifiable as a PMJVK-funded asset?", "YES_NO");
 addQuestion("actual_start_date", "PHYSICAL_PROGRESS", 2, 9, "Actual date work started", "DATE", { isRequired: false });
@@ -764,9 +767,7 @@ addQuestion("issue_evidence_reference", "REMARKS", 7, 8, "Evidence/document refe
 });
 
 const REMOVED_WEB_QUESTION_KEYS = new Set([
-    "implementing_agency_officer_present",
-    "implementing_officer_name",
-    "implementing_officer_designation",
+    "cpo_name_designation",
     "asset_category",
     "sanction_year",
     "approved_cost",

@@ -1538,6 +1538,58 @@ const getAllAssignedProjects = async (
   };
 };
 
+// Roll a project's unit counts up from its units (deleted and dropped units are ignored).
+// Each unit falls in exactly one bucket. The project status is derived from these counts elsewhere.
+const classifyUnitStatus = (unit) => {
+  const nigrani = String(unit.nigraniCurrentStatus || "").toLowerCase();
+  if (Number(unit.noOfUnitsFunctional || 0) > 0 || nigrani === "functional") return "functional";
+  if (Number(unit.noOfUnitsCompletedNotFunctional || 0) > 0) return "completedNotFunctional";
+  if (Number(unit.noOfUnitsCompleted || 0) > 0 || nigrani === "completed") return "completed";
+  if (Number(unit.noOfUnitsWorkInProgress || 0) > 0 || nigrani === "wip") return "wip";
+  return "notStarted";
+};
+
+const syncParentProjectUnitCounts = async (parentProjectId) => {
+  if (!parentProjectId) return null;
+
+  const units = await db.projectUnitDetails.findAll({
+    where: {
+      projectId: parentProjectId,
+      [Op.or]: [{ isDeleted: 0 }, { isDeleted: null }],
+    },
+    attributes: [
+      "Id",
+      "droppedUnit",
+      "nigraniCurrentStatus",
+      "noOfUnitsCompleted",
+      "noOfUnitsCompletedNotFunctional",
+      "noOfUnitsFunctional",
+      "noOfUnitsWorkInProgress",
+    ],
+    raw: true,
+  });
+
+  const activeUnits = units.filter((u) => Number(u.droppedUnit || 0) === 0);
+  if (activeUnits.length === 0) return null;
+
+  const statuses = activeUnits.map(classifyUnitStatus);
+
+  // One unit row = one unit (the upload sets the unit flags to 0/1).
+  const count = (bucket) => statuses.filter((s) => s === bucket).length;
+  const functionalCount = count("functional");
+  const projectUpdate = {
+    unitsCompleted: count("completed"),
+    unitsFunctional: functionalCount,
+    completedFunctionalUnits: functionalCount,
+    completedNotFunctionalUnits: count("completedNotFunctional"),
+    workInProgressUnits: count("wip"),
+    unitsNotStarted: count("notStarted"),
+  };
+
+  await db.projects.update(projectUpdate, { where: { Id: parentProjectId } });
+  return projectUpdate;
+};
+
 const uploadMilestoneFiles = async (files, req) => {
   const { projectId, projectStatus, lat, lng, progress, remarks } = req.body;
   const userId = req.user?.userId;
@@ -1692,6 +1744,9 @@ const uploadMilestoneFiles = async (files, req) => {
     if (lng) projectUpdateData.lng = lng;
   }
   await db.projectUnitDetails.update(projectUpdateData, { where: { Id: projectId } });
+
+  // Unit status changed: recompute the parent project's unit counts from all of its units
+  await syncParentProjectUnitCounts(projectUnitDetail.projectId);
 
   const allowedStatuses = ["In Progress", "Completed", "Not Started"];
   if (projectStatus && allowedStatuses.includes(projectStatus)) {

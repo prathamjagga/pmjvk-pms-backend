@@ -10159,6 +10159,10 @@ const resolveQprWorkStatusKey = (unit) => {
   return "NotStarted";
 };
 
+// Project status from the stored unit counts:
+//   every unit completed (Completed / Functional / Completed-Not-Functional) -> Completed
+//   every unit not started, or all counts 0                                   -> NotStarted
+//   any mix (e.g. 2 completed + 1 not started, or 2 completed + 1 WIP)        -> WIP
 const resolveProjectWorkStatusKey = (project) => {
   const completed =
     Number(project?.unitsCompleted || 0) +
@@ -10168,10 +10172,9 @@ const resolveProjectWorkStatusKey = (project) => {
   const wip = Number(project?.workInProgressUnits || 0);
   const notStarted = Number(project?.unitsNotStarted || 0);
 
-  if (completed > 0) return "Completed";
-  if (wip > 0) return "WIP";
-  if (notStarted > 0) return "NotStarted";
-  return null;
+  if (completed === 0 && wip === 0) return "NotStarted";
+  if (wip === 0 && notStarted === 0) return "Completed";
+  return "WIP";
 };
 
 const resolveProjectWorkStatus = (project) => {

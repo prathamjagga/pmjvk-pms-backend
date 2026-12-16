@@ -1218,5 +1218,9 @@ module.exports = {
     findConflictingTargetPhones,
     serializePasswordHistory,
     PASSWORD_HISTORY_UPDATE_SQL,
+    CONTACTS,
+    normalizeName,
+    splitName,
+    parseEmails,
     validateResetPassword,
 };

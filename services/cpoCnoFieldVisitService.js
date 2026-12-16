@@ -45,9 +45,7 @@ const PHOTO_QUESTION_TYPES = {
 };
 const MEDIA_INPUT_TYPES = new Set(["PHOTO", "VIDEO"]);
 const RETIRED_QUESTION_KEYS = new Set([
-    "implementing_agency_officer_present",
-    "implementing_officer_name",
-    "implementing_officer_designation",
+    "cpo_name_designation",
     "asset_category",
     "sanction_year",
     "approved_cost",
@@ -66,11 +64,25 @@ const RETIRED_QUESTION_KEYS = new Set([
     "inspection_accuracy_m",
     "inspection_captured_at",
 ]);
+const VERSION_4_CONDITIONAL_QUESTION_KEYS = new Set([
+    "implementing_agency_officer_present",
+    "implementing_officer_name",
+    "implementing_officer_designation",
+]);
 const OFFICER_ROLE_NAMES = new Set([
     "cpo",
     "central prabhari officer",
     "cno",
     "central nodal officer",
+]);
+const MY_PROJECTS_FULL_ACCESS_ROLE_NAMES = new Set([
+    "admin",
+    "ministry admin",
+    "ministry agency",
+]);
+const MY_PROJECTS_USER_COUNTS_ROLE_NAMES = new Set([
+    "admin",
+    "ministry admin",
 ]);
 
 const createError = (message, statusCode = 400) =>
@@ -94,6 +106,18 @@ const isCpoRole = (role) =>
         (name) =>
             normalizeRoleName(role.name) === normalizeRoleName(name) ||
             normalizeRoleName(role.label) === normalizeRoleName(name)
+    );
+
+const hasMyProjectsFullAccess = (role) =>
+    role &&
+    [role.name, role.label].some((name) =>
+        MY_PROJECTS_FULL_ACCESS_ROLE_NAMES.has(normalizeRoleName(name))
+    );
+
+const hasMyProjectsUserCountAccess = (role) =>
+    role &&
+    [role.name, role.label].some((name) =>
+        MY_PROJECTS_USER_COUNTS_ROLE_NAMES.has(normalizeRoleName(name))
     );
 
 const requireOfficer = async (userId, { includeDetails = false } = {}) => {
@@ -128,6 +152,35 @@ const requireOfficer = async (userId, { includeDetails = false } = {}) => {
     }
     if (!isOfficerRole(user.role)) {
         throw createError("Only CPO/CNO users can access assigned field visits", 403);
+    }
+    return user;
+};
+
+const requireMyProjectsAccess = async (userId) => {
+    if (!userId) {
+        throw createError("Authenticated user ID is missing", 401);
+    }
+
+    const user = await db.users.findByPk(userId, {
+        attributes: ["Id", "isActive"],
+        include: [
+            {
+                model: db.roles,
+                as: "role",
+                attributes: ["Id", "name", "label"],
+                required: true,
+            },
+        ],
+    });
+
+    if (!user || user.isActive === false) {
+        throw createError("User account is not active", 403);
+    }
+    if (!isOfficerRole(user.role) && !hasMyProjectsFullAccess(user.role)) {
+        throw createError(
+            "CPO/CNO, Admin, or Ministry Agency access is required",
+            403
+        );
     }
     return user;
 };
@@ -1114,8 +1167,125 @@ const getMyProjectsStatusCounts = (assignments) =>
         }
     );
 
+const getAdminMyProjectsSummary = async (
+    assignments,
+    { includeOfficerCounts = false } = {}
+) => {
+    const roleNames = [
+        "CPO",
+        "CNO",
+        "Central Prabhari Officer",
+        "Central Nodal Officer",
+    ];
+    const officers = await db.users.findAll({
+        where: { isActive: true },
+        attributes: [
+            "Id",
+            "name",
+            "firstName",
+            "lastName",
+            "email",
+            "designation",
+            "department",
+        ],
+        include: [
+            {
+                model: db.roles,
+                as: "role",
+                attributes: ["name", "label"],
+                required: true,
+                where: {
+                    [Op.or]: [
+                        { name: { [Op.in]: roleNames } },
+                        { label: { [Op.in]: roleNames } },
+                    ],
+                },
+            },
+        ],
+        order: [["name", "ASC"]],
+    });
+
+    const assignmentsByOfficer = new Map();
+    for (const assignment of assignments) {
+        const officerId = assignment.userId || assignment.user?.Id;
+        if (!officerId) continue;
+        const officerAssignments = assignmentsByOfficer.get(officerId) || [];
+        officerAssignments.push(assignment);
+        assignmentsByOfficer.set(officerId, officerAssignments);
+    }
+
+    const officerCountsById = new Map();
+    for (const [officerId, officerAssignments] of assignmentsByOfficer) {
+        const statusCounts = getMyProjectsStatusCounts(officerAssignments);
+        officerCountsById.set(officerId, {
+            assignedProjectCount: new Set(
+                officerAssignments.map((assignment) => assignment.projectId)
+            ).size,
+            completedCount: statusCounts.completedCount,
+            inProgressCount: statusCounts.inProgressCount,
+            notStartedCount: statusCounts.notStartedCount,
+        });
+    }
+
+    const activeOfficerCounts = officers.map((officer) => {
+        const data =
+            typeof officer.toJSON === "function" ? officer.toJSON() : officer;
+        return officerCountsById.get(data.Id) || {
+            assignedProjectCount: 0,
+            completedCount: 0,
+            inProgressCount: 0,
+            notStartedCount: 0,
+        };
+    });
+
+    if (includeOfficerCounts) {
+        const officersWithEmbeddedCounts = new Set();
+        for (const assignment of assignments) {
+            const officerId = assignment.userId || assignment.user?.Id;
+            const user = assignment.user;
+            const counts = officerCountsById.get(officerId);
+            if (
+                !user ||
+                !counts ||
+                officersWithEmbeddedCounts.has(officerId)
+            ) {
+                continue;
+            }
+            if (typeof user.setDataValue === "function") {
+                for (const [key, value] of Object.entries(counts)) {
+                    user.setDataValue(key, value);
+                }
+            } else {
+                Object.assign(user, counts);
+            }
+            officersWithEmbeddedCounts.add(officerId);
+        }
+    }
+
+    const totalProjectCount = new Set(
+        assignments.map((assignment) => assignment.projectId)
+    ).size;
+    const assignmentStatusCounts = getMyProjectsStatusCounts(assignments);
+
+    return {
+        totalCpoCnoUsers: officers.length,
+        totalAssignedProjects: totalProjectCount,
+        totalActiveAssignments: assignments.length,
+        officersWithAssignments: activeOfficerCounts.filter(
+            (officer) => officer.assignedProjectCount > 0
+        ).length,
+        officersWithoutAssignments: activeOfficerCounts.filter(
+            (officer) => officer.assignedProjectCount === 0
+        ).length,
+        completedCount: assignmentStatusCounts.completedCount,
+        inProgressCount: assignmentStatusCounts.inProgressCount,
+        notStartedCount: assignmentStatusCounts.notStartedCount,
+    };
+};
+
 const getMyProjects = async (userId) => {
-    const authenticatedOfficer = await requireOfficer(userId);
+    const authenticatedOfficer = await requireMyProjectsAccess(userId);
+    const isOfficer = isOfficerRole(authenticatedOfficer.role);
     const officer = await db.users.findByPk(userId, {
         attributes: [
             "Id",
@@ -1141,7 +1311,11 @@ const getMyProjects = async (userId) => {
         ],
     });
 
-    if (!isCpoRole(authenticatedOfficer.role) && officer?.districtId) {
+    if (
+        isOfficer &&
+        !isCpoRole(authenticatedOfficer.role) &&
+        officer?.districtId
+    ) {
         const districtProjectWhere = {
             isPmjvk: 1,
             districtId: officer.districtId,
@@ -1194,21 +1368,22 @@ const getMyProjects = async (userId) => {
         }
     }
 
-    const assignments = await db.cpoCnoProjectAssignments.findAll({
-        where: {
-            userId,
-            isActive: true,
-            status: "ASSIGNED",
-        },
-        include: [
-            {
-                model: db.projects,
-                as: "project",
-                required: true,
-                where: {
-                    isPmjvk: 1,
-                    [Op.and]: [
-                        db.sequelize.literal(`EXISTS (
+    const assignmentWhere = {
+        isActive: true,
+        status: "ASSIGNED",
+    };
+    if (isOfficer) {
+        assignmentWhere.userId = authenticatedOfficer.Id;
+    }
+    const assignmentIncludes = [
+        {
+            model: db.projects,
+            as: "project",
+            required: true,
+            where: {
+                isPmjvk: 1,
+                [Op.and]: [
+                    db.sequelize.literal(`EXISTS (
                             SELECT 1
                             FROM "projectUnitDetails" AS pud
                             WHERE pud."projectId" = "project"."Id"
@@ -1217,28 +1392,71 @@ const getMyProjects = async (userId) => {
                               AND COALESCE(pud."noOfUnitsTobedropped", 0) <= 0
                               AND pud."isNigrani" = 1
                         )`),
-                    ],
-                },
-                attributes: [
-                    "Id",
-                    "projectUniqueId",
-                    "projectName",
-                    "stateName",
-                    "districtName",
-                    "blockTownName",
-                    "status",
-                    "lat",
-                    "lng",
-                    "address",
                 ],
             },
-            {
-                model: db.cpoCnoInspections,
-                as: "inspection",
-                attributes: ["Id", "status", "submittedAt"],
-                required: false,
-            },
-        ],
+            attributes: [
+                "Id",
+                "projectUniqueId",
+                "projectName",
+                "stateName",
+                "districtName",
+                "blockTownName",
+                "status",
+                "lat",
+                "lng",
+                "address",
+            ],
+        },
+        {
+            model: db.cpoCnoInspections,
+            as: "inspection",
+            attributes: ["Id", "status", "submittedAt"],
+            required: false,
+        },
+    ];
+    if (!isOfficer) {
+        assignmentIncludes.unshift({
+            model: db.users,
+            as: "user",
+            attributes: ["Id", "name", "email", "designation"],
+            required: true,
+            include: [
+                {
+                    model: db.roles,
+                    as: "role",
+                    attributes: ["name", "label"],
+                    where: {
+                        [Op.or]: [
+                            {
+                                name: {
+                                    [Op.in]: [
+                                        "CPO",
+                                        "Central Prabhari Officer",
+                                        "CNO",
+                                        "Central Nodal Officer",
+                                    ],
+                                },
+                            },
+                            {
+                                label: {
+                                    [Op.in]: [
+                                        "CPO",
+                                        "Central Prabhari Officer",
+                                        "CNO",
+                                        "Central Nodal Officer",
+                                    ],
+                                },
+                            },
+                        ],
+                    },
+                    required: true,
+                },
+            ],
+        });
+    }
+    const assignments = await db.cpoCnoProjectAssignments.findAll({
+        where: assignmentWhere,
+        include: assignmentIncludes,
         order: [["assignedAt", "DESC"]],
     });
     const projectIds = [
@@ -1347,6 +1565,13 @@ const getMyProjects = async (userId) => {
         assignment.project.setDataValue("images", projectMedia.images);
         assignment.project.setDataValue("videos", projectMedia.videos);
     }
+    const adminSummary = isOfficer
+        ? null
+        : await getAdminMyProjectsSummary(assignments, {
+              includeOfficerCounts: hasMyProjectsUserCountAccess(
+                  authenticatedOfficer.role
+              ),
+          });
     return {
         projects: assignments,
         userDetails: {
@@ -1358,6 +1583,7 @@ const getMyProjects = async (userId) => {
             district: officer.district?.name || null,
         },
         ...getMyProjectsStatusCounts(assignments),
+        ...(adminSummary || {}),
     };
 };
 
@@ -1499,9 +1725,6 @@ const buildQuestionnaireContext = async (project, officer) => {
         sanctioned_start_date: project?.projectStartDate || null,
         stipulated_completion_date:
             project?.expectedCompletionDate || project?.projectEndDate || null,
-        cpo_name_designation: [officer?.name, officer?.designation]
-            .filter(Boolean)
-            .join(", "),
         inspecting_officer_type: isCpoRole(officer?.role)
             ? "CPO - Central Prabhari Officer"
             : "CNO - Central Nodal Officer",
@@ -1574,7 +1797,7 @@ const getAssignmentQuestionnaire = async (
     });
     const questionnaireVersion = inspection
         ? inspection.questionnaireSnapshot?.version || 1
-        : 3;
+        : 5;
     const answers = normalizeLegacyAnswers(
         inspection?.answers || {},
         questionnaireVersion
@@ -1688,7 +1911,7 @@ const createInspection = async (userId, assignmentId) => {
             userId,
             projectId: assignment.projectId,
             answers: contextResult.prefilledAnswers,
-            questionnaireSnapshot: { version: 3 },
+            questionnaireSnapshot: { version: 5 },
             status: "DRAFT",
         });
         return inspection;
@@ -1778,7 +2001,7 @@ const saveAnswers = async (userId, inspectionId, newAnswers) => {
         const question = questionsByKey.get(questionKey);
         if (!question) {
             if (
-                Number(questionnaireVersion) < 3 &&
+                Number(questionnaireVersion) < 5 &&
                 RETIRED_QUESTION_KEYS.has(questionKey)
             ) {
                 delete answerUpdates[questionKey];
@@ -1786,7 +2009,13 @@ const saveAnswers = async (userId, inspectionId, newAnswers) => {
             }
             throw createError(`Unknown or inactive questionKey: ${questionKey}`);
         }
-        if (Number(question.introducedInVersion || 1) > questionnaireVersion) {
+        if (
+            Number(question.introducedInVersion || 1) > questionnaireVersion &&
+            !(
+                Number(questionnaireVersion) >= 3 &&
+                VERSION_4_CONDITIONAL_QUESTION_KEYS.has(questionKey)
+            )
+        ) {
             delete answerUpdates[questionKey];
             continue;
         }
@@ -2318,6 +2547,7 @@ module.exports = {
     listInspections,
     listOfficers,
     listProjects,
+    requireMyProjectsAccess,
     requireOfficer,
     saveDraft,
     saveStaticInspectionDraft,

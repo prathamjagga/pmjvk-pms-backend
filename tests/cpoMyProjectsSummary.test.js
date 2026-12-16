@@ -22,6 +22,40 @@ const makeResponse = () => ({
     },
 });
 
+test("my-projects access is limited to CPO/CNO, Admin, and Ministry Agency roles", async () => {
+    const originalUserFindByPk = db.users.findByPk;
+    let activeRole = "Ministry Agency";
+    db.users.findByPk = async () => ({
+        Id: "dashboard-user",
+        isActive: true,
+        role: { name: activeRole },
+    });
+
+    try {
+        for (const role of [
+            "Admin",
+            "Ministry Admin",
+            "Ministry Agency",
+            "CPO",
+            "CNO",
+        ]) {
+            activeRole = role;
+            const user = await service.requireMyProjectsAccess("dashboard-user");
+            assert.equal(user.role.name, role);
+        }
+
+        activeRole = "State Agency";
+        await assert.rejects(
+            service.requireMyProjectsAccess("dashboard-user"),
+            (error) =>
+                error.statusCode === 403 &&
+                /CPO\/CNO, Admin, or Ministry Agency/.test(error.message)
+        );
+    } finally {
+        db.users.findByPk = originalUserFindByPk;
+    }
+});
+
 test("CPO my-projects counts submitted, draft, and untouched assignments", () => {
     assert.equal(
         service.getMyProjectFormStatus({ inspection: { status: "SUBMITTED" } }),
@@ -79,6 +113,55 @@ test("CPO my-projects response keeps the assignments array and adds summary deta
         assert.equal(response.body.userDetails.userId, "officer-1");
         assert.equal(response.body.totalCount, 1);
         assert.equal(response.body.inProgressCount, 1);
+    } finally {
+        service.getMyProjects = originalGetMyProjects;
+    }
+});
+
+test("admin my-projects keeps assignments and userDetails at the response top level", async () => {
+    const originalGetMyProjects = service.getMyProjects;
+    const projects = [
+        {
+            Id: "assignment-1",
+            user: {
+                Id: "cpo-1",
+                assignedProjectCount: 2,
+            },
+        },
+    ];
+    service.getMyProjects = async () => ({
+        projects,
+        userDetails: { userId: "admin-1", name: "Admin" },
+        totalCount: 1,
+        totalCpoCnoUsers: 4,
+        totalAssignedProjects: 1,
+        totalActiveAssignments: 1,
+        officersWithAssignments: 1,
+        officersWithoutAssignments: 3,
+    });
+
+    try {
+        const response = makeResponse();
+        await controller.getMyProjects(
+            { user: { userId: "admin-1" } },
+            response
+        );
+
+        assert.equal(response.body.data, projects);
+        assert.deepEqual(response.body.userDetails, {
+            userId: "admin-1",
+            name: "Admin",
+        });
+        assert.equal(response.body.totalCpoCnoUsers, 4);
+        assert.equal(response.body.totalAssignedProjects, 1);
+        assert.equal(response.body.data[0].user.assignedProjectCount, 2);
+        assert.equal(
+            Object.prototype.hasOwnProperty.call(
+                response.body,
+                "userProjectSummary"
+            ),
+            false
+        );
     } finally {
         service.getMyProjects = originalGetMyProjects;
     }
@@ -147,6 +230,208 @@ test("CPO my-projects does not auto-assign all projects from the officer's distr
         db.cpoCnoProjectAssignments.findAll = originalAssignmentFindAll;
         db.cpoCnoProjectAssignments.findOne = originalAssignmentFindOne;
         db.cpoCnoProjectAssignments.create = originalAssignmentCreate;
+        db.projects.findAll = originalProjectFindAll;
+        db.projectUnitDetails.findAll = originalUnitFindAll;
+        db.attachments.findAll = originalAttachmentFindAll;
+    }
+});
+
+test("Ministry Agency and Ministry Admin assignment views apply role-specific counts", async () => {
+    const originalUserFindByPk = db.users.findByPk;
+    const originalUserFindAll = db.users.findAll;
+    const originalAssignmentFindAll = db.cpoCnoProjectAssignments.findAll;
+    const originalProjectFindAll = db.projects.findAll;
+    const originalUnitFindAll = db.projectUnitDetails.findAll;
+    const originalAttachmentFindAll = db.attachments.findAll;
+    const assignments = [
+        {
+            Id: "assignment-1",
+            userId: "cpo-1",
+            projectId: "project-1",
+            inspectionStatus: "SUBMITTED",
+        },
+        {
+            Id: "assignment-2",
+            userId: "cpo-1",
+            projectId: "project-2",
+            inspectionStatus: "DRAFT",
+        },
+        {
+            Id: "assignment-3",
+            userId: "cpo-2",
+            projectId: "project-3",
+            inspectionStatus: null,
+        },
+    ].map((details) => ({
+            ...details,
+            user: {
+                Id: details.userId,
+                name: details.userId === "cpo-1" ? "Officer 1" : "Officer 2",
+                role:
+                    details.userId === "cpo-1"
+                        ? { name: "CPO", label: "Central Prabhari Officer" }
+                        : { name: "CNO", label: "Central Nodal Officer" },
+            },
+            inspection: details.inspectionStatus
+                ? { status: details.inspectionStatus }
+                : null,
+            setDataValue(key, value) {
+                this[key] = value;
+            },
+            project: {
+                Id: details.projectId,
+                projectName: details.projectId,
+                blockTownName: "Block",
+                districtName: "District",
+                stateName: "State",
+                setDataValue(key, value) {
+                    this[key] = value;
+                },
+            },
+        }));
+    let assignmentQuery;
+    let viewerRole = "Ministry Agency";
+    db.users.findByPk = async () => ({
+        Id: "ministry-user",
+        name: "Ministry User",
+        email: "ministry@example.gov",
+        designation: "Officer",
+        isActive: true,
+        role: { name: viewerRole, label: viewerRole },
+        districtId: null,
+        stateId: null,
+        district: null,
+        state: null,
+    });
+    db.users.findAll = async () => [
+        {
+            Id: "cpo-1",
+            name: "Officer 1",
+            email: "officer1@example.gov",
+            role: { name: "CPO", label: "Central Prabhari Officer" },
+        },
+        {
+            Id: "cpo-2",
+            name: "Officer 2",
+            email: "officer2@example.gov",
+            role: { name: "CNO", label: "Central Nodal Officer" },
+        },
+        {
+            Id: "cpo-3",
+            name: "Officer 3",
+            email: "officer3@example.gov",
+            role: { name: "CPO", label: "Central Prabhari Officer" },
+        },
+    ];
+    db.cpoCnoProjectAssignments.findAll = async (options) => {
+        assignmentQuery = options;
+        return assignments;
+    };
+    db.projects.findAll = async () => {
+        throw new Error("Ministry Agency reads assignments without auto-assigning");
+    };
+    db.projectUnitDetails.findAll = async () => [];
+    db.attachments.findAll = async () => [];
+
+    try {
+        const result = await service.getMyProjects("ministry-user");
+
+        assert.deepEqual(assignmentQuery.where, {
+            isActive: true,
+            status: "ASSIGNED",
+        });
+        assert.ok(
+            assignmentQuery.include.some((include) => include.as === "user")
+        );
+        assert.equal(result.projects.length, 3);
+        assert.equal(result.completedCount, 1);
+        assert.equal(result.inProgressCount, 1);
+        assert.equal(result.projects[0].user.name, "Officer 1");
+        assert.deepEqual(
+            {
+                totalCpoCnoUsers: result.totalCpoCnoUsers,
+                totalAssignedProjects: result.totalAssignedProjects,
+                totalActiveAssignments: result.totalActiveAssignments,
+                officersWithAssignments: result.officersWithAssignments,
+                officersWithoutAssignments: result.officersWithoutAssignments,
+                completedCount: result.completedCount,
+                inProgressCount: result.inProgressCount,
+                notStartedCount: result.notStartedCount,
+            },
+            {
+                totalCpoCnoUsers: 3,
+                totalAssignedProjects: 3,
+                totalActiveAssignments: 3,
+                officersWithAssignments: 2,
+                officersWithoutAssignments: 1,
+                completedCount: 1,
+                inProgressCount: 1,
+                notStartedCount: 1,
+            }
+        );
+        assert.equal(
+            Object.prototype.hasOwnProperty.call(result, "officerProjectCounts"),
+            false
+        );
+        assert.equal(
+            Object.prototype.hasOwnProperty.call(result, "userProjectSummary"),
+            false
+        );
+        assert.equal(
+            Object.prototype.hasOwnProperty.call(
+                result.projects[0].user,
+                "assignedProjectCount"
+            ),
+            false
+        );
+        assert.equal(
+            Object.prototype.hasOwnProperty.call(
+                result.projects[1].user,
+                "assignedProjectCount"
+            ),
+            false
+        );
+        assert.equal(result.userDetails.userId, "ministry-user");
+
+        viewerRole = "Ministry Admin";
+        const ministryAdminResult = await service.getMyProjects(
+            "ministry-user"
+        );
+        assert.equal(ministryAdminResult.projects.length, 3);
+        assert.equal(
+            ministryAdminResult.projects[0].user.assignedProjectCount,
+            2
+        );
+        assert.equal(
+            ministryAdminResult.projects[0].user.completedCount,
+            1
+        );
+        assert.equal(
+            ministryAdminResult.projects[0].user.inProgressCount,
+            1
+        );
+        assert.equal(
+            Object.prototype.hasOwnProperty.call(
+                ministryAdminResult.projects[1].user,
+                "assignedProjectCount"
+            ),
+            false
+        );
+        assert.equal(
+            ministryAdminResult.projects[2].user.assignedProjectCount,
+            1
+        );
+        assert.equal(
+            Object.prototype.hasOwnProperty.call(
+                ministryAdminResult,
+                "userProjectSummary"
+            ),
+            false
+        );
+    } finally {
+        db.users.findByPk = originalUserFindByPk;
+        db.users.findAll = originalUserFindAll;
+        db.cpoCnoProjectAssignments.findAll = originalAssignmentFindAll;
         db.projects.findAll = originalProjectFindAll;
         db.projectUnitDetails.findAll = originalUnitFindAll;
         db.attachments.findAll = originalAttachmentFindAll;

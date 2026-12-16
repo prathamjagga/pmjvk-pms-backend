@@ -33,6 +33,17 @@ const requireOfficer = async (req, res, next) => {
     }
 };
 
+const requireMyProjectsAccess = async (req, res, next) => {
+    try {
+        await service.requireMyProjectsAccess(
+            req.user?.userId || req.user?.id || req.user?.Id
+        );
+        return next();
+    } catch (error) {
+        return errorResponse(res, error);
+    }
+};
+
 const requireRequestIds = (...parameterNames) => (req, res, next) => {
     const hasRequiredIds = parameterNames.every((parameterName) =>
         parameterName === "id"
@@ -116,7 +127,11 @@ router.get(
     controller.getAdminInspection
 );
 
-router.get("/my-projects", requireOfficer, controller.getMyProjects);
+router.get(
+    "/my-projects",
+    requireMyProjectsAccess,
+    controller.getMyProjects
+);
 router.get("/dashboard", requireOfficer, controller.getCpoDashboard);
 router.get(
     "/assignments/questionnaire",

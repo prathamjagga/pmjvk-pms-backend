@@ -6,6 +6,7 @@ const {
     getFixedQuestionSet,
     getFixedQuestions,
 } = require("../utils/cpoCnoQuestionnaireDefinition");
+const { isQuestionVisible } = require("../utils/cpoCnoQuestionValidation");
 
 test("officer questionnaire uses the fixed seeded questions, including media fields", () => {
     const questionKeys = getFixedQuestions().map((question) => question.questionKey);
@@ -54,6 +55,22 @@ test("the web questionnaire follows the requested eight-step order and removes r
             "Geo-tagged Photos",
         ]
     );
+    assert.deepEqual(
+        pages[0].questions.map((question) => question.questionKey),
+        [
+            "asset_id",
+            "asset_name_type",
+            "state_ut_district_block_town",
+            "visit_date",
+            "inspecting_officer_type",
+            "inspecting_officer_name",
+            "inspecting_officer_designation",
+            "accompanying_officer_name",
+            "implementing_agency_officer_present",
+            "implementing_officer_name",
+            "implementing_officer_designation",
+        ]
+    );
     const inspectingOfficerType = firstPageQuestions.get(
         "inspecting_officer_type"
     );
@@ -63,10 +80,37 @@ test("the web questionnaire follows the requested eight-step order and removes r
         "CPO - Central Prabhari Officer",
         "CNO - Central Nodal Officer",
     ]);
+    const implementingAgencyPresent = firstPageQuestions.get(
+        "implementing_agency_officer_present"
+    );
+    const implementingOfficerName = firstPageQuestions.get(
+        "implementing_officer_name"
+    );
+    const implementingOfficerDesignation = firstPageQuestions.get(
+        "implementing_officer_designation"
+    );
+    assert.equal(implementingAgencyPresent.inputType, "YES_NO");
+    assert.equal(implementingAgencyPresent.isRequired, true);
+    for (const followUp of [
+        implementingOfficerName,
+        implementingOfficerDesignation,
+    ]) {
+        assert.equal(followUp.isRequired, true);
+        assert.equal(
+            isQuestionVisible(followUp, {
+                implementing_agency_officer_present: "YES",
+            }),
+            true
+        );
+        assert.equal(
+            isQuestionVisible(followUp, {
+                implementing_agency_officer_present: "NO",
+            }),
+            false
+        );
+    }
     for (const removedQuestionKey of [
-        "implementing_agency_officer_present",
-        "implementing_officer_name",
-        "implementing_officer_designation",
+        "cpo_name_designation",
         "asset_category",
         "sanction_year",
         "approved_cost",

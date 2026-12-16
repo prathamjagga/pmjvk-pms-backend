@@ -25,18 +25,47 @@ const {
 const dashboardService = require("./dashboardService");
 
 const REQUIRED_PHOTO_TYPES = [
+    "ASSET_EXTERIOR",
+    "FRONT_BOARD",
+    "INTERIOR",
+];
+const LEGACY_REQUIRED_PHOTO_TYPES = [
     "FRONT_BOARD",
     "INTERIOR",
     "UTILITY_BLOCK",
     "INTERACTION",
 ];
 const PHOTO_QUESTION_TYPES = {
+    photo_asset_exterior: "ASSET_EXTERIOR",
     photo_front_board: "FRONT_BOARD",
     photo_interior: "INTERIOR",
     photo_utility_block: "UTILITY_BLOCK",
     photo_interaction: "INTERACTION",
+    photo_quality_defect: "QUALITY_DEFECT",
 };
 const MEDIA_INPUT_TYPES = new Set(["PHOTO", "VIDEO"]);
+const RETIRED_QUESTION_KEYS = new Set([
+    "implementing_agency_officer_present",
+    "implementing_officer_name",
+    "implementing_officer_designation",
+    "asset_category",
+    "sanction_year",
+    "approved_cost",
+    "inspection_mode",
+    "desk_inspection_reason",
+    "asset_details_match",
+    "asset_discrepancy_details",
+    "inspecting_officer_department",
+    "inspecting_officer_contact",
+    "accompanying_officer_present",
+    "accompanying_officer_designation",
+    "accompanying_officer_department",
+    "accompanying_officer_contact",
+    "inspection_latitude",
+    "inspection_longitude",
+    "inspection_accuracy_m",
+    "inspection_captured_at",
+]);
 const OFFICER_ROLE_NAMES = new Set([
     "cpo",
     "central prabhari officer",
@@ -67,13 +96,23 @@ const isCpoRole = (role) =>
             normalizeRoleName(role.label) === normalizeRoleName(name)
     );
 
-const requireOfficer = async (userId) => {
+const requireOfficer = async (userId, { includeDetails = false } = {}) => {
     if (!userId) {
         throw createError("Authenticated user ID is missing", 401);
     }
 
     const user = await db.users.findByPk(userId, {
-        attributes: ["Id", "name", "username", "email", "roleId", "isActive"],
+        attributes: [
+            "Id",
+            "name",
+            "username",
+            "email",
+            "roleId",
+            "isActive",
+            ...(includeDetails
+                ? ["designation"]
+                : []),
+        ],
         include: [
             {
                 model: db.roles,
@@ -747,6 +786,42 @@ const getOwnedAssignment = async (userId, assignmentId) => {
                     "districtName",
                     "blockTownName",
                     "status",
+                    "infrastructureType",
+                    "lat",
+                    "lng",
+                    "year",
+                    "yearApproval",
+                    "projectStartDate",
+                    "projectEndDate",
+                    "expectedCompletionDate",
+                ],
+                include: [
+                    {
+                        model: db.projectTypes,
+                        as: "projectType",
+                        attributes: ["name", "label"],
+                        required: false,
+                    },
+                    {
+                        model: db.financialYears,
+                        as: "approvalFinancialYear",
+                        attributes: ["value"],
+                        required: false,
+                    },
+                    {
+                        model: db.projectFinancialDetails,
+                        as: "financialDetails",
+                        attributes: [
+                            "totalCostApproved",
+                            "totalProjectCost",
+                            "totalActExpAsOnDate",
+                            "total_billed_amount",
+                            "total_central_release",
+                            "total_state_release",
+                            "asOnDate",
+                        ],
+                        required: false,
+                    },
                 ],
             },
         ],
@@ -1286,50 +1361,116 @@ const getMyProjects = async (userId) => {
     };
 };
 
-const getAssignmentQuestionnaire = async (
-    userId,
-    assignmentId,
-    { current = 1 } = {}
-) => {
-    const assignment = await getOwnedAssignment(userId, assignmentId);
-    const [questionnaire, inspection] = await Promise.all([
-        getFixedQuestionSet({ current }),
-        db.cpoCnoInspections.findOne({
-            where: { assignmentId },
-            include: [
-                {
-                    model: db.cpoCnoInspectionPhotos,
-                    as: "photos",
-                    required: false,
-                },
-            ],
-        }),
-    ]);
-    return {
-        ...questionnaire,
-        questions: attachQuestionAnswers(
-            questionnaire.questions,
-            inspection?.answers || {},
-            inspection?.photos || []
-        ),
-        inspection,
-        requiredPhotoTypes: shouldRequireGeoTaggedPhotos(
-            inspection?.answers || {}
-        )
-            ? REQUIRED_PHOTO_TYPES
-            : [],
+const normalizeLegacyAnswers = (answers = {}, questionnaireVersion = 1) => {
+    const normalized = { ...answers };
+    if (Number(questionnaireVersion || 1) >= 2) {
+        return normalized;
+    }
+
+    const completionStatus = String(normalized.construction_completed || "")
+        .trim()
+        .toUpperCase();
+    if (completionStatus === "YES") {
+        normalized.construction_completed = "Physically completed";
+    } else if (completionStatus === "NO") {
+        normalized.construction_completed =
+            String(normalized.work_in_progress || "").toUpperCase() === "YES"
+                ? "Ongoing"
+                : "Not started";
+    }
+    const qualityRatings = {
+        Satisfactory:
+            "Satisfactory - Meets approved specifications; no material defect",
+        Marginal:
+            "Marginal - Minor rectifiable defects; no immediate safety risk",
+        Unsatisfactory:
+            "Unsatisfactory - Major non-compliance or safety concern",
     };
+    for (const questionKey of [
+        "quality_civil_work",
+        "quality_finishes_fixtures",
+        "quality_basic_utilities_accessibility",
+    ]) {
+        normalized[questionKey] =
+            qualityRatings[normalized[questionKey]] ||
+            normalized[questionKey];
+    }
+    const workmanshipRatings = {
+        "1 - Excellent": "1 - Excellent: no visible defects",
+        "2 - Good": "2 - Good: minor rectifiable defects",
+        "3 - Average": "3 - Average: visible defects requiring improvement",
+    };
+    normalized.workmanship_rating =
+        workmanshipRatings[normalized.workmanship_rating] ||
+        normalized.workmanship_rating;
+    return normalized;
 };
 
-const createInspection = async (userId, assignmentId) => {
-    const assignment = await getOwnedAssignment(userId, assignmentId);
-    let inspection = await db.cpoCnoInspections.findOne({
-        where: { assignmentId: assignment.Id },
-    });
-    if (inspection) {
-        return inspection;
+const numericValueOrNull = (value) => {
+    if (value === null || value === undefined || value === "") {
+        return null;
     }
-    const project = assignment.project;
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : null;
+};
+
+const matchesPrefilledAnswer = (question, answer, expected) => {
+    if (isEmptyAnswer(answer) && isEmptyAnswer(expected)) {
+        return true;
+    }
+    if (isEmptyAnswer(expected)) {
+        return false;
+    }
+    if (question.inputType === "NUMBER") {
+        return Number.isFinite(Number(answer)) && Number(answer) === Number(expected);
+    }
+    return String(answer) === String(expected);
+};
+
+const distanceBetweenCoordinates = (first, second) => {
+    if (
+        first.latitude === null ||
+        first.longitude === null ||
+        second.latitude === null ||
+        second.longitude === null
+    ) {
+        return null;
+    }
+    const radians = (degrees) => (degrees * Math.PI) / 180;
+    const latitudeDelta = radians(second.latitude - first.latitude);
+    const longitudeDelta = radians(second.longitude - first.longitude);
+    const haversine =
+        Math.sin(latitudeDelta / 2) ** 2 +
+        Math.cos(radians(first.latitude)) *
+            Math.cos(radians(second.latitude)) *
+            Math.sin(longitudeDelta / 2) ** 2;
+    const boundedHaversine = Math.min(1, Math.max(0, haversine));
+    return Math.round(
+        6371000 *
+            2 *
+            Math.atan2(
+                Math.sqrt(boundedHaversine),
+                Math.sqrt(1 - boundedHaversine)
+            )
+    );
+};
+
+const buildQuestionnaireContext = async (project, officer) => {
+    const financial = project?.financialDetails || {};
+    const centralRelease = numericValueOrNull(financial.total_central_release);
+    const stateRelease = numericValueOrNull(financial.total_state_release);
+    const totalReleased =
+        centralRelease === null && stateRelease === null
+            ? null
+            : (centralRelease || 0) + (stateRelease || 0);
+    const reportedExpenditure =
+        numericValueOrNull(financial.totalActExpAsOnDate) ??
+        numericValueOrNull(financial.total_billed_amount);
+    const approvedCost =
+        numericValueOrNull(financial.totalCostApproved) ??
+        numericValueOrNull(financial.totalProjectCost);
+    const year =
+        project?.approvalFinancialYear?.value || project?.year || null;
     const location = [
         project?.stateName,
         project?.districtName,
@@ -1337,17 +1478,217 @@ const createInspection = async (userId, assignmentId) => {
     ]
         .filter(Boolean)
         .join(", ");
+    const projectCategory =
+        project?.projectType?.label ||
+        project?.projectType?.name ||
+        project?.infrastructureType ||
+        null;
+
+    const prefilledAnswers = {
+        asset_id: project?.projectUniqueId || project?.Id || "",
+        asset_name_type: project?.projectName || "",
+        state_ut_district_block_town: location,
+        sanctioned_cost: approvedCost,
+        total_funds_released_to_agency: totalReleased,
+        reported_expenditure: reportedExpenditure,
+        unspent_balance:
+            totalReleased === null || reportedExpenditure === null
+                ? null
+                : Math.max(0, totalReleased - reportedExpenditure),
+        financial_data_as_of: financial.asOnDate || null,
+        sanctioned_start_date: project?.projectStartDate || null,
+        stipulated_completion_date:
+            project?.expectedCompletionDate || project?.projectEndDate || null,
+        cpo_name_designation: [officer?.name, officer?.designation]
+            .filter(Boolean)
+            .join(", "),
+        inspecting_officer_type: isCpoRole(officer?.role)
+            ? "CPO - Central Prabhari Officer"
+            : "CNO - Central Nodal Officer",
+        inspecting_officer_name: officer?.name || null,
+        inspecting_officer_designation: officer?.designation || null,
+    };
+
+    return {
+        prefilledAnswers,
+        context: {
+            project: {
+                id: project?.Id || null,
+                projectId: project?.projectUniqueId || project?.Id || null,
+                name: project?.projectName || null,
+                category: projectCategory,
+                location,
+                sanctionedYear: year,
+                sanctionedStartDate: project?.projectStartDate || null,
+                sanctionedCompletionDate:
+                    project?.expectedCompletionDate ||
+                    project?.projectEndDate ||
+                    null,
+                approvedCost,
+                coordinates: {
+                    latitude: numericValueOrNull(project?.lat),
+                    longitude: numericValueOrNull(project?.lng),
+                },
+            },
+            financialSummary: {
+                totalReleased,
+                reportedExpenditure,
+                unspentBalance: prefilledAnswers.unspent_balance,
+                asOfDate: financial.asOnDate || null,
+                source: "projectFinancialDetails",
+                discrepancy:
+                    totalReleased !== null &&
+                    reportedExpenditure !== null &&
+                    reportedExpenditure > totalReleased,
+            },
+            locationVerification: {
+                toleranceMeters: null,
+                status: "REVIEW_REQUIRED",
+                note: "Compare the captured visit coordinates with the project location; no distance tolerance is configured.",
+            },
+        },
+    };
+};
+
+const getAssignmentQuestionnaire = async (
+    userId,
+    assignmentId,
+    { current = 1 } = {}
+) => {
+    const assignment = await getOwnedAssignment(userId, assignmentId);
+    const officer = await requireOfficer(userId, { includeDetails: true });
+    const [questionnaire, contextResult] = await Promise.all([
+        getFixedQuestionSet({ current }),
+        buildQuestionnaireContext(assignment.project, officer),
+    ]);
+    const draft = await createInspection(userId, assignmentId);
+    const inspection = await db.cpoCnoInspections.findOne({
+        where: { Id: draft.Id },
+        include: [
+            {
+                model: db.cpoCnoInspectionPhotos,
+                as: "photos",
+                required: false,
+            },
+        ],
+    });
+    const questionnaireVersion = inspection
+        ? inspection.questionnaireSnapshot?.version || 1
+        : 3;
+    const answers = normalizeLegacyAnswers(
+        inspection?.answers || {},
+        questionnaireVersion
+    );
+    const displayAnswers = {
+        ...answers,
+        ...contextResult.prefilledAnswers,
+    };
+    for (const questionKey of RETIRED_QUESTION_KEYS) {
+        delete displayAnswers[questionKey];
+    }
+    const expectedCoordinates =
+        contextResult.context.project.coordinates;
+    const visitCoordinates = {
+        latitude: numericValueOrNull(displayAnswers.inspection_latitude),
+        longitude: numericValueOrNull(displayAnswers.inspection_longitude),
+    };
+    const distanceFromProjectMeters = distanceBetweenCoordinates(
+        visitCoordinates,
+        expectedCoordinates
+    );
+    contextResult.context.locationVerification = {
+        ...contextResult.context.locationVerification,
+        expectedCoordinates,
+        visitCoordinates,
+        distanceFromProjectMeters,
+        status:
+            distanceFromProjectMeters === null ? "PENDING" : "REVIEW_REQUIRED",
+    };
+    contextResult.context.photoEvidenceReview = (inspection?.photos || []).map(
+        (photo) => {
+            const row = typeof photo.toJSON === "function" ? photo.toJSON() : photo;
+            const capturedAt = row.capturedAt
+                ? new Date(row.capturedAt).toISOString()
+                : null;
+            const photoCoordinates = {
+                latitude: numericValueOrNull(row.latitude),
+                longitude: numericValueOrNull(row.longitude),
+            };
+            const distanceFromVisitMeters = distanceBetweenCoordinates(
+                photoCoordinates,
+                visitCoordinates
+            );
+            const visitDate = displayAnswers.visit_date || null;
+            const photoDate = capturedAt ? capturedAt.slice(0, 10) : null;
+            return {
+                questionKey: row.questionKey,
+                capturedAt,
+                visitDate,
+                distanceFromVisitMeters,
+                distanceFromProjectMeters: distanceBetweenCoordinates(
+                    photoCoordinates,
+                    expectedCoordinates
+                ),
+                dateMismatch:
+                    Boolean(visitDate && photoDate) && visitDate !== photoDate,
+                locationReviewRequired: true,
+            };
+        }
+    );
+    if (inspection) {
+        inspection.setDataValue("answers", displayAnswers);
+    }
+    const isLegacyQuestionnaire = Number(questionnaireVersion) < 2;
+    const requiredPhotoTypes = [];
+    if (shouldRequireGeoTaggedPhotos(displayAnswers)) {
+        requiredPhotoTypes.push(
+            ...(isLegacyQuestionnaire
+                ? LEGACY_REQUIRED_PHOTO_TYPES
+                : REQUIRED_PHOTO_TYPES)
+        );
+    }
+    if (
+        !isLegacyQuestionnaire &&
+        String(displayAnswers.quality_defect_present).toUpperCase() === "YES"
+    ) {
+        requiredPhotoTypes.push("QUALITY_DEFECT");
+    }
+    return {
+        ...questionnaire,
+        questionnaireVersion: Number(questionnaireVersion),
+        inspectionId: inspection?.Id || null,
+        questions: attachQuestionAnswers(
+            questionnaire.questions,
+            displayAnswers,
+            inspection?.photos || []
+        ),
+        inspection,
+        inspectionContext: contextResult.context,
+        requiredPhotoTypes,
+    };
+};
+
+const createInspection = async (userId, assignmentId) => {
+    const officer = await requireOfficer(userId, { includeDetails: true });
+    const assignment = await getOwnedAssignment(userId, assignmentId);
+    let inspection = await db.cpoCnoInspections.findOne({
+        where: { assignmentId: assignment.Id },
+    });
+    if (inspection) {
+        return inspection;
+    }
+    const contextResult = await buildQuestionnaireContext(
+        assignment.project,
+        officer
+    );
     try {
         inspection = await db.cpoCnoInspections.create({
             Id: genrateUUI(),
             assignmentId: assignment.Id,
             userId,
             projectId: assignment.projectId,
-            answers: {
-                asset_id: project?.projectUniqueId || project?.Id || "",
-                asset_name_type: project?.projectName || "",
-                state_ut_district_block_town: location,
-            },
+            answers: contextResult.prefilledAnswers,
+            questionnaireSnapshot: { version: 3 },
             status: "DRAFT",
         });
         return inspection;
@@ -1404,14 +1745,50 @@ const saveAnswers = async (userId, inspectionId, newAnswers) => {
         throw createError("answers must be an object keyed by questionKey");
     }
     const inspection = await getOwnedInspection(userId, inspectionId);
+    const storedAnswers = inspection.answers || {};
+    const questionnaireVersion =
+        inspection.questionnaireSnapshot?.version || 1;
+    const isLegacyQuestionnaire = Number(questionnaireVersion) < 2;
+    const assignment = await getOwnedAssignment(
+        userId,
+        inspection.assignmentId
+    );
+    const officer = await requireOfficer(userId, { includeDetails: true });
+    const contextResult = await buildQuestionnaireContext(
+        assignment.project,
+        officer
+    );
+    const normalizedCandidate = normalizeLegacyAnswers(
+        { ...storedAnswers, ...newAnswers },
+        questionnaireVersion
+    );
+    const answerUpdates = { ...newAnswers };
+    if (isLegacyQuestionnaire) {
+        for (const questionKey of Object.keys(newAnswers)) {
+            if (normalizedCandidate[questionKey] !== newAnswers[questionKey]) {
+                answerUpdates[questionKey] = normalizedCandidate[questionKey];
+            }
+        }
+    }
     const questions = getFixedQuestions();
     const questionsByKey = new Map(
         questions.map((question) => [question.questionKey, question])
     );
-    for (const [questionKey, answer] of Object.entries(newAnswers)) {
+    for (const [questionKey, answer] of Object.entries(answerUpdates)) {
         const question = questionsByKey.get(questionKey);
         if (!question) {
+            if (
+                Number(questionnaireVersion) < 3 &&
+                RETIRED_QUESTION_KEYS.has(questionKey)
+            ) {
+                delete answerUpdates[questionKey];
+                continue;
+            }
             throw createError(`Unknown or inactive questionKey: ${questionKey}`);
+        }
+        if (Number(question.introducedInVersion || 1) > questionnaireVersion) {
+            delete answerUpdates[questionKey];
+            continue;
         }
         if (MEDIA_INPUT_TYPES.has(question.inputType)) {
             if (isEmptyAnswer(answer)) {
@@ -1421,14 +1798,17 @@ const saveAnswers = async (userId, inspectionId, newAnswers) => {
                 `${question.questionText}: Upload the file using the media_${questionKey} field`
             );
         }
-        if (
-            DISABLED_QUESTION_KEYS.has(questionKey) &&
-            JSON.stringify(answer) !==
-                JSON.stringify(inspection.answers?.[questionKey])
-        ) {
-            throw createError(
-                `${question.questionText}: This answer is populated automatically and cannot be changed`
-            );
+        if (DISABLED_QUESTION_KEYS.has(questionKey)) {
+            const expected = contextResult.prefilledAnswers[questionKey];
+            if (!matchesPrefilledAnswer(question, answer, expected)) {
+                if (!isLegacyQuestionnaire) {
+                    throw createError(
+                        `${question.questionText}: This answer is populated automatically and cannot be changed`
+                    );
+                }
+            }
+            delete answerUpdates[questionKey];
+            continue;
         }
         const validationError = validateAnswer(question, answer);
         if (validationError) {
@@ -1436,10 +1816,17 @@ const saveAnswers = async (userId, inspectionId, newAnswers) => {
         }
     }
 
-    const answers = {
-        ...(inspection.answers || {}),
-        ...newAnswers,
-    };
+    const answers = normalizeLegacyAnswers(
+        {
+            ...storedAnswers,
+            ...contextResult.prefilledAnswers,
+            ...answerUpdates,
+        },
+        questionnaireVersion
+    );
+    for (const questionKey of RETIRED_QUESTION_KEYS) {
+        delete answers[questionKey];
+    }
     await inspection.update({ answers });
     return inspection;
 };
@@ -1682,8 +2069,22 @@ const saveDraft = async (
 const submitInspection = async (userId, inspectionId) => {
     const inspection = await getOwnedInspection(userId, inspectionId);
     const questions = getFixedQuestions();
-    const answers = inspection.answers || {};
+    const questionnaireVersion =
+        inspection.questionnaireSnapshot?.version || 1;
+    const answers = normalizeLegacyAnswers(
+        inspection.answers || {},
+        questionnaireVersion
+    );
+    for (const questionKey of RETIRED_QUESTION_KEYS) {
+        delete answers[questionKey];
+    }
     for (const question of questions) {
+        if (
+            questionnaireVersion <
+            Number(question.introducedInVersion || 1)
+        ) {
+            continue;
+        }
         if (!isQuestionVisible(question, answers)) {
             continue;
         }
@@ -1723,11 +2124,25 @@ const submitInspection = async (userId, inspectionId) => {
         }
     }
 
+    if (
+        answers.actual_start_date &&
+        answers.actual_completion_date &&
+        answers.actual_completion_date < answers.actual_start_date
+    ) {
+        throw createError(
+            "Actual completion date cannot be before the actual start date"
+        );
+    }
+
     if (shouldRequireGeoTaggedPhotos(answers)) {
+        const requiredPhotoTypes =
+            questionnaireVersion < 2
+                ? LEGACY_REQUIRED_PHOTO_TYPES
+                : REQUIRED_PHOTO_TYPES;
         const photoTypes = new Set(
             (inspection.photos || []).map((photo) => photo.photoType)
         );
-        const missingPhotoTypes = REQUIRED_PHOTO_TYPES.filter(
+        const missingPhotoTypes = requiredPhotoTypes.filter(
             (photoType) => !photoTypes.has(photoType)
         );
         if (missingPhotoTypes.length > 0) {
@@ -1739,11 +2154,30 @@ const submitInspection = async (userId, inspectionId) => {
 
     const allQuestions = getFixedQuestions();
     await inspection.update({
+        answers,
         status: "SUBMITTED",
         submittedAt: new Date(),
         questionnaireSnapshot: allQuestions.map(mapQuestion),
     });
     return inspection;
+};
+
+const submitInspectionByAssignment = async (userId, assignmentId) => {
+    if (typeof assignmentId !== "string" || !assignmentId.trim()) {
+        throw createError("assignmentId is required");
+    }
+    const assignment = await getOwnedAssignment(userId, assignmentId.trim());
+    const inspection = await db.cpoCnoInspections.findOne({
+        where: {
+            assignmentId: assignment.Id,
+            userId,
+        },
+        attributes: ["Id"],
+    });
+    if (!inspection) {
+        throw createError("Draft inspection not found for this assignment", 404);
+    }
+    return submitInspection(userId, inspection.Id);
 };
 
 const persistStaticInspection = async (
@@ -1890,5 +2324,6 @@ module.exports = {
     saveAnswers,
     submitStaticInspection,
     submitInspection,
+    submitInspectionByAssignment,
     updateQuestion,
 };

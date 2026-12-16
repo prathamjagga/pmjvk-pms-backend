@@ -12,7 +12,7 @@ const getAssignmentId = (req) =>
     req.query.id || req.params.assignmentId;
 
 const getInspectionId = (req) =>
-    req.query.id;
+    req.query.id || req.query.inspectionId || req.body?.inspectionId;
 
 const respond = (res, operation, message, statusCode = 200) =>
     operation
@@ -162,6 +162,7 @@ const getAssignmentQuestionnaire = (req, res) => {
             res.status(200).json({
                 success: true,
                 message: "Project questionnaire fetched successfully",
+                inspectionId: metadata.inspectionId || metadata.inspection?.Id || null,
                 ...metadata,
                 data: questions,
             })
@@ -288,17 +289,36 @@ const saveStaticInspectionDraft = (req, res) =>
     );
 
 const submitInspection = (req, res) => {
-    if (!req.query.id && req.body?.assignmentId) {
+    const inspectionId = getInspectionId(req);
+    if (inspectionId) {
+        return respond(
+            res,
+            service.submitInspection(getUserId(req), inspectionId),
+            "Questionnaire submitted successfully"
+        );
+    }
+    if (req.query.assignmentId) {
+        return respond(
+            res,
+            service.submitInspectionByAssignment(
+                getUserId(req),
+                req.query.assignmentId
+            ),
+            "Questionnaire submitted successfully"
+        );
+    }
+    if (req.body?.assignmentId) {
         return respond(
             res,
             service.submitStaticInspection(getUserId(req), req.body),
             "Questionnaire submitted successfully"
         );
     }
-    return respond(
+    return errorResponse(
         res,
-        service.submitInspection(getUserId(req), getInspectionId(req)),
-        "Inspection submitted successfully"
+        Object.assign(new Error("Inspection id or assignmentId is required"), {
+            statusCode: 400,
+        })
     );
 };
 

@@ -84,11 +84,11 @@ Create a question:
 {
   "questionKey": "additional_observation",
   "section": "REMARKS",
-  "sectionLabel": "C. Remarks",
+  "sectionLabel": "G. Remarks",
   "questionText": "Additional observation",
   "inputType": "TEXTAREA",
   "isRequired": false,
-  "sectionOrder": 8,
+  "sectionOrder": 7,
   "displayOrder": 3
 }
 ```
@@ -116,17 +116,20 @@ Assign a project:
 | --- | --- | --- |
 | GET | `/my-projects` | List assigned projects with location and attached image/video paths |
 | GET | `/dashboard` | CPO/CNO dashboard summary, unit status, project map, and district heatmap |
-| GET | `/assignments/questionnaire?id=:assignmentId&current=1` | Read one complete questionnaire section and its questions |
+| GET | `/assignments/questionnaire?id=:assignmentId&current=1` | Create/resume the assigned inspection draft and read one questionnaire section |
 | POST | `/assignments/inspections?id=:assignmentId` | Create/resume a draft and save answers and question-linked media |
 | POST | `/inspections/submit?id=:inspectionId` | Validate and submit the fixed CPO/CNO questionnaire |
 | POST | `/inspections/save` | Save or update a UI-owned static questionnaire draft |
 | POST | `/inspections/submit` | Finalize a static questionnaire draft |
 
 For the fixed officer workflow, start with `/my-projects` and use its
-`assignmentId`. Fetch each section from `/assignments/questionnaire`; save
-answers and media through `/assignments/inspections?id=:assignmentId`; then
-submit with `/inspections/submit?id=:inspectionId`, using the inspection ID
-returned by the draft response. Admin question changes do not affect this flow.
+`assignmentId`. Fetch each section from `/assignments/questionnaire`; this
+creates or resumes the draft and returns its `inspectionId`. Save answers and
+media through `/assignments/inspections?id=:assignmentId`; then submit with
+`/inspections/submit?id=:inspectionId`. If the client only has the assignment
+ID, `/inspections/submit?assignmentId=:assignmentId` resolves the current
+officer's active assignment to its draft. Admin question changes do not affect
+this flow.
 
 Example requests (replace `<TOKEN>`, `<ASSIGNMENT_ID>`, and
 `<INSPECTION_ID>` with values from the responses):
@@ -139,7 +142,7 @@ Save or update answers as the officer proceeds. Each request merges its answers
 into the existing draft:
 
 ```powershell
-curl.exe --location "http://localhost:3000/api/v1/pms/cpo-cno/assignments/inspections?id=<ASSIGNMENT_ID>" --header "Authorization: Bearer <TOKEN>" --header "Content-Type: application/json" --data-raw '{"answers":{"visit_date":"2026-12-11","asset_present":"YES","construction_completed":"NO"}}'
+curl.exe --location "http://localhost:3000/api/v1/pms/cpo-cno/assignments/inspections?id=<ASSIGNMENT_ID>" --header "Authorization: Bearer <TOKEN>" --header "Content-Type: application/json" --data-raw '{"answers":{"visit_date":"2026-12-11","asset_present":"YES","asset_identifiable":"YES","construction_completed":"Ongoing","work_in_progress":"YES"}}'
 ```
 
 After the final page is completed, submit the inspection ID returned by the
@@ -147,7 +150,7 @@ draft response. Save the final page's answers through the same draft endpoint
 before submitting:
 
 ```powershell
-curl.exe --location "http://localhost:3000/api/v1/pms/cpo-cno/assignments/inspections?id=<ASSIGNMENT_ID>" --header "Authorization: Bearer <TOKEN>" --header "Content-Type: application/json" --data-raw '{"answers":{"brief_remarks":"Visit completed.","issue_requiring_attention":""}}'
+curl.exe --location "http://localhost:3000/api/v1/pms/cpo-cno/assignments/inspections?id=<ASSIGNMENT_ID>" --header "Authorization: Bearer <TOKEN>" --header "Content-Type: application/json" --data-raw '{"answers":{"brief_remarks":"Visit completed.","issue_reported":"NO"}}'
 ```
 
 ```powershell
@@ -402,14 +405,45 @@ content signatures are validated. For example, submit
 Each draft request merges its answers. New files replace the previously saved
 media for the same question; omitted media questions keep their current files.
 Use `removeMedia` to remove files without uploading replacements.
-The initial questionnaire provides four required geotagged PHOTO questions
-(front board, interior, utility block, and interaction) and a conditional VIDEO
-question shown when `community_feedback_video_captured` is `YES`. The four
-geotagged photos are required only when `geotagged_photos_taken` is `YES`; when
-the answer is `NO`, photo uploads are not required. The questionnaire response
-includes an empty `requiredPhotoTypes` array until the answer is `YES`.
+The fixed web questionnaire is presented in eight pages: Asset Details,
+Physical Progress, Quality & Safety, Financial Progress, Utilisation &
+Handover, Beneficiary Coverage, Remarks, and Geo-tagged Photos. The first page
+includes project/officer details and a read-only `inspecting_officer_type`
+radio choice (`CPO - Central Prabhari Officer` or
+`CNO - Central Nodal Officer`) populated from the authenticated user's role.
+Questions for inspection mode, sanctioned asset category/year/approved cost,
+site-record matching, implementing-agency officer presence/details, accompanying
+officer presence/designation/department/contact, and device-captured visit
+coordinates and timestamps are not part of this web questionnaire. An optional
+accompanying-officer name field remains available.
+
+The questionnaire response includes `inspectionContext` with project-derived
+financial values and sanctioned project map coordinates. Photo evidence
+metadata includes capture dates and distances from the project coordinates in
+`inspectionContext.photoEvidenceReview`; the UI should flag date mismatches and
+present location differences for review. No location-distance tolerance is
+configured, so location differences are reported for review and are not used
+to reject a submission.
+
+Remaining project-derived asset, sanction, financial, and authenticated-officer
+answers are prefilled and read-only when available. They are sourced from the
+project, financial, and officer records; observation answers do not update
+those records.
+
+When `geotagged_photos_taken` is `YES`, the required photo views are asset
+exterior, front/display board, and interior/use. Utility-block and community
+interaction photos remain optional. A geo-tagged defect photo is additionally
+required when a quality defect is reported. The feedback VIDEO remains
+conditional on `community_feedback_video_captured` being `YES`. When the
+geotagged-photo answer is `NO`, the standard photo views are not required.
 Submitted reports are read-only and retain a snapshot of the questions shown
 at submission time.
+
+Drafts created before questionnaire version 2 retain the original submit
+requirements. Version 2 drafts retain their existing requirements, while new
+drafts use questionnaire version 3 and the updated questions. Retired answers
+are omitted from web responses and submissions; old answers are normalized
+where possible so existing drafts remain submittable.
 
 The query-based questionnaire endpoint expects the assignment ID in `id` and
 returns the fixed seeded questionnaire, not admin-created question rows.
@@ -420,19 +454,24 @@ objects; section/group fields are omitted from those objects. The current
 section title is returned as top-level `sectionName` without its letter prefix,
 with `current`, `nextpage` (or `null`), `hasNextPage`, `isLastPage`,
 `isnextlast` (`true` when the next page is the final page), and `totalPages` as
-top-level pagination metadata. Inspection and required-photo metadata, when
-present, are also top-level and are not included in `data`.
-Assignment and project objects are not included in this response. Use the
-returned `nextpage` as `current` in the next GET request.
+top-level pagination metadata. `questionnaireVersion` is `3` for new forms and
+reflects the saved version for existing drafts (version 1 and version 2 drafts
+retain their respective submit requirements).
+`inspectionId`, inspection, and required-photo metadata are also top-level and
+are not included in `data`.
+Full assignment and project model objects are not included; `inspectionContext`
+contains only the project details needed by the questionnaire and location
+review. Use the returned `nextpage` as `current` in the next GET request.
 Each question includes an `answer` property: it is `null` when unanswered,
 contains the saved response for regular questions, and contains an array of
 uploaded media details for PHOTO/VIDEO questions when files have been saved.
 
-Each question includes a `disabled` boolean. Project-derived fields
-(`asset_id`, `asset_name_type`, and `state_ut_district_block_town`) are
-auto-populated in the inspection draft and disabled; the API rejects attempts
-to change their values. Conditional visibility uses the fixed question
-definitions and is not changed by the admin question endpoints.
+Each question includes a `disabled` boolean. Project-derived asset, sanction,
+financial, and authenticated-officer fields are auto-populated and disabled;
+the API rejects attempts to change them. `RADIO` questions include an `options`
+array and accept exactly one configured choice. Conditional visibility uses
+the fixed question definitions and is not changed by the admin question
+endpoints.
 
 For example, show a follow-up only when its parent question is answered `YES`:
 
@@ -440,7 +479,7 @@ For example, show a follow-up only when its parent question is answered `YES`:
 {
   "questionKey": "follow_up_detail",
   "section": "REMARKS",
-  "sectionLabel": "C. Remarks",
+  "sectionLabel": "G. Remarks",
   "questionText": "Provide details",
   "inputType": "TEXTAREA",
   "visibleWhen": {
@@ -452,8 +491,9 @@ For example, show a follow-up only when its parent question is answered `YES`:
 
 ## Initial questionnaire
 
-The migration seeds the Annexure fields from the attached letter: asset details;
-physical progress, milestone tracking, and bottlenecks; quality and safety;
-financial progress; utilization and handover; workmanship; beneficiary coverage
-and feedback; geo-tagging; and remarks. Admin-managed questions are maintained
-separately and do not alter this officer questionnaire.
+The fixed web questionnaire covers asset and inspection details; project
+location, status, timeline, and scope; quality and safety findings; official
+financial figures and discrepancies; handover, operation, and maintenance;
+actual beneficiary use and accessibility; structured follow-up actions; and
+geo-tagged evidence. Admin-managed questions are maintained separately and do
+not alter this officer questionnaire.

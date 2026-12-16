@@ -4,6 +4,17 @@ const DISABLED_QUESTION_KEYS = new Set([
     "asset_id",
     "asset_name_type",
     "state_ut_district_block_town",
+    "sanctioned_cost",
+    "total_funds_released_to_agency",
+    "reported_expenditure",
+    "unspent_balance",
+    "financial_data_as_of",
+    "sanctioned_start_date",
+    "stipulated_completion_date",
+    "cpo_name_designation",
+    "inspecting_officer_type",
+    "inspecting_officer_name",
+    "inspecting_officer_designation",
 ]);
 
 const getSectionName = (sectionLabel) =>

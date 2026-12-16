@@ -98,7 +98,8 @@ test("app page definitions contain only the requested questions", () => {
     const assetDetails = getAppQuestionSet({ current: 1 }).questions;
     assert.ok(assetDetails.some((question) => question.questionKey === "inspecting_officer_name"));
     const officerType = assetDetails.find((question) => question.questionKey === "inspecting_officer_type");
-    assert.equal(officerType.inputType, "RADIO");
+    assert.equal(officerType.inputType, "TEXT");
+    assert.equal(officerType.disabled, true);
 
     assert.deepEqual(
         getAppQuestionSet({ current: 2 }).questions.map((question) => question.questionKey),
@@ -213,13 +214,13 @@ test("app geo-tagged photos require three main views only when YES", () => {
     assert.equal(isVisible(APP_QUESTIONS.find((q) => q.questionKey === "app_photo_additional"), { geotagged_photos_taken:"NO" }), false);
 });
 
-test("app answer validation accepts YES/NO, valid choices and dates", () => {
+test("app answer validation accepts YES/NO, text, valid choices and dates", () => {
     const yesNo = APP_QUESTIONS.find((q) => q.questionKey === "construction_completed");
     assert.equal(validateAppAnswer(yesNo, "YES"), null);
     assert.equal(validateAppAnswer(yesNo, "MAYBE"), "Answer must be YES or NO");
     const officerType = APP_QUESTIONS.find((q) => q.questionKey === "inspecting_officer_type");
+    assert.equal(officerType.inputType, "TEXT");
     assert.equal(validateAppAnswer(officerType, "CPO - Central Prabhari Officer"), null);
-    assert.equal(validateAppAnswer(officerType, "Other"), "Select a valid option");
     const date = APP_QUESTIONS.find((q) => q.questionKey === "stipulated_completion_date");
     assert.equal(validateAppAnswer(date, "2026-12-31"), null);
     assert.equal(validateAppAnswer(date, "2026-02-30"), "A valid date is required");
@@ -316,7 +317,7 @@ test("app questionnaire returns conditional questions with visibleWhen metadata"
         assert.ok(firstPageKeys.includes("inspecting_officer_name"));
         assert.equal(
             firstPage.questions.find((question) => question.questionKey === "inspecting_officer_type").inputType,
-            "RADIO"
+            "TEXT"
         );
 
         const secondPage = await appService.getAppAssignmentQuestionnaire(

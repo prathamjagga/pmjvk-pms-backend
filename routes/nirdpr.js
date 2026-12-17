@@ -5,6 +5,12 @@ const authMiddleware = require("../middlewares/authMiddleware");
 const nirdprController = require("../controllers/nirdprController");
 
 routes.get(
+  "/stats",
+  authMiddleware,
+  nirdprController.getStats
+);
+
+routes.get(
   "/summary",
   authMiddleware,
   nirdprController.getSummary

@@ -692,6 +692,41 @@ const removeNirdprAssignments = async ({ unitIds } = {}) => {
 
 const NIRDPR_OFFICER_ROLE_NAME = "NIRDPR Officer";
 
+/**
+ * Unfiltered NIRDPR counts.
+ * totalUnits is every nirdprResponses row.
+ * assignedUnits is distinct projectUnitId on nirdprUnitAssignments.
+ * unassigned is totalUnits minus assignedUnits.
+ * officers is active, non-deleted users whose role name is NIRDPR Officer.
+ */
+const getNirdprStats = async () => {
+  const [row] = await db.sequelize.query(
+    `SELECT
+       (SELECT COUNT(*) FROM "nirdprResponses") AS "totalUnits",
+       (SELECT COUNT(DISTINCT "projectUnitId") FROM "nirdprUnitAssignments") AS "assignedUnits",
+       (SELECT COUNT(*)
+          FROM users u
+          JOIN roles ro ON ro."Id" = u."roleId"
+         WHERE ro."name" = :officerRole
+           AND u."isActive" = true
+           AND (u."isDeleted" IS NULL OR u."isDeleted" = 0)) AS "officers"`,
+    {
+      replacements: { officerRole: NIRDPR_OFFICER_ROLE_NAME },
+      type: db.Sequelize.QueryTypes.SELECT,
+    }
+  );
+
+  const totalUnits = toCount(row && row.totalUnits);
+  const assignedUnits = toCount(row && row.assignedUnits);
+
+  return {
+    totalNirdprUnits: totalUnits,
+    totalAssignedNirdprUnits: assignedUnits,
+    unassigned: totalUnits - assignedUnits,
+    totalNirdprOfficers: toCount(row && row.officers),
+  };
+};
+
 const toCount = (value) => Number(value) || 0;
 const toPercent = (part, whole) =>
   whole > 0 ? Math.round((part / whole) * 1000) / 10 : 0;
@@ -844,6 +879,7 @@ const getNirdprUserDetails = async (userId) => {
 };
 
 module.exports = {
+  getNirdprStats,
   getNirdprSummary,
   getNirdprUserDetails,
   listNirdprUnits,

@@ -113,6 +113,15 @@ const getUnit = async (req, res) => {
   }
 };
 
+const getStats = async (req, res) => {
+  try {
+    const stats = await nirdprService.getNirdprStats();
+    return resFound(res, stats);
+  } catch (error) {
+    return resServerError(res, error);
+  }
+};
+
 const getSummary = async (req, res) => {
   try {
     const actorId = req.user && req.user.userId;
@@ -181,6 +190,7 @@ const patchResponse = async (req, res) => {
 };
 
 module.exports = {
+  getStats,
   getSummary,
   listUnits,
   listAssignedUnits,
